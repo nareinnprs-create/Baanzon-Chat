@@ -63,6 +63,29 @@ async function cancelLapsedStudentPlans() {
   return cancelled;
 }
 
+/**
+ * Remind verified students two weeks before the 12-month window closes, once.
+ */
+async function remindExpiringStudents() {
+  const now = new Date();
+  const soon = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+  const due = await users()
+    .find(
+      {
+        studentStatus: 'verified',
+        studentVerifiedUntil: { $gt: now, $lt: soon },
+        studentReminderAt: { $exists: false },
+      },
+      { projection: { studentEmail: 1, studentVerifiedUntil: 1 } },
+    )
+    .toArray();
+  for (const user of due) {
+    await student.sendExpiryReminder(user);
+    await users().updateOne({ _id: user._id }, { $set: { studentReminderAt: now } });
+  }
+  return due.length;
+}
+
 let started = false;
 
 function startBillingJobs() {
@@ -71,6 +94,8 @@ function startBillingJobs() {
 
   const expire = async () => {
     try {
+      const reminded = await remindExpiringStudents();
+      if (reminded > 0) logger.info(`[billing] sent ${reminded} student expiry reminder(s)`);
       const count = await cancelLapsedStudentPlans();
       if (count > 0) logger.info(`[billing] cancelled ${count} lapsed student plan(s)`);
     } catch (err) {
@@ -93,4 +118,4 @@ function startBillingJobs() {
   cleanupTimer.unref();
 }
 
-module.exports = { startBillingJobs, cancelLapsedStudentPlans };
+module.exports = { startBillingJobs, cancelLapsedStudentPlans, remindExpiringStudents };

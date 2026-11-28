@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const sendEmail = require('~/server/utils/sendEmail');
 const student = require('./student');
-const { cancelLapsedStudentPlans } = require('./jobs');
+const { cancelLapsedStudentPlans, remindExpiringStudents } = require('./jobs');
 
 const USER_ID = '64b7f0a1c2d3e4f5a6b7c8d9';
 const OTHER_ID = '64b7f0a1c2d3e4f5a6b7c8da';
@@ -311,5 +311,20 @@ describe('student verification service', () => {
     expect(cancelled).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
     delete process.env.DODO_API_KEY;
+  });
+
+  it('sends one expiry reminder in the last two weeks', async () => {
+    await db.col('users').insertOne({
+      _id: new mongoose.Types.ObjectId(USER_ID),
+      studentStatus: 'verified',
+      studentVerifiedUntil: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+      studentEmail: 'asha@college.ac.in',
+    });
+    await expect(remindExpiringStudents()).resolves.toBe(1);
+    expect(sendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'asha@college.ac.in', template: 'studentExpiring.hbs' }),
+    );
+    // The reminder flag makes the job idempotent.
+    await expect(remindExpiringStudents()).resolves.toBe(0);
   });
 });

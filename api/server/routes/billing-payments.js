@@ -171,6 +171,22 @@ router.post('/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req
     if (subscriptionId) {
       await usage.setSubscriptionId(userId, subscriptionId);
     }
+
+    /**
+     * A refunded or disputed payment must revoke what it bought. Pack refunds
+     * only affect credits, so the tier changes only when the payment carried a
+     * plan tier.
+     */
+    if (type.startsWith('refund.') || type.startsWith('dispute.')) {
+      const refundTier = String(
+        payload?.metadata?.tier || payload?.subscription?.metadata?.tier || '',
+      ).toLowerCase();
+      if (refundTier && refundTier !== 'free') {
+        await usage.setSubscription(userId, 'free', 'canceled');
+        return res.json({ received: true, refunded: refundTier });
+      }
+      return res.json({ received: true, ignored: 'refund without tier' });
+    }
     const productId = payload?.product_id || payload?.subscription?.product_id || '';
     const resolved = resolveProductId(productId);
 

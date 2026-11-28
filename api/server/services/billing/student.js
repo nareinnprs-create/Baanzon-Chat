@@ -93,6 +93,35 @@ async function sendCode({ email, name, code }) {
   });
 }
 
+/** Decision and reminder mail. Failures are logged, never surfaced to the flow. */
+async function notify({ userId, email, subject, template, payload }) {
+  if (!email) return;
+  try {
+    const user = await users().findOne({ _id: oid(userId) }, { projection: { name: 1 } });
+    await sendEmail({
+      email,
+      subject,
+      template,
+      payload: { name: user?.name || 'Student', ...payload },
+      throwError: false,
+    });
+  } catch (err) {
+    logger.warn('[student] notification failed', { template, error: err.message });
+  }
+}
+
+async function sendExpiryReminder(user) {
+  const until = new Date(user.studentVerifiedUntil);
+  const days = Math.max(1, Math.ceil((until - Date.now()) / (24 * 60 * 60 * 1000)));
+  await notify({
+    userId: String(user._id),
+    email: user.studentEmail,
+    subject: 'Your Baanzon student discount expires soon',
+    template: 'studentExpiring.hbs',
+    payload: { days, until: until.toISOString().slice(0, 10) },
+  });
+}
+
 async function submit({ userId, email, college, file }) {
   const normalized = normalizeEmail(email);
   if (!isAcademicEmail(normalized)) {
@@ -254,6 +283,13 @@ async function verify({ userId, code }) {
       },
     },
   );
+  await notify({
+    userId,
+    email: doc.email,
+    subject: 'Your Baanzon student status is verified',
+    template: 'studentApproved.hbs',
+    payload: { until: until.toISOString().slice(0, 10) },
+  });
   return { verified: true, until, college: doc.college, email: doc.email };
 }
 
@@ -298,6 +334,14 @@ async function revoke(userId, note) {
     { _id: oid(userId) },
     { $set: { studentStatus: 'rejected', studentVerifiedUntil: null } },
   );
+  const user = await users().findOne({ _id: oid(userId) }, { projection: { studentEmail: 1 } });
+  await notify({
+    userId,
+    email: user?.studentEmail,
+    subject: 'Your Baanzon student verification was revoked',
+    template: 'studentRevoked.hbs',
+    payload: { note: String(note || 'policy check').slice(0, 200) },
+  });
 }
 
 /** Admin view: one row per submission, newest first, without the image bytes. */
@@ -339,6 +383,7 @@ module.exports = {
   list,
   image,
   cleanupImages,
+  sendExpiryReminder,
   isAcademicEmail,
   detectMime,
   MAX_BYTES,

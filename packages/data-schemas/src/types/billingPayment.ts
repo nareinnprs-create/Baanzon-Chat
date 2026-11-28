@@ -8,6 +8,10 @@ export interface IBillingPayment {
   /** Rail-specific external id: Google `orderId` or Dodo `payment_id`. */
   externalId: string;
   productId: string;
+  /** Catalog product key (`pro`, `pro_student`, ...). */
+  product?: string;
+  /** SHA-256 of the Play purchase token, for RTDN matching. */
+  tokenHash?: string;
   kind: 'subscription' | 'pack';
   tier?: string;
   pack?: string;

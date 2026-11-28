@@ -118,19 +118,22 @@ async function publisher(path, method = 'GET') {
   return { status: res.status, body };
 }
 
-/* Catalog for the Digital Goods API query (sku ids + kind; no money figures). */
-router.get('/products', authed, async (req, res) => {
-  let studentVerified = false;
-  try {
-    studentVerified = (await studentService.status(req.user.id)).status === 'verified';
-  } catch {
-    studentVerified = false;
-  }
-  const items = Object.keys(PLAY_PRODUCTS)
-    .filter((sku) => !PLAY_PRODUCTS[sku].student || studentVerified)
-    .map((sku) => ({ sku, kind: PLAY_PRODUCTS[sku].kind }));
-  return res.json({ items });
-});
+/* Catalog for the Digital Goods API query (sku ids + kind; no money figures). */ router.get(
+  '/products',
+  authed,
+  async (req, res) => {
+    let studentVerified = false;
+    try {
+      studentVerified = (await studentService.status(req.user.id)).status === 'verified';
+    } catch {
+      studentVerified = false;
+    }
+    const items = Object.keys(PLAY_PRODUCTS)
+      .filter((sku) => !PLAY_PRODUCTS[sku].student || studentVerified)
+      .map((sku) => ({ sku, kind: PLAY_PRODUCTS[sku].kind }));
+    return res.json({ items });
+  },
+);
 
 router.post('/verify', authed, async (req, res) => {
   try {
@@ -220,6 +223,8 @@ router.post('/verify', authed, async (req, res) => {
       email,
       externalId: orderId || purchaseToken.slice(0, 64),
       productId,
+      product: sku.product,
+      tokenHash: crypto.createHash('sha256').update(purchaseToken).digest('hex'),
       kind: sku.kind,
       tier: sku.tier,
       pack: sku.pack,
@@ -254,6 +259,80 @@ router.get('/purchases', authed, async (req, res) => {
     return res.json({ items });
   } catch (err) {
     return res.status(500).json({ message: err.message });
+  }
+});
+
+/**
+ * Google Play Real-time Developer Notifications (Pub/Sub push).
+ *
+ * Verify only runs at purchase, so cancellations, expiries, holds and voids
+ * never reached us. Pub/Sub posts a base64 JSON message here; the token hash
+ * identifies the buyer and the notification type drives the entitlement.
+ * Auth is a shared secret in the header or query (Pub/Sub supports a query
+ * string on the push endpoint). Fail closed when unset.
+ */
+const RTDN_TYPES = {
+  1: 'recovered',
+  2: 'renewed',
+  3: 'canceled',
+  4: 'purchased',
+  5: 'on_hold',
+  6: 'in_grace',
+  7: 'restarted',
+  12: 'revoked',
+  13: 'expired',
+  20: 'pending_canceled',
+};
+const RTDN_ENDED = new Set([
+  'canceled',
+  'expired',
+  'revoked',
+  'on_hold',
+  'pending_canceled',
+  'voided',
+]);
+
+router.post('/rtdn', async (req, res) => {
+  const secret = process.env.PLAY_RTDN_TOKEN;
+  if (!secret) {
+    return res.status(503).json({ message: 'RTDN is not configured' });
+  }
+  const provided = req.get('x-rtdn-token') || req.query.token;
+  if (provided !== secret) {
+    return res.status(401).json({ message: 'invalid RTDN token' });
+  }
+
+  try {
+    const raw = req.body?.message?.data;
+    const payload = raw ? JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) : req.body;
+    const notification = payload?.subscriptionNotification;
+    const voided = payload?.voidedPurchaseNotification;
+    const purchaseToken = notification?.purchaseToken || voided?.purchaseToken;
+    if (!purchaseToken) {
+      return res.json({ received: true, ignored: 'no purchase token' });
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(purchaseToken).digest('hex');
+    const payment = await BillingPayment.findOne({ tokenHash }).sort({ createdAt: -1 });
+    if (!payment?.userId) {
+      return res.json({ received: true, ignored: 'unknown purchase token' });
+    }
+
+    const kind = voided ? 'voided' : RTDN_TYPES[notification?.notificationType];
+    if (RTDN_ENDED.has(kind)) {
+      await usage.setSubscription(payment.userId, 'free', 'canceled');
+      payment.status = 'revoked';
+    } else if (payment.kind === 'subscription') {
+      await usage.setSubscription(payment.userId, payment.tier, 'active', payment.product);
+      payment.status = 'paid';
+    }
+    await payment.save();
+    logger.info(`[billing-play] rtdn ${kind || 'unknown'} for ${payment.userId}`);
+    return res.json({ received: true, kind: kind || 'unknown' });
+  } catch (err) {
+    // Acknowledge anyway: a malformed message must not loop in Pub/Sub forever.
+    logger.error('[billing-play] rtdn failed:', err);
+    return res.json({ received: true, error: 'processing failed' });
   }
 });
 

@@ -37,6 +37,17 @@ const billingPaymentSchema: Schema<IBillingPaymentDocument> = new Schema<IBillin
       type: String,
       required: true,
     },
+    /** Catalog product key (`pro`, `pro_student`, ...) for lifecycle events. */
+    product: {
+      type: String,
+      maxlength: 40,
+    },
+    /** SHA-256 of the Play purchase token, used to match RTDN notifications. */
+    tokenHash: {
+      type: String,
+      index: true,
+      sparse: true,
+    },
     kind: {
       type: String,
       enum: ['subscription', 'pack'],
