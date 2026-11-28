@@ -112,8 +112,33 @@ function chargeVoice(userId, seconds) {
 function audioSeconds(bytes) {
   return Math.min(bytes / 4000, 300);
 }
-function speechSeconds(text) {
-  return Math.min(text.length / 15, 120);
+/**
+ * Read-aloud is a cheap TTS call, not a voice turn: it gets its own daily
+ * character budget so reading a long reply cannot drain the orb's minutes.
+ */
+const TTS_DAILY_CHARS = { free: 20000, lite: 50000, pro: 150000, enterprise: 300000 };
+
+async function ttsRemaining(userId) {
+  const tier = normalizeTier(await userTier(userId));
+  const cap = TTS_DAILY_CHARS[tier] ?? TTS_DAILY_CHARS.free;
+  const counter = await voiceCounters().findOne({ key: `tts:${userId}:${voiceDay()}` });
+  return Math.max(0, cap - (counter?.count || 0));
+}
+
+function chargeTts(userId, chars) {
+  if (!Number.isFinite(chars) || chars <= 0) {
+    return;
+  }
+  voiceCounters()
+    .updateOne(
+      { key: `tts:${userId}:${voiceDay()}` },
+      {
+        $setOnInsert: { userId, date: voiceDay(), kind: 'tts' },
+        $inc: { count: Math.round(chars) },
+      },
+      { upsert: true },
+    )
+    .catch(() => {});
 }
 
 router.get('/config', requireJwtAuth, configMiddleware, async (req, res) => {
@@ -221,16 +246,16 @@ router.post('/tts', requireJwtAuth, ttsLimiter, async (req, res) => {
     return res.status(422).json({ error: 'unsupported language' });
   }
   try {
-    const remaining = await voiceRemaining(req.user.id);
+    const remaining = await ttsRemaining(req.user.id);
     if (remaining <= 0) {
-      return res.status(429).json({ error: 'voice_quota_exhausted' });
+      return res.status(429).json({ error: 'read_aloud_limit' });
     }
   } catch {
     // Fail open on a counter read error; the reply still gets spoken.
   }
   try {
     const audio = await synthesize(text, lang);
-    chargeVoice(req.user.id, speechSeconds(text));
+    chargeTts(req.user.id, text.length);
     res.setHeader('Content-Type', audio.mime);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Voice-Engine', audio.engine);

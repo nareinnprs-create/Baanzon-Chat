@@ -43,7 +43,7 @@ import {
   PendingToolApprovalButton,
   PendingToolApprovalPanel,
 } from '~/components/Chat/approval/Review';
-import { VoiceRealtimeOverlay } from '~/components/Voice/VoiceRealtime';
+import { VoiceRealtimeOverlay, VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
 import PendingManualSkillsChips from './PendingManualSkillsChips';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
@@ -562,6 +562,7 @@ const ChatForm = memo(function ChatForm({
   /** Secondary composer tools: inline on wide screens, in the sheet on phones. */
   const secondaryTools = (
     <>
+      {index === 0 && <VoiceRealtimeToggle />}
       <CodeApprovalMenu
         conversation={conversation}
         addedConversation={addedConvo}
