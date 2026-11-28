@@ -211,7 +211,7 @@ router.post('/verify', authed, async (req, res) => {
     if (sku.kind === 'pack') {
       await usage.grantPack(userId, sku.credits, sku.validDays || 30);
     } else {
-      await usage.setSubscription(userId, sku.tier, 'active');
+      await usage.setSubscription(userId, sku.tier, 'active', sku.product);
     }
 
     const payment = await BillingPayment.create({

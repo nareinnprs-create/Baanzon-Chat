@@ -26,6 +26,7 @@ async function getUserSlim(userId) {
       projection: {
         subscriptionTier: 1,
         subscriptionStatus: 1,
+        subscriptionProduct: 1,
         packCredits: 1,
         packExpiresAt: 1,
         studentStatus: 1,
@@ -41,6 +42,7 @@ async function getUserSlim(userId) {
   return {
     tier: (user?.subscriptionTier || 'free').toLowerCase(),
     status: user?.subscriptionStatus || 'active',
+    product: user?.subscriptionProduct || null,
     packCredits: expired ? 0 : user?.packCredits || 0,
     student: studentActive,
     studentVerifiedUntil: studentActive ? user.studentVerifiedUntil : null,
@@ -104,7 +106,8 @@ const enforce = () => async (req, res, next) => {
 /** Subscription summary for the caller. Own-usage numbers (remaining today)
  *  are exposed for the near-wall composer counter; never for other users. */
 const summary = () => async (userId) => {
-  const { tier, status, packCredits, student, studentVerifiedUntil } = await getUserSlim(userId);
+  const { tier, status, product, packCredits, student, studentVerifiedUntil } =
+    await getUserSlim(userId);
   const effectiveTier = status === 'canceled' || status === 'expired' ? 'free' : tier;
   const counter = await getCounter(userId);
   const limit = TIER_LIMITS[effectiveTier] ?? TIER_LIMITS.free;
@@ -113,6 +116,7 @@ const summary = () => async (userId) => {
   return {
     tier: effectiveTier,
     status,
+    product,
     student,
     studentVerifiedUntil,
     packsRemaining: Math.max(0, packCredits),
@@ -134,11 +138,10 @@ async function grantPack(userId, credits, validDays = 30) {
   );
 }
 
-async function setSubscription(userId, tier, status) {
-  await users().updateOne(
-    { _id: new mongoose.Types.ObjectId(String(userId)) },
-    { $set: { subscriptionTier: tier, subscriptionStatus: status } },
-  );
+async function setSubscription(userId, tier, status, product) {
+  const set = { subscriptionTier: tier, subscriptionStatus: status };
+  if (product) set.subscriptionProduct = product;
+  await users().updateOne({ _id: new mongoose.Types.ObjectId(String(userId)) }, { $set: set });
 }
 
 /** Remember the provider subscription id so a lapsed student plan can be cancelled. */

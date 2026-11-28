@@ -67,6 +67,7 @@ function ProductCard({
   onBuy,
   onVerify,
   studentVerified,
+  onRegularPro,
   busy,
   current,
 }: {
@@ -75,6 +76,7 @@ function ProductCard({
   onBuy: (payload: TCheckoutRequest) => void;
   onVerify: () => void;
   studentVerified: boolean;
+  onRegularPro: boolean;
   busy: boolean;
   current: boolean;
 }) {
@@ -116,6 +118,9 @@ function ProductCard({
         <p className="text-xs text-text-secondary">
           {`₹${new Intl.NumberFormat().format(product.inrMonthly)} ${localize('com_ui_pricing_per_month')}`}
         </p>
+      )}
+      {product.student && studentVerified && onRegularPro && !current && (
+        <p className="text-xs text-text-secondary">{localize('com_ui_student_switch_hint')}</p>
       )}
       <Button
         variant="submit"
@@ -202,6 +207,8 @@ export function PricingView() {
   }
 
   const busy = checkout.isPending;
+  const endedPlan =
+    subscription.data?.status === 'canceled' || subscription.data?.status === 'expired';
   const products = productsQuery.data?.products ?? [];
   const packs = productsQuery.data?.packs ?? [];
   const hasYearly = products.some((product) => product.inrYearly != null);
@@ -236,6 +243,13 @@ export function PricingView() {
         </p>
       )}
 
+      {endedPlan && (
+        <p className="mt-3 flex items-center gap-2 rounded-md border border-border-light bg-surface-secondary p-3 text-sm text-text-secondary">
+          <AlertCircle className="icon-md" aria-hidden="true" />
+          {localize('com_ui_billing_ended_hint')}
+        </p>
+      )}
+
       {productsQuery.isLoading ? (
         <div className="mt-6 flex min-h-40 items-center justify-center">
           <Spinner aria-label={localize('com_ui_pricing_loading')} />
@@ -257,8 +271,9 @@ export function PricingView() {
                 onBuy={buy}
                 onVerify={() => setStudentOpen(true)}
                 studentVerified={studentQuery.data?.status === 'verified'}
+                onRegularPro={subscription.data?.product === 'pro'}
                 busy={busy}
-                current={product.tier === subscription.data?.tier}
+                current={product.product === subscription.data?.product}
               />
             ))}
           </div>

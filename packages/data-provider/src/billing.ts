@@ -147,6 +147,8 @@ export type TBillingProductsResponse = {
 export type TBillingSubscriptionResponse = {
   tier: string;
   status: string;
+  /** Active catalog product (`pro`, `pro_student`, ...). */
+  product?: string | null;
   /** True while a verified student record is active. */
   student?: boolean;
   studentVerifiedUntil?: string | null;

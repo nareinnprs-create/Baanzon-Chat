@@ -39,6 +39,14 @@ const catalog: TBillingProductsResponse = {
   products: [
     { product: 'lite', tier: 'lite', label: 'Lite', inrMonthly: 499, inrYearly: 4990 },
     { product: 'pro', tier: 'pro', label: 'Pro', inrMonthly: 999, inrYearly: null },
+    {
+      product: 'pro_student',
+      tier: 'pro',
+      label: 'Pro Student',
+      inrMonthly: 499,
+      inrYearly: 4990,
+      student: true,
+    },
   ],
   packs: [{ pack: 'lite_pack', label: 'Lite pack', inr: 99, credits: 200 }],
 };
@@ -78,12 +86,25 @@ describe('PricingView', () => {
   });
 
   it('marks the caller\u2019s current tier from the subscription summary', () => {
-    useBillingSubscription.mockReturnValue({ data: { tier: 'lite', status: 'active' } });
+    useBillingSubscription.mockReturnValue({
+      data: { tier: 'lite', status: 'active', product: 'lite' },
+    });
     renderView();
 
     const badges = screen.getAllByText('com_ui_pricing_current_plan');
     expect(badges).toHaveLength(1);
     expect(badges[0].closest('section')?.textContent).toContain('Lite');
+  });
+
+  it('marks only the purchased product as current, not every product on the tier', () => {
+    useBillingSubscription.mockReturnValue({
+      data: { tier: 'pro', status: 'active', product: 'pro' },
+    });
+    renderView();
+
+    const badges = screen.getAllByText('com_ui_pricing_current_plan');
+    expect(badges).toHaveLength(1);
+    expect(badges[0].closest('section')?.textContent).not.toContain('Pro Student');
   });
 
   it('shows no current-plan badge without a subscription summary', () => {

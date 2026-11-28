@@ -189,7 +189,7 @@ router.post('/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req
       if (ended) {
         await usage.setSubscription(userId, 'free', 'canceled');
       } else {
-        await usage.setSubscription(userId, resolved.tier, 'active');
+        await usage.setSubscription(userId, resolved.tier, 'active', resolved.product);
       }
       return res.json({ received: true });
     }
@@ -203,7 +203,12 @@ router.post('/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req
         await usage.grantPack(userId, resolved.credits, PACKS[resolved.pack].validDays);
         return res.json({ received: true, pack: resolved.pack });
       }
-      await usage.setSubscription(userId, metaTier, 'active');
+      await usage.setSubscription(
+        userId,
+        metaTier,
+        'active',
+        payload?.metadata?.product || payload?.subscription?.metadata?.product,
+      );
       return res.json({ received: true, tier: metaTier });
     }
     if (resolved?.pack && (type === 'payment.succeeded' || payload?.status === 'succeeded')) {
@@ -292,7 +297,7 @@ router.post('/admin/apply-payment', authed, async (req, res) => {
     const productId = p.product_id || '';
     const resolved = resolveProductId(productId);
     if (metaTier && ['free', 'lite', 'pro', 'enterprise'].includes(metaTier)) {
-      await usage.setSubscription(userId, metaTier, 'active');
+      await usage.setSubscription(userId, metaTier, 'active', p.metadata?.product);
       return res.json({ applied: 'subscription', tier: metaTier, userId });
     }
     if (resolved?.pack) {
