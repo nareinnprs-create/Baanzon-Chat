@@ -12,6 +12,9 @@ import type {
   TPushConfigResponse,
   TPushSubscribeRequest,
   TSetEntitlementRequest,
+  TStudentStatusResponse,
+  TStudentVerificationRow,
+  TStudentVerifyResponse,
 } from 'librechat-data-provider';
 import type { UseMutationResult, UseQueryOptions } from '@tanstack/react-query';
 import { entitlementsAtom } from './atoms';
@@ -94,6 +97,86 @@ export const useCreateCheckout = (): UseMutationResult<
   TCheckoutRequest,
   unknown
 > => useMutation((payload) => dataService.createCheckoutSession(payload));
+
+/** Student verification state for the 50% Pro Student plan. */
+export const useStudentStatus = (
+  config?: UseQueryOptions<TStudentStatusResponse>,
+): ReturnType<typeof useQuery<TStudentStatusResponse>> =>
+  useQuery<TStudentStatusResponse>(
+    [QueryKeys.billing, 'student'],
+    () => dataService.getStudentStatus(),
+    {
+      staleTime: 30 * 1000,
+      refetchOnWindowFocus: false,
+      ...config,
+    },
+  );
+
+/** Uploads the ID + college email and requests the OTP. */
+export const useSubmitStudent = (): UseMutationResult<
+  { id: string; pending: boolean },
+  unknown,
+  FormData,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation((form) => dataService.submitStudentVerification(form), {
+    onSuccess: () => {
+      void queryClient.invalidateQueries([QueryKeys.billing, 'student']);
+    },
+  });
+};
+
+/** Confirms the OTP; the server approves immediately on success. */
+export const useVerifyStudent = (): UseMutationResult<
+  TStudentVerifyResponse,
+  unknown,
+  string,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation((code) => dataService.verifyStudentCode(code), {
+    onSuccess: () => {
+      void queryClient.invalidateQueries([QueryKeys.billing, 'student']);
+      void queryClient.invalidateQueries([QueryKeys.billingSubscription]);
+    },
+  });
+};
+
+export const useResendStudentCode = (): UseMutationResult<
+  { sent: boolean },
+  unknown,
+  void,
+  unknown
+> => useMutation(() => dataService.resendStudentCode());
+
+/** Admin: recent student submissions. */
+export const useStudentVerifications = (
+  enabled: boolean,
+): ReturnType<typeof useQuery<{ items: TStudentVerificationRow[] }>> =>
+  useQuery<{ items: TStudentVerificationRow[] }>(
+    [QueryKeys.billing, 'student', 'admin'],
+    () => dataService.listStudentVerifications(),
+    { enabled, staleTime: 15 * 1000, refetchOnWindowFocus: false },
+  );
+
+/** Admin: revoke a verification. */
+export const useRevokeStudent = (): UseMutationResult<
+  { revoked: boolean },
+  unknown,
+  { userId: string; note?: string },
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(
+    (payload) => dataService.revokeStudentVerification(payload.userId, payload.note),
+    {
+      onSuccess: () => {
+        void queryClient.invalidateQueries([QueryKeys.billing, 'student']);
+      },
+    },
+  );
+};
 
 /** Web Push availability and VAPID public key from `GET /api/push`. */
 export const useGetPushConfig = (

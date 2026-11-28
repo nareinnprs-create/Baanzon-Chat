@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const usage = require('~/server/services/billing/usage');
 const { BillingPayment } = require('~/db/models');
+const studentService = require('~/server/services/billing/student');
 const { PRODUCTS, PACKS, resolveProductId, isMock } = require('~/server/services/billing/catalog');
 
 const router = express.Router();
@@ -63,13 +64,14 @@ function verifyWebhookSignature(req) {
 }
 
 /* products (public) */
-/* products (public) */
 router.get('/products', (req, res) => {
-  const products = Object.entries(PRODUCTS).map(([tier, p]) => ({
-    tier,
+  const products = Object.entries(PRODUCTS).map(([product, p]) => ({
+    product,
+    tier: p.tier,
     label: p.label,
     inrMonthly: p.inr,
     inrYearly: p.yearlyInr || null,
+    student: p.student === true,
   }));
   const packs = Object.entries(PACKS).map(([key, p]) => ({
     pack: key,
@@ -85,16 +87,28 @@ router.post('/checkout', authed, async (req, res) => {
   try {
     const { tier: rawTier, cycle = 'monthly', pack: rawPack } = req.body || {};
     const packKey = rawPack && PACKS[rawPack] ? rawPack : null;
-    const product = PRODUCTS[(rawTier || '').toLowerCase()];
+    const productKey = (rawTier || '').toLowerCase();
+    const product = PRODUCTS[productKey];
     if (!packKey && !product) return res.status(400).json({ message: 'Unknown tier' });
+
+    /** Student pricing is only sellable to a verified student account. */
+    if (product?.student) {
+      const verification = await studentService.status(req.user.id);
+      if (verification.status !== 'verified') {
+        return res.status(403).json({
+          code: 'student_verification_required',
+          message: 'Verify your student status before buying the student plan.',
+        });
+      }
+    }
 
     if (isMock()) {
       if (packKey)
         return res.json({ mock: true, url: `/pricing?mock_checkout=${packKey}`, pack: packKey });
       return res.json({
         mock: true,
-        url: `/pricing?mock_checkout=${rawTier}&cycle=${cycle}`,
-        tier: rawTier,
+        url: `/pricing?mock_checkout=${productKey}&cycle=${cycle}`,
+        tier: productKey,
         cycle,
       });
     }
@@ -111,8 +125,10 @@ router.post('/checkout', authed, async (req, res) => {
     if (packKey) {
       metadata.pack = packKey;
     } else {
-      metadata.tier = rawTier;
+      metadata.tier = product.tier;
+      metadata.product = productKey;
       metadata.cycle = cycle;
+      if (product.student) metadata.student = 'true';
     }
 
     const cr = await fetch(`${DODO_BASE}/checkouts`, {
@@ -155,8 +171,19 @@ router.post('/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req
     const resolved = resolveProductId(productId);
 
     if (type.startsWith('subscription.') && resolved?.tier) {
-      if (type === 'subscription.cancelled' || payload?.status === 'cancelled') {
-        await usage.setSubscription(userId, resolved.tier, 'canceled');
+      /**
+       * Cancel/expire/on-hold falls back to the free tier for life - never a
+       * lockout. The status stays for the UI; usage.enforce treats it as free.
+       */
+      const ended =
+        type === 'subscription.cancelled' ||
+        type === 'subscription.expired' ||
+        type === 'subscription.on_hold' ||
+        payload?.status === 'cancelled' ||
+        payload?.status === 'expired' ||
+        payload?.status === 'on_hold';
+      if (ended) {
+        await usage.setSubscription(userId, 'free', 'canceled');
       } else {
         await usage.setSubscription(userId, resolved.tier, 'active');
       }
@@ -180,7 +207,7 @@ router.post('/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req
       return res.json({ received: true, pack: resolved.pack });
     }
     if (type.startsWith('subscription.cancelled') && metaTier) {
-      await usage.setSubscription(userId, metaTier, 'canceled');
+      await usage.setSubscription(userId, 'free', 'canceled');
       return res.json({ received: true, canceled: metaTier });
     }
     return res.json({ received: true, ignored: type || 'unmatched' });

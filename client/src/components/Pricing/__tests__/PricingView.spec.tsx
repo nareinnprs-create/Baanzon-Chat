@@ -16,6 +16,10 @@ jest.mock('~/data-provider', () => {
   return {
     useBillingProducts: jest.fn(),
     useBillingSubscription: jest.fn(),
+    useStudentStatus: () => ({ data: { status: 'none' }, isLoading: false }),
+    useSubmitStudent: () => ({ mutate: jest.fn(), isPending: false }),
+    useVerifyStudent: () => ({ mutate: jest.fn(), isPending: false }),
+    useResendStudentCode: () => ({ mutate: jest.fn(), isPending: false }),
     useBillingPlayProducts: () => ({ data: undefined, isLoading: false }),
     useVerifyBillingPlayPurchase: () => ({ mutate: jest.fn(), isPending: false }),
     useCreateCheckout: () => checkoutApi,
@@ -33,8 +37,8 @@ let checkoutApi: { mutate: jest.Mock; isPending: boolean };
 
 const catalog: TBillingProductsResponse = {
   products: [
-    { tier: 'lite', label: 'Lite', inrMonthly: 499, inrYearly: 4990 },
-    { tier: 'pro', label: 'Pro', inrMonthly: 999, inrYearly: null },
+    { product: 'lite', tier: 'lite', label: 'Lite', inrMonthly: 499, inrYearly: 4990 },
+    { product: 'pro', tier: 'pro', label: 'Pro', inrMonthly: 999, inrYearly: null },
   ],
   packs: [{ pack: 'lite_pack', label: 'Lite pack', inr: 99, credits: 200 }],
 };

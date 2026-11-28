@@ -1065,6 +1065,47 @@ export function getBillingSubscription(): Promise<bl.TBillingSubscriptionRespons
   return request.get(endpoints.billingSubscription());
 }
 
+/** The caller's student verification state. */
+export function getStudentStatus(): Promise<bl.TStudentStatusResponse> {
+  return request.get(endpoints.billingStudentStatus());
+}
+
+/** Uploads the student ID and requests the college-email code. */
+export function submitStudentVerification(
+  form: FormData,
+): Promise<{ id: string; pending: boolean }> {
+  return request.postMultiPart(endpoints.billingStudentSubmit(), form);
+}
+
+/** Confirms the code; approval is immediate on success. */
+export function verifyStudentCode(code: string): Promise<bl.TStudentVerifyResponse> {
+  return request.post(endpoints.billingStudentVerify(), { code });
+}
+
+export function resendStudentCode(): Promise<{ sent: boolean }> {
+  return request.post(endpoints.billingStudentResend(), {});
+}
+
+/** Admin: recent student submissions (image bytes excluded). */
+export function listStudentVerifications(): Promise<{ items: bl.TStudentVerificationRow[] }> {
+  return request.get(endpoints.billingStudentAdminList());
+}
+
+/** Admin: the ID image as a blob, loaded with the auth header. */
+export async function getStudentVerificationImage(id: string): Promise<Blob> {
+  const response = await request.getResponse<Blob>(endpoints.billingStudentAdminImage(id), {
+    responseType: 'blob',
+  });
+  return response.data;
+}
+
+export function revokeStudentVerification(
+  userId: string,
+  note?: string,
+): Promise<{ revoked: boolean }> {
+  return request.post(endpoints.billingStudentAdminRevoke(), { userId, note });
+}
+
 /** Web Push availability and the VAPID public key. */
 export function getPushConfig(): Promise<bl.TPushConfigResponse> {
   return request.get(endpoints.pushConfig());

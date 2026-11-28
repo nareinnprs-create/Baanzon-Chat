@@ -23,6 +23,7 @@ import LangfuseConnection from '../SettingsTabs/Integrations/LangfuseConnection'
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
 import InterfaceModeSwitch from '../SettingsTabs/General/InterfaceModeSwitch';
 import ImportConversations from '../SettingsTabs/Data/ImportConversations';
+import StudentVerifications from '~/components/Admin/StudentVerifications';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
 import ProvidersManagement from '~/components/Admin/ProvidersManagement';
 import AIProvidersView from '~/components/AIProviders/AIProvidersView';
@@ -270,6 +271,15 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_admin_users',
     keywords: ['users', 'accounts', 'people', 'admin', 'roles'],
     Component: UsersManagement,
+    show: (ctx) => ctx.isAdmin === true,
+  },
+  {
+    id: 'studentVerifications',
+    tab: GENERAL,
+    section: 'admin',
+    labelKey: 'com_ui_student_admin_title',
+    keywords: ['student', 'verification', 'id', 'college', 'discount', 'admin'],
+    Component: StudentVerifications,
     show: (ctx) => ctx.isAdmin === true,
   },
   {

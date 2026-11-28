@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const usage = require('~/server/services/billing/usage');
+const studentService = require('~/server/services/billing/student');
 const { PLAY_PRODUCTS, resolvePlayProduct } = require('~/server/services/billing/catalog');
 const { BillingPayment } = require('~/db/models');
 
@@ -118,11 +119,16 @@ async function publisher(path, method = 'GET') {
 }
 
 /* Catalog for the Digital Goods API query (sku ids + kind; no money figures). */
-router.get('/products', authed, (_req, res) => {
-  const items = Object.keys(PLAY_PRODUCTS).map((sku) => ({
-    sku,
-    kind: PLAY_PRODUCTS[sku].kind,
-  }));
+router.get('/products', authed, async (req, res) => {
+  let studentVerified = false;
+  try {
+    studentVerified = (await studentService.status(req.user.id)).status === 'verified';
+  } catch {
+    studentVerified = false;
+  }
+  const items = Object.keys(PLAY_PRODUCTS)
+    .filter((sku) => !PLAY_PRODUCTS[sku].student || studentVerified)
+    .map((sku) => ({ sku, kind: PLAY_PRODUCTS[sku].kind }));
   return res.json({ items });
 });
 
@@ -132,6 +138,17 @@ router.post('/verify', authed, async (req, res) => {
     const sku = resolvePlayProduct(productId || '');
     if (!purchaseToken || !sku) {
       return res.status(400).json({ message: 'Unknown product or missing purchase token' });
+    }
+
+    /** Student pricing requires a verified student account. */
+    if (sku.student) {
+      const verification = await studentService.status(req.user.id);
+      if (verification.status !== 'verified') {
+        return res.status(403).json({
+          code: 'student_verification_required',
+          message: 'Verify your student status before buying the student plan.',
+        });
+      }
     }
 
     const userId = req.user?.id;

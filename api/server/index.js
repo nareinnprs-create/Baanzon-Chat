@@ -481,6 +481,7 @@ const startServer = async () => {
   app.use('/api/flags', routes.flags);
   app.use('/api/billing', routes.billingPayments);
   app.use('/api/billing/play', routes.billingPlay);
+  app.use('/api/billing/student', routes.billingStudent);
   app.use('/api/billing', routes.billing);
   app.use('/api/evals', routes.evals);
   app.use('/api/trust', routes.trust);

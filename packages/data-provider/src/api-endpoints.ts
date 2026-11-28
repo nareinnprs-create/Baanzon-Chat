@@ -207,6 +207,23 @@ const billingCheckoutRoot = `${BASE_URL}/api/billing/checkout`;
 
 export const billingCheckout = () => billingCheckoutRoot;
 
+const billingStudentRoot = `${BASE_URL}/api/billing/student`;
+
+export const billingStudentStatus = () => `${billingStudentRoot}/status`;
+
+export const billingStudentSubmit = () => `${billingStudentRoot}/submit`;
+
+export const billingStudentVerify = () => `${billingStudentRoot}/verify`;
+
+export const billingStudentResend = () => `${billingStudentRoot}/resend`;
+
+export const billingStudentAdminList = () => `${billingStudentRoot}/admin/list`;
+
+export const billingStudentAdminImage = (id: string) =>
+  `${billingStudentRoot}/admin/${encodeURIComponent(id)}/image`;
+
+export const billingStudentAdminRevoke = () => `${billingStudentRoot}/admin/revoke`;
+
 const pushRoot = `${BASE_URL}/api/push`;
 
 export const pushConfig = () => pushRoot;

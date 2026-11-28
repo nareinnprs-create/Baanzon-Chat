@@ -118,10 +118,15 @@ export type TSetEntitlementRequest = {
 
 /** One purchasable plan tier from `GET /api/billing/products`. */
 export type TPlanProduct = {
+  /** Stable catalog key used by checkout (`pro`, `pro_student`, ...). */
+  product: string;
+  /** Granted tier (`pro_student` grants `pro`). */
   tier: string;
   label: string;
   inrMonthly: number;
   inrYearly: number | null;
+  /** True for the 50% plan that requires student verification. */
+  student?: boolean;
 };
 
 /** One purchasable credit pack from `GET /api/billing/products`. */
@@ -142,10 +147,42 @@ export type TBillingProductsResponse = {
 export type TBillingSubscriptionResponse = {
   tier: string;
   status: string;
+  /** True while a verified student record is active. */
+  student?: boolean;
+  studentVerifiedUntil?: string | null;
   packsRemaining: number;
   dailyLimit: number;
   usedToday: number;
   remainingToday: number;
+};
+
+/** `GET /api/billing/student/status` response. */
+export type TStudentStatusResponse = {
+  status: 'none' | 'pending' | 'verified' | 'rejected';
+  email: string | null;
+  college: string | null;
+  verifiedUntil: string | null;
+};
+
+/** `POST /api/billing/student/verify` response. */
+export type TStudentVerifyResponse = {
+  verified: boolean;
+  until: string;
+  college: string;
+  email: string;
+};
+
+/** One student verification row from `GET /api/billing/student/admin/list`. */
+export type TStudentVerificationRow = {
+  _id: string;
+  userId: string;
+  email: string;
+  college: string;
+  status: 'pending' | 'approved' | 'revoked';
+  createdAt: string;
+  decidedAt?: string | null;
+  hash: string;
+  note?: string;
 };
 
 /** `GET /api/push` response — VAPID public key when the feature is available. */

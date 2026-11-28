@@ -4,10 +4,16 @@ import { Button, Spinner } from '@librechat/client';
 import { AlertCircle, Sparkles } from 'lucide-react';
 import type { TCheckoutRequest, TPlanProduct, TPackProduct } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
-import { useBillingProducts, useBillingSubscription, useCreateCheckout } from '~/data-provider';
+import {
+  useBillingProducts,
+  useBillingSubscription,
+  useCreateCheckout,
+  useStudentStatus,
+} from '~/data-provider';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import { redirectTo } from '~/utils/fullPageRedirect';
 import { isAndroidApp } from '~/utils/androidApp';
+import StudentVerify from './StudentVerify';
 import PlayBilling from './PlayBilling';
 import { cn } from '~/utils';
 
@@ -59,12 +65,16 @@ function ProductCard({
   product,
   cycle,
   onBuy,
+  onVerify,
+  studentVerified,
   busy,
   current,
 }: {
   product: TPlanProduct;
   cycle: Cycle;
   onBuy: (payload: TCheckoutRequest) => void;
+  onVerify: () => void;
+  studentVerified: boolean;
   busy: boolean;
   current: boolean;
 }) {
@@ -72,10 +82,22 @@ function ProductCard({
   const yearlyPrice = product.inrYearly;
   const yearly = yearlyPrice != null;
   const price = cycle === 'yearly' && yearly ? yearlyPrice : product.inrMonthly;
+  const needsVerification = product.student === true && !studentVerified;
+  let actionLabel = localize('com_ui_pricing_subscribe');
+  if (busy) {
+    actionLabel = localize('com_ui_pricing_redirecting');
+  } else if (needsVerification) {
+    actionLabel = localize('com_ui_student_verify_cta');
+  }
   return (
     <Card className="flex-1 basis-64">
       <h3 className="flex items-center gap-2 text-base font-medium text-text-primary">
         {product.label}
+        {product.student && (
+          <span className="rounded-md bg-surface-active-alt px-2 py-0.5 text-xs text-text-primary">
+            {localize('com_ui_student_badge')}
+          </span>
+        )}
         {current && (
           <span className="rounded-md bg-surface-active-alt px-2 py-0.5 text-xs text-text-primary">
             {localize('com_ui_pricing_current_plan')}
@@ -97,11 +119,11 @@ function ProductCard({
       )}
       <Button
         variant="submit"
-        onClick={() => onBuy({ tier: product.tier, cycle })}
+        onClick={() => (needsVerification ? onVerify() : onBuy({ tier: product.product, cycle }))}
         disabled={busy}
         className="mt-auto"
       >
-        {busy ? localize('com_ui_pricing_redirecting') : localize('com_ui_pricing_subscribe')}
+        {actionLabel}
       </Button>
     </Card>
   );
@@ -151,7 +173,9 @@ export function PricingView() {
   const [error, setError] = useState('');
   const productsQuery = useBillingProducts();
   const subscription = useBillingSubscription();
+  const studentQuery = useStudentStatus();
   const checkout = useCreateCheckout();
+  const [studentOpen, setStudentOpen] = useState(false);
   /** The Play app (TWA) never renders a purchase surface: the catalog below is
    *  gated off entirely, so no in-app digital purchase can start. */
   const inTwa = isAndroidApp();
@@ -227,15 +251,34 @@ export function PricingView() {
           <div className="mt-3 flex flex-wrap gap-4">
             {products.map((product) => (
               <ProductCard
-                key={product.tier}
+                key={product.product}
                 product={product}
                 cycle={cycle}
                 onBuy={buy}
+                onVerify={() => setStudentOpen(true)}
+                studentVerified={studentQuery.data?.status === 'verified'}
                 busy={busy}
                 current={product.tier === subscription.data?.tier}
               />
             ))}
           </div>
+
+          {products.some((product) => product.student) && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-light bg-surface-secondary p-3 text-sm text-text-secondary">
+              <span>
+                {studentQuery.data?.status === 'verified'
+                  ? localize('com_ui_student_verified_hint')
+                  : localize('com_ui_student_promo')}
+              </span>
+              {studentQuery.data?.status !== 'verified' && (
+                <Button variant="outline" size="sm" onClick={() => setStudentOpen(true)}>
+                  {localize('com_ui_student_verify_cta')}
+                </Button>
+              )}
+            </div>
+          )}
+
+          <StudentVerify open={studentOpen} onOpenChange={setStudentOpen} />
 
           <h2 className="mt-8 text-sm font-medium text-text-secondary">
             {localize('com_ui_pricing_packs')}

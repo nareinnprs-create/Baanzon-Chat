@@ -128,6 +128,7 @@ export default function PlayBilling() {
 
   return (
     <div className="mt-4 flex flex-col gap-3">
+      <p className="text-xs text-text-secondary">{localize('com_ui_student_play_note')}</p>
       {error && (
         <p className="flex items-center gap-2 rounded-md border border-border-light p-3 text-sm text-text-primary">
           <AlertCircle className="icon-md" aria-hidden="true" />

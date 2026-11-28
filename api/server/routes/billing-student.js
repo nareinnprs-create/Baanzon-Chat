@@ -1,0 +1,135 @@
+/**
+ * Student verification for the 50% Pro Student plan.
+ *
+ * POST /submit  - college email + student ID image; sends the OTP.
+ * POST /verify  - the OTP; approval is immediate on success.
+ * POST /resend  - new code, max 3 per hour.
+ * GET  /status  - the caller's verification state.
+ * Admin: list submissions, stream an ID image, revoke a verification.
+ */
+const express = require('express');
+const multer = require('multer');
+const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const student = require('~/server/services/billing/student');
+
+const router = express.Router();
+const authed = requireJwtAuth;
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: student.MAX_BYTES } });
+
+const STATUS_BY_ERROR = {
+  student_email_domain: [400, 'Use your college email address (for example name@college.ac.in).'],
+  student_college_invalid: [400, 'Enter your college name.'],
+  student_id_required: [400, 'Upload a photo of your student ID.'],
+  student_id_too_large: [413, 'The ID image must be 5 MB or smaller.'],
+  student_id_type: [415, 'Upload a JPEG, PNG or PDF.'],
+  student_submission_limit: [429, 'Too many submissions. Try again in 30 days.'],
+  student_email_in_use: [409, 'That college email is already linked to another account.'],
+  student_id_duplicate: [409, 'That student ID is already used by another account.'],
+  student_no_pending: [400, 'Start the verification first.'],
+  student_code_expired: [400, 'The code expired. Request a new one.'],
+  student_code_attempts: [429, 'Too many wrong codes. Request a new one.'],
+  student_code_invalid: [400, 'That code is not correct.'],
+  student_resend_limit: [429, 'Too many codes requested. Try again later.'],
+};
+
+function fail(res, error) {
+  const [status, message] = STATUS_BY_ERROR[error] || [400, 'Verification failed.'];
+  return res.status(status).json({ error, message });
+}
+
+/* Tiny per-user burst guard: verification endpoints are cheap but abusable. */
+const hits = new Map();
+function guard(userId, max = 10) {
+  const now = Date.now();
+  const list = (hits.get(userId) || []).filter((t) => now - t < 60_000);
+  list.push(now);
+  hits.set(userId, list);
+  return list.length <= max;
+}
+
+router.get('/status', authed, async (req, res) => {
+  try {
+    return res.json(await student.status(req.user.id));
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/submit', authed, upload.single('id'), async (req, res) => {
+  try {
+    if (!guard(`submit:${req.user.id}`, 5)) {
+      return res.status(429).json({ message: 'Too many attempts. Try again in a minute.' });
+    }
+    const result = await student.submit({
+      userId: req.user.id,
+      email: req.body?.email,
+      college: req.body?.college,
+      file: req.file,
+    });
+    if (result.error) return fail(res, result.error);
+    return res.json({ id: result.id, pending: true });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/verify', authed, async (req, res) => {
+  try {
+    if (!guard(`verify:${req.user.id}`, 15)) {
+      return res.status(429).json({ message: 'Too many attempts. Try again in a minute.' });
+    }
+    const result = await student.verify({ userId: req.user.id, code: req.body?.code });
+    if (result.error) return fail(res, result.error);
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/resend', authed, async (req, res) => {
+  try {
+    const result = await student.resend({ userId: req.user.id });
+    if (result.error) return fail(res, result.error);
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+/* Admin */
+router.get('/admin/list', authed, async (req, res) => {
+  try {
+    if (req.user?.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
+    const items = await student.list({ limit: Number(req.query.limit) || 50 });
+    return res.json({ items });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+router.get('/admin/:id/image', authed, async (req, res) => {
+  try {
+    if (req.user?.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
+    const file = await student.image(req.params.id);
+    if (!file) return res.status(404).json({ message: 'Image not available' });
+    res.setHeader('Content-Type', file.mime || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(file.buffer);
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/admin/revoke', authed, async (req, res) => {
+  try {
+    if (req.user?.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
+    const { userId, note } = req.body || {};
+    if (!userId) return res.status(400).json({ message: 'userId is required' });
+    await student.revoke(userId, note);
+    return res.json({ revoked: true });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+module.exports = router;

@@ -23,14 +23,27 @@ async function getUserSlim(userId) {
   const user = await users().findOne(
     { _id: new mongoose.Types.ObjectId(String(userId)) },
     {
-      projection: { subscriptionTier: 1, subscriptionStatus: 1, packCredits: 1, packExpiresAt: 1 },
+      projection: {
+        subscriptionTier: 1,
+        subscriptionStatus: 1,
+        packCredits: 1,
+        packExpiresAt: 1,
+        studentStatus: 1,
+        studentVerifiedUntil: 1,
+      },
     },
   );
   const expired = !!user?.packExpiresAt && new Date() > new Date(user.packExpiresAt);
+  const studentActive =
+    user?.studentStatus === 'verified' &&
+    !!user?.studentVerifiedUntil &&
+    new Date(user.studentVerifiedUntil) > new Date();
   return {
     tier: (user?.subscriptionTier || 'free').toLowerCase(),
     status: user?.subscriptionStatus || 'active',
     packCredits: expired ? 0 : user?.packCredits || 0,
+    student: studentActive,
+    studentVerifiedUntil: studentActive ? user.studentVerifiedUntil : null,
   };
 }
 
@@ -51,14 +64,13 @@ const enforce = () => async (req, res, next) => {
     const userId = req.user?.id;
     if (!userId) return next();
     const { tier, status, packCredits } = await getUserSlim(userId);
-    if (status === 'canceled') {
-      return res.status(402).json({
-        code: 'subscription_inactive',
-        message: 'Your subscription is inactive — resubscribe to continue.',
-      });
-    }
+    /**
+     * A cancelled or expired paid plan falls back to the free tier for life;
+     * it must never lock the user out of chat.
+     */
+    const effectiveTier = status === 'canceled' || status === 'expired' ? 'free' : tier;
     const counter = await getCounter(userId);
-    const limit = TIER_LIMITS[tier] ?? TIER_LIMITS.free;
+    const limit = TIER_LIMITS[effectiveTier] ?? TIER_LIMITS.free;
     const packsRemaining = packCredits; // already 0 when expired (getUserSlim)
     const overCap = (counter?.count || 0) >= limit;
     if (overCap && packsRemaining <= 0) {
@@ -81,7 +93,7 @@ const enforce = () => async (req, res, next) => {
       { $inc: inc },
       { upsert: true },
     );
-    req.tier = tier;
+    req.tier = effectiveTier;
     req.fromPack = overCap;
     return next();
   } catch (_err) {
@@ -92,14 +104,17 @@ const enforce = () => async (req, res, next) => {
 /** Subscription summary for the caller. Own-usage numbers (remaining today)
  *  are exposed for the near-wall composer counter; never for other users. */
 const summary = () => async (userId) => {
-  const { tier, status, packCredits } = await getUserSlim(userId);
+  const { tier, status, packCredits, student, studentVerifiedUntil } = await getUserSlim(userId);
+  const effectiveTier = status === 'canceled' || status === 'expired' ? 'free' : tier;
   const counter = await getCounter(userId);
-  const limit = TIER_LIMITS[tier] ?? TIER_LIMITS.free;
+  const limit = TIER_LIMITS[effectiveTier] ?? TIER_LIMITS.free;
   const used = counter?.count || 0;
   const remainingToday = Math.max(0, limit + Math.max(0, packCredits) - used);
   return {
-    tier,
+    tier: effectiveTier,
     status,
+    student,
+    studentVerifiedUntil,
     packsRemaining: Math.max(0, packCredits),
     dailyLimit: limit,
     usedToday: used,
