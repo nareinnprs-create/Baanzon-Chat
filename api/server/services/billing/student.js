@@ -273,8 +273,15 @@ async function status(userId) {
     user?.studentStatus === 'verified' &&
     !!user?.studentVerifiedUntil &&
     new Date(user.studentVerifiedUntil) > new Date();
+  const lapsed = user?.studentStatus === 'verified' && !active;
+  let status = user?.studentStatus || 'none';
+  if (active) {
+    status = 'verified';
+  } else if (lapsed) {
+    status = 'expired';
+  }
   return {
-    status: active ? 'verified' : user?.studentStatus || 'none',
+    status,
     email: user?.studentEmail || null,
     college: user?.studentCollege || null,
     verifiedUntil: active ? user.studentVerifiedUntil : null,

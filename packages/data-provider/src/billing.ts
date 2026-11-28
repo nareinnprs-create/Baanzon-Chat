@@ -158,7 +158,7 @@ export type TBillingSubscriptionResponse = {
 
 /** `GET /api/billing/student/status` response. */
 export type TStudentStatusResponse = {
-  status: 'none' | 'pending' | 'verified' | 'rejected';
+  status: 'none' | 'pending' | 'verified' | 'rejected' | 'expired';
   email: string | null;
   college: string | null;
   verifiedUntil: string | null;

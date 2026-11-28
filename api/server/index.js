@@ -543,6 +543,9 @@ const startServer = async () => {
   /** One-time fetch wrapper: retry/switch models on gateway failures (see gatewayFailover.js). */
   require('~/server/services/Endpoints/gatewayFailover').installGatewayFailover();
 
+  /** Student-plan expiry and ID-image retention run on the app's own timers. */
+  require('./services/billing/jobs').startBillingJobs();
+
   configureGenerationStreams();
 
   const server = app.listen(port, host, async (err) => {

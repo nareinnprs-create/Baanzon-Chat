@@ -141,4 +141,21 @@ async function setSubscription(userId, tier, status) {
   );
 }
 
-module.exports = { TIER_LIMITS, enforce, summary, grantPack, setSubscription, today };
+/** Remember the provider subscription id so a lapsed student plan can be cancelled. */
+async function setSubscriptionId(userId, subscriptionId) {
+  if (!subscriptionId) return;
+  await users().updateOne(
+    { _id: new mongoose.Types.ObjectId(String(userId)) },
+    { $set: { dodoSubscriptionId: String(subscriptionId) } },
+  );
+}
+
+module.exports = {
+  TIER_LIMITS,
+  enforce,
+  summary,
+  grantPack,
+  setSubscription,
+  setSubscriptionId,
+  today,
+};

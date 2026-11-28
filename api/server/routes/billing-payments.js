@@ -167,6 +167,10 @@ router.post('/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req
     const payload = event.data || event;
     const userId = payload?.metadata?.userId || payload?.subscription?.metadata?.userId;
     if (!userId) return res.json({ received: true, ignored: 'no userId' });
+    const subscriptionId = payload?.subscription_id || payload?.subscription?.subscription_id;
+    if (subscriptionId) {
+      await usage.setSubscriptionId(userId, subscriptionId);
+    }
     const productId = payload?.product_id || payload?.subscription?.product_id || '';
     const resolved = resolveProductId(productId);
 
