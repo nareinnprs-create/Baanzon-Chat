@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { useRecoilValue } from 'recoil';
-import { Outlet } from 'react-router-dom';
 import { useMediaQuery } from '@librechat/client';
+import { Outlet, useLocation } from 'react-router-dom';
 import {
   UnifiedSidebar,
   SIDEBAR_TRANSITION,
@@ -100,6 +100,19 @@ export default function Root() {
   );
   const { isAuthenticated, logout, user } = useAuthContext();
   const localize = useLocalize();
+  /**
+   * Close the mobile drawer on navigation. Without this, a destination opened
+   * from the account menu (Pricing) or the bottom nav renders behind the still
+   * expanded drawer, which reads as "the click did nothing".
+   */
+  const location = useLocation();
+  useEffect(() => {
+    if (isSmallScreen && sidebarExpanded) {
+      startTransition(() => setSidebarExpanded(false));
+    }
+    // Navigation is the trigger; opening the drawer must not close it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
   /** Releases feature-catalog queries after first paint on browser idle. */
   useCatalogWarmup(isAuthenticated);
 

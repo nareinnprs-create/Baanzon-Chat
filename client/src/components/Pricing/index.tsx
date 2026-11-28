@@ -112,7 +112,7 @@ function ProductCard({
             : ` ${localize('com_ui_pricing_per_month')}`}
         </span>
       </p>
-      {yearly && (
+      {yearly && cycle === 'yearly' && (
         <p className="text-xs text-text-secondary">
           {`₹${new Intl.NumberFormat().format(product.inrMonthly)} ${localize('com_ui_pricing_per_month')}`}
         </p>
@@ -190,7 +190,7 @@ export function PricingView() {
 
   if (inTwa) {
     return (
-      <div className="mx-auto w-full max-w-3xl p-4">
+      <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto p-4 pb-28">
         <div role="region" aria-label={localize('com_ui_pricing_title')}>
           <h1 className="text-xl font-semibold text-text-primary">
             {localize('com_ui_pricing_title')}
@@ -207,7 +207,7 @@ export function PricingView() {
   const hasYearly = products.some((product) => product.inrYearly != null);
 
   return (
-    <div className="mx-auto w-full max-w-3xl p-4">
+    <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto p-4 pb-28">
       <div role="region" aria-label={localize('com_ui_pricing_title')}>
         <h1 className="text-xl font-semibold text-text-primary">
           {localize('com_ui_pricing_title')}
@@ -264,17 +264,10 @@ export function PricingView() {
           </div>
 
           {products.some((product) => product.student) && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-light bg-surface-secondary p-3 text-sm text-text-secondary">
-              <span>
-                {studentQuery.data?.status === 'verified'
-                  ? localize('com_ui_student_verified_hint')
-                  : localize('com_ui_student_promo')}
-              </span>
-              {studentQuery.data?.status !== 'verified' && (
-                <Button variant="outline" size="sm" onClick={() => setStudentOpen(true)}>
-                  {localize('com_ui_student_verify_cta')}
-                </Button>
-              )}
+            <div className="mt-4 rounded-lg border border-border-light bg-surface-secondary p-3 text-sm text-text-secondary">
+              {studentQuery.data?.status === 'verified'
+                ? localize('com_ui_student_verified_hint')
+                : localize('com_ui_student_promo')}
             </div>
           )}
 

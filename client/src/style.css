@@ -250,7 +250,9 @@ textarea {
     0 0 20px rgb(var(--accent-primary) / 0.4),
     0 0 56px rgb(var(--accent-primary) / 0.16),
     inset 0 2px 10px rgb(255 255 255 / 0.28);
-  transition: transform 200ms ease, box-shadow 200ms ease;
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease;
 }
 /* Mic level lifts the core (0..1 via --diya-level) while listening. */
 .diya-orb--listening .diya-orb__core {
@@ -369,7 +371,8 @@ textarea {
   }
 }
 
-/* Icon swap - cross-fade two icons sharing a slot. */.t-icon-swap {
+/* Icon swap - cross-fade two icons sharing a slot. */
+.t-icon-swap {
   position: relative;
   display: inline-grid;
 }
@@ -586,8 +589,10 @@ html {
   --surface-tertiary-alt: 28 28 35; /* #1C1C23 */
   --surface-dialog: var(--gray-850); /* #15151B */
   --surface-overlay: 0 0 0;
-  --surface-submit: var(--brand-graphite);
-  --surface-submit-hover: 35 39 42;
+  /* Submit sits on a light iris in dark mode: the label token is near-black,
+     so a graphite background would render at ~1.5:1. */
+  --surface-submit: 142 124 255; /* #8E7CFF Velvet Iris */
+  --surface-submit-hover: 169 154 255; /* #A99AFF */
   --surface-destructive: var(--red-800);
   --surface-destructive-hover: var(--red-900);
   --surface-chat: var(--gray-850);
