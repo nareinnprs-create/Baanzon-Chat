@@ -30,6 +30,7 @@ const API_KEY = process.env.OPRAIZ_API_KEY || '';
 
 const LANG_NAMES = {
   ar: 'Arabic',
+  as: 'Assamese (Bengali script)',
   bo: 'Tibetan',
   bs: 'Bosnian',
   ca: 'Catalan',
@@ -54,19 +55,23 @@ const LANG_NAMES = {
   ka: 'Georgian',
   kn: 'Kannada',
   ko: 'Korean',
+  ks: 'Kashmiri (Perso-Arabic script)',
   lt: 'Lithuanian',
   lv: 'Latvian',
+  mai: 'Maithili (Devanagari script)',
   ml: 'Malayalam',
   mr: 'Marathi',
   nb: 'Norwegian Bokmål',
   ne: 'Nepali',
   nl: 'Dutch',
   nn: 'Norwegian Nynorsk',
+  or: 'Odia (Odia script)',
   pa: 'Punjabi',
   pl: 'Polish',
   'pt-BR': 'Brazilian Portuguese',
   'pt-PT': 'European Portuguese',
   ru: 'Russian',
+  sat: 'Santali (Ol Chiki script)',
   si: 'Sinhala',
   sk: 'Slovak',
   sl: 'Slovenian',
@@ -151,6 +156,32 @@ async function translateBatch(source, targetName, targetCode, pairs, model = MOD
   return parsed;
 }
 
+/**
+ * One chunk with its own retries. A single empty or truncated reply must not
+ * abort a whole locale: low-resource scripts (Odia, Santali, Kashmiri) fail
+ * intermittently, and every chunk already written is kept on disk.
+ */
+async function translateChunk(en, targetName, targetCode, part, model = MODEL) {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await translateBatch(en, targetName, targetCode, part, model);
+    } catch (err) {
+      lastError = err;
+      /** A chunk that keeps failing is usually one pathological string:
+       *  halve it so the rest of the locale is not blocked. */
+      if (part.length > 1) {
+        const mid = Math.ceil(part.length / 2);
+        const left = await translateChunk(en, targetName, targetCode, part.slice(0, mid), model);
+        const right = await translateChunk(en, targetName, targetCode, part.slice(mid), model);
+        return { ...left, ...right };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+    }
+  }
+  throw lastError;
+}
+
 async function modeTranslate(args) {
   const localesRoot = args.locales;
   const keys = JSON.parse(fs.readFileSync(args.keys, 'utf8'));
@@ -185,7 +216,7 @@ async function modeTranslate(args) {
     for (let attempt = 1; attempt <= 2 && !done; attempt += 1) {
       try {
         for (const part of chunk(missing, BATCH)) {
-          const piece = await translateBatch(
+          const piece = await translateChunk(
             en,
             LANG_NAMES[dir] || dir,
             dir,
@@ -207,7 +238,7 @@ async function modeTranslate(args) {
       const remaining = missing.filter((k) => !String(result[dir][k] ?? '').trim());
       try {
         for (const part of chunk(remaining, BATCH)) {
-          const piece = await translateBatch(
+          const piece = await translateChunk(
             en,
             LANG_NAMES[dir] || dir,
             dir,

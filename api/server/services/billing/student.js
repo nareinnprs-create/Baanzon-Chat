@@ -314,7 +314,10 @@ async function image(id) {
     { _id: new mongoose.Types.ObjectId(String(id)) },
     { projection: { image: 1, mime: 1 } },
   );
-  return doc?.image ? { buffer: doc.image.buffer ?? doc.image, mime: doc.mime } : null;
+  if (!doc?.image) return null;
+  /** BSON returns Binary (`.buffer`); the in-memory/test path returns a Buffer. */
+  const buffer = Buffer.isBuffer(doc.image) ? doc.image : doc.image.buffer;
+  return buffer ? { buffer, mime: doc.mime } : null;
 }
 
 /** Delete ID images 30 days after the decision; hashes stay for dedupe. */
