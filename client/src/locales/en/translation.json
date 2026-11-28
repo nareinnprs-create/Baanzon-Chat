@@ -2637,6 +2637,7 @@
   "com_ui_student_verified_hint": "Student discount active - Pro Student is available below.",
   "com_ui_student_switch_hint": "You're on Pro. Cancel Pro at renewal, then subscribe to Pro Student here.",
   "com_ui_billing_ended_hint": "Your paid plan ended and you're back on the free tier. Resubscribe below.",
+  "com_ui_pricing_monthly_only": "Monthly only",
   "com_ui_student_admin_title": "Student verifications",
   "com_ui_student_admin_hint": "Approval is automatic on the email code. Use this list to audit IDs and revoke fraud.",
   "com_ui_student_admin_empty": "No student verifications yet.",

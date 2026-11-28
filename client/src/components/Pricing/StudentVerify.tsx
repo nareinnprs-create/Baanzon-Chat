@@ -200,7 +200,6 @@ export default function StudentVerify({
     <OGDialog open={open} onOpenChange={onOpenChange}>
       <OGDialogTemplate
         title={localize('com_ui_student_verify_title')}
-        showCloseButton
         className="max-h-[calc(100dvh-2rem)] w-11/12 max-w-md"
         main={<div className="max-h-[70dvh] overflow-y-auto pr-1">{body}</div>}
       />

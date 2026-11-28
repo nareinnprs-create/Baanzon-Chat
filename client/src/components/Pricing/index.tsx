@@ -119,6 +119,9 @@ function ProductCard({
           {`₹${new Intl.NumberFormat().format(product.inrMonthly)} ${localize('com_ui_pricing_per_month')}`}
         </p>
       )}
+      {!yearly && cycle === 'yearly' && (
+        <p className="text-xs text-text-secondary">{localize('com_ui_pricing_monthly_only')}</p>
+      )}
       {product.student && studentVerified && onRegularPro && !current && (
         <p className="text-xs text-text-secondary">{localize('com_ui_student_switch_hint')}</p>
       )}
