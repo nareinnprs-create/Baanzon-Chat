@@ -474,6 +474,8 @@ const aggregateModels = {
   'gpt-oss-20b': 131000,
   'gpt-oss:120b': 131000,
   'gpt-oss-120b': 131000,
+  // Moondream 3 (vision OCR fallback): 32K context, priced in data-schemas.
+  moondream: 32768,
   ...qwenModels,
   ...xAIModels,
   ...googleModels,

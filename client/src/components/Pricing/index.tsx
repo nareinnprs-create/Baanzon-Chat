@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { Button } from '@librechat/client';
+import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, Check, Sparkles } from 'lucide-react';
-import Skeleton from '~/components/ui/Skeleton';
 import type { TCheckoutRequest, TPlanProduct, TPackProduct } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import {
@@ -14,6 +13,7 @@ import {
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import { redirectTo } from '~/utils/fullPageRedirect';
 import { isAndroidApp } from '~/utils/androidApp';
+import Skeleton from '~/components/ui/Skeleton';
 import StudentVerify from './StudentVerify';
 import PlayBilling from './PlayBilling';
 import { cn } from '~/utils';

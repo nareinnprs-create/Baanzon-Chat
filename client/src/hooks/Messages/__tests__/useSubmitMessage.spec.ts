@@ -39,6 +39,8 @@ jest.mock('~/hooks', () => ({
 
 jest.mock('~/utils/imageIntent', () => ({
   isImageRequest: jest.requireActual('~/utils/imageIntent').isImageRequest,
+  isImageEditRequest: jest.requireActual('~/utils/imageIntent').isImageEditRequest,
+  fileToReferenceDataUri: jest.fn(async () => null),
   generateImageFile: (...args: unknown[]) => mockGenerateImageFile(...args),
   uploadGeneratedImage: (...args: unknown[]) => mockUploadGeneratedImage(...args),
 }));

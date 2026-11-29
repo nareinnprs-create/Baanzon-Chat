@@ -173,7 +173,6 @@ const Conversations: FC<ConversationsProps> = ({
   showFavorites = true,
   chatsHeaderTrailing,
 }) => {
-  const localize = useLocalize();
   const search = useRecoilValue(store.search);
   const { favorites, isLoading: isFavoritesLoading } = useFavorites();
   const isSmallScreen = useMediaQuery('(max-width: 768px)');

@@ -119,7 +119,7 @@ jest.mock('react-router-dom', () => ({
 }));
 
 test('renders registration form', () => {
-  const { getByText, getByTestId, getByRole, queryByRole } = setup();
+  const { getByText, getByTestId, getByRole } = setup();
   expect(getByText(/Create your account/i)).toBeInTheDocument();
   expect(getByRole('textbox', { name: /Full name/i })).toHaveClass('h-auto');
   expect(getByRole('form', { name: /Registration form/i })).toBeVisible();
@@ -132,12 +132,13 @@ test('renders registration form', () => {
   expect(getByRole('button', { name: /Submit registration/i })).toBeInTheDocument();
   expect(getByRole('link', { name: 'Login' })).toBeInTheDocument();
   expect(getByRole('link', { name: 'Login' })).toHaveAttribute('href', '/login');
-  /* Social sign-in lives on the login page only; registration collects its own
-   * fields, so any social link here would be the regression. */
-  expect(
-    queryByRole('link', { name: /Continue with (Google|Facebook|Github|Discord)/i }),
-  ).toBeNull();
-  expect(queryByRole('link', { name: /Test SAML/i })).toBeNull();
+  /* Social sign-in is offered on registration too: a visitor who arrives to
+   * create an account should not have to go back to the login page first. */
+  expect(getByRole('link', { name: /Continue with Google/i })).toBeInTheDocument();
+  expect(getByRole('link', { name: /Continue with Google/i })).toHaveAttribute(
+    'href',
+    expect.stringContaining('/oauth/google'),
+  );
 });
 
 // test('calls registerUser.mutate on registration', async () => {

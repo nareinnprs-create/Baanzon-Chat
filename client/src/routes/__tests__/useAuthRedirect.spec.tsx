@@ -37,6 +37,10 @@ const createTestRouter = (basename = '/', initialEntry?: string) => {
         element: <div data-testid="login-page">Login Page</div>,
       },
       {
+        path: '/welcome',
+        element: <div data-testid="landing-page">Landing Page</div>,
+      },
+      {
         path: '/c/:id',
         element: <TestComponent />,
       },
@@ -78,7 +82,7 @@ describe('useAuthRedirect', () => {
     expect(getByTestId('test-component')).toBeInTheDocument();
   });
 
-  it('should redirect to /login when user is not authenticated', async () => {
+  it('should redirect the front door to the public landing when unauthenticated', async () => {
     (useAuthContext as jest.Mock).mockReturnValue({
       user: null,
       isAuthenticated: false,
@@ -93,8 +97,8 @@ describe('useAuthRedirect', () => {
     // Wait for the redirect to happen (300ms timeout + navigation)
     await waitFor(
       () => {
-        expect(router.state.location.pathname).toBe('/login');
-        expect(getByTestId('login-page')).toBeInTheDocument();
+        expect(router.state.location.pathname).toBe('/welcome');
+        expect(getByTestId('landing-page')).toBeInTheDocument();
         expect(queryByTestId('test-component')).not.toBeInTheDocument();
       },
       { timeout: 1000 },
@@ -103,6 +107,24 @@ describe('useAuthRedirect', () => {
     // Verify navigation used replace (history has only 1 entry)
     // This prevents users from hitting back to return to protected pages
     expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it('should keep sending a deep link to login with redirect_to', async () => {
+    (useAuthContext as jest.Mock).mockReturnValue({
+      user: null,
+      isAuthenticated: false,
+    });
+
+    const router = createTestRouter('/', '/c/abc123');
+    render(<RouterProvider router={router} />);
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/login');
+        expect(router.state.location.search).toContain('redirect_to=%2Fc%2Fabc123');
+      },
+      { timeout: 1000 },
+    );
   });
 
   it('should respect router basename when redirecting (subdirectory deployment)', async () => {
@@ -122,8 +144,8 @@ describe('useAuthRedirect', () => {
     await waitFor(
       () => {
         // Router state pathname includes the full path with basename
-        expect(router.state.location.pathname).toBe('/librechat/login');
-        expect(getByTestId('login-page')).toBeInTheDocument();
+        expect(router.state.location.pathname).toBe('/librechat/welcome');
+        expect(getByTestId('landing-page')).toBeInTheDocument();
       },
       { timeout: 1000 },
     );
@@ -144,8 +166,8 @@ describe('useAuthRedirect', () => {
 
     await waitFor(
       () => {
-        expect(router.state.location.pathname).toBe('/librechat/login');
-        expect(getByTestId('login-page')).toBeInTheDocument();
+        expect(router.state.location.pathname).toBe('/librechat/welcome');
+        expect(getByTestId('landing-page')).toBeInTheDocument();
       },
       { timeout: 1000 },
     );
@@ -153,7 +175,7 @@ describe('useAuthRedirect', () => {
     // The fact that navigation worked within the router proves we're using
     // navigate() and not window.location.href (which would cause a full reload
     // and break the test entirely). This maintains the SPA experience.
-    expect(router.state.location.pathname).toBe('/librechat/login');
+    expect(router.state.location.pathname).toBe('/librechat/welcome');
   });
 
   it('should clear timeout on unmount', async () => {
