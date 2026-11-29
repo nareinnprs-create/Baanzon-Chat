@@ -12,6 +12,7 @@ const student = require('./student');
 const DODO_BASE = process.env.DODO_BASE_URL || 'https://live.dodopayments.com';
 const EXPIRE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const ASSIGNMENT_REFRESH_MS = 60 * 1000;
 
 function users() {
   return mongoose.connection.db.collection('users');
@@ -114,8 +115,14 @@ function startBillingJobs() {
 
   const expireTimer = setInterval(expire, EXPIRE_INTERVAL_MS);
   const cleanupTimer = setInterval(cleanup, CLEANUP_INTERVAL_MS);
+  /** Other slots write assignments; converge this process within a minute. */
+  const assignmentTimer = setInterval(() => {
+    void require('./modelRouter').loadModelAssignments();
+  }, ASSIGNMENT_REFRESH_MS);
   expireTimer.unref();
   cleanupTimer.unref();
+  assignmentTimer.unref();
+  void require('./modelRouter').loadModelAssignments();
 }
 
 module.exports = { startBillingJobs, cancelLapsedStudentPlans, remindExpiringStudents };

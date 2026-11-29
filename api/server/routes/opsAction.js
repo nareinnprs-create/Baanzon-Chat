@@ -455,13 +455,14 @@ function createOpsActionRouter(overrides = {}) {
     return {
       before: { product, layers: existing?.layers ?? null },
       after: { product, layers },
-      changed: { product, layers, persisted: true, appliesOn: 'next config reload' },
+      changed: { product, layers, persisted: true, appliesOn: 'immediately' },
       apply: async () => {
         await collection(ctx, 'ops_settings').updateOne(
           { _id: key },
           { $set: { product, layers, updatedAt: ctx.now, updatedBy: ctx.actor } },
           { upsert: true },
         );
+        require('~/server/services/billing/modelRouter').setModelAssignment(product, layers);
       },
     };
   }

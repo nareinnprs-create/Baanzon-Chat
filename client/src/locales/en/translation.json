@@ -2625,6 +2625,7 @@
   "com_ui_student_college": "College",
   "com_ui_student_email": "College email",
   "com_ui_student_id": "Student ID",
+  "com_ui_student_choose_file": "Choose student ID",
   "com_ui_student_id_hint": "JPEG, PNG or PDF up to 5 MB. The image is deleted 30 days after approval.",
   "com_ui_student_id_required": "Upload a photo of your student ID.",
   "com_ui_student_consent": "I confirm this is my own student ID and consent to it being checked for this discount.",

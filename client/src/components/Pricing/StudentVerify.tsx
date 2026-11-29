@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Paperclip } from 'lucide-react';
 import { Button, OGDialog, OGDialogTemplate, Spinner } from '@librechat/client';
 import type { TStudentStatusResponse } from 'librechat-data-provider';
 import {
@@ -176,8 +177,15 @@ export default function StudentVerify({
           type="file"
           accept="image/jpeg,image/png,application/pdf"
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="w-full text-sm text-text-secondary"
+          className="sr-only"
         />
+        <label
+          htmlFor="student-id"
+          className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border-light px-3 py-2 text-sm text-text-primary transition-colors hover:bg-surface-hover"
+        >
+          <Paperclip className="size-4" aria-hidden="true" />
+          {file ? file.name : localize('com_ui_student_choose_file')}
+        </label>
         <p className="text-xs text-text-secondary">{localize('com_ui_student_id_hint')}</p>
         <label className="flex items-start gap-2 text-xs text-text-secondary">
           <input

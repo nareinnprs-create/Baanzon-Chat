@@ -6,7 +6,7 @@ import type {
   TNotificationsListResponse,
   TNotificationsSettings,
 } from 'librechat-data-provider';
-import { useAuthContext } from '~/hooks/AuthContext';
+import { useAuthContext, useAuthToken } from '~/hooks/AuthContext';
 import { getResponseStatus } from '~/utils/errors';
 
 /** `/api/notifications` answers 404 on every route when `notifications.enabled` is false. */
@@ -53,6 +53,7 @@ interface NotificationsCacheContext {
  */
 export default function useNotifications(): UseNotificationsResult {
   const { isAuthenticated } = useAuthContext();
+  const token = useAuthToken();
   const queryClient = useQueryClient();
   const queryKey = useMemo(() => [QueryKeys.notifications], []);
   const [streamActive, setStreamActive] = useState(false);
@@ -96,20 +97,13 @@ export default function useNotifications(): UseNotificationsResult {
       return;
     }
 
-    let source: EventSource;
-    try {
-      source = new EventSource(dataService.notificationStreamUrl());
-    } catch {
-      setStreamActive(false);
-      return;
-    }
+    const controller = new AbortController();
+    let active = true;
 
-    const onReady = () => setStreamActive(true);
-
-    const onNotification = (event: MessageEvent) => {
+    const applyNotification = (raw: string) => {
       let payload: { notification?: TNotification; unreadCount?: number };
       try {
-        payload = JSON.parse(event.data);
+        payload = JSON.parse(raw);
       } catch {
         return;
       }
@@ -131,20 +125,80 @@ export default function useNotifications(): UseNotificationsResult {
       });
     };
 
-    const onError = () => setStreamActive(false);
+    const handleBlock = (block: string) => {
+      let event = 'message';
+      const data: string[] = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event:')) {
+          event = line.slice('event:'.length).trim();
+        } else if (line.startsWith('data:')) {
+          data.push(line.slice('data:'.length).trim());
+        }
+      }
+      if (data.length === 0) {
+        return;
+      }
+      if (event === 'ready') {
+        setStreamActive(true);
+      } else if (event === 'notification') {
+        applyNotification(data.join('\n'));
+      }
+    };
 
-    source.addEventListener('ready', onReady);
-    source.addEventListener('notification', onNotification as EventListener);
-    source.addEventListener('error', onError);
+    /**
+     * Plain fetch, not EventSource: the stream route authenticates with the
+     * Bearer header, which EventSource cannot set, so the old client 401-looped.
+     */
+    const connect = async () => {
+      try {
+        const response = await fetch(dataService.notificationStreamUrl(), {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          signal: controller.signal,
+        });
+        if (!response.ok || !response.body) {
+          return;
+        }
+        setStreamActive(true);
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (active) {
+          const { value, done } = await reader.read();
+          if (done) {
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split('\n\n');
+          buffer = blocks.pop() ?? '';
+          for (const block of blocks) {
+            handleBlock(block);
+          }
+        }
+      } catch {
+        // Aborted or offline; the polling fallback takes over.
+      } finally {
+        if (active) {
+          setStreamActive(false);
+        }
+      }
+    };
+
+    void connect();
 
     return () => {
-      source.removeEventListener('ready', onReady);
-      source.removeEventListener('notification', onNotification as EventListener);
-      source.removeEventListener('error', onError);
-      source.close();
+      active = false;
+      controller.abort();
       setStreamActive(false);
     };
-  }, [isAuthenticated, settingsKnown, settings.enabled, settings.realtime, queryClient, queryKey]);
+  }, [
+    isAuthenticated,
+    settingsKnown,
+    settings.enabled,
+    settings.realtime,
+    queryClient,
+    queryKey,
+    token,
+  ]);
 
   const markReadMutation = useMutation((id: string) => dataService.markNotificationRead(id), {
     onMutate: async (id: string): Promise<NotificationsCacheContext> => {

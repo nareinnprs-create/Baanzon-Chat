@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Folder, LibraryBig, MessagesSquare } from 'lucide-react';
+import { Folder, LibraryBig, MessagesSquare, CreditCard } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { TranslationKeys } from '~/hooks';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
@@ -73,6 +73,13 @@ const DESTINATIONS: Destination[] = [
     title: 'com_ui_knowledge',
     icon: LibraryBig,
     isActive: (pathname) => pathname.startsWith('/knowledge'),
+  },
+  {
+    id: 'pricing',
+    to: '/pricing',
+    title: 'com_nav_pricing',
+    icon: CreditCard,
+    isActive: (pathname) => pathname.startsWith('/pricing'),
   },
 ];
 

@@ -242,6 +242,16 @@ export default defineConfig(({ command }) => ({
         codeSplitting: {
           groups: [
             {
+              /**
+               * The node-polyfill shims (buffer, process, global) are virtual
+               * ids that never reach the node_modules branch below, so they
+               * were merged into the mermaid chunk and made it a static
+               * dependency of the entry. Match them by test instead.
+               */
+              name: 'polyfills',
+              test: /vite-plugin-node-polyfills/,
+            },
+            {
               name(id: string) {
                 const normalizedId = id.replace(/\\/g, '/');
                 if (normalizedId.includes('node_modules')) {

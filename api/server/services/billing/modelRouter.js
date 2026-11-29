@@ -208,6 +208,39 @@ const INDIC_RANK = {
   '@cf/meta/llama-3.2-3b-instruct': 11,
 };
 
+/** Live overrides set by the ops `model.assign` action (no reload needed). */
+const MODEL_OVERRIDES = new Map();
+
+function setModelAssignment(product, layers) {
+  const key = String(product || '');
+  const clean = (Array.isArray(layers) ? layers : []).map(String).filter(Boolean);
+  if (!key || clean.length === 0) {
+    return false;
+  }
+  MODEL_OVERRIDES.set(key, clean);
+  return true;
+}
+
+function getModelAssignment(product) {
+  return MODEL_OVERRIDES.get(String(product)) ?? null;
+}
+
+/** Reload persisted assignments; the jobs timer calls this to converge slots. */
+async function loadModelAssignments() {
+  try {
+    const mongoose = require('mongoose');
+    const docs = await mongoose.connection.db
+      .collection('ops_settings')
+      .find({ _id: /^model-assignment:/ })
+      .toArray();
+    for (const doc of docs) {
+      setModelAssignment(String(doc._id).replace('model-assignment:', ''), doc.layers);
+    }
+  } catch {
+    // A missing DB must not break routing.
+  }
+}
+
 /** Detects the 22 scheduled Indian languages by Unicode script range. */
 function isIndicText(text) {
   return typeof text === 'string' && INDIC_SCRIPT_RE.test(text);
@@ -216,6 +249,11 @@ function isIndicText(text) {
 /** The slug's tier chain, Indic-strongest first when the text is Indic. */
 function resolveModelChain(tier, slug, text) {
   const normalizedSlug = ALIASES[slug] ?? slug;
+  /** Live `model.assign` override: applies without a config reload. */
+  const override = MODEL_OVERRIDES.get(String(slug)) ?? MODEL_OVERRIDES.get(normalizedSlug);
+  if (override && override.length > 0) {
+    return override.slice();
+  }
   const tiers = CHAINS[normalizedSlug];
   if (!tiers) {
     return [];
@@ -368,6 +406,9 @@ function toPublicAgentId(agentId) {
 module.exports = {
   routeModel,
   resolveModelChain,
+  setModelAssignment,
+  getModelAssignment,
+  loadModelAssignments,
   isIndicText,
   CHAINS,
   PUBLIC_MODELS,
