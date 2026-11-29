@@ -345,12 +345,15 @@ async function revoke(userId, note) {
 }
 
 /** Admin view: one row per submission, newest first, without the image bytes. */
-async function list({ limit = 50 } = {}) {
-  return verifications()
-    .find({}, { projection: { image: 0 } })
-    .sort({ createdAt: -1 })
-    .limit(Math.min(Math.max(limit, 1), 200))
-    .toArray();
+async function list({ status, limit = 50, offset = 0 } = {}) {
+  const filter = status ? { status: String(status) } : {};
+  let cursor = verifications()
+    .find(filter, { projection: { image: 0 } })
+    .sort({ createdAt: -1 });
+  if (offset > 0) {
+    cursor = cursor.skip(offset);
+  }
+  return cursor.limit(Math.min(Math.max(limit, 1), 200)).toArray();
 }
 
 async function image(id) {

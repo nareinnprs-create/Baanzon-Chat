@@ -8,6 +8,7 @@
  * Admin: list submissions, stream an ID image, revoke a verification.
  */
 const express = require('express');
+const mongoose = require('mongoose');
 const multer = require('multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const student = require('~/server/services/billing/student');
@@ -35,6 +36,23 @@ const STATUS_BY_ERROR = {
 function fail(res, error) {
   const [status, message] = STATUS_BY_ERROR[error] || [400, 'Verification failed.'];
   return res.status(status).json({ error, message });
+}
+
+/** Admin access to student data is audited (who looked, at what, when). */
+async function audit(req, action, target, extra = {}) {
+  try {
+    await mongoose.connection.db.collection('ops_audit').insertOne({
+      _id: `student:${action}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+      action: `student.${action}`,
+      actor: req.user?.id,
+      actorEmail: req.user?.email,
+      target,
+      ...extra,
+      at: new Date(),
+    });
+  } catch {
+    // Auditing must not break the action.
+  }
 }
 
 /* Tiny per-user burst guard: verification endpoints are cheap but abusable. */
@@ -100,7 +118,14 @@ router.post('/resend', authed, async (req, res) => {
 router.get('/admin/list', authed, async (req, res) => {
   try {
     if (req.user?.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
-    const items = await student.list({ limit: Number(req.query.limit) || 50 });
+    const status = ['pending', 'approved', 'revoked'].includes(String(req.query.status))
+      ? String(req.query.status)
+      : undefined;
+    const items = await student.list({
+      status,
+      limit: Number(req.query.limit) || 50,
+      offset: Number(req.query.offset) || 0,
+    });
     return res.json({ items });
   } catch (err) {
     return res.status(500).json({ message: err.message });
@@ -112,6 +137,7 @@ router.get('/admin/:id/image', authed, async (req, res) => {
     if (req.user?.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
     const file = await student.image(req.params.id);
     if (!file) return res.status(404).json({ message: 'Image not available' });
+    await audit(req, 'image_view', req.params.id);
     res.setHeader('Content-Type', file.mime || 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store');
     return res.send(file.buffer);
@@ -126,6 +152,7 @@ router.post('/admin/revoke', authed, async (req, res) => {
     const { userId, note } = req.body || {};
     if (!userId) return res.status(400).json({ message: 'userId is required' });
     await student.revoke(userId, note);
+    await audit(req, 'revoke', String(userId), { note: String(note || '').slice(0, 200) });
     return res.json({ revoked: true });
   } catch (err) {
     return res.status(500).json({ message: err.message });

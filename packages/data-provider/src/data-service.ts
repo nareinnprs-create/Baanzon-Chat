@@ -1087,8 +1087,11 @@ export function resendStudentCode(): Promise<{ sent: boolean }> {
 }
 
 /** Admin: recent student submissions (image bytes excluded). */
-export function listStudentVerifications(): Promise<{ items: bl.TStudentVerificationRow[] }> {
-  return request.get(endpoints.billingStudentAdminList());
+export function listStudentVerifications(
+  status?: string,
+): Promise<{ items: bl.TStudentVerificationRow[] }> {
+  const suffix = status ? `?status=${encodeURIComponent(status)}` : '';
+  return request.get(`${endpoints.billingStudentAdminList()}${suffix}`);
 }
 
 /** Admin: the ID image as a blob, loaded with the auth header. */

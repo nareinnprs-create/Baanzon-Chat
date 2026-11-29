@@ -87,7 +87,8 @@ function Row({ row }: { row: TStudentVerificationRow }) {
 
 export default function StudentVerifications() {
   const localize = useLocalize();
-  const query = useStudentVerifications(true);
+  const [status, setStatus] = useState('');
+  const query = useStudentVerifications(true, status || undefined);
   const items = query.data?.items ?? [];
 
   let body: React.ReactNode;
@@ -111,7 +112,20 @@ export default function StudentVerifications() {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-text-secondary">{localize('com_ui_student_admin_hint')}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-text-secondary">{localize('com_ui_student_admin_hint')}</p>
+        <select
+          value={status}
+          onChange={(event) => setStatus(event.target.value)}
+          aria-label={localize('com_ui_student_admin_filter')}
+          className="rounded-lg border border-border-light bg-surface-primary px-2 py-1 text-sm text-text-primary"
+        >
+          <option value="">{localize('com_ui_student_admin_all')}</option>
+          <option value="pending">{localize('com_ui_student_status_pending')}</option>
+          <option value="approved">{localize('com_ui_student_status_approved')}</option>
+          <option value="revoked">{localize('com_ui_student_status_revoked')}</option>
+        </select>
+      </div>
       {body}
     </div>
   );

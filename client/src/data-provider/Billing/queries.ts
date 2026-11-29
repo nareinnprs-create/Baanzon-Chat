@@ -153,10 +153,11 @@ export const useResendStudentCode = (): UseMutationResult<
 /** Admin: recent student submissions. */
 export const useStudentVerifications = (
   enabled: boolean,
+  status?: string,
 ): ReturnType<typeof useQuery<{ items: TStudentVerificationRow[] }>> =>
   useQuery<{ items: TStudentVerificationRow[] }>(
-    [QueryKeys.billing, 'student', 'admin'],
-    () => dataService.listStudentVerifications(),
+    [QueryKeys.billing, 'student', 'admin', status ?? 'all'],
+    () => dataService.listStudentVerifications(status),
     { enabled, staleTime: 15 * 1000, refetchOnWindowFocus: false },
   );
 
