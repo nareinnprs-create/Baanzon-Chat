@@ -6,4 +6,5 @@ export { default as PanelContent } from './PanelContent';
 export { default as TermsAndConditionsModal } from './TermsAndConditionsModal';
 export { default as AdminSettingsDialog } from './AdminSettingsDialog';
 export { default as LocalizedDateRangePicker } from './LocalizedDateRangePicker';
+export { default as Skeleton, SkeletonRows } from './Skeleton';
 export type { PermissionConfig, AdminSettingsDialogProps } from './AdminSettingsDialog';

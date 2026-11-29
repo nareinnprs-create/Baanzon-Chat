@@ -2,7 +2,7 @@ import { useMemo, memo, type FC, useCallback, useEffect, useRef } from 'react';
 import throttle from 'lodash/throttle';
 import { useRecoilValue } from 'recoil';
 import { ChevronDown } from 'lucide-react';
-import { Spinner, useMediaQuery } from '@librechat/client';
+import { useMediaQuery } from '@librechat/client';
 import { List, CellMeasurer, CellMeasurerCache } from 'react-virtualized';
 import type { TConversation } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
@@ -14,6 +14,7 @@ import {
   useElementSize,
 } from '~/hooks';
 import FavoritesList from '~/components/Nav/Favorites/FavoritesList';
+import { SkeletonRows } from '~/components/ui/Skeleton';
 import { groupConversationsByDate, cn } from '~/utils';
 import { useActiveJobs } from '~/data-provider';
 import Convo from './Convo';
@@ -76,16 +77,9 @@ const MeasuredRow: FC<MeasuredRowProps> = memo(
 
 MeasuredRow.displayName = 'MeasuredRow';
 
-const LoadingSpinner = memo(() => {
-  const localize = useLocalize();
-
-  return (
-    <div className="mx-auto mt-2 flex items-center justify-center gap-2">
-      <Spinner className="text-text-primary" />
-      <span className="animate-pulse text-text-primary">{localize('com_ui_loading')}</span>
-    </div>
-  );
-});
+/** First page in flight: rows shaped like the chats they will become, so the
+ *  sidebar does not jump from a spinner to a full list. */
+const LoadingSpinner = memo(() => <SkeletonRows count={6} className="mt-1" />);
 
 LoadingSpinner.displayName = 'LoadingSpinner';
 
@@ -453,9 +447,8 @@ const Conversations: FC<ConversationsProps> = ({
         />
       </div>
       {isSearchLoading ? (
-        <div className="flex flex-1 items-center justify-center">
-          <Spinner className="text-text-primary" />
-          <span className="ml-2 text-text-primary">{localize('com_ui_loading')}</span>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <SkeletonRows count={4} className="mt-1" />
         </div>
       ) : (
         <div ref={listContainerRef} className="min-h-0 flex-1 overflow-hidden">

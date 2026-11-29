@@ -11,7 +11,7 @@ test.describe('landing page', () => {
     await page.goto('/');
 
     await expect(page).toHaveURL(/\/welcome(\?|$)/);
-    await expect(page.getByRole('heading', { name: /Ask anything/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: /Ask anything/ })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Start free' }).first()).toBeVisible();
 
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();

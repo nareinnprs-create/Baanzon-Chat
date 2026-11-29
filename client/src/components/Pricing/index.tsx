@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Spinner } from '@librechat/client';
-import { AlertCircle, Sparkles } from 'lucide-react';
+import { Button } from '@librechat/client';
+import { AlertCircle, Check, Sparkles } from 'lucide-react';
+import Skeleton from '~/components/ui/Skeleton';
 import type { TCheckoutRequest, TPlanProduct, TPackProduct } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import {
@@ -19,11 +20,20 @@ import { cn } from '~/utils';
 
 type Cycle = 'monthly' | 'yearly';
 
-function Card({ children, className }: { children: React.ReactNode; className?: string }) {
+function Card({
+  children,
+  className,
+  featured = false,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  featured?: boolean;
+}) {
   return (
     <section
       className={cn(
-        'flex min-w-0 flex-col gap-3 rounded-lg border border-border-light bg-surface-primary p-5',
+        'flex min-w-0 flex-col gap-3 rounded-xl border bg-surface-primary p-5',
+        featured ? 'border-accent-primary shadow-[var(--shadow-card)]' : 'border-border-light',
         className,
       )}
     >
@@ -85,6 +95,10 @@ function ProductCard({
   const yearly = yearlyPrice != null;
   const price = cycle === 'yearly' && yearly ? yearlyPrice : product.inrMonthly;
   const needsVerification = product.student === true && !studentVerified;
+  const featured = product.product === 'pro';
+  const features = [1, 2, 3, 4].map((index) =>
+    localize(`com_ui_pricing_feature_${product.product}_${index}` as TranslationKeys),
+  );
   let actionLabel = localize('com_ui_pricing_subscribe');
   if (busy) {
     actionLabel = localize('com_ui_pricing_redirecting');
@@ -92,9 +106,14 @@ function ProductCard({
     actionLabel = localize('com_ui_student_verify_cta');
   }
   return (
-    <Card className="flex-1 basis-64">
-      <h3 className="flex items-center gap-2 text-base font-medium text-text-primary">
+    <Card className="flex-1 basis-64" featured={featured}>
+      <h3 className="flex flex-wrap items-center gap-2 text-base font-medium text-text-primary">
         {product.label}
+        {featured && (
+          <span className="rounded-md bg-accent-primary px-2 py-0.5 text-xs font-medium text-text-inverted">
+            {localize('com_ui_pricing_popular')}
+          </span>
+        )}
         {product.student && (
           <span className="rounded-md bg-surface-active-alt px-2 py-0.5 text-xs text-text-primary">
             {localize('com_ui_student_badge')}
@@ -125,6 +144,14 @@ function ProductCard({
       {product.student && studentVerified && onRegularPro && !current && (
         <p className="text-xs text-text-secondary">{localize('com_ui_student_switch_hint')}</p>
       )}
+      <ul className="mt-1 space-y-1.5 text-sm text-text-secondary">
+        {features.map((feature) => (
+          <li key={feature} className="flex items-start gap-2">
+            <Check className="mt-0.5 size-4 shrink-0 text-status-success" aria-hidden="true" />
+            {feature}
+          </li>
+        ))}
+      </ul>
       <Button
         variant="submit"
         onClick={() => (needsVerification ? onVerify() : onBuy({ tier: product.product, cycle }))}
@@ -200,7 +227,7 @@ export function PricingView() {
     return (
       <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto p-4 pb-28">
         <div role="region" aria-label={localize('com_ui_pricing_title')}>
-          <h1 className="text-xl font-semibold text-text-primary">
+          <h1 className="text-2xl font-semibold tracking-tight text-text-primary sm:text-3xl">
             {localize('com_ui_pricing_title')}
           </h1>
         </div>
@@ -254,8 +281,23 @@ export function PricingView() {
       )}
 
       {productsQuery.isLoading ? (
-        <div className="mt-6 flex min-h-40 items-center justify-center">
-          <Spinner aria-label={localize('com_ui_pricing_loading')} />
+        <div
+          className="mt-6 grid gap-4 sm:grid-cols-2"
+          aria-busy="true"
+          aria-label={localize('com_ui_pricing_loading')}
+        >
+          {[0, 1, 2, 3].map((index) => (
+            <div
+              key={index}
+              className="rounded-xl border border-border-light bg-surface-primary p-5"
+            >
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="mt-4 h-8 w-32" />
+              <Skeleton className="mt-5 h-4 w-full" />
+              <Skeleton className="mt-2 h-4 w-5/6" />
+              <Skeleton className="mt-4 h-10 w-full rounded-lg" />
+            </div>
+          ))}
         </div>
       ) : (
         <>
