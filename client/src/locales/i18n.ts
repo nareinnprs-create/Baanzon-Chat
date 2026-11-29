@@ -7,6 +7,7 @@ export const defaultNS = 'translation';
 
 export const supportedLocales = [
   'ar',
+  'as',
   'bn',
   'bo',
   'bs',
@@ -32,19 +33,23 @@ export const supportedLocales = [
   'ka',
   'kn',
   'ko',
+  'ks',
   'lt',
   'lv',
+  'mai',
   'ml',
   'mr',
   'nb',
   'ne',
   'nl',
   'nn',
+  'or',
   'pa',
   'pl',
   'pt-BR',
   'pt-PT',
   'ru',
+  'sat',
   'si',
   'sk',
   'sl',
@@ -73,6 +78,7 @@ const localeLoaders: Record<
   () => Promise<{ default: TranslationResource }>
 > = {
   ar: () => import('./ar/translation.json'),
+  as: () => import('./as/translation.json'),
   bn: () => import('./bn/translation.json'),
   bo: () => import('./bo/translation.json'),
   bs: () => import('./bs/translation.json'),
@@ -97,19 +103,23 @@ const localeLoaders: Record<
   ka: () => import('./ka/translation.json'),
   kn: () => import('./kn/translation.json'),
   ko: () => import('./ko/translation.json'),
+  ks: () => import('./ks/translation.json'),
   lt: () => import('./lt/translation.json'),
   lv: () => import('./lv/translation.json'),
+  mai: () => import('./mai/translation.json'),
   ml: () => import('./ml/translation.json'),
   mr: () => import('./mr/translation.json'),
   nb: () => import('./nb/translation.json'),
   ne: () => import('./ne/translation.json'),
   nl: () => import('./nl/translation.json'),
   nn: () => import('./nn/translation.json'),
+  or: () => import('./or/translation.json'),
   pa: () => import('./pa/translation.json'),
   pl: () => import('./pl/translation.json'),
   'pt-BR': () => import('./pt-BR/translation.json'),
   'pt-PT': () => import('./pt-PT/translation.json'),
   ru: () => import('./ru/translation.json'),
+  sat: () => import('./sat/translation.json'),
   si: () => import('./si/translation.json'),
   sk: () => import('./sk/translation.json'),
   sl: () => import('./sl/translation.json'),
@@ -306,7 +316,8 @@ export function syncDocumentLanguage(locale: SupportedLocale) {
   }
 
   document.documentElement.lang = locale;
-  document.documentElement.dir = i18n.dir(locale);
+  /** Kashmiri ships in Perso-Arabic here; i18next's built-in RTL list omits it. */
+  document.documentElement.dir = locale === 'ks' ? 'rtl' : i18n.dir(locale);
 }
 
 export const i18nInitPromise = i18n.use(initReactI18next).init({

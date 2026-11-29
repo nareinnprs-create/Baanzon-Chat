@@ -176,6 +176,14 @@ async function translateChunk(en, targetName, targetCode, part, model = MODEL) {
         const right = await translateChunk(en, targetName, targetCode, part.slice(mid), model);
         return { ...left, ...right };
       }
+      /**
+       * A single key that will not translate must not abort the locale: after
+       * the retries, leave it missing (the UI falls back to English).
+       */
+      if (process.env.I18N_SKIP_FAILED === '1' && attempt === 3) {
+        console.log(`[i18n] ${targetCode}: skipped ${part[0].key}: ${lastError?.message || err}`);
+        return {};
+      }
       await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
     }
   }
