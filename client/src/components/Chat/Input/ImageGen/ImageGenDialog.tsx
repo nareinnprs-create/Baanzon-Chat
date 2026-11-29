@@ -24,7 +24,7 @@ import { useLocalize } from '~/hooks';
 const SIZES = ['1:1', '3:2', '2:3', '16:9', '9:16'] as const;
 const STYLES = ['auto', 'photo', 'illustration', 'anime', '3d', 'logo'] as const;
 
-type Result = { blob: Blob; url: string; mime: string; seed?: string };
+type Result = { blob: Blob; url: string; mime: string };
 
 /**
  * Image generation and editing: prompt plus size, style, negative prompt and
@@ -120,11 +120,10 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
         return;
       }
       const blob = await res.blob();
-      const seed = res.headers.get('X-Baanzon-Seed') ?? undefined;
       if (result) {
         URL.revokeObjectURL(result.url);
       }
-      setResult({ blob, url: URL.createObjectURL(blob), mime: blob.type || 'image/png', seed });
+      setResult({ blob, url: URL.createObjectURL(blob), mime: blob.type || 'image/png' });
     } catch (err) {
       setError(String((err as Error).message ?? err));
     } finally {
@@ -248,18 +247,11 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
           </p>
         )}
         {result && (
-          <div className="space-y-1">
-            <img
-              src={result.url}
-              alt={prompt.trim()}
-              className="max-h-80 w-full rounded-lg border border-border-medium object-contain"
-            />
-            {result.seed && (
-              <p className="text-xs text-text-secondary">
-                {localize('com_ui_image_gen_seed')}: {result.seed}
-              </p>
-            )}
-          </div>
+          <img
+            src={result.url}
+            alt={prompt.trim()}
+            className="max-h-80 w-full rounded-lg border border-border-medium object-contain"
+          />
         )}
         <div className="flex flex-wrap justify-end gap-2 pt-4">
           {result && (
