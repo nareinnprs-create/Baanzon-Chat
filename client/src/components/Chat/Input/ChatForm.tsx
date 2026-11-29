@@ -71,6 +71,7 @@ import SkillsCommand from './SkillsCommand';
 import AutoPlayAudio from './AutoPlayAudio';
 import CollapseChat from './CollapseChat';
 import QuoteButton from './QuoteButton';
+import IntentChip from './IntentChip';
 import TokenUsage from './TokenUsage';
 import StopButton from './StopButton';
 import SendButton from './SendButton';
@@ -750,6 +751,14 @@ const ChatForm = memo(function ChatForm({
                 onEditPastedText={pastedTextEdit.openEditor}
                 onMovePastedTextInline={pastedTextEdit.moveInline}
               />
+              {!isSubmitting && (
+                <IntentChip
+                  text={typeof textValue === 'string' ? textValue : ''}
+                  hasImage={Array.from(files.values()).some((file) =>
+                    String((file as { type?: string })?.type ?? '').startsWith('image'),
+                  )}
+                />
+              )}
               <PastedTextDialog
                 edit={pastedTextEdit.editing}
                 onClose={pastedTextEdit.closeEditor}

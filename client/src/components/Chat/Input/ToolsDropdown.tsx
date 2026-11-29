@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback } from 'react';
+import { useAtom } from 'jotai';
 import * as Ariakit from '@ariakit/react';
 import { TooltipAnchor, DropdownPopup, PinIcon, VectorIcon } from '@librechat/client';
 import {
@@ -26,6 +27,7 @@ import {
   useAgentCapabilities,
 } from '~/hooks';
 import ImageGenDialog from '~/components/Chat/Input/ImageGen/ImageGenDialog';
+import { imageGenOpenAtom } from '~/components/Chat/Input/ImageGen/state';
 import ArtifactsSubMenu from '~/components/Chat/Input/ArtifactsSubMenu';
 import MCPSubMenu from '~/components/Chat/Input/MCPSubMenu';
 import { useGetStartupConfig } from '~/data-provider';
@@ -84,7 +86,7 @@ const ToolsDropdown = ({ disabled }: ToolsDropdownProps) => {
   const showMemory = canUseMemory && memoryEnabled && user?.personalization?.memories !== false;
 
   const [isPopoverActive, setIsPopoverActive] = useState(false);
-  const [isImageGenOpen, setIsImageGenOpen] = useState(false);
+  const [isImageGenOpen, setIsImageGenOpen] = useAtom(imageGenOpenAtom);
   const isDisabled = disabled ?? false;
   const {
     skills,

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useAtom } from 'jotai';
 import { Download, ImagePlus, RefreshCw, X } from 'lucide-react';
 import {
   Button,
@@ -19,6 +20,7 @@ import type { TranslationKeys } from '~/hooks';
 import useFileUploadRouter from '~/hooks/Files/useFileUploadRouter';
 import { fileToReferenceDataUri } from '~/utils/imageIntent';
 import { useAuthContext } from '~/hooks/AuthContext';
+import { imageGenPromptAtom } from './state';
 import { useLocalize } from '~/hooks';
 
 const SIZES = ['1:1', '3:2', '2:3', '16:9', '9:16'] as const;
@@ -46,6 +48,17 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
   const [error, setError] = useState('');
   const [result, setResult] = useState<Result | null>(null);
   const [reference, setReference] = useState<{ file: File; url: string } | null>(null);
+  const [requestedPrompt, setRequestedPrompt] = useAtom(imageGenPromptAtom);
+
+  /** The composer intent chip opens the dialog with the draft already in the
+   *  prompt field; consume it once so a later manual open starts clean. */
+  useEffect(() => {
+    if (!open || !requestedPrompt) {
+      return;
+    }
+    setPrompt(requestedPrompt);
+    setRequestedPrompt('');
+  }, [open, requestedPrompt, setRequestedPrompt]);
 
   useEffect(() => {
     return () => {
