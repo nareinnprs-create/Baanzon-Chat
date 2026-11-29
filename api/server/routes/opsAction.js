@@ -18,6 +18,9 @@
 const express = require('express');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { SystemRoles, FEATURE_FLAG_KEYS } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const { authorizeOpsRequest } = require('./opsSummary');
@@ -467,6 +470,109 @@ function createOpsActionRouter(overrides = {}) {
     };
   }
 
+  /**
+   * Build a single-user data package on the pod filesystem. Synchronous so it
+   * needs no worker; the audit result carries only the path and counts, never
+   * message text.
+   */
+  async function exportUser(ctx, { target, params }) {
+    const userId = String(params.userId || target || '');
+    if (!/^[0-9a-f]{24}$/i.test(userId)) {
+      throw badRequest('userId must be a 24-hex ObjectId');
+    }
+    const oid = new mongoose.Types.ObjectId(userId);
+    const user = await ctx.db
+      .collection('users')
+      .findOne(
+        { _id: oid },
+        { projection: { password: 0, totpSecret: 0, refreshToken: 0, __v: 0 } },
+      );
+    if (!user) {
+      throw new ActionError(404, 'not_found', 'user not found');
+    }
+
+    const state = { path: null, bytes: 0, conversations: 0, messages: 0, truncated: false };
+    return {
+      before: null,
+      after: { userId },
+      changed: state,
+      apply: async () => {
+        const convos = await ctx.db
+          .collection('conversations')
+          .find(
+            { user: userId },
+            { projection: { conversationId: 1, title: 1, createdAt: 1, updatedAt: 1 } },
+          )
+          .limit(500)
+          .toArray();
+        const ids = convos.map((c) => c.conversationId);
+        const messages = await ctx.db
+          .collection('messages')
+          .find(
+            { conversationId: { $in: ids } },
+            {
+              projection: {
+                messageId: 1,
+                conversationId: 1,
+                isCreatedByUser: 1,
+                text: 1,
+                createdAt: 1,
+              },
+            },
+          )
+          .sort({ createdAt: 1 })
+          .limit(20000)
+          .toArray();
+        state.truncated = convos.length === 500 || messages.length === 20000;
+        const body = JSON.stringify({
+          exportedAt: ctx.now.toISOString(),
+          user,
+          conversations: convos,
+          messages,
+        });
+        const dir = process.env.OPS_EXPORT_DIR || path.join(os.tmpdir(), 'ops-exports');
+        await fs.promises.mkdir(dir, { recursive: true });
+        const file = path.join(
+          dir,
+          `${userId}-${ctx.now.toISOString().replace(/[:.]/g, '-')}.json`,
+        );
+        await fs.promises.writeFile(file, body, { mode: 0o600 });
+        state.path = file;
+        state.bytes = Buffer.byteLength(body);
+        state.conversations = convos.length;
+        state.messages = messages.length;
+      },
+    };
+  }
+
+  /** Fire-and-forget Meilisearch reindex; the startup sync does the same work. */
+  let reindexRunning = false;
+  async function reindexSearch() {
+    if (reindexRunning) {
+      return { started: false, reason: 'already running' };
+    }
+    reindexRunning = true;
+    void Promise.resolve()
+      .then(() => require('~/db/indexSync')())
+      .catch((error) => logger.error('[ops-action] reindex failed', error))
+      .finally(() => {
+        reindexRunning = false;
+      });
+    return { started: true };
+  }
+
+  async function reindexSearchAction() {
+    const state = { started: false };
+    return {
+      before: null,
+      after: null,
+      changed: state,
+      apply: async () => {
+        Object.assign(state, await reindexSearch());
+      },
+    };
+  }
+
   async function clearCache(ctx, { params }) {
     const scope = String(params.scope ?? '');
     if (!CACHE_SCOPES.includes(scope)) {
@@ -572,9 +678,7 @@ function createOpsActionRouter(overrides = {}) {
     'user.set_role': { handler: setRole, reasonRequired: true },
     'user.reset_2fa': { handler: reset2fa },
     'user.revoke_sessions': { handler: revokeSessions },
-    'user.export': {
-      disabled: 'no export worker is deployed; the data package cannot be built',
-    },
+    'user.export': { handler: exportUser },
     'user.delete': {
       handler: deleteUser,
       destructive: true,
@@ -590,9 +694,7 @@ function createOpsActionRouter(overrides = {}) {
       reasonRequired: true,
     },
     'model.assign': { handler: assignModels },
-    'search.reindex': {
-      disabled: 'no reindex worker is deployed; Meilisearch is fed by the sync service',
-    },
+    'search.reindex': { handler: reindexSearchAction },
     'cache.clear': { handler: clearCache },
     'announcement.broadcast': {
       handler: broadcast,

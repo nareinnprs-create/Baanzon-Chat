@@ -10,6 +10,7 @@ jest.mock('@librechat/api', () => ({
   getMetricsRegistry: () => null,
 }));
 jest.mock('~/server/services/Config/loadCustomConfig', () => jest.fn(async () => ({})));
+jest.mock('~/db/indexSync', () => jest.fn(async () => undefined));
 jest.mock('~/server/services/Config/app', () => ({
   invalidateConfigCaches: jest.fn(async () => undefined),
   clearAppConfigCache: jest.fn(async () => undefined),
@@ -62,6 +63,9 @@ function makeCollection(rows) {
     find(filter = {}) {
       let result = rows.filter((row) => matches(row, filter));
       const cursor = {
+        sort() {
+          return cursor;
+        },
         limit(value) {
           result = result.slice(0, value);
           return cursor;
@@ -249,18 +253,27 @@ describe('ops-action allow-list and safety gates', () => {
     process.env.OPS_SUMMARY_KEY = KEY;
   });
 
-  it('rejects unknown and disabled actions', async () => {
+  it('rejects unknown actions and runs the former disabled ones', async () => {
     const app = makeApp(makeDb(seed()));
     expect(
       (await call(app, { action: 'nope', target: USER_ID, idempotencyKey: idem() })).status,
     ).toBe(400);
-    expect(
-      (await call(app, { action: 'user.export', target: USER_ID, idempotencyKey: idem() })).status,
-    ).toBe(403);
-    expect(
-      (await call(app, { action: 'search.reindex', target: 'search', idempotencyKey: idem() }))
-        .status,
-    ).toBe(403);
+
+    const exported = await call(app, {
+      action: 'user.export',
+      target: USER_ID,
+      idempotencyKey: idem(),
+    });
+    expect(exported.status).toBe(200);
+    expect(exported.body.changed.path).toContain(USER_ID);
+
+    const reindex = await call(app, {
+      action: 'search.reindex',
+      target: 'search',
+      idempotencyKey: idem(),
+    });
+    expect(reindex.status).toBe(200);
+    expect(reindex.body.changed.started).toBe(true);
   });
 
   it('requires reason for role changes', async () => {
