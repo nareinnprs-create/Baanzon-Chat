@@ -190,79 +190,79 @@ describe('mermaid config', () => {
   describe('sanitizeMermaidSvg', () => {
     const wrap = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
 
-    it('produces valid XML parseable as image/svg+xml', () => {
+    it('produces valid XML parseable as image/svg+xml', async () => {
       const svg = wrap('<rect width="10" height="10"/>');
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       const doc = new DOMParser().parseFromString(result, 'image/svg+xml');
       expect(doc.querySelector('parsererror')).toBeNull();
     });
 
-    it('preserves foreignObject and its HTML children', () => {
+    it('preserves foreignObject and its HTML children', async () => {
       const svg = wrap(
         '<foreignObject width="100" height="50"><div xmlns="http://www.w3.org/1999/xhtml"><p>Hello</p></div></foreignObject>',
       );
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).toContain('<foreignObject');
       expect(result).toContain('<p>Hello</p>');
     });
 
-    it('serializes <br> as self-closing <br /> for XML compatibility', () => {
+    it('serializes <br> as self-closing <br /> for XML compatibility', async () => {
       const svg = wrap(
         '<foreignObject width="100" height="50"><div xmlns="http://www.w3.org/1999/xhtml"><p>Line1<br/>Line2</p></div></foreignObject>',
       );
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).toMatch(/<br\s*\/>/);
       expect(result).not.toMatch(/<br\s*>/);
     });
 
-    it('retains xmlns="http://www.w3.org/2000/svg" on the root svg element', () => {
+    it('retains xmlns="http://www.w3.org/2000/svg" on the root svg element', async () => {
       const svg = wrap('<rect width="10" height="10"/>');
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).toContain('xmlns="http://www.w3.org/2000/svg"');
     });
 
-    it('strips script tags from SVG', () => {
+    it('strips script tags from SVG', async () => {
       const svg = wrap('<script>alert("xss")</script><rect width="10" height="10"/>');
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).not.toContain('<script');
       expect(result).not.toContain('alert');
     });
 
-    it('strips event handler attributes', () => {
+    it('strips event handler attributes', async () => {
       const svg = wrap('<rect width="10" height="10" onclick="alert(1)"/>');
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).not.toContain('onclick');
     });
 
-    it('strips script tags inside foreignObject HTML', () => {
+    it('strips script tags inside foreignObject HTML', async () => {
       const svg = wrap(
         '<foreignObject width="100" height="50"><div xmlns="http://www.w3.org/1999/xhtml"><script>alert("xss")</script><p>Safe</p></div></foreignObject>',
       );
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).not.toContain('<script');
       expect(result).toContain('Safe');
     });
 
-    it('strips javascript: URLs in foreignObject HTML', () => {
+    it('strips javascript: URLs in foreignObject HTML', async () => {
       const svg = wrap(
         '<foreignObject width="100" height="50"><div xmlns="http://www.w3.org/1999/xhtml"><a href="javascript:alert(1)">click</a></div></foreignObject>',
       );
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).not.toContain('javascript:');
     });
 
-    it('preserves mermaid-specific attributes on SVG elements', () => {
+    it('preserves mermaid-specific attributes on SVG elements', async () => {
       const svg = wrap('<text dominant-baseline="middle" text-anchor="start">label</text>');
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).toContain('dominant-baseline');
       expect(result).toContain('text-anchor');
     });
 
-    it('preserves styled span and class names inside foreignObject', () => {
+    it('preserves styled span and class names inside foreignObject', async () => {
       const svg = wrap(
         '<foreignObject width="150" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell;"><span class="nodeLabel"><p>Node text<br/>second line</p></span></div></foreignObject>',
       );
-      const result = sanitizeMermaidSvg(svg);
+      const result = await sanitizeMermaidSvg(svg);
       expect(result).toContain('nodeLabel');
       expect(result).toContain('Node text');
       expect(result).toContain('second line');
@@ -272,14 +272,14 @@ describe('mermaid config', () => {
 });
 
 describe('high contrast mermaid palette', () => {
-  it('stays out of the way in the standard themes', () => {
+  it('stays out of the way in the standard themes', async () => {
     expect(contrastMermaidVariables(false, false)).toBeUndefined();
     expect(contrastMermaidVariables(true, false)).toBeUndefined();
   });
 
   /** Mermaid's own `neutral` and `dark` palettes are unreachable from a theme
    *  token, so a contrast mode has to drive them through themeVariables. */
-  it('puts diagrams on the canvas with ink marks in both contrast modes', () => {
+  it('puts diagrams on the canvas with ink marks in both contrast modes', async () => {
     const light = contrastMermaidVariables(false, true)!;
     expect(light.background).toBe('#ffffff');
     expect(light.mainBkg).toBe('#ffffff');
@@ -295,7 +295,7 @@ describe('high contrast mermaid palette', () => {
     expect(dark.nodeBorder).toBe('#ffffff');
   });
 
-  it('switches the artifact document to the base theme and the contrast canvas', () => {
+  it('switches the artifact document to the base theme and the contrast canvas', async () => {
     const standard = getMermaidFiles('graph TD; a-->b', true, false);
     const component = standard['/components/ui/MermaidDiagram.tsx'];
     expect(component).toContain('theme: "dark"');
@@ -309,7 +309,7 @@ describe('high contrast mermaid palette', () => {
     expect(contrast['mermaid.css']).toContain('#0b0b0f');
   });
 
-  it('builds the artifact controls from the contrast palette', () => {
+  it('builds the artifact controls from the contrast palette', async () => {
     const standard = getMermaidFiles('graph TD; a-->b', false, false)[
       '/components/ui/MermaidDiagram.tsx'
     ];
@@ -327,7 +327,7 @@ describe('high contrast mermaid palette', () => {
     expect(contrast).toContain('color: "#000000"');
   });
 
-  it('maps Gantt tasks and labels to contrast-safe semantic colors', () => {
+  it('maps Gantt tasks and labels to contrast-safe semantic colors', async () => {
     const light = contrastMermaidVariables(false, true)!;
     expect(light).toMatchObject({
       taskBkgColor: '#0b4fa0',
@@ -360,7 +360,7 @@ describe('high contrast mermaid palette', () => {
   /** Eight branch slots against a seven-slot ramp. The contract is that no two
    *  branches share a colour and none of them disappears into the canvas, which
    *  is exactly what wrapping the eighth slot back to the first would break. */
-  it('gives every Git branch a distinct, visible colour', () => {
+  it('gives every Git branch a distinct, visible colour', async () => {
     for (const isDarkMode of [false, true]) {
       const vars = contrastMermaidVariables(isDarkMode, true)!;
       const branches = Array.from({ length: 8 }, (_, index) => vars[`git${index}`]);
@@ -392,7 +392,7 @@ describe('high contrast mermaid palette', () => {
     }
   });
 
-  it('themes artifact render errors with the semantic destructive color', () => {
+  it('themes artifact render errors with the semantic destructive color', async () => {
     const light = getMermaidFiles('invalid', false, true);
     const lightComponent = light['/components/ui/MermaidDiagram.tsx'];
     expect(lightComponent).toContain('class="mermaid-error"');
@@ -407,7 +407,7 @@ describe('high contrast mermaid palette', () => {
   /** Every node fill is the canvas here, and mermaid derives `pie1..pie3` from
    *  the primary, secondary and tertiary colours, so without the series ramp a
    *  pie chart loses its encoding entirely. */
-  it('keeps pie slices distinct from each other and the canvas', () => {
+  it('keeps pie slices distinct from each other and the canvas', async () => {
     for (const isDarkMode of [false, true]) {
       const vars = contrastMermaidVariables(isDarkMode, true)!;
       const slices = Array.from({ length: 12 }, (_, index) => vars[`pie${index + 1}`]);
@@ -425,7 +425,7 @@ describe('high contrast mermaid palette', () => {
   /** Slice labels sit on a series colour, and the ramp lives on the far side of
    *  the canvas so the slices are visible, so the canvas ink is the wrong ink
    *  for them. Title and legend are drawn on the canvas and keep it. */
-  it('labels slices with the opposing ink and titles with the canvas ink', () => {
+  it('labels slices with the opposing ink and titles with the canvas ink', async () => {
     const light = contrastMermaidVariables(false, true)!;
     expect(light.pieSectionTextColor).toBe('#ffffff');
     expect(light.pieTitleTextColor).toBe('#000000');

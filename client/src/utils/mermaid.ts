@@ -1,5 +1,4 @@
 import dedent from 'dedent';
-import DOMPurify from 'dompurify';
 import { highContrastDarkTheme, highContrastLightTheme } from '@librechat/client';
 import type { IThemeRGB } from '@librechat/client';
 
@@ -673,9 +672,24 @@ root.render(<App />);
   };
 };
 
-/** Sanitize mermaid SVG and serialize as XML, preserving foreignObject HTML (cure53/DOMPurify#1002). */
-export const sanitizeMermaidSvg = (svg: string): string =>
-  new XMLSerializer().serializeToString(
+/**
+ * Sanitize mermaid SVG and serialize as XML, preserving foreignObject HTML (cure53/DOMPurify#1002).
+ *
+ * DOMPurify is loaded on demand: a static import here put it in the entry
+ * graph, and Rolldown then kept it inside the mermaid chunk, which made every
+ * page preload the whole library.
+ */
+type Purify = typeof import('dompurify').default;
+let purifyPromise: Promise<Purify> | null = null;
+
+function loadPurify(): Promise<Purify> {
+  purifyPromise ??= import('dompurify').then((mod) => mod.default);
+  return purifyPromise;
+}
+
+export const sanitizeMermaidSvg = async (svg: string): Promise<string> => {
+  const DOMPurify = await loadPurify();
+  return new XMLSerializer().serializeToString(
     DOMPurify().sanitize(svg, {
       USE_PROFILES: { svg: true, svgFilters: true, html: true },
       ADD_TAGS: ['foreignObject', 'use', 'switch'],
@@ -690,3 +704,4 @@ export const sanitizeMermaidSvg = (svg: string): string =>
       RETURN_DOM_FRAGMENT: true,
     }),
   );
+};

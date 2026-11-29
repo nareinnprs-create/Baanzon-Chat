@@ -152,7 +152,7 @@ export const useMermaid = ({
       // Render to SVG
       const { svg } = await mermaidInstance.render(diagramId, content);
 
-      const sanitizedSvg = sanitizeMermaidSvg(svg);
+      const sanitizedSvg = await sanitizeMermaidSvg(svg);
 
       // Store as last valid content
       setValidContent(sanitizedSvg);

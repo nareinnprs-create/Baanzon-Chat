@@ -74,10 +74,9 @@ describe('student billing data service', () => {
     const blob = new Blob(['x'], { type: 'image/jpeg' });
     mocked.getResponse.mockResolvedValue({ data: blob } as never);
     await expect(getStudentVerificationImage('v1')).resolves.toBe(blob);
-    expect(mocked.getResponse).toHaveBeenCalledWith(
-      expect.stringContaining('/admin/v1/image'),
-      { responseType: 'blob' },
-    );
+    expect(mocked.getResponse).toHaveBeenCalledWith(expect.stringContaining('/admin/v1/image'), {
+      responseType: 'blob',
+    });
   });
 
   it('revokes a verification', async () => {
