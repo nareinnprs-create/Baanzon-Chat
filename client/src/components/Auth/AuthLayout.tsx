@@ -2,6 +2,7 @@ import { ThemeSelector } from '@librechat/client';
 import { TStartupConfig } from 'librechat-data-provider';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import { TranslationKeys, useLocalize } from '~/hooks';
+import Wordmark from '~/components/Brand/Wordmark';
 import { BlinkAnimation } from './BlinkAnimation';
 import { Banner } from '../Banners';
 import Footer from './Footer';
@@ -57,8 +58,6 @@ function AuthLayout({
     return null;
   };
 
-  const appTitle = startupConfig?.appTitle ?? 'Baanzon Chat';
-
   return (
     <div className="auth-brand-shell relative flex min-h-[100dvh] flex-col bg-surface-primary">
       <Banner />
@@ -88,15 +87,13 @@ function AuthLayout({
           </div>
         </aside>
 
-        {/* Form column */}
-        <div className="relative flex flex-col items-center justify-center px-4 py-10">
+        {/* Form column. `w-full` keeps the card centred when the brand panel
+            is hidden below lg; without it the column shrinks to its content
+            and the card sits against the left edge. */}
+        <div className="relative flex w-full flex-col items-center justify-center px-4 py-10 lg:w-auto">
           <BlinkAnimation active={isFetching}>
             <div className="mb-8 flex h-10 items-center justify-center lg:hidden">
-              <img
-                src="assets/logo.svg?v=2"
-                className="h-full w-auto object-contain"
-                alt={localize('com_ui_logo', { 0: appTitle })}
-              />
+              <Wordmark />
             </div>
           </BlinkAnimation>
           <DisplayError />

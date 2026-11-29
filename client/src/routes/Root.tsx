@@ -42,6 +42,7 @@ import useSidebarState from '~/hooks/Nav/useSidebarState';
 import { TermsAndConditionsModal } from '~/components/ui';
 import useDrawerSwipe from '~/hooks/Nav/useDrawerSwipe';
 import { ExportPdf } from '~/components/ExportPdf';
+import Wordmark from '~/components/Brand/Wordmark';
 import { useHealthCheck } from '~/data-provider';
 import AtelierShell from '~/components/Atelier';
 import { Banner } from '~/components/Banners';
@@ -163,7 +164,13 @@ export default function Root() {
   };
 
   if (!isAuthenticated) {
-    return null;
+    /** Shown for the frame before the auth redirect resolves; a blank screen
+     *  here reads as a broken page on a slow connection. */
+    return (
+      <div className="grid min-h-[100dvh] place-items-center bg-surface-primary">
+        <Wordmark className="animate-pulse opacity-70" />
+      </div>
+    );
   }
 
   if (needsPhone) {

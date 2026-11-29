@@ -1,0 +1,280 @@
+/* Marketing copy is authored and reviewed as English content, then localized
+   through the content pipeline rather than the runtime UI catalogue. */
+/* eslint-disable i18next/no-literal-string */
+import { useEffect, useMemo, useState } from 'react';
+import { Check } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useDocumentTitle } from '~/hooks';
+import MarketingLayout from './MarketingLayout';
+
+type Plan = {
+  product: string;
+  tier: string;
+  label: string;
+  inrMonthly: number;
+  inrYearly: number | null;
+  student: boolean;
+};
+
+type Pack = { pack: string; label: string; inr: number; credits: number };
+
+/** Rendered before (and if) the public catalog responds, so the page never
+ *  flashes an empty state. Values mirror api/server/services/billing/catalog.js. */
+const FALLBACK_PLANS: Plan[] = [
+  { product: 'free', tier: 'free', label: 'Free', inrMonthly: 0, inrYearly: null, student: false },
+  {
+    product: 'lite',
+    tier: 'lite',
+    label: 'Lite',
+    inrMonthly: 299,
+    inrYearly: 2990,
+    student: false,
+  },
+  { product: 'pro', tier: 'pro', label: 'Pro', inrMonthly: 999, inrYearly: 9990, student: false },
+  {
+    product: 'pro_student',
+    tier: 'pro',
+    label: 'Pro Student',
+    inrMonthly: 499,
+    inrYearly: 4990,
+    student: true,
+  },
+  {
+    product: 'enterprise',
+    tier: 'enterprise',
+    label: 'Enterprise',
+    inrMonthly: 9999,
+    inrYearly: null,
+    student: false,
+  },
+];
+
+const FALLBACK_PACKS: Pack[] = [
+  { pack: 'lite_pack', label: 'Lite pack', inr: 99, credits: 200 },
+  { pack: 'pro_pack', label: 'Pro pack', inr: 199, credits: 500 },
+];
+
+const FEATURES: Record<string, string[]> = {
+  free: [
+    'Chat in 15 Indian languages',
+    'Read photos and documents',
+    'Voice with Diya',
+    'Image generation',
+  ],
+  lite: [
+    'Everything in Free',
+    'Higher daily limits',
+    'Faster responses',
+    'Priority during peak hours',
+  ],
+  pro: [
+    'Everything in Lite',
+    'Reasoning models',
+    'Deep research with sources',
+    'Larger files and context',
+  ],
+  pro_student: ['Everything in Pro', 'Half the price', 'Verified students only', 'Cancel anytime'],
+  enterprise: ['Everything in Pro', 'Custom limits', 'Priority support', 'Team billing'],
+};
+
+const rupees = (value: number) => `₹${new Intl.NumberFormat('en-IN').format(value)}`;
+
+function cycleNote(plan: Plan, cycle: 'monthly' | 'yearly'): string {
+  if (plan.inrMonthly === 0) {
+    return 'forever';
+  }
+  return cycle === 'yearly' && plan.inrYearly != null ? '/ year' : '/ month';
+}
+
+function ctaLabel(plan: Plan): string {
+  if (plan.inrMonthly === 0) {
+    return 'Start free';
+  }
+  if (plan.student) {
+    return 'Verify & subscribe';
+  }
+  return 'Choose plan';
+}
+
+export default function PublicPricing() {
+  useDocumentTitle('Pricing — Baanzon Chat');
+  const [cycle, setCycle] = useState<'monthly' | 'yearly'>('monthly');
+  const [plans, setPlans] = useState<Plan[]>(FALLBACK_PLANS);
+  const [packs, setPacks] = useState<Pack[]>(FALLBACK_PACKS);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/billing/products')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { products?: Plan[]; packs?: Pack[] } | null) => {
+        if (cancelled || !data?.products?.length) {
+          return;
+        }
+        const free: Plan = {
+          product: 'free',
+          tier: 'free',
+          label: 'Free',
+          inrMonthly: 0,
+          inrYearly: null,
+          student: false,
+        };
+        setPlans([free, ...data.products]);
+        if (data.packs?.length) {
+          setPacks(data.packs);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const ordered = useMemo(() => {
+    const rank: Record<string, number> = {
+      free: 0,
+      lite: 1,
+      pro: 2,
+      pro_student: 3,
+      enterprise: 4,
+    };
+    return [...plans].sort((a, b) => (rank[a.product] ?? 9) - (rank[b.product] ?? 9));
+  }, [plans]);
+
+  return (
+    <MarketingLayout>
+      <section className="mx-auto max-w-6xl px-5 py-16">
+        <div className="max-w-2xl">
+          <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-secondary">
+            Pricing
+          </p>
+          <h1 className="font-display mt-3 text-5xl tracking-tight sm:text-6xl">
+            Free to start.
+            <br />
+            Fair when you grow.
+          </h1>
+          <p className="mt-5 text-lg leading-8 text-text-secondary">
+            Every plan includes chat, vision, voice and images in 15 Indian languages. Cancel any
+            time; paid plans are billed in INR through Dodo Payments.
+          </p>
+        </div>
+
+        <div className="mt-8 flex items-center gap-2">
+          <div
+            role="radiogroup"
+            aria-label="Billing cycle"
+            className="inline-flex rounded-full border border-border-light bg-surface-secondary p-1"
+          >
+            {(['monthly', 'yearly'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={cycle === value}
+                onClick={() => setCycle(value)}
+                className={
+                  cycle === value
+                    ? 'rounded-full bg-surface-primary px-4 py-1.5 text-sm font-medium shadow-sm'
+                    : 'rounded-full px-4 py-1.5 text-sm text-text-secondary hover:text-text-primary'
+                }
+              >
+                {value === 'monthly' ? 'Monthly' : 'Yearly'}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-text-secondary">Save ~17% yearly</span>
+        </div>
+
+        <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {ordered.map((plan) => {
+            const featured = plan.product === 'pro';
+            const price =
+              cycle === 'yearly' && plan.inrYearly != null ? plan.inrYearly : plan.inrMonthly;
+            const note = cycleNote(plan, cycle);
+            const features = FEATURES[plan.product] ?? FEATURES[plan.tier] ?? [];
+            return (
+              <div
+                key={plan.product}
+                className={
+                  featured
+                    ? 'relative flex flex-col rounded-2xl border border-accent-primary bg-surface-primary p-6 shadow-[var(--shadow-card)]'
+                    : 'flex flex-col rounded-2xl border border-border-light bg-surface-secondary p-6'
+                }
+              >
+                {featured && (
+                  <span className="absolute -top-3 left-6 rounded-full bg-accent-primary px-2.5 py-0.5 text-[11px] font-medium text-text-inverted">
+                    Most popular
+                  </span>
+                )}
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-medium">{plan.label}</h2>
+                  {plan.student && (
+                    <span className="rounded-full border border-border-medium px-2 py-0.5 text-[11px] text-text-secondary">
+                      Student
+                    </span>
+                  )}
+                </div>
+                <p className="mt-4 text-4xl tracking-tight">
+                  {rupees(price)}
+                  <span className="ml-1 text-sm font-normal text-text-secondary">{note}</span>
+                </p>
+                {cycle === 'yearly' && plan.inrYearly != null && (
+                  <p className="mt-1 text-xs text-text-secondary">
+                    {rupees(plan.inrMonthly)} / month billed yearly
+                  </p>
+                )}
+                <ul className="mt-5 space-y-2 text-sm text-text-secondary">
+                  {features.map((feature) => (
+                    <li key={feature} className="flex items-start gap-2">
+                      <Check
+                        className="mt-0.5 size-4 shrink-0 text-status-success"
+                        aria-hidden="true"
+                      />
+                      {feature}
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  to={plan.inrMonthly === 0 ? '/register' : '/register?redirect_to=%2Fpricing'}
+                  className={
+                    featured
+                      ? 'mt-6 inline-flex items-center justify-center rounded-full bg-surface-submit px-4 py-2.5 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover'
+                      : 'mt-6 inline-flex items-center justify-center rounded-full border border-border-medium px-4 py-2.5 text-sm font-medium transition-colors hover:bg-surface-hover'
+                  }
+                >
+                  {ctaLabel(plan)}
+                </Link>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-12 rounded-2xl border border-border-light bg-surface-secondary p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-medium">Credit packs</h2>
+              <p className="mt-1 text-sm text-text-secondary">
+                Top up without changing your plan. Credits stay valid for 30 days.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {packs.map((pack) => (
+                <Link
+                  key={pack.pack}
+                  to="/register?redirect_to=%2Fpricing"
+                  className="rounded-full border border-border-medium px-4 py-2 text-sm hover:bg-surface-hover"
+                >
+                  {pack.label} · {rupees(pack.inr)} · {pack.credits} credits
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <p className="mt-8 text-xs leading-5 text-text-secondary">
+          Prices include applicable taxes where required. The student plan needs a verified college
+          or personal email and a student ID; verification is instant after the email code.
+        </p>
+      </section>
+    </MarketingLayout>
+  );
+}

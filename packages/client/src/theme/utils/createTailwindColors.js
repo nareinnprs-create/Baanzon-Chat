@@ -66,6 +66,10 @@ function createTailwindColors() {
     ...palette,
 
     'brand-purple': cssVar('--brand-purple'),
+    /* Brand presence colour: the orb, voice states and marketing accents.
+       Registered here so bg/border/opacity utilities work, not just the
+       hand-written .text-brand-celadon rule in style.css. */
+    'brand-celadon': cssVar('--brand-celadon'),
     presentation: cssVar('--presentation'),
 
     'text-primary': cssVar('--text-primary'),

@@ -23,6 +23,7 @@ import {
   SESSION_KEY,
   isSafeRedirect,
   getPostLoginRedirect,
+  unauthenticatedEntry,
   clearComposerDraftStorage,
   clearRetainedFileDeletions,
   openFileDeletionRetention,
@@ -241,7 +242,7 @@ const AuthContextProvider = ({
           return;
         }
         if (authConfig?.optional !== true) {
-          navigate(buildLoginRedirectUrl());
+          navigate(unauthenticatedEntry(window.location.pathname) ?? buildLoginRedirectUrl());
         }
       },
       onError: (error) => {
@@ -255,7 +256,7 @@ const AuthContextProvider = ({
           return;
         }
         if (authConfig?.optional !== true) {
-          navigate(buildLoginRedirectUrl());
+          navigate(unauthenticatedEntry(window.location.pathname) ?? buildLoginRedirectUrl());
         }
       },
     });
@@ -273,7 +274,9 @@ const AuthContextProvider = ({
       doSetError((userQuery.error as Error).message);
       setIsAuthReady(true);
       if (authConfig?.optional !== true) {
-        navigate(buildLoginRedirectUrl(), { replace: true });
+        navigate(unauthenticatedEntry(window.location.pathname) ?? buildLoginRedirectUrl(), {
+          replace: true,
+        });
       }
     }
     if (error != null && error && isAuthenticated) {

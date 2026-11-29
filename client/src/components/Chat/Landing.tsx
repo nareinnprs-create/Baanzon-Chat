@@ -159,7 +159,7 @@ export default function Landing({
 
   return (
     <div
-      className={`brand-surface flex transform-gpu flex-col items-center justify-center rounded-t-[2rem] transition-all duration-200 ${showOnboarding ? 'h-auto max-h-full pb-4' : 'h-full pb-16'} ${centerFormOnLanding && !showOnboarding ? 'sm:max-h-0' : ''} ${getDynamicMargin}`}
+      className={`brand-surface flex w-full max-w-3xl transform-gpu flex-col items-center justify-center rounded-t-[2rem] transition-all duration-200 xl:max-w-4xl ${showOnboarding ? 'h-auto max-h-full pb-4' : 'h-full pb-16'} ${centerFormOnLanding && !showOnboarding ? 'sm:max-h-0' : ''} ${getDynamicMargin}`}
     >
       <div ref={contentRef} className="flex flex-col items-center gap-0 p-2">
         <div

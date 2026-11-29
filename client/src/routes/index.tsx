@@ -71,6 +71,12 @@ const loadPricingView = () =>
     Component: m.PricingView,
   }));
 
+const loadPublicLanding = () =>
+  import('~/components/Marketing/PublicLanding').then((m) => ({ Component: m.default }));
+
+const loadPublicPricing = () =>
+  import('~/components/Marketing/PublicPricing').then((m) => ({ Component: m.default }));
+
 const loadWorkflowRoute = () =>
   import('./WorkflowRoute').then((m) => ({
     Component: m.default,
@@ -101,6 +107,19 @@ const baseHref = baseEl?.getAttribute('href') || '/';
 
 export const router = createBrowserRouter(
   [
+    {
+      /** Public marketing pages. Deliberately outside AuthLayout: the auth
+       *  provider redirects unauthenticated visitors to /login, which is
+       *  exactly what a visitor evaluating the product should not hit. */
+      path: '/welcome',
+      lazy: loadPublicLanding,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/plans',
+      lazy: loadPublicPricing,
+      errorElement: <RouteErrorBoundary />,
+    },
     {
       path: 'share/:shareId',
       element: <ShareRoute />,

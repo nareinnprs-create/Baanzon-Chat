@@ -14,6 +14,7 @@ import {
 import type { TRegisterUser, TError } from 'librechat-data-provider';
 import type { TLoginLayoutContext } from '~/common';
 import { useLocalize, TranslationKeys } from '~/hooks';
+import SocialLoginRender from './SocialLoginRender';
 import { ErrorMessage } from './ErrorMessage';
 
 type TRegistrationFormValues = TRegisterUser & { phoneNational: string };
@@ -80,9 +81,10 @@ const Registration: React.FC = () => {
     'absolute start-3 top-1.5 z-10 origin-[0] -translate-y-4 scale-75 transform bg-surface-primary px-2 text-sm text-text-secondary-alt duration-200 peer-placeholder-shown:top-1/2 peer-placeholder-shown:-translate-y-1/2 peer-placeholder-shown:scale-100 peer-focus:top-1.5 peer-focus:-translate-y-4 peer-focus:scale-75 peer-focus:px-2 peer-focus:text-accent-primary rtl:peer-focus:left-auto rtl:peer-focus:translate-x-1/4';
   const authSecretButtonClassName =
     'size-9 rounded-xl text-text-secondary-alt hover:bg-transparent hover:text-text-primary';
-  // Label for a control that always holds a value (country select), so it sits floated permanently.
-  const authStaticLabelClassName =
-    'absolute start-3 top-1.5 z-10 origin-[0] -translate-y-4 scale-75 transform bg-surface-primary px-2 text-sm text-text-secondary-alt';
+  /** Native selects cannot host a floating label: the label is a normal block
+   *  above the field, so the value is never covered or clipped. */
+  const authSelectClassName =
+    'webkit-dark-styles h-[46px] w-full rounded-2xl border border-border-light bg-surface-primary px-3.5 text-sm text-text-primary transition-colors hover:border-border-medium focus:border-accent-primary focus:outline-none focus-visible:border-accent-primary';
 
   const registerUser = useRegisterUserMutation({
     onMutate: () => {
@@ -237,27 +239,36 @@ const Registration: React.FC = () => {
               },
             })}
             <div className="mb-4">
-              <div className="relative flex gap-2">
-                <div className="relative w-2/5">
+              <div className="flex items-start gap-2">
+                <div className="w-[38%] shrink-0">
+                  <label
+                    htmlFor="phoneCountry"
+                    className="mb-1 block text-xs font-medium text-text-secondary"
+                  >
+                    {localize('com_auth_phone_country')}
+                  </label>
                   <select
                     id="phoneCountry"
                     aria-label={localize('com_auth_phone_country')}
                     value={country}
                     onChange={(e) => setCountry(e.target.value as CountryCode)}
-                    className={`${authInputClassName} appearance-none pr-8`}
+                    className={`${authSelectClassName} appearance-none`}
                     data-testid="phone-country"
                   >
                     {countryOptions.map((option) => (
                       <option key={option.code} value={option.code}>
-                        {option.name} (+{option.dial})
+                        {option.code} +{option.dial}
                       </option>
                     ))}
                   </select>
-                  <label htmlFor="phoneCountry" className={authStaticLabelClassName}>
-                    {localize('com_auth_phone_country')}
-                  </label>
                 </div>
-                <div className="relative w-3/5">
+                <div className="flex-1">
+                  <label
+                    htmlFor="phoneNational"
+                    className="mb-1 block text-xs font-medium text-text-secondary"
+                  >
+                    {localize('com_auth_phone')}
+                  </label>
                   <Input
                     id="phoneNational"
                     type="tel"
@@ -271,13 +282,9 @@ const Registration: React.FC = () => {
                         ) || localize('com_auth_phone_invalid'),
                     })}
                     aria-invalid={!!errors.phoneNational}
-                    className={authInputClassName}
-                    placeholder=" "
+                    className={authSelectClassName}
                     data-testid="phone-national"
                   />
-                  <label htmlFor="phoneNational" className={authLabelClassName}>
-                    {localize('com_auth_phone')}
-                  </label>
                 </div>
               </div>
               {errors.phoneNational && (
@@ -285,6 +292,7 @@ const Registration: React.FC = () => {
                   {String(errors.phoneNational?.message) ?? ''}
                 </span>
               )}
+              <p className="mt-1 text-xs text-text-secondary">{localize('com_auth_phone_hint')}</p>
             </div>
             {renderInput('password', 'com_auth_password', 'password', {
               required: localize('com_auth_password_required'),
@@ -297,6 +305,11 @@ const Registration: React.FC = () => {
                 message: localize('com_auth_password_max_length'),
               },
             })}
+            <p className="mt-1 text-xs text-text-secondary">
+              {localize('com_auth_password_hint', {
+                0: String(startupConfig?.minPasswordLength || 8),
+              })}
+            </p>
             {renderInput('confirm_password', 'com_auth_password_confirm', 'password', {
               validate: (value: string) =>
                 value === password || localize('com_auth_password_not_match'),
@@ -354,6 +367,8 @@ const Registration: React.FC = () => {
               </Button>
             </div>
           </form>
+
+          <SocialLoginRender startupConfig={startupConfig} />
 
           <p className="my-4 text-center text-sm font-light text-text-secondary">
             {localize('com_auth_already_have_account')}{' '}

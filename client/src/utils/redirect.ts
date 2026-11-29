@@ -39,3 +39,20 @@ export function persistRedirectToSession(value: string): void {
     sessionStorage.setItem(SESSION_KEY, value);
   }
 }
+
+/**
+ * Where an unauthenticated visitor should land. The app's front door (`/`)
+ * and its pricing page are product pages, so they go to the public marketing
+ * surface; every other path is a deep link that needs an account and keeps
+ * the login redirect with its `redirect_to`.
+ */
+export function unauthenticatedEntry(pathname: string): string | null {
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (path === '/') {
+    return '/welcome';
+  }
+  if (path === '/pricing') {
+    return '/plans';
+  }
+  return null;
+}

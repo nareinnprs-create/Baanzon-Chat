@@ -1003,6 +1003,21 @@ html.high-contrast.dark .btn-neutral:hover {
   size-adjust: 94%;
 }
 
+/* Display face for marketing heroes and the landing greeting only; the app
+   UI stays on Inter. Self-hosted so no third-party request is made. */
+@font-face {
+  font-display: swap;
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  src: url('$fonts/InstrumentSerif-Regular.woff2') format('woff2');
+}
+
+.font-display {
+  font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+}
+
 @font-face {
   font-display: swap;
   font-family: 'JetBrains Mono';

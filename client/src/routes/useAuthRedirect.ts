@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { buildLoginRedirectUrl } from 'librechat-data-provider';
+import { unauthenticatedEntry } from '~/utils';
 import { useAuthContext } from '~/hooks';
 
 export default function useAuthRedirect() {
@@ -14,9 +15,11 @@ export default function useAuthRedirect() {
         return;
       }
 
-      navigate(buildLoginRedirectUrl(location.pathname, location.search, location.hash), {
-        replace: true,
-      });
+      navigate(
+        unauthenticatedEntry(location.pathname) ??
+          buildLoginRedirectUrl(location.pathname, location.search, location.hash),
+        { replace: true },
+      );
     }, 300);
 
     return () => {
