@@ -55,6 +55,16 @@ const MODEL_BUDGET_OVERRIDES = {
   },
 };
 
+/** Ordered vision failover: strongest reader first, OCR/detail model last.
+ *  Every member accepts an image; the shim translates each model's own run
+ *  shape (see packages/api cloudflareVisionRun). */
+const VISION_CHAIN = [
+  '@cf/meta/llama-4-scout-17b-16e-instruct',
+  '@cf/mistralai/mistral-small-3.1-24b-instruct',
+  '@cf/meta/llama-3.2-11b-vision-instruct',
+  '@cf/moondream/moondream3.1-9B-A2B',
+];
+
 /**
  * Ordered failover chains: slug x tier -> concrete model ids, equally-powerful
  * primary first. installGatewayFailover hops to the next id on 404/410/429/5xx
@@ -127,27 +137,14 @@ const CHAINS = {
     pro: ['@cf/zai-org/glm-5.3', '@cf/openai/gpt-oss-20b'],
     enterprise: ['@cf/zai-org/glm-5.3', '@cf/openai/gpt-oss-20b'],
   },
+  /** Vision answers from the same models on every tier: an image is read as
+   *  well on Free as on Pro. Only models that actually accept image parts are
+   *  in the chain - a text-only fallback would answer without the image. */
   'baanzon-vision': {
-    free: [
-      '@cf/meta/llama-3.2-11b-vision-instruct',
-      '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
-      '@cf/mistralai/mistral-small-3.1-24b-instruct',
-    ],
-    lite: [
-      '@cf/meta/llama-3.2-11b-vision-instruct',
-      '@cf/mistralai/mistral-small-3.1-24b-instruct',
-      '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
-    ],
-    pro: [
-      '@cf/meta/llama-4-scout-17b-16e-instruct',
-      '@cf/mistralai/mistral-small-3.1-24b-instruct',
-      '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
-    ],
-    enterprise: [
-      '@cf/meta/llama-4-scout-17b-16e-instruct',
-      '@cf/mistralai/mistral-small-3.1-24b-instruct',
-      '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
-    ],
+    free: VISION_CHAIN,
+    lite: VISION_CHAIN,
+    pro: VISION_CHAIN,
+    enterprise: VISION_CHAIN,
   },
 };
 

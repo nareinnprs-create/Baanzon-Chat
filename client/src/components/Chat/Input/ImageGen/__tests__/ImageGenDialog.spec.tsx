@@ -33,9 +33,12 @@ describe('ImageGenDialog', () => {
     ({
       ok,
       status: ok ? 200 : 402,
+      headers: { get: () => null },
       json: async () => json ?? {},
       blob: async () => blob ?? new Blob(),
     }) as unknown as Response;
+
+  const promptBox = () => screen.getByRole('textbox', { name: 'com_ui_image_gen_prompt' });
 
   it('generates an image and previews it', async () => {
     const post = jest.mocked(global.fetch);
@@ -46,7 +49,7 @@ describe('ImageGenDialog', () => {
       }),
     );
     render(<ImageGenDialog open onClose={() => {}} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'a sunrise over water' } });
+    fireEvent.change(promptBox(), { target: { value: 'a sunrise over water' } });
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_image_gen_generate' }));
     await waitFor(() => {
       expect(post).toHaveBeenCalledWith(
@@ -73,7 +76,7 @@ describe('ImageGenDialog', () => {
       }),
     );
     render(<ImageGenDialog open onClose={() => {}} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'x' } });
+    fireEvent.change(promptBox(), { target: { value: 'x' } });
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_image_gen_generate' }));
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Daily image limit reached (5/day)');
@@ -91,7 +94,7 @@ describe('ImageGenDialog', () => {
       }),
     );
     render(<ImageGenDialog open onClose={jest.fn()} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'sunset' } });
+    fireEvent.change(promptBox(), { target: { value: 'sunset' } });
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_image_gen_generate' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'com_ui_image_gen_add' })).toBeInTheDocument();

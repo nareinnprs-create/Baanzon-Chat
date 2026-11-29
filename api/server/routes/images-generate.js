@@ -1,14 +1,17 @@
 /**
- * Image generation via Cloudflare Workers AI. Model is picked per prompt by
- * pickImageModel (packages/api imageModelRouter) from the approved catalog;
- * tiers gate daily caps: Free 5/day, Lite 15/day, Pro 75/day, Enterprise
- * 300/day. Requires CF_ACCOUNT_ID + CF_API_TOKEN in .env.
+ * Image generation and editing via Cloudflare Workers AI. Size, style,
+ * negative prompt, seed and a reference image are validated in
+ * packages/api imageGeneration, which also picks the model chain, gates the
+ * prompt with llama-guard and renders the image. This route keeps the wiring:
+ * auth, burst/daily limits (Free 5/day, Lite 15/day, Pro 75/day, Enterprise
+ * 300/day), the Indic text overlay, and the response. Requires
+ * CF_ACCOUNT_ID + CF_API_TOKEN in .env.
  */
 const express = require('express');
 const mongoose = require('mongoose');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { imagesLimiter } = require('~/server/middleware/limiters');
-const { pickImageChain } = require('@librechat/api');
+const { normalizeImageRequest, generateImage, checkImagePrompt } = require('@librechat/api');
 
 /** Optional sharp import: the text overlay degrades to the plain image when
  *  the module or the system fonts are missing. */
@@ -46,11 +49,6 @@ function imageType(buffer) {
     return { mime: 'image/png', extension: 'png' };
   }
   return { mime: 'application/octet-stream', extension: 'bin' };
-}
-
-function decodeImage(value) {
-  const encoded = String(value || '').replace(/^data:image\/[^;]+;base64,/, '');
-  return Buffer.from(encoded, 'base64');
 }
 
 function sendImage(res, buffer) {
@@ -148,21 +146,14 @@ async function userTier(userId) {
 }
 
 router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
-  const prompt = String(req.body?.prompt || '')
-    .slice(0, 2000)
-    .trim();
-  if (!prompt) {
+  const request = normalizeImageRequest(req.body);
+  if (!request.prompt) {
     return res.status(400).json({ message: 'prompt is required' });
   }
   const tier = await userTier(req.user.id);
   const { cap } = DAILY[tier] || DAILY.free;
-  // Equally-powerful failover chain: try the pick first, hop on failure.
-  const chain = pickImageChain(prompt);
-  if (chain.length === 0) {
-    return res.status(400).json({ message: 'No image model available for this prompt.' });
-  }
   if (limited(`${req.user.id}`, MAX_PER_WINDOW)) {
-    return res.status(429).json({ message: 'Too many images this minute — try again shortly.' });
+    return res.status(429).json({ message: 'Too many images this minute - try again shortly.' });
   }
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const usedToday = await mongoose.connection.db
@@ -171,7 +162,21 @@ router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
   if ((usedToday?.count || 0) >= cap) {
     return res
       .status(402)
-      .json({ message: `Daily image limit reached (${cap}/day on your plan) — resets tonight.` });
+      .json({ message: `Daily image limit reached (${cap}/day on your plan) - resets tonight.` });
+  }
+  const account = process.env.CF_ACCOUNT_ID;
+  const token = process.env.CF_API_TOKEN;
+  if (!account || !token) {
+    return res
+      .status(501)
+      .json({ message: 'Image generation is not configured on this deployment.' });
+  }
+  const verdict = await checkImagePrompt(request.prompt, { accountId: account, token });
+  if (!verdict.safe) {
+    return res.status(422).json({
+      message: 'That prompt is not allowed. Try describing a different image.',
+      category: verdict.category,
+    });
   }
   await mongoose.connection.db
     .collection('usage_counters')
@@ -181,60 +186,22 @@ router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
       { upsert: true },
     );
   try {
-    const account = process.env.CF_ACCOUNT_ID;
-    const token = process.env.CF_API_TOKEN;
-    if (!account || !token) {
-      return res
-        .status(501)
-        .json({ message: 'Image generation is not configured on this deployment.' });
+    const result = await generateImage(request, { accountId: account, token });
+    if (!result) {
+      return res.status(502).json({ message: 'Image generation failed' });
     }
-    const runBase = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run`;
-    let lastDetail = '';
-    for (const model of chain) {
-      const runUrl = `${runBase}/${model}`;
-      const isFlux2 = model.includes('flux-2');
-      let r;
-      if (isFlux2) {
-        // flux-2 family requires multipart/form-data input
-        const fd = new FormData();
-        fd.append('prompt', prompt);
-        r = await fetch(runUrl, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          body: fd,
-        });
-      } else {
-        r = await fetch(runUrl, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt }),
-        });
-      }
-      if (!r.ok) {
-        lastDetail = (await r.text()).slice(0, 300);
-        console.warn(`[images] ${model} failed (${r.status}), trying next in chain`);
-        continue;
-      }
-      const contentType = r.headers.get('content-type') || '';
-      let b64;
-      if (isFlux2 || contentType.includes('application/json')) {
-        const j = await r.json();
-        b64 = j.result && (j.result.image || j.result.content);
-      } else {
-        b64 = Buffer.from(await r.arrayBuffer()).toString('base64');
-      }
-      if (!b64) {
-        lastDetail = 'generation returned no image';
-        continue;
-      }
-      const rendered = decodeImage(b64);
-      const overlayTexts = extractOverlayText(prompt);
-      if (overlayTexts.length > 0) {
-        return sendImage(res, await compositeText(rendered, overlayTexts));
-      }
-      return sendImage(res, rendered);
+    let rendered = result.buffer;
+    const overlayTexts = extractOverlayText(request.prompt);
+    if (overlayTexts.length > 0) {
+      rendered = await compositeText(rendered, overlayTexts);
     }
-    return res.status(502).json({ message: 'Image generation failed', detail: lastDetail });
+    res.setHeader('X-Baanzon-Model', result.model);
+    res.setHeader('X-Baanzon-Size', request.size);
+    res.setHeader('X-Baanzon-Style', request.style);
+    if (result.seed != null) {
+      res.setHeader('X-Baanzon-Seed', String(result.seed));
+    }
+    return sendImage(res, rendered);
   } catch (err) {
     return res
       .status(502)

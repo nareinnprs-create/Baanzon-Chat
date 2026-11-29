@@ -128,6 +128,60 @@ describe('attachCloudflareVisionRunFetch', () => {
     expect(events[events.length - 1]).toBe('[DONE]');
   });
 
+  it('translates the choices envelope used by scout and mistral', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      jsonResponse({
+        result: {
+          id: 'chatcmpl-1',
+          object: 'chat.completion',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'The image shows a red square.' },
+              finish_reason: 'stop',
+            },
+          ],
+        },
+        success: true,
+      }),
+    );
+    const configOptions: Record<string, unknown> = { baseURL: UNIVERSAL_BASE };
+    attachCloudflareVisionRunFetch(configOptions);
+    const fetchFn = configOptions.fetch as typeof fetch;
+    const res = await fetchFn(`${UNIVERSAL_BASE}/chat/completions`, {
+      method: 'POST',
+      body: imageBody('@cf/meta/llama-4-scout-17b-16e-instruct'),
+    });
+    const completion = await res.json();
+    expect(completion.choices[0].message.content).toBe('The image shows a red square.');
+    expect(completion.choices[0].finish_reason).toBe('stop');
+  });
+
+  it('translates moondream cumulative chunks to deltas', async () => {
+    const nl = String.fromCharCode(10);
+    const line = (payload: unknown) => 'data: ' + JSON.stringify(payload);
+    const sse = [
+      line({ chunk: { answer: 'blue' } }),
+      line({ chunk: { answer: 'blue sky' } }),
+      '',
+    ].join(nl);
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(
+        new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+      );
+    const configOptions: Record<string, unknown> = { baseURL: UNIVERSAL_BASE };
+    attachCloudflareVisionRunFetch(configOptions);
+    const fetchFn = configOptions.fetch as typeof fetch;
+    const res = await fetchFn(`${UNIVERSAL_BASE}/chat/completions`, {
+      method: 'POST',
+      body: imageBody('@cf/moondream/moondream3.1-9B-A2B'),
+    });
+    const text = await res.text();
+    expect(text).toContain('"content":"blue"');
+    expect(text).toContain('"content":" sky"');
+  });
+
   it('passes provider errors through untranslated', async () => {
     jest
       .spyOn(global, 'fetch')
@@ -144,6 +198,29 @@ describe('attachCloudflareVisionRunFetch', () => {
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body.errors[0].message).toBe('boom');
+  });
+
+  it('sends moondream its native body', async () => {
+    const run = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response('data: ' + JSON.stringify({ chunk: { answer: 'red' } }), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+    );
+    const configOptions: Record<string, unknown> = { baseURL: UNIVERSAL_BASE };
+    attachCloudflareVisionRunFetch(configOptions);
+    const fetchFn = configOptions.fetch as typeof fetch;
+    await fetchFn(`${UNIVERSAL_BASE}/chat/completions`, {
+      method: 'POST',
+      body: imageBody('@cf/moondream/moondream3.1-9B-A2B'),
+    });
+    const [url, init] = run.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/ai/run/@cf/moondream/moondream3.1-9B-A2B');
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      image: RED_PNG_DATA_URI,
+      question: 'What color?',
+      stream: true,
+    });
   });
 
   it('drops image parts when the routed model is text-only', async () => {

@@ -35,7 +35,7 @@ describe('five public models resolve per tier', () => {
     ['free', 'baanzon-swift', '@cf/zai-org/glm-4.7-flash'],
     ['lite', 'baanzon-swift', '@cf/zai-org/glm-4.7-flash'],
     ['pro', 'baanzon-swift', '@cf/zai-org/glm-5.3'],
-    ['free', 'baanzon-vision', '@cf/meta/llama-3.2-11b-vision-instruct'],
+    ['free', 'baanzon-vision', '@cf/meta/llama-4-scout-17b-16e-instruct'],
     ['pro', 'baanzon-vision', '@cf/meta/llama-4-scout-17b-16e-instruct'],
   ])('%s %s serves %s', (tier, slug, model) => {
     expect(routeModel(tier, slug).model).toBe(model);
@@ -82,7 +82,7 @@ describe('capability lanes select their public model server-side', () => {
     ['fast', 'lite', '@cf/zai-org/glm-4.7-flash'],
     ['reasoning', 'pro', '@cf/openai/gpt-oss-120b'],
     ['coding', 'lite', '@cf/qwen/qwen2.5-coder-32b-instruct'],
-    ['vision', 'free', '@cf/meta/llama-3.2-11b-vision-instruct'],
+    ['vision', 'free', '@cf/meta/llama-4-scout-17b-16e-instruct'],
   ])('the %s lane (%s) routes to %s', (lane, tier, model) => {
     const result = routeModel(tier, 'baanzon-intelligence', lane);
     expect(result.model).toBe(model);

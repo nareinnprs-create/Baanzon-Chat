@@ -39,6 +39,31 @@ export function isImageRequest(text: string): boolean {
   return IMAGE_CORE_RE.test(stripped);
 }
 
+/** Edit phrasings that act on an attached image ("make this watercolor",
+ *  "remove the background"). Requires both an edit verb and a visual referent
+ *  so "change my password" stays plain chat. */
+const EDIT_VERB_RE =
+  /^(?:make|turn|convert|change|restyle|recolou?r|edit|modify|transform|remove|delete|erase|replace|add|put|upscale|enhance|stylize|stylise)\b/i;
+const EDIT_REFERENT_RE =
+  /\b(?:this|the|that)\s+(?:image|photo|picture|drawing|portrait)\b|\bbackground\b|\binto\s+(?:a|an)\b|\bwatercolou?r\b|\bsketch\b|\banime\b|\b3d\b|\b(?:red|blue|green|black|white|yellow|pink|purple|orange|brown|gr[ae]y|golden)\b/i;
+
+export function isImageEditRequest(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || !EDIT_VERB_RE.test(trimmed)) {
+    return false;
+  }
+  return EDIT_REFERENT_RE.test(trimmed);
+}
+
+export type ImageGenOptions = {
+  size?: string;
+  style?: string;
+  negativePrompt?: string;
+  seed?: number;
+  /** Data URI of the image to edit; generation sends it to FLUX.2. */
+  reference?: string;
+};
+
 /** Error subtype carrying the server's own message (daily cap, burst limit,
  *  not-configured) so callers can surface it instead of a generic string. */
 export type ImageGenError = Error & { serverMessage?: string };
@@ -47,14 +72,18 @@ export type ImageGenError = Error & { serverMessage?: string };
  *  as a File, the same shape the ImageGenDialog hands to the file pipeline.
  *  The endpoint is requireJwtAuth'd; the access token comes from the caller's
  *  auth context (same pattern as the Diya turn request). */
-export async function generateImageFile(prompt: string, token?: string): Promise<File> {
+export async function generateImageFile(
+  prompt: string,
+  token?: string,
+  options: ImageGenOptions = {},
+): Promise<File> {
   const res = await fetch('/api/images/generate', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ prompt }),
+    body: JSON.stringify({ prompt, ...options }),
   });
   if (!res.ok) {
     let message = 'Image generation failed';
@@ -80,6 +109,35 @@ export async function generateImageFile(prompt: string, token?: string): Promise
   }
   const filename = `baanzon-image-${Date.now()}.${extension}`;
   return new File([blob], filename, { type: mime });
+}
+
+/** Reference images are downscaled to 1024 px before they travel as a data
+ *  URI: the edit model does not need more, and phone photos are multi-MB. */
+const MAX_REFERENCE_EDGE = 1024;
+
+export async function fileToReferenceDataUri(file: File): Promise<string | null> {
+  if (!file.type.startsWith('image/') || typeof createImageBitmap !== 'function') {
+    return null;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_REFERENCE_EDGE / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      bitmap.close();
+      return null;
+    }
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    return canvas.toDataURL('image/jpeg', 0.9);
+  } catch {
+    return null;
+  }
 }
 
 /** Uploads a generated image file into the conversation's file pipeline and

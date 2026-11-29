@@ -7,6 +7,7 @@ export * from './credentials';
 export * from './voice';
 /* Image generation */
 export * from './imageModelRouter';
+export * from './imageGeneration';
 /* Artifacts */
 export * from './artifacts';
 /* Admin */

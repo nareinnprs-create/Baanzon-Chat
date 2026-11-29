@@ -82,6 +82,8 @@ const bedrockValues: Record<string, { prompt: number; completion: number }> = {
   'llama-4-scout': { prompt: 0.1, completion: 0.3 },
   'llama4-maverick': { prompt: 0.2, completion: 0.7 },
   'llama-4-maverick': { prompt: 0.2, completion: 0.7 },
+  /* Moondream 3 (vision OCR fallback): $0.30 / $1.00 per M tokens. */
+  moondream: { prompt: 0.3, completion: 1.0 },
   'mistral-7b': { prompt: 0.15, completion: 0.2 },
   'mistral-small': { prompt: 0.15, completion: 0.2 },
   'mixtral-8x7b': { prompt: 0.45, completion: 0.7 },

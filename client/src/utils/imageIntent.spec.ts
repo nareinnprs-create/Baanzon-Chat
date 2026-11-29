@@ -1,5 +1,11 @@
 import type { TConversation } from 'librechat-data-provider';
-import { generateImageFile, isImageRequest, uploadGeneratedImage } from './imageIntent';
+import {
+  fileToReferenceDataUri,
+  generateImageFile,
+  isImageEditRequest,
+  isImageRequest,
+  uploadGeneratedImage,
+} from './imageIntent';
 
 const mockFetch = jest.fn();
 const mockUploadImage = jest.fn();
@@ -84,6 +90,33 @@ describe('generateImageFile', () => {
     await expect(generateImageFile('a cat')).rejects.toMatchObject({
       serverMessage: 'Too many images this minute — try again shortly.',
     });
+  });
+});
+
+describe('isImageEditRequest', () => {
+  it.each([
+    ['make this watercolor', true],
+    ['remove the background', true],
+    ['turn the photo into anime', true],
+    ['change the shirt to red', true],
+    ['edit this image', true],
+    ['change my password', false],
+    ['what is in this image?', false],
+    ['generate an image of a cat', false],
+    ['', false],
+  ])('%s -> %s', (text, expected) => {
+    expect(isImageEditRequest(text)).toBe(expected);
+  });
+});
+
+describe('fileToReferenceDataUri', () => {
+  afterEach(() => {
+    delete (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+  });
+
+  it('returns null for a non-image file', async () => {
+    const file = new File(['x'], 'x.txt', { type: 'text/plain' });
+    await expect(fileToReferenceDataUri(file)).resolves.toBeNull();
   });
 });
 

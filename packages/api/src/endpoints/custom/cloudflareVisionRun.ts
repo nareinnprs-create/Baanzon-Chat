@@ -33,6 +33,10 @@ export function attachCloudflareVisionRunFetch<T extends object>(
   opts.fetch = cloudflareVisionRunFetch as unknown as typeof opts.fetch;
 }
 
+/** Moondream is the OCR/detail fallback. It takes a native body (one image +
+ *  one question) instead of OpenAI messages and only answers while streaming. */
+const MOONDREAM = '@cf/moondream/moondream3.1-9B-A2B';
+
 /**
  * Models that actually read images. Everything else in the routing chains is
  * text-only, so an image part has to be removed before the request goes out.
@@ -41,6 +45,7 @@ const VISION_MODELS = new Set([
   '@cf/meta/llama-3.2-11b-vision-instruct',
   '@cf/meta/llama-4-scout-17b-16e-instruct',
   '@cf/mistralai/mistral-small-3.1-24b-instruct',
+  MOONDREAM,
 ]);
 
 const IMAGE_PART_TYPES = new Set(['image_url', 'input_image', 'image']);
@@ -114,6 +119,54 @@ function stripImageParts(requestBody: string): string | null {
   return removed ? JSON.stringify({ ...parsed, messages }) : null;
 }
 
+/**
+ * Moondream takes `{ image, question }` (one image, one prompt) rather than
+ * OpenAI messages. Build that from the last user message; its non-streaming
+ * run envelope comes back empty, so the request always streams.
+ */
+function buildMoondreamBody(requestBody: string): string | null {
+  const parsed = parseBody(requestBody);
+  if (!parsed || !Array.isArray(parsed.messages)) {
+    return null;
+  }
+  const messages = parsed.messages as Array<{ role?: unknown; content?: unknown }>;
+  let question = '';
+  let image = '';
+  for (const message of messages) {
+    if (!Array.isArray(message?.content)) {
+      continue;
+    }
+    const texts: string[] = [];
+    for (const part of message.content) {
+      const record = part as {
+        type?: unknown;
+        text?: unknown;
+        image_url?: { url?: unknown } | string;
+      };
+      if (record?.type === 'text' && typeof record.text === 'string') {
+        texts.push(record.text);
+      }
+      if (record?.type === 'image_url') {
+        const url = typeof record.image_url === 'string' ? record.image_url : record.image_url?.url;
+        if (typeof url === 'string' && url !== '') {
+          image = url;
+        }
+      }
+    }
+    if (message.role === 'user' && texts.length > 0) {
+      question = texts.join('\n');
+    }
+  }
+  if (!image) {
+    return null;
+  }
+  return JSON.stringify({
+    image,
+    question: question || "What's in this image?",
+    stream: true,
+  });
+}
+
 const cloudflareVisionRunFetch = async (
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -133,19 +186,27 @@ const cloudflareVisionRunFetch = async (
   }
   const url = String(input instanceof Request ? input.url : input);
   // model ids are path-safe by construction (^@cf/ + [a-z0-9./-]); do not
-  // percent-encode — CF's run router would not decode %40 back to '@'.
+  // percent-encode - CF's run router would not decode %40 back to '@'.
   const runUrl = url.replace(/\/ai\/v1\/chat\/completions.*$/, `/ai/run/${model}`);
   if (runUrl === url) {
     return fetch(input, init);
   }
+  const isMoondream = model === MOONDREAM;
+  const body = isMoondream ? buildMoondreamBody(requestBody) : requestBody;
+  if (body == null) {
+    return fetch(input, init);
+  }
   logger.info(`[cloudflareVision] Routing image request for ${model} to /ai/run`);
-  const response = await fetch(runUrl, { ...init, body: requestBody });
+  const response = await fetch(runUrl, { ...init, body });
   if (!response.ok) {
     return response;
   }
+  if (isMoondream) {
+    return translateRunStream(response, model, true);
+  }
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType.includes('text/event-stream')) {
-    return translateRunStream(response, model);
+    return translateRunStream(response, model, false);
   }
   return translateRunCompletion(response, model);
 };
@@ -159,16 +220,54 @@ function asResponse(response: Response, body: string): Response {
   });
 }
 
+type RunResult = {
+  response?: unknown;
+  usage?: unknown;
+  finish_reason?: unknown;
+  chunk?: { answer?: unknown };
+  choices?: Array<{
+    message?: { content?: unknown };
+    finish_reason?: unknown;
+  }>;
+};
+
+/** Both run shapes seen on this account: llama-3.2 answers in `result.response`,
+ *  llama-4-scout and mistral in `result.choices[0].message.content`. Moondream
+ *  answers in `result.chunk.answer`. */
+function readCompletion(result: RunResult): { content: string; finishReason: string } | null {
+  const choice = result.choices?.[0];
+  const messageContent = choice?.message?.content;
+  let content: string | null = null;
+  if (typeof result.response === 'string') {
+    content = result.response;
+  } else if (typeof messageContent === 'string') {
+    content = messageContent;
+  } else if (typeof result.chunk?.answer === 'string') {
+    content = result.chunk.answer;
+  }
+  if (content == null) {
+    return null;
+  }
+  let finishReason = 'stop';
+  if (typeof choice?.finish_reason === 'string' && choice.finish_reason !== '') {
+    finishReason = choice.finish_reason;
+  } else if (typeof result.finish_reason === 'string' && result.finish_reason !== '') {
+    finishReason = result.finish_reason;
+  }
+  return { content, finishReason };
+}
+
 async function translateRunCompletion(response: Response, model: string): Promise<Response> {
   const text = await response.text();
-  let parsed: { result?: { response?: unknown; usage?: unknown } };
+  let parsed: { result?: RunResult };
   try {
     parsed = JSON.parse(text);
   } catch {
     return asResponse(response, text);
   }
   const result = parsed?.result;
-  if (!result || typeof result.response !== 'string') {
+  const completionText = result ? readCompletion(result) : null;
+  if (!result || !completionText) {
     return asResponse(response, text);
   }
   const completion = {
@@ -179,8 +278,8 @@ async function translateRunCompletion(response: Response, model: string): Promis
     choices: [
       {
         index: 0,
-        message: { role: 'assistant', content: result.response },
-        finish_reason: 'stop',
+        message: { role: 'assistant', content: completionText.content },
+        finish_reason: completionText.finishReason,
       },
     ],
     ...(result.usage != null ? { usage: result.usage } : {}),
@@ -191,16 +290,41 @@ async function translateRunCompletion(response: Response, model: string): Promis
   });
 }
 
-function translateRunStream(response: Response, model: string): Response {
+type StreamEvent = {
+  response?: unknown;
+  usage?: unknown;
+  chunk?: { answer?: unknown };
+  choices?: Array<{ delta?: { content?: unknown } }>;
+};
+
+function translateRunStream(response: Response, model: string, moondream = false): Response {
   const id = `cf-run-${Date.now()}`;
   const created = Math.floor(Date.now() / 1000);
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffer = '';
+  /** Moondream repeats the whole answer on every chunk; track what was sent. */
+  let moondreamAnswer = '';
 
   const emit = (controller: TransformStreamDefaultController<Uint8Array>, evt: unknown): void => {
-    const response0 = evt as { response?: unknown; usage?: unknown };
-    const content = typeof response0?.response === 'string' ? response0.response : '';
+    const event = evt as StreamEvent;
+    let content = '';
+    if (moondream) {
+      const answer = typeof event.chunk?.answer === 'string' ? event.chunk.answer : '';
+      if (answer.length > moondreamAnswer.length) {
+        content = answer.startsWith(moondreamAnswer)
+          ? answer.slice(moondreamAnswer.length)
+          : answer;
+        moondreamAnswer = answer;
+      }
+    } else if (typeof event.response === 'string') {
+      content = event.response;
+    } else {
+      const delta = event.choices?.[0]?.delta?.content;
+      if (typeof delta === 'string') {
+        content = delta;
+      }
+    }
     const chunk: Record<string, unknown> = {
       id,
       object: 'chat.completion.chunk',
@@ -208,7 +332,7 @@ function translateRunStream(response: Response, model: string): Response {
       model,
       choices: [{ index: 0, delta: { content }, finish_reason: null }],
     };
-    const usage = response0?.usage;
+    const usage = event.usage;
     if (
       usage != null &&
       typeof usage === 'object' &&

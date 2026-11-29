@@ -1102,7 +1102,10 @@ webSearch:
 # CF vision model (chat/completions image parts are rewritten to /ai/run).
 modelLanes:
   visionModels:
+    - '@cf/meta/llama-4-scout-17b-16e-instruct'
+    - '@cf/mistralai/mistral-small-3.1-24b-instruct'
     - '@cf/meta/llama-3.2-11b-vision-instruct'
+    - '@cf/moondream/moondream3.1-9B-A2B'
 
 # DALLE3 tool init fails at boot against the CF-only provider; no image
 # generation tool is offered, so filter it out.

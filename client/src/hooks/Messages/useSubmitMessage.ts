@@ -3,7 +3,13 @@ import { useToastContext } from '@librechat/client';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
 import { replaceSpecialVars } from 'librechat-data-provider';
 import type { ModelLane, TMessage } from 'librechat-data-provider';
-import { generateImageFile, isImageRequest, uploadGeneratedImage } from '~/utils/imageIntent';
+import {
+  fileToReferenceDataUri,
+  generateImageFile,
+  isImageEditRequest,
+  isImageRequest,
+  uploadGeneratedImage,
+} from '~/utils/imageIntent';
 import { useChatContext, useChatFormContext, useAddedChatContext } from '~/Providers';
 import { useGetLatestMessage } from '~/hooks/Messages/useLatestMessage';
 import { pickLane, pickSmartModel } from '~/utils/smartRoute';
@@ -30,7 +36,7 @@ export default function useSubmitMessage() {
   const { user, token } = useAuthContext();
   const methods = useChatFormContext();
   const { conversation: addedConvo } = useAddedChatContext();
-  const { ask, index, getMessages, setMessages, conversation, files } = useChatContext();
+  const { ask, index, getMessages, setMessages, conversation, files, setFiles } = useChatContext();
   const getLatestMessage = useGetLatestMessage(index);
   const { showToast } = useToastContext();
   const localize = useLocalize();
@@ -130,6 +136,53 @@ export default function useSubmitMessage() {
         methods.reset();
       };
 
+      const attachmentFor = (uploaded: Awaited<ReturnType<typeof uploadGeneratedImage>>) => ({
+        file_id: uploaded.file_id,
+        filepath: uploaded.filepath,
+        filename: uploaded.filename,
+        type: uploaded.type ?? '',
+        height: uploaded.height,
+        width: uploaded.width,
+      });
+
+      /** An attached photo plus an edit phrase: the photo travels as the
+       *  reference and the edited result replaces it in the message. */
+      if (data.overrideFiles == null && isImageEditRequest(data.text)) {
+        const attached: unknown[] =
+          files instanceof Map ? Array.from(files.values()) : Object.values(files ?? {});
+        const imageFile = attached.find(
+          (candidate): candidate is File =>
+            candidate instanceof File && candidate.type.startsWith('image/'),
+        );
+        if (imageFile) {
+          void (async () => {
+            try {
+              const reference = await fileToReferenceDataUri(imageFile);
+              if (!reference) {
+                performSend(data);
+                return;
+              }
+              const file = await generateImageFile(data.text, token, { reference });
+              const uploaded = await uploadGeneratedImage({ file, conversation, isTemporary });
+              if (
+                performSend({ text: data.text, overrideFiles: [attachmentFor(uploaded)] }) !== false
+              ) {
+                setFiles(new Map());
+              }
+            } catch (err) {
+              const serverMessage = (err as { serverMessage?: string }).serverMessage;
+              showToast({
+                message: serverMessage || localize('com_ui_image_gen_failed'),
+                status: 'error',
+                duration: 5000,
+              });
+              performSend(data);
+            }
+          })();
+          return false;
+        }
+      }
+
       /** Typed "generate an image…" with nothing attached: generate server-side,
        *  upload through the file pipeline, and submit with the result attached.
        *  Any failure toasts (server cap/burst message when present) and falls
@@ -146,19 +199,7 @@ export default function useSubmitMessage() {
           try {
             const file = await generateImageFile(data.text, token);
             const uploaded = await uploadGeneratedImage({ file, conversation, isTemporary });
-            performSend({
-              text: data.text,
-              overrideFiles: [
-                {
-                  file_id: uploaded.file_id,
-                  filepath: uploaded.filepath,
-                  filename: uploaded.filename,
-                  type: uploaded.type ?? '',
-                  height: uploaded.height,
-                  width: uploaded.width,
-                },
-              ],
-            });
+            performSend({ text: data.text, overrideFiles: [attachmentFor(uploaded)] });
           } catch (err) {
             const serverMessage = (err as { serverMessage?: string }).serverMessage;
             showToast({
@@ -183,6 +224,7 @@ export default function useSubmitMessage() {
       getLatestMessage,
       conversation,
       files,
+      setFiles,
       offline,
       modelSpecsList,
       showToast,
