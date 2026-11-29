@@ -2632,6 +2632,8 @@
   "com_ui_results_found": "{{count}} results found",
   "com_ui_retrieved_files": "Searched your files",
   "com_ui_retry": "Retry",
+  "com_ui_convo_load_failed": "Couldn't load this chat",
+  "com_ui_convo_load_failed_hint": "Check your connection and try again.",
   "com_ui_revoke": "Revoke",
   "com_ui_revoke_info": "Revoke all provider API keys",
   "com_ui_revoke_key_confirm": "Are you sure you want to revoke this key?",

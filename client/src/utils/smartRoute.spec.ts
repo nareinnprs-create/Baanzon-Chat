@@ -10,6 +10,24 @@ describe('pickLane', () => {
     expect(pickLane('fix this bug in my function', false)).toBe('coding');
     expect(pickLane('```py\nprint(1)\n```', false)).toBe('coding');
     expect(pickLane('write a SQL query for orders', false)).toBe('coding');
+    expect(pickLane('write a function that sorts numbers', false)).toBe('coding');
+    expect(pickLane('review this API endpoint', false)).toBe('coding');
+    expect(pickLane('debug the login error', false)).toBe('coding');
+  });
+
+  it('does not treat architecture prose as code', () => {
+    // Topic nouns used to be enough; they are not. These are reasoning or
+    // balanced questions that merely mention code vocabulary.
+    expect(
+      pickLane(
+        'Compare query latency, API design and error handling across three database architectures for a multi-tenant SaaS with data residency rules, then recommend one with a migration plan and the operational risks.',
+        false,
+      ),
+    ).not.toBe('coding');
+    expect(
+      pickLane('what are the trade-offs of query latency and API design for a SaaS product', false),
+    ).toBe('balanced');
+    expect(pickLane('what does this term mean', false)).toBe('fast');
   });
 
   it('routes long or deep-work prompts to reasoning', () => {

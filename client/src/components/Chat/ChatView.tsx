@@ -2,8 +2,9 @@ import { memo, useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
-import { Spinner } from '@librechat/client';
+import { AlertCircle } from 'lucide-react';
 import { useParams } from 'react-router-dom';
+import { Button, Spinner } from '@librechat/client';
 import { Constants, buildTree } from 'librechat-data-provider';
 import type { TChatProject } from 'librechat-data-provider';
 import type { ChatFormValues } from '~/common';
@@ -41,6 +42,28 @@ function LoadingSpinner() {
   );
 }
 
+/** A failed message fetch used to sit on the spinner forever; this names the
+ *  failure and gives the reader the one action that can fix it. */
+function MessageLoadError({ onRetry }: { onRetry: () => void }) {
+  const localize = useLocalize();
+  return (
+    <div className="relative flex flex-1 items-center justify-center px-6">
+      <div className="max-w-sm text-center">
+        <AlertCircle className="mx-auto size-6 text-text-secondary" aria-hidden="true" />
+        <p className="mt-3 text-sm font-medium text-text-primary">
+          {localize('com_ui_convo_load_failed')}
+        </p>
+        <p className="mt-1 text-sm text-text-secondary">
+          {localize('com_ui_convo_load_failed_hint')}
+        </p>
+        <Button variant="outline" onClick={onRetry} className="mt-4">
+          {localize('com_ui_retry')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ChatView({ index = 0, project }: { index?: number; project?: TChatProject }) {
   const { conversationId } = useParams();
   const localize = useLocalize();
@@ -62,6 +85,8 @@ function ChatView({ index = 0, project }: { index?: number; project?: TChatProje
     data: messages = null,
     isLoading,
     isFetching,
+    isError,
+    refetch,
   } = useGetMessagesByConvoId(
     conversationId ?? '',
     {
@@ -106,7 +131,9 @@ function ChatView({ index = 0, project }: { index?: number; project?: TChatProje
   const isNavigating = (!messagesTree || messagesTree.length === 0) && conversationId != null;
   const isProjectLandingPage = isLandingPage && project != null;
 
-  if (isLoading && conversationId !== Constants.NEW_CONVO) {
+  if (isError && !isLoading) {
+    content = <MessageLoadError onRetry={() => void refetch()} />;
+  } else if (isLoading && conversationId !== Constants.NEW_CONVO) {
     content = <LoadingSpinner />;
   } else if ((isLoading || isNavigating) && !isLandingPage) {
     content = <LoadingSpinner />;

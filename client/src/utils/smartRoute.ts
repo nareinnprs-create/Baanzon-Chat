@@ -7,9 +7,19 @@ import type { TModelSpec } from 'librechat-data-provider';
  */
 export type ChatLane = 'fast' | 'balanced' | 'reasoning' | 'vision' | 'coding';
 
-/** Code-intent signals: fences, and build/fix vocabulary. */
-const CODE_PATTERN =
-  /```|\b(code|function|class|script|api|bug|error|stack ?trace|compile|regex|sql|query|typescript|javascript|python)\b/i;
+/** Code shapes and names that are unambiguous on their own. */
+const STRONG_CODE_PATTERN =
+  /```|\b(stack ?trace|compile|regex|sql|typescript|javascript|python|refactor|debug|code block)\b/i;
+
+/** A build verb aimed at a code artifact ("fix the bug", "write a function").
+ *  Topic nouns alone ("query latency", "the API design") no longer qualify:
+ *  an architecture answer is reasoning work, not coding work. */
+const CODE_VERB_PATTERN =
+  /\b(write|create|implement|fix|build|add|review|generate)\b[^.!?]{0,40}\b(function|script|class|component|endpoint|method|query|api|bug|error|test)\b/i;
+
+function isCodeIntent(text: string): boolean {
+  return STRONG_CODE_PATTERN.test(text) || CODE_VERB_PATTERN.test(text);
+}
 
 /** Deep-work signals: long prompts and reasoning/explain vocabulary. */
 const DEEP_WORK_PATTERN =
@@ -25,7 +35,7 @@ export function pickLane(text: string, hasImages: boolean): ChatLane {
     return 'vision';
   }
   const t = text ?? '';
-  if (CODE_PATTERN.test(t)) {
+  if (isCodeIntent(t)) {
     return 'coding';
   }
   if (t.length > 600 || DEEP_WORK_PATTERN.test(t)) {

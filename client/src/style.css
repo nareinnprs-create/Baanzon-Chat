@@ -1813,6 +1813,37 @@ button {
   scrollbar-width: thin;
 }
 
+/* Tables read as a surface rather than loose prose: a tinted header, a quiet
+   zebra stripe and one border per row. Scoped to the markdown wrapper so a
+   table inside a tool card or a dialog keeps its own treatment. */
+.markdown-table-wrapper table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9375rem;
+}
+
+.markdown-table-wrapper thead th {
+  background: rgb(var(--surface-secondary));
+  color: rgb(var(--text-primary));
+  font-weight: 600;
+  text-align: start;
+}
+
+.markdown-table-wrapper tbody tr:nth-child(even) {
+  background: rgb(var(--surface-primary-alt));
+}
+
+.markdown-table-wrapper th,
+.markdown-table-wrapper td {
+  border-bottom: 1px solid rgb(var(--border-light));
+  padding: 0.625rem 0.875rem;
+}
+
+.markdown-table-wrapper tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .markdown-table-wrapper::-webkit-scrollbar {
   height: 0.5rem;
 }
