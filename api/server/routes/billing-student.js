@@ -18,7 +18,7 @@ const authed = requireJwtAuth;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: student.MAX_BYTES } });
 
 const STATUS_BY_ERROR = {
-  student_email_domain: [400, 'Use your college email address (for example name@college.ac.in).'],
+  student_email_domain: [400, 'Enter a valid email address.'],
   student_college_invalid: [400, 'Enter your college name.'],
   student_id_required: [400, 'Upload a photo of your student ID.'],
   student_id_too_large: [413, 'The ID image must be 5 MB or smaller.'],

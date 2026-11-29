@@ -38,15 +38,15 @@ describe('billing student routes', () => {
     expect(res.body.status).toBe('none');
   });
 
-  it('maps a rejected college domain to a 400 with a message', async () => {
+  it('maps an invalid email to a 400 with a message', async () => {
     student.submit.mockResolvedValue({ error: 'student_email_domain' });
     const res = await request(app())
       .post('/submit')
-      .field('email', 'someone@gmail.com')
+      .field('email', 'not-an-email')
       .field('college', 'Some College');
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('student_email_domain');
-    expect(res.body.message).toMatch(/college email/i);
+    expect(res.body.message).toMatch(/valid email/i);
   });
 
   it('accepts a submission with an ID image', async () => {

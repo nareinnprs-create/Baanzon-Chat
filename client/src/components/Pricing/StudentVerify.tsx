@@ -164,7 +164,7 @@ export default function StudentVerify({
           id="student-email"
           type="email"
           required
-          placeholder="name@college.ac.in"
+          placeholder="name@example.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary"

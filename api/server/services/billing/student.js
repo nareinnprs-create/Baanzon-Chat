@@ -21,13 +21,11 @@ const MAX_SUBMISSIONS_30D = 3;
 const VALID_MONTHS = 12;
 const IMAGE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-const BASE_DOMAINS = ['ac.in', 'edu.in', 'edu'];
+/** Any deliverable address: the OTP proves ownership, the ID proves enrolment. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-function extraDomains() {
-  return String(process.env.STUDENT_EMAIL_DOMAINS || '')
-    .split(',')
-    .map((d) => d.trim().toLowerCase())
-    .filter(Boolean);
+function isValidEmail(email) {
+  return email.length <= 200 && EMAIL_RE.test(email);
 }
 
 function verifications() {
@@ -48,14 +46,9 @@ function normalizeEmail(value) {
     .toLowerCase();
 }
 
-/** A college address: an allowlisted suffix, or any address on an allowlisted domain. */
+/** A college or personal address is accepted; the OTP proves ownership. */
 function isAcademicEmail(email) {
-  const at = email.lastIndexOf('@');
-  if (at < 1 || at === email.length - 1) return false;
-  const domain = email.slice(at + 1);
-  return [...BASE_DOMAINS, ...extraDomains()].some(
-    (suffix) => domain === suffix || domain.endsWith(`.${suffix}`),
-  );
+  return isValidEmail(email);
 }
 
 /** Sniff the magic bytes; never trust the client's content type. */

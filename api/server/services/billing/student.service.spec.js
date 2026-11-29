@@ -109,15 +109,27 @@ async function seedUser(id = USER_ID) {
 }
 
 describe('student verification service', () => {
-  it('rejects a non-academic email before touching storage', async () => {
+  it('rejects an invalid email before touching storage', async () => {
     const result = await student.submit({
       userId: USER_ID,
-      email: 'asha@gmail.com',
+      email: 'not-an-email',
       college: 'IIT',
       file: { buffer: jpeg() },
     });
     expect(result.error).toBe('student_email_domain');
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('accepts a personal email address', async () => {
+    await seedUser();
+    const result = await student.submit({
+      userId: USER_ID,
+      email: 'asha@gmail.com',
+      college: 'College of Engineering',
+      file: { buffer: jpeg() },
+    });
+    expect(result.id).toBeTruthy();
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ email: 'asha@gmail.com' }));
   });
 
   it('stores a pending submission and emails the code', async () => {

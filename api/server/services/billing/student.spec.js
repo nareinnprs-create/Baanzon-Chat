@@ -3,25 +3,19 @@ jest.mock('~/server/utils/sendEmail', () => jest.fn());
 const { isAcademicEmail, detectMime, MAX_BYTES } = require('./student');
 
 describe('student verification helpers', () => {
-  it.each(['name@college.ac.in', 'name@iitb.ac.in', 'name@university.edu', 'name@dept.du.ac.in'])(
-    'accepts the academic address %s',
+  it.each(['name@college.ac.in', 'name@gmail.com', 'name@outlook.com', 'name@dept.du.ac.in'])(
+    'accepts the address %s',
     (email) => {
       expect(isAcademicEmail(email)).toBe(true);
     },
   );
 
-  it.each(['name@gmail.com', 'name@college.com', 'name@ac.in.evil.com', 'nope', '@ac.in'])(
+  it.each(['nope', '@ac.in', 'name@', 'name@@college.com', 'name@college'])(
     'rejects %s',
     (email) => {
       expect(isAcademicEmail(email)).toBe(false);
     },
   );
-
-  it('honours the extra-domain allowlist', () => {
-    process.env.STUDENT_EMAIL_DOMAINS = 'mitsgwalior.in';
-    expect(isAcademicEmail('name@mitsgwalior.in')).toBe(true);
-    delete process.env.STUDENT_EMAIL_DOMAINS;
-  });
 
   it('sniffs JPEG, PNG and PDF magic bytes', () => {
     expect(detectMime(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
