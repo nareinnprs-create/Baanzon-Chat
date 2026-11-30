@@ -22,6 +22,35 @@ const CAMPAIGNS = 'lucky_draw_campaigns';
 const DRAWS = 'lucky_draw_draws';
 const IST = 'Asia/Kolkata';
 
+/** Opraiz team accounts: ineligible per the official rules. Classification
+ *  only - no flag is written to the user document. */
+const INTERNAL_EMAILS = new Set([
+  'narein.nprs@gmail.com',
+  'aravind18k@gmail.com',
+  'ks.nareinpraneas@gmail.com',
+  'aravind_dr@proton.me',
+  'krish26enterprise@gmail.com',
+  'rawsplash27@gmail.com',
+  'krish06enterprise@gmail.com',
+  'nsrfivecapital@gmail.com',
+]);
+const INTERNAL_USERNAMES = new Set([
+  'narein21',
+  'aravind18k',
+  'rao21',
+  'arun18k',
+  'ekshaa95',
+  'ekshaa95-2',
+  'chat_test',
+  'ams211',
+]);
+
+function isInternalUser(user) {
+  const email = String(user?.email || '').toLowerCase();
+  const username = String(user?.username || '').toLowerCase();
+  return INTERNAL_EMAILS.has(email) || INTERNAL_USERNAMES.has(username);
+}
+
 const enabled = () => process.env.LUCKY_DRAW_ENABLED !== 'false';
 const db = () => mongoose.connection.db;
 const entries = () => db().collection(ENTRIES);
@@ -92,7 +121,7 @@ async function findUser(userId) {
 }
 
 function eligible(user) {
-  return Boolean(user?.emailVerified === true && user?.phone);
+  return Boolean(user?.emailVerified === true && user?.phone && !isInternalUser(user));
 }
 
 async function sendEntryEmail(user, entry, variant) {
@@ -269,15 +298,17 @@ async function runDraw(operator) {
   if (phase() !== 'closed') {
     throw new Error('The draw can only run after the campaign closes.');
   }
-  const pool = await entries().find({ campaignId: LUCKY_DRAW.id, status: 'entered' }).toArray();
-  const random = seededRandom(campaign.seed);
-  const { winners, alternates } = drawSelection(pool, LUCKY_DRAW, random);
-  const userDocs = await db()
+  const rawPool = await entries().find({ campaignId: LUCKY_DRAW.id, status: 'entered' }).toArray();
+  const poolUserDocs = await db()
     .collection('users')
-    .find({ _id: { $in: winners.map((w) => new mongoose.Types.ObjectId(w.userId)) } })
+    .find({ _id: { $in: rawPool.map((entry) => new mongoose.Types.ObjectId(entry.userId)) } })
     .project({ name: 1, username: 1, email: 1 })
     .toArray();
-  const byId = new Map(userDocs.map((user) => [String(user._id), user]));
+  const byId = new Map(poolUserDocs.map((user) => [String(user._id), user]));
+  /** Team accounts are ineligible even if an entry slipped through. */
+  const pool = rawPool.filter((entry) => !isInternalUser(byId.get(entry.userId)));
+  const random = seededRandom(campaign.seed);
+  const { winners, alternates } = drawSelection(pool, LUCKY_DRAW, random);
   const winnerDocs = winners.map((entry, index) => ({
     userId: entry.userId,
     entryNumber: entry.entryNumber,
