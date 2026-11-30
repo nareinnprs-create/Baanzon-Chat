@@ -1,5 +1,4 @@
 import { memo, Suspense, useMemo } from 'react';
-import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { Constants } from 'librechat-data-provider';
 import { Alert, DelayedRender } from '@librechat/client';
@@ -19,7 +18,6 @@ import Container from './Container';
 import Markdown from './Markdown';
 import { cn } from '~/utils';
 import store from '~/store';
-import { fontSizeAtom } from '~/store/fontSize';
 
 const ERROR_CONNECTION_TEXT = 'Error connecting to server, try refreshing the page.';
 const DELAYED_ERROR_TIMEOUT = 5500;
@@ -109,7 +107,6 @@ const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: TDisplay
   const { isSubmitting = false, isLatestMessage = false } = useMessageContext();
   const enableUserMsgMarkdown = useRecoilValue(store.enableUserMsgMarkdown);
   const collapseLongUserMessages = useRecoilValue(store.collapseLongUserMessages);
-  const fontSize = useAtomValue(fontSizeAtom);
   const smoothStreaming = useSmoothStreaming();
 
   // The word fade itself indicates streaming, so the trailing block cursor
@@ -139,9 +136,6 @@ const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: TDisplay
             showCursorState && text.length > 0 && 'result-streaming',
             isCreatedByUser && !enableUserMsgMarkdown && 'whitespace-pre-wrap',
             'text-text-primary',
-            /* The Appearance "Font size" preference scales message prose; the
-               chrome keeps its own scale so the layout cannot reflow around it. */
-            fontSize,
             // B2 editorial responses (blueprint §63.8): assistant answers read
             // like typeset content, not chat bubbles. User messages stay plain.
             !isCreatedByUser &&
