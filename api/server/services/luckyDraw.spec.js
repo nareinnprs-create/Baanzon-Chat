@@ -167,6 +167,9 @@ describe('enrollment', () => {
     const internal = await seedUser({ email: 'rawsplash27@gmail.com', username: 'ekshaa95-2' });
     expect(await service.enroll(internal, 'signup')).toBeNull();
 
+    const load = await seedUser({ email: 'load1-1793944326@opraiz.com', username: 'load1' });
+    expect(await service.enroll(load, 'signup')).toBeNull();
+
     const old = await seedUser({ createdAt: new Date('2026-11-01T00:00:00+05:30') });
     expect(await service.enroll(old, 'signup')).toBeNull();
   });

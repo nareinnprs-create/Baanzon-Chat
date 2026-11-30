@@ -46,10 +46,23 @@ const INTERNAL_USERNAMES = new Set([
   'ams211',
 ]);
 
+/** Load-test, smoke and QA accounts live on these domains; they are not
+ *  eligible even though they are not in the named team list. */
+const INTERNAL_DOMAINS = ['opraiz.com', 'test.opraiz.com'];
+const TEST_ACCOUNT_RE = /^(load|smoke|voiceprobe)([-_.]|\d|$)|^qa([-_.]|$)/i;
+
 function isInternalUser(user) {
   const email = String(user?.email || '').toLowerCase();
   const username = String(user?.username || '').toLowerCase();
-  return INTERNAL_EMAILS.has(email) || INTERNAL_USERNAMES.has(username);
+  if (INTERNAL_EMAILS.has(email) || INTERNAL_USERNAMES.has(username)) {
+    return true;
+  }
+  const domain = email.split('@')[1] || '';
+  if (INTERNAL_DOMAINS.some((entry) => domain === entry || domain.endsWith(`.${entry}`))) {
+    return true;
+  }
+  const local = email.split('@')[0] || '';
+  return TEST_ACCOUNT_RE.test(username) || TEST_ACCOUNT_RE.test(local);
 }
 
 const enabled = () => process.env.LUCKY_DRAW_ENABLED !== 'false';
