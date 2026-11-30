@@ -43,6 +43,14 @@ router.post('/draw', async (req, res) => {
   }
 });
 
+router.post('/invite', async (_req, res) => {
+  try {
+    return res.json(await service.inviteExistingUsers());
+  } catch (error) {
+    return res.status(400).json({ message: String(error?.message || 'Invite failed.') });
+  }
+});
+
 router.post('/notify', async (_req, res) => {
   try {
     return res.json(await service.notifyWinners());

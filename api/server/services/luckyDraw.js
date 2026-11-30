@@ -20,6 +20,7 @@ const { sendEmail } = require('~/server/utils');
 const ENTRIES = 'lucky_draw_entries';
 const CAMPAIGNS = 'lucky_draw_campaigns';
 const DRAWS = 'lucky_draw_draws';
+const INVITES = 'lucky_draw_invites';
 const IST = 'Asia/Kolkata';
 
 /** Opraiz team accounts: ineligible per the official rules. Classification
@@ -56,6 +57,7 @@ const db = () => mongoose.connection.db;
 const entries = () => db().collection(ENTRIES);
 const campaigns = () => db().collection(CAMPAIGNS);
 const draws = () => db().collection(DRAWS);
+const invites = () => db().collection(INVITES);
 
 const formatIst = (iso) =>
   new Intl.DateTimeFormat('en-IN', {
@@ -84,6 +86,7 @@ async function ensureIndexes() {
   await entries().createIndex({ campaignId: 1, userId: 1 }, { unique: true });
   await entries().createIndex({ campaignId: 1, status: 1 });
   await campaigns().createIndex({ id: 1 }, { unique: true });
+  await invites().createIndex({ campaignId: 1, userId: 1 }, { unique: true });
 }
 
 let indexPromise = null;
@@ -120,8 +123,10 @@ async function findUser(userId) {
     .findOne({ _id: new mongoose.Types.ObjectId(String(userId)) });
 }
 
+/** The published rules require a verified account, not a phone. A phone on
+ *  file is still used for duplicate detection at the draw. */
 function eligible(user) {
-  return Boolean(user?.emailVerified === true && user?.phone && !isInternalUser(user));
+  return Boolean(user?.emailVerified === true && !isInternalUser(user));
 }
 
 async function sendEntryEmail(user, entry, variant) {
@@ -398,6 +403,72 @@ async function notifyWinners() {
   return { sent };
 }
 
+/**
+ * One-time invitation to existing verified accounts that have not entered.
+ * Idempotent through lucky_draw_invites, so a second call sends nothing.
+ */
+async function inviteExistingUsers() {
+  if (!enabled() || phase() !== 'open') {
+    throw new Error('The draw is not open.');
+  }
+  await ensureIndexesOnce();
+  const start = new Date(LUCKY_DRAW.startsAt);
+  const users = await db()
+    .collection('users')
+    .find({
+      emailVerified: true,
+      email: { $exists: true, $ne: null },
+      createdAt: { $lt: start },
+      role: { $ne: 'ADMIN' },
+    })
+    .project({ email: 1, name: 1, username: 1 })
+    .toArray();
+  const [entryDocs, inviteDocs] = await Promise.all([
+    entries().find({ campaignId: LUCKY_DRAW.id }).project({ userId: 1 }).toArray(),
+    invites().find({ campaignId: LUCKY_DRAW.id }).project({ userId: 1 }).toArray(),
+  ]);
+  const entered = new Set(entryDocs.map((entry) => entry.userId));
+  const alreadyInvited = new Set(inviteDocs.map((invite) => invite.userId));
+  let sent = 0;
+  let skipped = 0;
+  for (const user of users) {
+    const userId = String(user._id);
+    if (entered.has(userId) || alreadyInvited.has(userId) || isInternalUser(user)) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      await invites().insertOne({ campaignId: LUCKY_DRAW.id, userId, sentAt: new Date() });
+    } catch {
+      skipped += 1;
+      continue;
+    }
+    try {
+      await sendEmail({
+        email: user.email,
+        subject: 'You are invited — Baanzon iPhone 18 draw',
+        payload: {
+          appName: process.env.APP_TITLE || 'Baanzon Chat',
+          name: user.name || user.username || user.email,
+          prize: LUCKY_DRAW.prize,
+          endsAt: formatIst(LUCKY_DRAW.endsAt),
+          drawAt: formatIst(LUCKY_DRAW.drawAt),
+          link: `${process.env.DOMAIN_CLIENT || ''}/lucky-draw`,
+          rulesLink: `${process.env.DOMAIN_CLIENT || ''}/lucky-draw-rules`,
+          year: new Date().getFullYear(),
+        },
+        template: 'luckyDrawInvite.handlebars',
+      });
+      sent += 1;
+    } catch (error) {
+      await invites().deleteOne({ campaignId: LUCKY_DRAW.id, userId });
+      logger.error(`[luckyDraw] invite failed: ${String(error?.message ?? error)}`);
+      skipped += 1;
+    }
+  }
+  return { sent, skipped };
+}
+
 async function listEntries({ limit = 100, skip = 0 } = {}) {
   const [items, total] = await Promise.all([
     entries()
@@ -454,6 +525,7 @@ module.exports = {
   publicInfo,
   runDraw,
   notifyWinners,
+  inviteExistingUsers,
   listEntries,
   exportCsv,
   disqualify,

@@ -161,8 +161,8 @@ describe('enrollment', () => {
   });
 
   it('refuses ineligible, internal and pre-window signups', async () => {
-    const noPhone = await seedUser({ phone: undefined });
-    expect(await service.enroll(noPhone, 'signup')).toBeNull();
+    const unverified = await seedUser({ emailVerified: false });
+    expect(await service.enroll(unverified, 'signup')).toBeNull();
 
     const internal = await seedUser({ email: 'rawsplash27@gmail.com', username: 'ekshaa95-2' });
     expect(await service.enroll(internal, 'signup')).toBeNull();

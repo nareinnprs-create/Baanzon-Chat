@@ -2203,7 +2203,7 @@
   "com_lucky_entering": "Entering…",
   "com_lucky_closed": "Entries are closed. Results will be announced on 1 January 2027 at 12:00 pm IST.",
   "com_lucky_drawn": "The draw is complete. Winners are listed below.",
-  "com_lucky_not_eligible": "Add a verified email and a phone number to your account before entering.",
+  "com_lucky_not_eligible": "Verify your email address before entering the draw.",
   "com_lucky_winners_title": "Winners",
   "com_lucky_seed": "Draw verification hash",
   "com_lucky_back": "Back to chat",
