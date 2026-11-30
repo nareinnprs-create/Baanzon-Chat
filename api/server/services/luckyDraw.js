@@ -5,7 +5,7 @@
  */
 const mongoose = require('mongoose');
 const { createHmac } = require('node:crypto');
-const { logger } = require('@librechat/data-schemas');
+const { logger, buildIndexWithRetry } = require('@librechat/data-schemas');
 const {
   LUCKY_DRAW,
   campaignPhase,
@@ -83,10 +83,22 @@ async function ensureCampaign() {
 }
 
 async function ensureIndexes() {
-  await entries().createIndex({ campaignId: 1, userId: 1 }, { unique: true });
-  await entries().createIndex({ campaignId: 1, status: 1 });
-  await campaigns().createIndex({ id: 1 }, { unique: true });
-  await invites().createIndex({ campaignId: 1, userId: 1 }, { unique: true });
+  await buildIndexWithRetry(
+    () => entries().createIndex({ campaignId: 1, userId: 1 }, { unique: true }),
+    'lucky_draw_entries_campaign_user',
+  );
+  await buildIndexWithRetry(
+    () => entries().createIndex({ campaignId: 1, status: 1 }),
+    'lucky_draw_entries_campaign_status',
+  );
+  await buildIndexWithRetry(
+    () => campaigns().createIndex({ id: 1 }, { unique: true }),
+    'lucky_draw_campaigns_id',
+  );
+  await buildIndexWithRetry(
+    () => invites().createIndex({ campaignId: 1, userId: 1 }, { unique: true }),
+    'lucky_draw_invites_campaign_user',
+  );
 }
 
 let indexPromise = null;
