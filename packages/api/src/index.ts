@@ -8,6 +8,7 @@ export * from './voice';
 /* Image generation */
 export * from './imageModelRouter';
 export * from './imageGeneration';
+export * from './luckyDraw';
 /* Artifacts */
 export * from './artifacts';
 /* Admin */

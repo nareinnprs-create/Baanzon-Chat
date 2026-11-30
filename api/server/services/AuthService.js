@@ -47,6 +47,7 @@ const {
 const { registerSchema } = require('~/strategies/validators');
 const { getAppConfig } = require('~/server/services/Config');
 const { sendEmail } = require('~/server/utils');
+const luckyDraw = require('~/server/services/luckyDraw');
 
 const domains = {
   client: process.env.DOMAIN_CLIENT,
@@ -368,6 +369,19 @@ const verifyEmail = async (req) => {
 
   await deleteTokens(getEmailVerificationTokenDeleteQuery(emailVerificationData));
   logger.info(`[verifyEmail] Email verification successful [Email: ${decodedEmail}]`);
+
+  /** Enter the lucky draw and send the welcome + entry email. A mail failure
+   *  never blocks verification: the entry is written first. */
+  try {
+    await luckyDraw.enroll(updatedUser, 'signup');
+  } catch (error) {
+    logger.error(
+      `[verifyEmail] lucky draw enrollment failed [Email: ${decodedEmail}]: ${String(
+        error?.message ?? error,
+      )}`,
+    );
+  }
+
   return { message: 'Email verification was successful', status: 'success' };
 };
 

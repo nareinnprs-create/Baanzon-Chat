@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{appName}}</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f4f4f6;font-family:Inter,Arial,Helvetica,sans-serif;color:#17171c;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">
+      {{#if isExisting}}You're entered in the Baanzon iPhone 18 draw — entry {{entryNumber}}.{{else}}Welcome to Baanzon Chat — you're in the iPhone 18 draw.{{/if}}
+    </div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f6;padding:32px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e4e4ea;border-radius:16px;overflow:hidden;">
+            <tr>
+              <td style="padding:28px 32px 0;">
+                <div style="font-size:15px;font-weight:700;letter-spacing:2px;color:#17171c;">BAANZON <span style="color:#6d5ce6;letter-spacing:4px;font-size:11px;">CHAT</span></div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 0;">
+                <h1 style="margin:0;font-size:24px;line-height:1.25;color:#17171c;">
+                  {{#if isExisting}}You're entered{{else}}Welcome to Baanzon Chat{{/if}}
+                </h1>
+                <p style="margin:16px 0 0;font-size:15px;line-height:1.6;color:#52525e;">Hi {{name}},</p>
+                {{#if isExisting}}
+                <p style="margin:8px 0 0;font-size:15px;line-height:1.6;color:#52525e;">
+                  You're in the <strong style="color:#17171c;">{{prize}}</strong> draw. Good luck.
+                </p>
+                {{else}}
+                <p style="margin:8px 0 0;font-size:15px;line-height:1.6;color:#52525e;">
+                  Welcome to Baanzon Chat — your AI in 15 Indian languages. Your account is verified, and you're automatically entered in our <strong style="color:#17171c;">{{prize}}</strong> draw.
+                </p>
+                {{/if}}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 32px 0;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f6f9;border:1px solid #e4e4ea;border-radius:12px;">
+                  <tr>
+                    <td style="padding:16px 18px;">
+                      <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#6b6b75;">Your entry number</div>
+                      <div style="margin-top:4px;font-size:22px;font-weight:700;letter-spacing:1px;color:#17171c;">{{entryNumber}}</div>
+                      <div style="margin-top:10px;font-size:13px;line-height:1.6;color:#52525e;">
+                        Draw closes {{endsAt}} IST.<br />
+                        Results announced {{drawAt}} IST.
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 0;">
+                <a href="{{link}}" style="display:inline-block;background:#6d5ce6;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 22px;border-radius:999px;">
+                  Open Baanzon Chat
+                </a>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 32px 0;">
+                <p style="margin:0;font-size:12px;line-height:1.6;color:#6b6b75;">
+                  No purchase necessary. One entry per verified account. India only, 18+.
+                  <a href="{{rulesLink}}" style="color:#5b4bd4;">Official rules</a>.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 28px;border-top:1px solid #e4e4ea;">
+                <p style="margin:0;font-size:11px;line-height:1.6;color:#83838f;">
+                  You're receiving this because you created a {{appName}} account. © {{year}} {{appName}}.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+

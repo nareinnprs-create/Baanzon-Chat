@@ -71,11 +71,17 @@ const loadPricingView = () =>
     Component: m.PricingView,
   }));
 
+const loadLuckyDraw = () =>
+  import('~/components/LuckyDraw').then((m) => ({ Component: m.default }));
+
 const loadPublicLanding = () =>
   import('~/components/Marketing/PublicLanding').then((m) => ({ Component: m.default }));
 
 const loadPublicPricing = () =>
   import('~/components/Marketing/PublicPricing').then((m) => ({ Component: m.default }));
+
+const loadPublicDrawRules = () =>
+  import('~/components/Marketing/PublicDrawRules').then((m) => ({ Component: m.default }));
 
 const loadWorkflowRoute = () =>
   import('./WorkflowRoute').then((m) => ({
@@ -118,6 +124,11 @@ export const router = createBrowserRouter(
     {
       path: '/plans',
       lazy: loadPublicPricing,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/lucky-draw-rules',
+      lazy: loadPublicDrawRules,
       errorElement: <RouteErrorBoundary />,
     },
     {
@@ -248,6 +259,10 @@ export const router = createBrowserRouter(
             {
               path: 'pricing',
               lazy: loadPricingView,
+            },
+            {
+              path: 'lucky-draw',
+              lazy: loadLuckyDraw,
             },
             {
               path: 'workflow',

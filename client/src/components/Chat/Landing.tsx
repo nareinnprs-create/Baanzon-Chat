@@ -15,6 +15,7 @@ import {
 import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
+import LuckyDrawCard from '~/components/LuckyDraw/LuckyDrawCard';
 import CapabilityCards from '~/components/Chat/CapabilityCards';
 import AgentContact from '~/components/Agents/AgentContact';
 import ConvoIcon from '~/components/Endpoints/ConvoIcon';
@@ -244,6 +245,7 @@ export default function Landing({
           />
         )}
         {!isTemporary && !isAgent && !isAssistant && <CapabilityCards />}
+        {!isTemporary && !isAgent && !isAssistant && <LuckyDrawCard />}
       </div>
     </div>
   );

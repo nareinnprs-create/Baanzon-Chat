@@ -228,6 +228,35 @@ export default function PublicLanding() {
         </div>
       </section>
 
+      {/* Lucky draw */}
+      <section className="border-b border-border-light bg-surface-primary">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-secondary">
+              {t('com_lucky_public_eyebrow')}
+            </p>
+            <p className="font-display mt-1 text-2xl tracking-tight text-text-primary">
+              {t('com_lucky_public_title')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link
+              to="/lucky-draw-rules"
+              className="text-sm text-text-secondary hover:text-text-primary"
+            >
+              {t('com_lucky_rules_title')}
+            </Link>
+            <Link
+              to="/register"
+              className="inline-flex items-center gap-2 rounded-full bg-surface-submit px-5 py-2.5 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover"
+            >
+              {t('com_lucky_public_cta')}
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
       {/* Capabilities */}
       <section id="capabilities" className="mx-auto max-w-6xl px-5 py-20">
         <div className="max-w-2xl">
