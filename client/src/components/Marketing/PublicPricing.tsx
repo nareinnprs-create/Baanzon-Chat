@@ -1,10 +1,8 @@
-/* Marketing copy is authored and reviewed as English content, then localized
-   through the content pipeline rather than the runtime UI catalogue. */
-/* eslint-disable i18next/no-literal-string */
 import { useEffect, useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useDocumentTitle } from '~/hooks';
+import type { TranslationKeys } from '~/hooks';
+import { useDocumentTitle, useLocalize } from '~/hooks';
 import MarketingLayout from './MarketingLayout';
 
 type Plan = {
@@ -54,50 +52,44 @@ const FALLBACK_PACKS: Pack[] = [
   { pack: 'pro_pack', label: 'Pro pack', inr: 199, credits: 500 },
 ];
 
-const FEATURES: Record<string, string[]> = {
+const FEATURE_KEYS: Record<string, TranslationKeys[]> = {
   free: [
-    'Chat in 15 Indian languages',
-    'Read photos and documents',
-    'Voice with Diya',
-    'Image generation',
+    'com_marketing_feature_free_1',
+    'com_marketing_feature_free_2',
+    'com_marketing_feature_free_3',
+    'com_marketing_feature_free_4',
   ],
   lite: [
-    'Everything in Free',
-    'Higher daily limits',
-    'Faster responses',
-    'Priority during peak hours',
+    'com_marketing_feature_lite_1',
+    'com_marketing_feature_lite_2',
+    'com_marketing_feature_lite_3',
+    'com_marketing_feature_lite_4',
   ],
   pro: [
-    'Everything in Lite',
-    'Reasoning models',
-    'Deep research with sources',
-    'Larger files and context',
+    'com_marketing_feature_pro_1',
+    'com_marketing_feature_pro_2',
+    'com_marketing_feature_pro_3',
+    'com_marketing_feature_pro_4',
   ],
-  pro_student: ['Everything in Pro', 'Half the price', 'Verified students only', 'Cancel anytime'],
-  enterprise: ['Everything in Pro', 'Custom limits', 'Priority support', 'Team billing'],
+  pro_student: [
+    'com_marketing_feature_student_1',
+    'com_marketing_feature_student_2',
+    'com_marketing_feature_student_3',
+    'com_marketing_feature_student_4',
+  ],
+  enterprise: [
+    'com_marketing_feature_enterprise_1',
+    'com_marketing_feature_enterprise_2',
+    'com_marketing_feature_enterprise_3',
+    'com_marketing_feature_enterprise_4',
+  ],
 };
 
 const rupees = (value: number) => `₹${new Intl.NumberFormat('en-IN').format(value)}`;
 
-function cycleNote(plan: Plan, cycle: 'monthly' | 'yearly'): string {
-  if (plan.inrMonthly === 0) {
-    return 'forever';
-  }
-  return cycle === 'yearly' && plan.inrYearly != null ? '/ year' : '/ month';
-}
-
-function ctaLabel(plan: Plan): string {
-  if (plan.inrMonthly === 0) {
-    return 'Start free';
-  }
-  if (plan.student) {
-    return 'Verify & subscribe';
-  }
-  return 'Choose plan';
-}
-
 export default function PublicPricing() {
-  useDocumentTitle('Pricing — Baanzon Chat');
+  const t = useLocalize();
+  useDocumentTitle(t('com_marketing_pricing_doc_title'));
   const [cycle, setCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [plans, setPlans] = useState<Plan[]>(FALLBACK_PLANS);
   const [packs, setPacks] = useState<Pack[]>(FALLBACK_PACKS);
@@ -140,28 +132,47 @@ export default function PublicPricing() {
     return [...plans].sort((a, b) => (rank[a.product] ?? 9) - (rank[b.product] ?? 9));
   }, [plans]);
 
+  const periodLabel = (plan: Plan): string => {
+    if (plan.inrMonthly === 0) {
+      return t('com_marketing_forever');
+    }
+    if (cycle === 'yearly' && plan.inrYearly != null) {
+      return t('com_ui_pricing_per_year');
+    }
+    return t('com_ui_pricing_per_month');
+  };
+
+  const ctaLabel = (plan: Plan): string => {
+    if (plan.inrMonthly === 0) {
+      return t('com_marketing_start_free');
+    }
+    if (plan.student) {
+      return t('com_marketing_verify_subscribe');
+    }
+    return t('com_marketing_choose_plan');
+  };
+
   return (
     <MarketingLayout>
       <section className="mx-auto max-w-6xl px-5 py-16">
         <div className="max-w-2xl">
           <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-secondary">
-            Pricing
+            {t('com_marketing_pricing')}
           </p>
           <h1 className="font-display mt-3 text-5xl tracking-tight sm:text-6xl">
-            Free to start.
+            {t('com_marketing_pricing_title_1')}
             <br />
-            Fair when you grow.
+            {t('com_marketing_pricing_title_2')}
           </h1>
           <p className="mt-5 text-lg leading-8 text-text-secondary">
-            Every plan includes chat, vision, voice and images in 15 Indian languages. Cancel any
-            time; paid plans are billed in INR through Dodo Payments.
+            {t('com_marketing_pricing_sub')}
           </p>
         </div>
 
         <div className="mt-8 flex items-center gap-2">
           <div
             role="radiogroup"
-            aria-label="Billing cycle"
+            aria-label={t('com_ui_pricing_cycle')}
             className="inline-flex rounded-full border border-border-light bg-surface-secondary p-1"
           >
             {(['monthly', 'yearly'] as const).map((value) => (
@@ -177,11 +188,11 @@ export default function PublicPricing() {
                     : 'rounded-full px-4 py-1.5 text-sm text-text-secondary hover:text-text-primary'
                 }
               >
-                {value === 'monthly' ? 'Monthly' : 'Yearly'}
+                {value === 'monthly' ? t('com_ui_pricing_monthly') : t('com_ui_pricing_yearly')}
               </button>
             ))}
           </div>
-          <span className="text-xs text-text-secondary">Save ~17% yearly</span>
+          <span className="text-xs text-text-secondary">{t('com_marketing_save_yearly')}</span>
         </div>
 
         <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -189,8 +200,7 @@ export default function PublicPricing() {
             const featured = plan.product === 'pro';
             const price =
               cycle === 'yearly' && plan.inrYearly != null ? plan.inrYearly : plan.inrMonthly;
-            const note = cycleNote(plan, cycle);
-            const features = FEATURES[plan.product] ?? FEATURES[plan.tier] ?? [];
+            const features = (FEATURE_KEYS[plan.product] ?? []).map((key) => t(key));
             return (
               <div
                 key={plan.product}
@@ -202,24 +212,28 @@ export default function PublicPricing() {
               >
                 {featured && (
                   <span className="absolute -top-3 left-6 rounded-full bg-accent-primary px-2.5 py-0.5 text-[11px] font-medium text-text-inverted">
-                    Most popular
+                    {t('com_marketing_most_popular')}
                   </span>
                 )}
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-medium">{plan.label}</h2>
                   {plan.student && (
                     <span className="rounded-full border border-border-medium px-2 py-0.5 text-[11px] text-text-secondary">
-                      Student
+                      {t('com_marketing_student')}
                     </span>
                   )}
                 </div>
                 <p className="mt-4 text-4xl tracking-tight">
                   {rupees(price)}
-                  <span className="ml-1 text-sm font-normal text-text-secondary">{note}</span>
+                  <span className="ml-1 text-sm font-normal text-text-secondary">
+                    {periodLabel(plan)}
+                  </span>
                 </p>
                 {cycle === 'yearly' && plan.inrYearly != null && (
                   <p className="mt-1 text-xs text-text-secondary">
-                    {rupees(plan.inrMonthly)} / month billed yearly
+                    {t('com_marketing_billed_yearly', {
+                      0: rupees(plan.inrMonthly),
+                    })}
                   </p>
                 )}
                 <ul className="mt-5 space-y-2 text-sm text-text-secondary">
@@ -251,9 +265,9 @@ export default function PublicPricing() {
         <div className="mt-12 rounded-2xl border border-border-light bg-surface-secondary p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-medium">Credit packs</h2>
+              <h2 className="text-base font-medium">{t('com_marketing_credit_packs')}</h2>
               <p className="mt-1 text-sm text-text-secondary">
-                Top up without changing your plan. Credits stay valid for 30 days.
+                {t('com_marketing_credit_packs_hint')}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -263,7 +277,11 @@ export default function PublicPricing() {
                   to="/register?redirect_to=%2Fpricing"
                   className="rounded-full border border-border-medium px-4 py-2 text-sm hover:bg-surface-hover"
                 >
-                  {pack.label} · {rupees(pack.inr)} · {pack.credits} credits
+                  {t('com_marketing_pack_line', {
+                    0: pack.label,
+                    1: rupees(pack.inr),
+                    2: String(pack.credits),
+                  })}
                 </Link>
               ))}
             </div>
@@ -271,8 +289,7 @@ export default function PublicPricing() {
         </div>
 
         <p className="mt-8 text-xs leading-5 text-text-secondary">
-          Prices include applicable taxes where required. The student plan needs a verified college
-          or personal email and a student ID; verification is instant after the email code.
+          {t('com_marketing_pricing_note')}
         </p>
       </section>
     </MarketingLayout>

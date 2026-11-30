@@ -22,6 +22,32 @@ test.describe('landing page', () => {
     expect(critical).toEqual([]);
   });
 
+  test('public pricing renders with no critical accessibility violations', async ({ page }) => {
+    await page.goto('/plans');
+
+    await expect(page.getByRole('heading', { level: 1, name: /Free to start/ })).toBeVisible();
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    const critical = results.violations
+      .filter((violation) => violation.impact === 'critical')
+      .map((violation) => ({ id: violation.id, nodes: violation.nodes.length }));
+
+    expect(critical).toEqual([]);
+  });
+
+  test('registration renders with no critical accessibility violations', async ({ page }) => {
+    await page.goto('/register');
+
+    await expect(page.getByRole('heading', { name: /Create your account/ })).toBeVisible();
+
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    const critical = results.violations
+      .filter((violation) => violation.impact === 'critical')
+      .map((violation) => ({ id: violation.id, nodes: violation.nodes.length }));
+
+    expect(critical).toEqual([]);
+  });
+
   test('login still renders from a deep link with no critical violations', async ({ page }) => {
     await page.goto('/login');
 
