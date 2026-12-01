@@ -19,14 +19,17 @@ preview only ever runs from a manual dispatch.
 The job ends with:
 
 ```
-[apply] PREVIEW READY on 127.0.0.1:3091 (release <sha>)
-[apply] live untouched: baanzon-api :3090 still serving
+[apply] PREVIEW READY on 127.0.0.1:3090 (release <sha>)
+[apply] live untouched: baanzon-api-next :3091 still serving
 ```
+
+The port varies: a preview always stages into the **inactive** slot, so it is
+whichever of `:3090` / `:3091` is not serving. Read it from the log line above.
 
 ## Reviewing it
 
 ```
-ssh -i <pod key> -p <pod ssh port> -N -L 4000:127.0.0.1:3091 root@<pod host>
+ssh -i <pod key> -p <pod ssh port> -N -L 4000:127.0.0.1:<preview port> root@<pod host>
 ```
 
 Then open `http://localhost:4000`. Nothing is exposed publicly: the tunnel
@@ -48,6 +51,13 @@ Rollback is unchanged — start the previous program and write its port back:
 supervisorctl start baanzon-api          # or baanzon-api-next
 echo 3090 > /workspace/data/active-port  # the port that was live
 ```
+
+## Measured on the first run (2026-12-01)
+
+- Build + deploy job: 21 minutes; staging slot healthy ~48s after boot.
+- Seed: 86 collections, ~14 seconds (`$out` is server-side).
+- `active-port` was not touched - its mtime stayed at the previous cut.
+- The gate had 14 days of uptime across the run, so nothing restarted.
 
 ## What a preview isolates
 
