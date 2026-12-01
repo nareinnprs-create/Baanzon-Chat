@@ -160,6 +160,10 @@ echo "[apply] deps ready: $(ls node_modules | wc -l) top-level packages"
 # ---- db audit: repoint MONGO_URI before the new slot boots ------------------
 # a stale pointer to an empty database breaks every login until the next
 # rescue - audit per local database and repoint when the live one is empty
+# Captured before the audit, which may rewrite MONGO_URI: a preview seeds from
+# whatever the live slot was actually pointing at.
+LIVE_DB=$(grep -oE "^MONGO_URI=mongodb://[^/]+/[^?[:space:]]+" "$STAGE_DIR/.env" 2>/dev/null | sed 's#.*/##')
+[ -z "$LIVE_DB" ] && LIVE_DB=LibreChat
 NODE_BIN=$(command -v node || true)
 [ -z "$NODE_BIN" ] && for c in /usr/local/bin/node /usr/bin/node $(ls -t /root/.nvm/versions/node/*/bin/node 2>/dev/null | head -1); do
   [ -x "$c" ] && NODE_BIN="$c" && break
@@ -177,6 +181,10 @@ catch (e) { console.log("audit-skip: no mongodb driver"); process.exit(0); }
   let best = { name: "", n: -1 };
   for (const d of dbs.databases) {
     if (["admin","local","config"].includes(d.name)) continue;
+    // A preview database is a copy of production plus reviewer accounts, so it
+    // can out-count the real one and win this audit - which would repoint
+    // production at a throwaway copy. Never a candidate.
+    if (d.name.endsWith("_preview")) continue;
     let n = 0;
     try { n = await c.db(d.name).collection("users").countDocuments({}); } catch (e) {}
     if (n > best.n) best = { name: d.name, n };
@@ -213,8 +221,7 @@ if [ "$MODE" = preview ]; then
     exit 1
   fi
 
-  SRC_DB=$(grep -oE "^MONGO_URI=mongodb://[^/]+/[^?[:space:]]+" "$STAGE_DIR/.env" 2>/dev/null | sed 's#.*/##')
-  [ -z "$SRC_DB" ] && SRC_DB=LibreChat
+  SRC_DB=$LIVE_DB
 
   echo "[apply] preview: seeding $PREVIEW_DB from $SRC_DB"
   if ! NODE_PATH="$ACTIVE_DIR/node_modules" "$NODE_BIN" "$STAGE_DIR/scripts/pod-seed-preview-db.js" "$SRC_DB" "$PREVIEW_DB"; then
