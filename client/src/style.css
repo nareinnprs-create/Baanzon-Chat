@@ -591,8 +591,8 @@ html {
   --surface-overlay: 0 0 0;
   /* Submit sits on a light iris in dark mode: the label token is near-black,
      so a graphite background would render at ~1.5:1. */
-  --surface-submit: 139 92 246;
-  --surface-submit-hover: 167 139 250;
+  --surface-submit: 167 139 250;
+  --surface-submit-hover: 139 92 246;
   --surface-destructive: var(--red-800);
   --surface-destructive-hover: var(--red-900);
   --surface-chat: 38 41 44;

@@ -53,8 +53,8 @@ export const darkTheme: IThemeRGB = {
   'rgb-surface-tertiary-alt': '38 41 44', // #26292C (Elevated)
   'rgb-surface-dialog': '38 41 44', // #26292C (Elevated)
   'rgb-surface-overlay': '0 0 0', // #000 (black)
-  'rgb-surface-submit': '139 92 246', // #8B5CF6 (dark label, 4.6:1)
-  'rgb-surface-submit-hover': '167 139 250', // #A78BFA
+  'rgb-surface-submit': '167 139 250', // #A78BFA (dark label at 5.7:1)
+  'rgb-surface-submit-hover': '139 92 246', // #8B5CF6
   'rgb-surface-destructive': '143 18 32', // #8f1220
   'rgb-surface-destructive-hover': '118 14 28', // #760e1c
   'rgb-surface-chat': '38 41 44', // #26292C (Elevated)

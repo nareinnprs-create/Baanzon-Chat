@@ -30,7 +30,7 @@ export default function Wordmark({
       />
       {!markOnly && (
         <span className="flex items-baseline gap-1.5 leading-none">
-          <span className="text-[15px] font-semibold tracking-[0.16em]">BAANZON</span>
+          <span className="text-[15px] font-semibold tracking-[0.16em]">BAANZON</span>{' '}
           <span className="text-[10px] font-medium tracking-[0.32em] text-text-secondary">
             CHAT
           </span>

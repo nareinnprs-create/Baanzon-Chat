@@ -91,6 +91,15 @@ describe.each([
     ).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
   });
 
+  /** Components paint the submit fill with `text-text-inverted`, not
+   *  `text-on-status`. Both labels have to clear AA, or a button reads fine in
+   *  one theme and fails axe in the other. */
+  it('carries the inverted label on the submit fill', () => {
+    expect(
+      contrastRatio(toRgb(theme['rgb-text-inverted']), toRgb(theme['rgb-surface-submit'])),
+    ).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
+  });
+
   it('marks interactive boundaries at 3:1 against the primary surface', () => {
     for (const token of interactiveBoundaries) {
       expect(
