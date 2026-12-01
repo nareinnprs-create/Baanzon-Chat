@@ -21,9 +21,17 @@ on:
   push:
     branches: [b1]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'preview stages into the inactive slot and stops before the flip; cut is the production deploy'
+        type: choice
+        options: [preview, cut]
+        default: cut
 
 concurrency:
-  group: deploy-b1
+  # One group for both modes: a preview and a cut both stage into the same
+  # inactive slot, so they must never overlap.
+  group: pod-release
   cancel-in-progress: false
 
 jobs:
@@ -118,11 +126,12 @@ jobs:
       - name: Apply release on pod
         env:
           SSH_KEY: ${{ secrets.POD_SSH_KEY }}
+          MODE: ${{ inputs.mode || 'cut' }}
         run: |
           echo "$SSH_KEY" > pod_key
           chmod 600 pod_key
           SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -o ConnectTimeout=30)
           ssh -i pod_key -p "${{ secrets.POD_SSH_PORT }}" "${SSH_OPTS[@]}" \
             "root@${{ secrets.POD_SSH_HOST }}" \
-            "chmod +x /workspace/_release/pod-apply-release.sh && timeout 2400 /workspace/_release/pod-apply-release.sh"
+            "chmod +x /workspace/_release/pod-apply-release.sh && timeout 2400 env MODE='$MODE' /workspace/_release/pod-apply-release.sh"
           rm -f pod_key

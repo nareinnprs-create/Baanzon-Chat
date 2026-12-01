@@ -3,11 +3,12 @@ const { readFileAsString } = require('@librechat/api');
 
 jest.mock('nodemailer');
 jest.mock('@librechat/data-schemas', () => ({
-  logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 jest.mock('@librechat/api', () => ({
   logAxiosError: jest.fn(),
   isEnabled: jest.fn((val) => val === 'true' || val === true),
+  isPreviewMode: jest.fn(() => process.env.PREVIEW === 'true'),
   readFileAsString: jest.fn(),
 }));
 
@@ -30,6 +31,7 @@ beforeEach(() => {
   delete process.env.EMAIL_ENCRYPTION;
   delete process.env.EMAIL_ENCRYPTION_HOSTNAME;
   delete process.env.EMAIL_ALLOW_SELFSIGNED;
+  delete process.env.PREVIEW;
 
   readFileAsString.mockResolvedValue({ content: '<p>{{name}}</p>' });
   nodemailer.createTransport.mockReturnValue({ sendMail: mockSendMail });
@@ -46,11 +48,12 @@ function loadSendEmail() {
     createTransport: jest.fn().mockReturnValue({ sendMail: mockSendMail }),
   }));
   jest.mock('@librechat/data-schemas', () => ({
-    logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+    logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
   }));
   jest.mock('@librechat/api', () => ({
     logAxiosError: jest.fn(),
     isEnabled: jest.fn((val) => val === 'true' || val === true),
+    isPreviewMode: jest.fn(() => process.env.PREVIEW === 'true'),
     readFileAsString: jest.fn().mockResolvedValue({ content: '<p>{{name}}</p>' }),
   }));
   return require('../sendEmail');
@@ -139,5 +142,18 @@ describe('sendEmail SMTP auth assembly', () => {
     await sendEmail(baseParams);
 
     expect(freshLogger.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('sendEmail preview guard', () => {
+  it('compiles the template but opens no transport when PREVIEW is on', async () => {
+    process.env.PREVIEW = 'true';
+    const sendEmail = loadSendEmail();
+    const { createTransport } = require('nodemailer');
+
+    const result = await sendEmail(baseParams);
+
+    expect(createTransport).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ preview: true, to: baseParams.email });
   });
 });

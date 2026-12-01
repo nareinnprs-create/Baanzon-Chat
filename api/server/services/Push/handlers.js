@@ -5,7 +5,7 @@
  * handlers still exist but report the feature as disabled.
  */
 const webpush = require('web-push');
-const { createPushDispatcher, createPushHandlers } = require('@librechat/api');
+const { createPushDispatcher, createPushHandlers, isPreviewMode } = require('@librechat/api');
 const {
   upsertPushSubscription,
   listPushSubscriptions,
@@ -32,7 +32,11 @@ if (configured) {
   webpush.setVapidDetails(subject, publicKey, privateKey);
   dispatcher = createPushDispatcher({
     subscriptions,
-    send: (subscription, payload) => webpush.sendNotification(subscription, payload),
+    // PREVIEW: never reach a real device from a review deployment.
+    send: (subscription, payload) =>
+      isPreviewMode()
+        ? Promise.resolve({ preview: true, endpoint: subscription?.endpoint })
+        : webpush.sendNotification(subscription, payload),
   });
   pushHandlers = createPushHandlers({ subscriptions, dispatcher, publicKey });
 }

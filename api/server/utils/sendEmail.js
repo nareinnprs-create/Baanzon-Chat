@@ -4,7 +4,7 @@ const FormData = require('form-data');
 const nodemailer = require('nodemailer');
 const handlebars = require('handlebars');
 const { logger } = require('@librechat/data-schemas');
-const { logAxiosError, isEnabled, readFileAsString } = require('@librechat/api');
+const { logAxiosError, isEnabled, isPreviewMode, readFileAsString } = require('@librechat/api');
 const createZeptoMailTransport = require('./zeptomail-transport');
 
 /**
@@ -96,6 +96,16 @@ const sendEmail = async ({ email, subject, payload, template, throwError = true 
     const { content: source } = await readFileAsString(path.join(__dirname, 'emails', template));
     const compiledTemplate = handlebars.compile(source);
     const html = compiledTemplate(payload);
+
+    /**
+     * Preview deployments share production secrets, so a review click could reach
+     * a real inbox. Compile first (a broken template still fails here) and stop
+     * before any transport. See docs/preview-deploy.md.
+     */
+    if (isPreviewMode()) {
+      logger.info(`[sendEmail] PREVIEW suppressed "${subject}" to ${email}`);
+      return { preview: true, accepted: [], rejected: [], to: email, subject };
+    }
 
     // Prepare common email data
     const fromName = process.env.EMAIL_FROM_NAME || process.env.APP_TITLE;

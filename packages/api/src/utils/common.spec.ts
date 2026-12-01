@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
-import { isEnabled } from './common';
+import { isEnabled, isPreviewMode } from './common';
 
 describe('isEnabled', () => {
   test('should return true when input is "true"', () => {
@@ -51,5 +51,28 @@ describe('isEnabled', () => {
   test('should return false when input is an array', () => {
     // @ts-expect-error
     expect(isEnabled([])).toBe(false);
+  });
+});
+
+describe('isPreviewMode', () => {
+  const original = process.env.PREVIEW;
+
+  afterEach(() => {
+    if (original === undefined) {
+      delete process.env.PREVIEW;
+    } else {
+      process.env.PREVIEW = original;
+    }
+  });
+
+  test('is true only for PREVIEW=true', () => {
+    process.env.PREVIEW = 'true';
+    expect(isPreviewMode()).toBe(true);
+
+    process.env.PREVIEW = 'false';
+    expect(isPreviewMode()).toBe(false);
+
+    delete process.env.PREVIEW;
+    expect(isPreviewMode()).toBe(false);
   });
 });

@@ -15,13 +15,29 @@ RELEASE_SRC=/workspace/_release
 GATE_DIR=/workspace/gate
 NEW_SHA=$(sha256sum "$RELEASE_SRC/baanzon-app.tar.gz" 2>/dev/null | cut -d' ' -f1 || echo unknown)
 
+# MODE=cut (default) stages, health-gates and flips - the production deploy.
+# MODE=preview stages into the inactive slot against a seeded copy of the
+# database and STOPS before the flip, so a human can review it first. The live
+# slot keeps serving in both modes. See docs/preview-deploy.md.
+MODE=${MODE:-cut}
+case "$MODE" in
+  cut | preview) ;;
+  *)
+    echo "[apply] unknown MODE '$MODE' (expected cut|preview)"
+    exit 1
+    ;;
+esac
+PREVIEW_DB=LibreChat_preview
+PREVIEW_PORT_FILE=/workspace/data/preview-port
+
 if [ ! -f "$RELEASE_SRC/baanzon-app.tar.gz" ]; then
   echo "[apply] no release tarball at $RELEASE_SRC - nothing to do"
   exit 0
 fi
 
-# already applied and serving: skip the redundant redeploy
-if [ -f /workspace/.release-sha ] && [ "$(cat /workspace/.release-sha)" = "$NEW_SHA" ]; then
+# already applied and serving: skip the redundant redeploy (a preview of the
+# same commit must still stage, so this early exit is cut-only)
+if [ "$MODE" = cut ] && [ -f /workspace/.release-sha ] && [ "$(cat /workspace/.release-sha)" = "$NEW_SHA" ]; then
   if curl -sf http://127.0.0.1:3080/readyz >/dev/null; then
     echo "[apply] release $NEW_SHA already applied and healthy - skipping"
     exit 0
@@ -93,6 +109,13 @@ fi
 
 env_value() {
   awk -F= -v key="$1" '$1 == key { sub(/^[^=]*=/, ""); sub(/[[:space:]]*\r?$/, ""); print; exit }' "$STAGE_DIR/.env"
+}
+env_set() {
+  local key="$1" value="$2" file="$STAGE_DIR/.env"
+  grep -vE "^${key}=" "$file" > "$file.tmp" 2>/dev/null || true
+  printf '%s=%s\n' "$key" "$value" >> "$file.tmp"
+  mv "$file.tmp" "$file"
+  chmod 600 "$file"
 }
 if [ -z "$(env_value OPRAIZ_API_KEY)" ] || [ -z "$(env_value OPRAIZ_BASEURL)" ]; then
   echo "[apply] WARNING: OPRAIZ_API_KEY and/or OPRAIZ_BASEURL empty - Opraiz models will not resolve until the operator re-enters them"
@@ -175,6 +198,40 @@ catch (e) { console.log("audit-skip: no mongodb driver"); process.exit(0); }
   fi
 fi
 
+# ---- preview isolation: seeded database, no outbound side effects -----------
+if [ "$MODE" = preview ]; then
+  SUPERVISOR_CONF_CHECK=/etc/supervisor/conf.d/baanzon.conf
+
+  # Installing the gate restarts the api. A preview must never interrupt
+  # production, so it refuses rather than migrating.
+  if ! grep -q "baanzon-gate" "$SUPERVISOR_CONF_CHECK" 2>/dev/null; then
+    echo "[apply] PREVIEW refused: blue-green gate not installed - run a normal deploy first"
+    exit 1
+  fi
+  if [ -z "$NODE_BIN" ]; then
+    echo "[apply] PREVIEW refused: no node binary on PATH"
+    exit 1
+  fi
+
+  SRC_DB=$(grep -oE "^MONGO_URI=mongodb://[^/]+/[^?[:space:]]+" "$STAGE_DIR/.env" 2>/dev/null | sed 's#.*/##')
+  [ -z "$SRC_DB" ] && SRC_DB=LibreChat
+
+  echo "[apply] preview: seeding $PREVIEW_DB from $SRC_DB"
+  if ! NODE_PATH="$ACTIVE_DIR/node_modules" "$NODE_BIN" "$STAGE_DIR/scripts/pod-seed-preview-db.js" "$SRC_DB" "$PREVIEW_DB"; then
+    echo "[apply] PREVIEW FAILED: seed error - active release untouched, no flip"
+    exit 1
+  fi
+
+  env_set MONGO_URI "mongodb://127.0.0.1:27017/$PREVIEW_DB"
+  # Suppresses mail and push (see api/server/utils/sendEmail.js and
+  # api/server/services/Push/handlers.js) - the slot carries production keys.
+  env_set PREVIEW true
+  # Keep cookies and redirects on the SSH tunnel instead of bouncing to prod.
+  env_set DOMAIN_CLIENT http://localhost:4000
+  env_set DOMAIN_SERVER http://localhost:4000
+  echo "[apply] preview: db=$PREVIEW_DB PREVIEW=true DOMAIN_CLIENT=http://localhost:4000"
+fi
+
 # ---- one-time migration: install gate + move api off 3080 -------------------
 # The gate owns 3080 for the pod's lifetime; the api slots move to 3090/3091.
 # This is the ONLY deploy that interrupts (the api restarts onto 3090); every
@@ -251,7 +308,7 @@ fi
 # ---- Diya voice sidecar (Kokoro/MMS on 127.0.0.1:8471) ---------------------
 # One supervised service, independent of the blue/green slots: the api reaches
 # it over localhost, models are cached in /workspace/models.
-if ! grep -q "baanzon-voice" "$SUPERVISOR_CONF" 2>/dev/null; then
+if [ "$MODE" = cut ] && ! grep -q "baanzon-voice" "$SUPERVISOR_CONF" 2>/dev/null; then
   echo "[apply] installing Diya voice sidecar service"
   cat >> "$SUPERVISOR_CONF" <<'EOF'
 
@@ -268,15 +325,17 @@ EOF
   supervisorctl reread >/dev/null 2>&1 || true
   supervisorctl update >/dev/null 2>&1 || true
 fi
-if [ -d "$STAGE_DIR/voice-tts" ]; then
-  mkdir -p /workspace/voice-tts
-  cp -r "$STAGE_DIR/voice-tts/." /workspace/voice-tts/
-  # Idempotent install; a slow model download must never block the release.
-  (bash /workspace/voice-tts/install.sh >>/workspace/baanzon/logs/voice-install.log 2>&1 || true) &
+if [ "$MODE" = cut ]; then
+  if [ -d "$STAGE_DIR/voice-tts" ]; then
+    mkdir -p /workspace/voice-tts
+    cp -r "$STAGE_DIR/voice-tts/." /workspace/voice-tts/
+    # Idempotent install; a slow model download must never block the release.
+    (bash /workspace/voice-tts/install.sh >>/workspace/baanzon/logs/voice-install.log 2>&1 || true) &
+  fi
+  # Restart (not start) so a changed server.py is actually loaded; restart also
+  # brings a stopped program up. In-flight TTS requests are dropped for a second.
+  supervisorctl restart baanzon-voice >/dev/null 2>&1 || true
 fi
-# Restart (not start) so a changed server.py is actually loaded; restart also
-# brings a stopped program up. In-flight TTS requests are dropped for a second.
-supervisorctl restart baanzon-voice >/dev/null 2>&1 || true
 
 # ---- boot the staging slot and health-gate it there ------------------------
 echo "[apply] starting $STAGE_PROG on :$STAGE_PORT"
@@ -302,6 +361,18 @@ if ! curl -sf "http://127.0.0.1:$STAGE_PORT/readyz" >/dev/null; then
   supervisorctl status "$ACTIVE_PROG" || true
   if [ -f "$STAGE_DIR/logs/supervisor-api.log" ]; then tail -40 "$STAGE_DIR/logs/supervisor-api.log" || true; fi
   exit 1
+fi
+
+# ---- preview stops here: staged and healthy, but traffic is not moved ------
+if [ "$MODE" = preview ]; then
+  printf '%s' "$STAGE_PORT" > "$PREVIEW_PORT_FILE"
+  echo "[apply] PREVIEW READY on 127.0.0.1:$STAGE_PORT (release $NEW_SHA)"
+  echo "[apply] live untouched: $ACTIVE_PROG :$ACTIVE_PORT still serving"
+  echo "[apply] review:  ssh -N -L 4000:127.0.0.1:$STAGE_PORT <pod ssh args>"
+  echo "[apply]          then open http://localhost:4000"
+  echo "[apply] cut:     re-run the deploy with MODE=cut (or push b1)"
+  echo "[apply] cleanup: supervisorctl stop $STAGE_PROG"
+  exit 0
 fi
 
 # ---- flip: one file write, gate routes new connections to the new slot -----

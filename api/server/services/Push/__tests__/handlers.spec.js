@@ -11,6 +11,7 @@ jest.mock('web-push', () => ({
 jest.mock('@librechat/api', () => ({
   createPushDispatcher: jest.fn(() => ({ dispatch: jest.fn() })),
   createPushHandlers: jest.fn(() => ({ getPushConfig: jest.fn() })),
+  isPreviewMode: jest.fn(() => process.env.PREVIEW === 'true'),
 }));
 
 jest.mock('~/models', () => ({
@@ -25,6 +26,7 @@ describe('Push handlers wiring', () => {
 
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV };
+    jest.clearAllMocks();
   });
 
   function loadWired() {
@@ -82,5 +84,18 @@ describe('Push handlers wiring', () => {
     expect(wired.configured).toBe(false);
     expect(wired.dispatcher).toBeNull();
     expect(wired.pushHandlers).toBeDefined();
+  });
+
+  it('never reaches a device when PREVIEW is on', async () => {
+    process.env.VAPID_PUBLIC_KEY = 'pub-key';
+    process.env.VAPID_PRIVATE_KEY = 'priv-key';
+    process.env.PREVIEW = 'true';
+
+    const { api, webpush } = loadWired();
+    const { send } = api.createPushDispatcher.mock.calls[0][0];
+
+    await send({ endpoint: 'https://push.example/abc' }, '{"title":"hi"}');
+
+    expect(webpush.sendNotification).not.toHaveBeenCalled();
   });
 });

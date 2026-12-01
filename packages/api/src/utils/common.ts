@@ -28,6 +28,16 @@ export function isEnabled(value?: string | boolean | null | undefined): boolean 
 }
 
 /**
+ * True when this process is a preview deployment (`PREVIEW=true`).
+ *
+ * A preview slot inherits the active slot's `.env`, so it holds production
+ * secrets. Every outbound effect that reaches a real person or real money -
+ * mail, push notifications, payment mutations - must check this and return
+ * without acting. See `docs/preview-deploy.md`.
+ */
+export const isPreviewMode = (): boolean => isEnabled(process.env.PREVIEW);
+
+/**
  * Checks if the provided value is 'user_provided'.
  *
  * @param value - The value to check.
