@@ -426,40 +426,40 @@ html {
   --presentation: var(--brand-soft-white);
   --text-primary: var(--gray-800);
   --text-secondary: var(--gray-600);
-  --text-secondary-alt: 107 107 117; /* #6B6B75 (Muted Text, WCAG AA) */
-  --text-tertiary: 107 107 117;
-  --text-muted: 107 107 117;
+  --text-secondary-alt: 94 100 102;
+  --text-tertiary: 94 100 102;
+  --text-muted: 102 108 110;
   --shimmer-dip: var(--gray-500);
   --shimmer-dip-alpha: 0.18;
   --text-warning: var(--amber-700);
   --text-destructive: var(--red-600);
   --link: var(--brand-graphite);
-  --link-hover: 35 39 42;
+  --link-hover: 91 33 182;
   --link-visited: var(--brand-steel);
   --accent-primary: var(--brand-graphite);
-  --accent-primary-hover: 35 39 42;
+  --accent-primary-hover: 124 58 237;
   --ring-primary: var(--brand-graphite);
   --header-primary: var(--white);
   --header-hover: var(--gray-50);
   --header-button-hover: var(--gray-50);
-  --surface-active: 239 239 244;
+  --surface-active: 236 244 239;
   --surface-active-alt: var(--gray-200);
-  --surface-hover: 239 239 244;
+  --surface-hover: 236 244 239;
   --surface-hover-alt: var(--gray-200);
-  --surface-composer-hover: 239 239 244;
+  --surface-composer-hover: 236 244 239;
   --surface-primary: var(--white);
   --chart-widget-surface: 255 255 255; /* Click UI dashboards.chartWidget.color.background.default #ffffff */
   --chart-widget-stroke: var(--gray-200);
   --surface-primary-alt: var(--gray-50);
-  --surface-primary-contrast: 239 239 244;
-  --surface-secondary: 246 246 249; /* #F6F6F9 */
+  --surface-primary-contrast: 236 244 239;
+  --surface-secondary: 236 244 239;
   --surface-secondary-alt: var(--gray-100);
-  --surface-tertiary: 239 239 244;
+  --surface-tertiary: 236 244 239;
   --surface-tertiary-alt: var(--white);
   --surface-dialog: var(--white);
-  --surface-overlay: 23 23 28;
+  --surface-overlay: 48 52 56;
   --surface-submit: var(--brand-graphite);
-  --surface-submit-hover: 35 39 42;
+  --surface-submit-hover: 109 40 217;
   --surface-destructive: var(--red-700);
   --surface-destructive-hover: var(--red-800);
   --surface-chat: var(--white);
@@ -492,7 +492,7 @@ html {
   --status-error-border: var(--red-300);
   --status-error-strong: 217 40 56; /* #D92838 */
   --status-neutral: var(--gray-600);
-  --status-neutral-subtle: 239 239 244;
+  --status-neutral-subtle: 236 244 239;
   --status-neutral-border: var(--gray-300);
   --text-on-status: var(--white);
 
@@ -501,7 +501,7 @@ html {
   --series-2: 232 89 12; /* #E8590C Orange */
   --series-3: 14 148 136; /* #0E9488 Teal-green */
   --series-4: 184 116 2; /* #B87402 Amber */
-  --series-5: 109 92 230; /* #6D5CE6 Velvet Iris */
+  --series-5: 139 92 246;
   --series-6: 140 106 47; /* #8C6A2F Umber */
   --series-7: 162 28 175; /* #A21CAF Fuchsia */
 
@@ -510,19 +510,19 @@ html {
   --syntax-comment: var(--gray-500);
   --syntax-meta: var(--gray-600);
   --syntax-builtin: 154 103 0;
-  --syntax-keyword: 91 75 212; /* #5B4BD4 Velvet Iris */
+  --syntax-keyword: 109 40 217;
   --syntax-string: 14 122 100; /* #0E7A64 Deep Teal */
-  --syntax-attr: 109 92 230; /* #6D5CE6 Velvet Iris */
+  --syntax-attr: 139 92 246;
   --syntax-title: 190 18 60; /* #BE123C Rose */
 
   /* Signature brand gradient — celadon into graphite. */
   --brand-sig-gradient: linear-gradient(135deg, #b7d6c3, #303438);
 
   --surface-inverted: var(--gray-800);
-  --surface-inverted-hover: 91 75 212; /* #5B4BD4 */
+  --surface-inverted-hover: 94 100 102;
   --text-inverted: var(--white);
   --surface-fixed: var(--white);
-  --surface-fixed-hover: 239 239 244;
+  --surface-fixed-hover: 236 244 239;
   --text-fixed: var(--gray-800);
   --radius: 0.75rem; /* 12px - MD */
   --theme-control-radius: 0.75rem; /* 12px - MD */
@@ -532,12 +532,12 @@ html {
   --theme-control-height: 2.25rem;
   --theme-space-compact: 0.375rem;
   --theme-space-normal: 0.75rem;
-  --theme-font-family: Inter, sans-serif;
+  --theme-font-family: Manrope, Inter, system-ui, sans-serif;
   --theme-font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --theme-elevation-surface: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
   --theme-motion-fast: 150ms;
   --theme-motion-normal: 200ms;
-  --switch-unchecked: 131 131 143; /* #83838F (Unchecked switch track) */
+  --switch-unchecked: 131 131 143;
   --provider-openai: #19c37d;
   --provider-openai-gpt4: #ab68ff;
   --provider-openai-reasoning: #000000;
@@ -553,56 +553,56 @@ html {
   --shadow-dialog: 0 4px 12px rgb(0 0 0 / 0.4), 0 24px 64px rgb(0 0 0 / 0.55);
   --brand-purple: var(--brand-celadon);
   --presentation: var(--gray-850);
-  --text-primary: 245 245 247; /* #F5F5F7 */
-  --text-secondary: 161 161 170; /* #A1A1AA */
-  --text-secondary-alt: 148 148 159; /* #94949F */
-  --text-tertiary: 148 148 159;
-  --text-muted: 110 110 121; /* #6E6E79 */
-  --shimmer-base: 245 245 247;
+  --text-primary: 240 240 233;
+  --text-secondary: 183 214 195;
+  --text-secondary-alt: 169 182 173;
+  --text-tertiary: 169 182 173;
+  --text-muted: 169 182 173;
+  --shimmer-base: 240 240 233;
   --shimmer-base-alpha: 0.8;
-  --shimmer-dip: 92 92 102; /* #5C5C66 */
+  --shimmer-dip: 122 132 126;
   --shimmer-dip-alpha: 0.25;
   --text-warning: var(--amber-300);
   --text-destructive: var(--red-400); /* #FF5C6C */
   --link: var(--brand-celadon);
-  --link-hover: 209 231 216;
+  --link-hover: 212 230 219;
   --link-visited: var(--brand-soft-white);
   --accent-primary: var(--brand-celadon);
-  --accent-primary-hover: 209 231 216;
+  --accent-primary-hover: 167 139 250;
   --ring-primary: var(--brand-celadon);
   --header-primary: var(--gray-850); /* #15151B */
-  --header-hover: 28 28 35; /* #1C1C23 */
+  --header-hover: 38 41 44;
   --header-button-hover: var(--gray-850);
-  --surface-active: 36 36 44; /* #24242C */
+  --surface-active: 65 70 73;
   --surface-active-alt: var(--gray-850);
-  --surface-hover: 28 28 35; /* #1C1C23 */
-  --surface-hover-alt: 36 36 44; /* #24242C */
-  --surface-composer-hover: 28 28 35; /* #1C1C23 */
+  --surface-hover: 38 41 44;
+  --surface-hover-alt: 65 70 73;
+  --surface-composer-hover: 38 41 44;
   --surface-primary: var(--gray-900); /* #0B0B0F */
   --chart-widget-surface: var(--gray-850);
-  --chart-widget-stroke: 35 35 41; /* #232329 */
+  --chart-widget-stroke: 65 70 73;
   --surface-primary-alt: var(--gray-850);
-  --surface-primary-contrast: 28 28 35; /* #1C1C23 */
+  --surface-primary-contrast: 38 41 44;
   --surface-secondary: var(--gray-850);
-  --surface-secondary-alt: 28 28 35; /* #1C1C23 */
-  --surface-tertiary: 28 28 35; /* #1C1C23 */
-  --surface-tertiary-alt: 28 28 35; /* #1C1C23 */
-  --surface-dialog: var(--gray-850); /* #15151B */
+  --surface-secondary-alt: 38 41 44;
+  --surface-tertiary: 65 70 73;
+  --surface-tertiary-alt: 38 41 44;
+  --surface-dialog: 38 41 44;
   --surface-overlay: 0 0 0;
   /* Submit sits on a light iris in dark mode: the label token is near-black,
      so a graphite background would render at ~1.5:1. */
-  --surface-submit: 142 124 255; /* #8E7CFF Velvet Iris */
-  --surface-submit-hover: 169 154 255; /* #A99AFF */
+  --surface-submit: 139 92 246;
+  --surface-submit-hover: 167 139 250;
   --surface-destructive: var(--red-800);
   --surface-destructive-hover: var(--red-900);
   --surface-chat: var(--gray-850);
   --surface-code: var(--presentation);
   --surface-qr: var(--white);
-  --border-light: 35 35 41; /* #232329 */
-  --border-medium-alt: 46 46 54; /* #2E2E36 */
-  --border-medium: 46 46 54; /* #2E2E36 */
-  --border-heavy: 58 58 69; /* #3A3A45 */
-  --border-xheavy: 91 91 104; /* #5B5B68 */
+  --border-light: 65 70 73;
+  --border-medium-alt: 80 86 88;
+  --border-medium: 80 86 88;
+  --border-heavy: 96 103 105;
+  --border-xheavy: 122 132 126;
   --border-destructive: var(--red-500);
   --status-success: 74 222 128; /* #4ADE80 */
   --status-success-subtle: 13 42 26; /* #0D2A1A */
@@ -620,9 +620,9 @@ html {
   --status-error-subtle: 56 16 23; /* #381017 */
   --status-error-border: var(--red-800);
   --status-error-strong: var(--red-800);
-  --status-neutral: 161 161 170; /* #A1A1AA */
+  --status-neutral: 183 214 195;
   --status-neutral-subtle: var(--gray-850);
-  --status-neutral-border: 35 35 41; /* #232329 */
+  --status-neutral-border: 65 70 73;
   --text-on-status: var(--gray-900);
 
   /* Categorical series scale — same hues, stepped for the dark surface */
@@ -630,16 +630,16 @@ html {
   --series-2: 255 159 107; /* #FF9F6B Peach */
   --series-3: 53 214 199; /* #35D6C7 Aqua */
   --series-4: 216 194 157; /* #D8C29D Champagne */
-  --series-5: 169 154 255; /* #A99AFF Velvet Iris */
+  --series-5: 167 139 250;
   --series-6: 20 184 166; /* #14B8A6 Teal */
   --series-7: 163 230 53; /* #A3E635 Lime */
 
   /* Code syntax highlighting, restated from the registry (see semanticTokens.spec.ts). */
-  --syntax-text: 245 245 247;
-  --syntax-comment: 142 142 154; /* #8E8E9A */
-  --syntax-meta: 161 161 170; /* #A1A1AA */
+  --syntax-text: 240 240 233;
+  --syntax-comment: 169 182 173;
+  --syntax-meta: 183 214 195;
   --syntax-builtin: 216 194 157; /* #D8C29D Champagne */
-  --syntax-keyword: 183 165 255; /* #B7A5FF Iris */
+  --syntax-keyword: 167 139 250;
   --syntax-string: 155 208 255; /* #9BD0FF Sky */
   --syntax-attr: 196 176 255; /* #C4B0FF Iris */
   --syntax-title: 255 154 165; /* #FF9AA5 */
@@ -647,13 +647,13 @@ html {
   /* Signature brand gradient — celadon into soft white. */
   --brand-sig-gradient: linear-gradient(135deg, #b7d6c3, #f0f0e9);
 
-  --surface-inverted: 245 245 247;
-  --surface-inverted-hover: 161 161 170; /* #A1A1AA */
+  --surface-inverted: 240 240 233;
+  --surface-inverted-hover: 183 214 195;
   --text-inverted: var(--gray-900);
-  --surface-fixed: 245 245 247;
-  --surface-fixed-hover: 161 161 170; /* #A1A1AA */
+  --surface-fixed: 240 240 233;
+  --surface-fixed-hover: 183 214 195;
   --text-fixed: var(--gray-900);
-  --switch-unchecked: 99 99 111; /* #63636F */
+  --switch-unchecked: 122 132 126;
   --provider-openai: #19c37d;
   --provider-openai-gpt4: #ab68ff;
   --provider-openai-reasoning: #000000;
@@ -1004,13 +1004,104 @@ html.high-contrast.dark .btn-neutral:hover {
 }
 
 /* Display face for marketing heroes and the landing greeting only; the app
-   UI stays on Inter. Self-hosted so no third-party request is made. */
+   UI stays on Manrope. Self-hosted so no third-party request is made. */
 @font-face {
   font-display: swap;
   font-family: 'Instrument Serif';
   font-style: normal;
   font-weight: 400;
   src: url('$fonts/InstrumentSerif-Regular.woff2') format('woff2');
+}
+
+/* Brand typeface. Manrope is OFL and self-hosted for the same reason as Inter:
+   no third-party font request. Inter stays the fallback, so a missing glyph
+   (Devanagari, CJK) falls through to it rather than to a generic sans. */
+@font-face {
+  font-display: swap;
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 400;
+  src: url('$fonts/Manrope-400.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-display: swap;
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 400;
+  src: url('$fonts/Manrope-400-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-display: swap;
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 500;
+  src: url('$fonts/Manrope-500.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-display: swap;
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 500;
+  src: url('$fonts/Manrope-500-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-display: swap;
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 600;
+  src: url('$fonts/Manrope-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-display: swap;
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 600;
+  src: url('$fonts/Manrope-600-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-display: swap;
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 700;
+  src: url('$fonts/Manrope-700.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-display: swap;
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 700;
+  src: url('$fonts/Manrope-700-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 .font-display {
