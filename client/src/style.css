@@ -424,12 +424,12 @@ textarea {
 html {
   --brand-purple: var(--brand-graphite);
   --presentation: var(--brand-soft-white);
-  --text-primary: var(--gray-800);
-  --text-secondary: var(--gray-600);
+  --text-primary: 48 52 56;
+  --text-secondary: 94 100 102;
   --text-secondary-alt: 94 100 102;
   --text-tertiary: 94 100 102;
   --text-muted: 102 108 110;
-  --shimmer-dip: var(--gray-500);
+  --shimmer-dip: 112 119 120;
   --shimmer-dip-alpha: 0.18;
   --text-warning: var(--amber-700);
   --text-destructive: var(--red-600);
@@ -439,40 +439,40 @@ html {
   --accent-primary: var(--brand-graphite);
   --accent-primary-hover: 124 58 237;
   --ring-primary: var(--brand-graphite);
-  --header-primary: var(--white);
-  --header-hover: var(--gray-50);
-  --header-button-hover: var(--gray-50);
+  --header-primary: 255 255 255;
+  --header-hover: 240 240 233;
+  --header-button-hover: 240 240 233;
   --surface-active: 236 244 239;
-  --surface-active-alt: var(--gray-200);
+  --surface-active-alt: 212 230 219;
   --surface-hover: 236 244 239;
-  --surface-hover-alt: var(--gray-200);
+  --surface-hover-alt: 236 244 239;
   --surface-composer-hover: 236 244 239;
-  --surface-primary: var(--white);
+  --surface-primary: 255 255 255;
   --chart-widget-surface: 255 255 255; /* Click UI dashboards.chartWidget.color.background.default #ffffff */
-  --chart-widget-stroke: var(--gray-200);
-  --surface-primary-alt: var(--gray-50);
+  --chart-widget-stroke: 212 230 219;
+  --surface-primary-alt: 240 240 233;
   --surface-primary-contrast: 236 244 239;
   --surface-secondary: 236 244 239;
-  --surface-secondary-alt: var(--gray-100);
+  --surface-secondary-alt: 236 244 239;
   --surface-tertiary: 236 244 239;
-  --surface-tertiary-alt: var(--white);
-  --surface-dialog: var(--white);
+  --surface-tertiary-alt: 255 255 255;
+  --surface-dialog: 255 255 255;
   --surface-overlay: 48 52 56;
   --surface-submit: var(--brand-graphite);
   --surface-submit-hover: 109 40 217;
   --surface-destructive: var(--red-700);
   --surface-destructive-hover: var(--red-800);
-  --surface-chat: var(--white);
-  --surface-code: var(--surface-primary-alt);
+  --surface-chat: 255 255 255;
+  --surface-code: 236 244 239;
   --surface-qr: var(--white);
-  --border-light: var(--gray-200);
+  --border-light: 216 220 216;
   --border-light-alpha: 1;
-  --border-medium-alt: var(--gray-300);
-  --border-medium: var(--gray-300);
+  --border-medium-alt: 200 206 202;
+  --border-medium: 200 206 202;
   --border-medium-alpha: 1;
-  --border-heavy: var(--gray-400);
+  --border-heavy: 168 176 171;
   --border-heavy-alpha: 1;
-  --border-xheavy: var(--gray-500);
+  --border-xheavy: 112 119 120;
   --border-xheavy-alpha: 1;
   --border-destructive: var(--red-600);
   --status-success: 4 120 87;
@@ -491,10 +491,10 @@ html {
   --status-error-subtle: var(--red-50);
   --status-error-border: var(--red-300);
   --status-error-strong: 217 40 56; /* #D92838 */
-  --status-neutral: var(--gray-600);
+  --status-neutral: 94 100 102;
   --status-neutral-subtle: 236 244 239;
-  --status-neutral-border: var(--gray-300);
-  --text-on-status: var(--white);
+  --status-neutral-border: 200 206 202;
+  --text-on-status: 255 255 255;
 
   /* Categorical series scale — slot order is the CVD-safety mechanism */
   --series-1: 28 111 232; /* #1C6FE8 Sky */
@@ -506,9 +506,9 @@ html {
   --series-7: 162 28 175; /* #A21CAF Fuchsia */
 
   /* Code syntax highlighting */
-  --syntax-text: var(--gray-800);
-  --syntax-comment: var(--gray-500);
-  --syntax-meta: var(--gray-600);
+  --syntax-text: 48 52 56;
+  --syntax-comment: 112 119 120;
+  --syntax-meta: 94 100 102;
   --syntax-builtin: 154 103 0;
   --syntax-keyword: 109 40 217;
   --syntax-string: 14 122 100; /* #0E7A64 Deep Teal */
@@ -518,12 +518,12 @@ html {
   /* Signature brand gradient — celadon into graphite. */
   --brand-sig-gradient: linear-gradient(135deg, #b7d6c3, #303438);
 
-  --surface-inverted: var(--gray-800);
+  --surface-inverted: 48 52 56;
   --surface-inverted-hover: 94 100 102;
-  --text-inverted: var(--white);
-  --surface-fixed: var(--white);
+  --text-inverted: 255 255 255;
+  --surface-fixed: 255 255 255;
   --surface-fixed-hover: 236 244 239;
-  --text-fixed: var(--gray-800);
+  --text-fixed: 48 52 56;
   --radius: 0.75rem; /* 12px - MD */
   --theme-control-radius: 0.75rem; /* 12px - MD */
   --theme-round-control-radius: 999px; /* Pill */
@@ -552,7 +552,7 @@ html {
   --shadow-popover: 0 2px 6px rgb(0 0 0 / 0.34), 0 12px 32px rgb(0 0 0 / 0.46);
   --shadow-dialog: 0 4px 12px rgb(0 0 0 / 0.4), 0 24px 64px rgb(0 0 0 / 0.55);
   --brand-purple: var(--brand-celadon);
-  --presentation: var(--gray-850);
+  --presentation: 38 41 44;
   --text-primary: 240 240 233;
   --text-secondary: 183 214 195;
   --text-secondary-alt: 169 182 173;
@@ -570,20 +570,20 @@ html {
   --accent-primary: var(--brand-celadon);
   --accent-primary-hover: 167 139 250;
   --ring-primary: var(--brand-celadon);
-  --header-primary: var(--gray-850); /* #15151B */
+  --header-primary: 32 35 38;
   --header-hover: 38 41 44;
-  --header-button-hover: var(--gray-850);
+  --header-button-hover: 32 35 38;
   --surface-active: 65 70 73;
-  --surface-active-alt: var(--gray-850);
+  --surface-active-alt: 32 35 38;
   --surface-hover: 38 41 44;
   --surface-hover-alt: 65 70 73;
   --surface-composer-hover: 38 41 44;
-  --surface-primary: var(--gray-900); /* #0B0B0F */
-  --chart-widget-surface: var(--gray-850);
+  --surface-primary: 32 35 38;
+  --chart-widget-surface: 38 41 44;
   --chart-widget-stroke: 65 70 73;
-  --surface-primary-alt: var(--gray-850);
+  --surface-primary-alt: 32 35 38;
   --surface-primary-contrast: 38 41 44;
-  --surface-secondary: var(--gray-850);
+  --surface-secondary: 32 35 38;
   --surface-secondary-alt: 38 41 44;
   --surface-tertiary: 65 70 73;
   --surface-tertiary-alt: 38 41 44;
@@ -595,8 +595,8 @@ html {
   --surface-submit-hover: 167 139 250;
   --surface-destructive: var(--red-800);
   --surface-destructive-hover: var(--red-900);
-  --surface-chat: var(--gray-850);
-  --surface-code: var(--presentation);
+  --surface-chat: 38 41 44;
+  --surface-code: 32 35 38;
   --surface-qr: var(--white);
   --border-light: 65 70 73;
   --border-medium-alt: 80 86 88;
@@ -621,9 +621,9 @@ html {
   --status-error-border: var(--red-800);
   --status-error-strong: var(--red-800);
   --status-neutral: 183 214 195;
-  --status-neutral-subtle: var(--gray-850);
+  --status-neutral-subtle: 48 52 56;
   --status-neutral-border: 65 70 73;
-  --text-on-status: var(--gray-900);
+  --text-on-status: 11 11 15;
 
   /* Categorical series scale — same hues, stepped for the dark surface */
   --series-1: 56 189 248; /* #38BDF8 Sky */
@@ -649,10 +649,10 @@ html {
 
   --surface-inverted: 240 240 233;
   --surface-inverted-hover: 183 214 195;
-  --text-inverted: var(--gray-900);
+  --text-inverted: 32 35 38;
   --surface-fixed: 240 240 233;
   --surface-fixed-hover: 183 214 195;
-  --text-fixed: var(--gray-900);
+  --text-fixed: 32 35 38;
   --switch-unchecked: 122 132 126;
   --provider-openai: #19c37d;
   --provider-openai-gpt4: #ab68ff;

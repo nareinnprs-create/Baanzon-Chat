@@ -16,7 +16,7 @@ module.exports = {
   presets: [baanzonTailwindPreset],
   theme: {
     fontFamily: {
-      sans: ['Inter', 'sans-serif'],
+      sans: ['Manrope', 'Inter', 'system-ui', 'sans-serif'],
       mono: ['JetBrains Mono', 'monospace'],
     },
     // fontFamily: {
