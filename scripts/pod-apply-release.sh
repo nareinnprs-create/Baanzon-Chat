@@ -224,9 +224,14 @@ if [ "$MODE" = preview ]; then
   SRC_DB=$LIVE_DB
 
   echo "[apply] preview: seeding $PREVIEW_DB from $SRC_DB"
+  # A dropped localhost socket mid-copy fails one collection and the seed exits
+  # non-zero by design; retry the whole copy once before giving up.
   if ! NODE_PATH="$ACTIVE_DIR/node_modules" "$NODE_BIN" "$STAGE_DIR/scripts/pod-seed-preview-db.js" "$SRC_DB" "$PREVIEW_DB"; then
-    echo "[apply] PREVIEW FAILED: seed error - active release untouched, no flip"
-    exit 1
+    echo "[apply] preview: seed failed, retrying once"
+    if ! NODE_PATH="$ACTIVE_DIR/node_modules" "$NODE_BIN" "$STAGE_DIR/scripts/pod-seed-preview-db.js" "$SRC_DB" "$PREVIEW_DB"; then
+      echo "[apply] PREVIEW FAILED: seed error - active release untouched, no flip"
+      exit 1
+    fi
   fi
 
   env_set MONGO_URI "mongodb://127.0.0.1:27017/$PREVIEW_DB"
