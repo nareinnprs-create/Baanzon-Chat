@@ -78,6 +78,19 @@ providers and cost real money.
 Payments are not live yet. When the Pricing module lands, its checkout mutation
 must honour `PREVIEW=true` the same way.
 
+## Reviewer account
+
+The seed drops and recopies `users`, so any reviewer account created in the
+preview database disappears on the next preview. Recreate it after each seed:
+
+```
+NODE_PATH=/workspace/baanzon/node_modules node /tmp/preview-user.js
+```
+
+It upserts `preview@opraiz.com` with role `ADMIN` and `emailVerified: true`
+directly into `LibreChat_preview`. Do not add it to the seed script: a password
+in the repository is a credential leak even when the database is disposable.
+
 ## Constraints
 
 - The seed drops and recopies every collection on each preview, so review state
