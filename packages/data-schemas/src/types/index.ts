@@ -77,6 +77,8 @@ export * from './subscription';
 export * from './pushSubscription';
 /* Usage Records (§45) */
 export * from './usageRecord';
+/* Product telemetry */
+export * from './telemetry';
 /* Feedback (§45) */
 export * from './feedback';
 /* Feature flags (B23/W15) */

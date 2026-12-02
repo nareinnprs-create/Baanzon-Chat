@@ -23,6 +23,7 @@ import { createFlagOverrideModel } from './flagOverride';
 import { createToolVersionModel } from './toolVersion';
 import { createWorkflowRunModel } from './workflowRun';
 import { createUsageRecordModel } from './usageRecord';
+import { createTelemetryEventModel } from './telemetryEvent';
 import { createChatProjectModel } from './chatProject';
 import { createAgentApiKeyModel } from './agentApiKey';
 import { createTransactionModel } from './transaction';
@@ -141,6 +142,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   Device: ReturnType<typeof createDeviceModel>;
   Subscription: ReturnType<typeof createSubscriptionModel>;
   UsageRecord: ReturnType<typeof createUsageRecordModel>;
+  TelemetryEvent: ReturnType<typeof createTelemetryEventModel>;
   FlagOverride: ReturnType<typeof createFlagOverrideModel>;
   PlanEntitlement: ReturnType<typeof createPlanEntitlementModel>;
   EvalRun: ReturnType<typeof createEvalRunModel>;
@@ -215,6 +217,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     Device: createDeviceModel(mongoose),
     Subscription: createSubscriptionModel(mongoose),
     UsageRecord: createUsageRecordModel(mongoose),
+  TelemetryEvent: createTelemetryEventModel(mongoose),
     FlagOverride: createFlagOverrideModel(mongoose),
     PlanEntitlement: createPlanEntitlementModel(mongoose),
     EvalRun: createEvalRunModel(mongoose),

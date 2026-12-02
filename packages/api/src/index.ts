@@ -3,6 +3,8 @@ export * from './acl/accessControlService';
 export * from './acl/insightsPermissions';
 export * from './acl/middleware';
 export * from './credentials';
+/* Product telemetry */
+export * from './telemetry';
 /* Voice mode */
 export * from './voice';
 /* Image generation */
