@@ -2880,6 +2880,26 @@ export const failoverConfigSchema = z.object({
 
 export type FailoverConfig = z.infer<typeof failoverConfigSchema>;
 
+/**
+ * Product telemetry. Off by default: full prompt/response capture is personal
+ * data, so enabling it is an explicit operator decision that follows a privacy
+ * notice and counsel review. `TELEMETRY_KEY` supplies the sealing key and lives
+ * in the environment, never here.
+ */
+export const telemetryConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** Hot tier, queried by the admin reader. */
+  retentionHotDays: z.number().int().positive().default(90),
+  /** Cold tier, after the hot rows are archived. */
+  retentionColdDays: z.number().int().positive().default(365),
+  /** Records held in memory before the oldest are dropped. */
+  maxBufferedEvents: z.number().int().positive().default(500),
+  /** Records per write call. */
+  batchSize: z.number().int().positive().default(50),
+});
+
+export type TelemetryConfig = z.infer<typeof telemetryConfigSchema>;
+
 export const configSchema = z.object({
   version: z.string(),
   cache: z.boolean().default(true),
@@ -2889,6 +2909,7 @@ export const configSchema = z.object({
   ocr: ocrSchema.optional(),
   webSearch: webSearchSchema.optional(),
   webPush: webPushSchema.optional(),
+  telemetry: telemetryConfigSchema.optional(),
   langfuse: langfuseConfigSchema.optional(),
   memory: memorySchema.optional(),
   rag: ragSchema.optional(),

@@ -67,13 +67,13 @@ describe('telemetry writer', () => {
     writer.stop();
   });
 
-  it('skips a user who opted out', async () => {
+  it('skips a user who opted out, including when the check is async', async () => {
     const sink = collect();
     const writer = createTelemetryWriter({
       enabled: true,
       masterKey: keyHex,
       persist: sink.persist,
-      isOptedOut: (userId) => userId === 'u1',
+      isOptedOut: async (userId) => userId === 'u1',
       batchSize: 1,
       flushIntervalMs: 0,
     });

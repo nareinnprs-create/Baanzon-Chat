@@ -60,6 +60,16 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       at: Date,
       version: { type: String, default: '2026-11-18' },
     },
+    /** Settings > Privacy. When true the telemetry writer skips this user
+     *  entirely; the toggle is the only user-facing telemetry control. */
+    telemetryOptOut: {
+      type: Boolean,
+      default: false,
+    },
+    telemetryOptOutAt: {
+      type: Date,
+      required: false,
+    },
     password: {
       type: String,
       trim: true,

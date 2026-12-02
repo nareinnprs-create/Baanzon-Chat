@@ -51,6 +51,7 @@ import {
   type AuditLogMethods,
 } from './auditLog';
 import { createShareMethods, type ShareMethods } from './share';
+import { createTelemetryMethods, type TelemetryMethods } from './telemetry';
 /* Tier 1 — Simple CRUD */
 import { createActionMethods, type ActionMethods } from './action';
 import { createAssistantMethods, type AssistantMethods } from './assistant';
@@ -314,6 +315,7 @@ export type AllMethods = UserMethods &
   AclEntryMethods &
   SystemGrantMethods &
   AuditLogMethods &
+  TelemetryMethods &
   ShareMethods &
   AccessRoleMethods &
   PluginAuthMethods &
@@ -559,6 +561,7 @@ export function createMethods(
     ...aclEntryMethods,
     ...systemGrantMethods,
     ...createAuditLogMethods(mongoose),
+    ...createTelemetryMethods(mongoose),
     ...createShareMethods(mongoose),
     ...createPluginAuthMethods(mongoose),
     /* Tier 1 */

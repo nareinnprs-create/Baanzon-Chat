@@ -75,6 +75,8 @@ export function createTelemetryWriter(options: TelemetryWriterOptions): Telemetr
   });
 
   const enabled = options.enabled && masterKey !== null;
+  /** In-flight opt-out lookups, so `flush()` cannot race a pending record. */
+  const pending = new Set<Promise<void>>();
 
   return {
     enabled,
@@ -82,44 +84,52 @@ export function createTelemetryWriter(options: TelemetryWriterOptions): Telemetr
       if (!enabled || masterKey === null) {
         return;
       }
-      /** Opt-out is checked here so no call site has to remember it. */
-      const optedOut = options.isOptedOut?.(input.userId);
-      if (optedOut === true) {
-        return;
-      }
 
-      try {
-        const occurredAt = input.occurredAt ?? now();
-        const sealed = sealRecord(JSON.stringify(input.content ?? null), masterKey);
-        buffer.push({
-          schemaVersion: SCHEMA_VERSION,
-          occurredAt,
-          userId: input.userId,
-          sessionId: input.sessionId,
-          conversationId: input.conversationId,
-          module: input.module,
-          action: input.action,
-          outcome: input.outcome,
-          model: input.model,
-          lane: input.lane,
-          tier: input.tier,
-          locale: input.locale,
-          clientVersion: input.clientVersion,
-          deviceClass: input.deviceClass,
-          latencyMs: input.latencyMs,
-          tokensIn: input.tokensIn,
-          tokensOut: input.tokensOut,
-          costUnits: input.costUnits,
-          errorCode: input.errorCode,
-          payload: sealed,
-          createdAt: now(),
-        });
-      } catch (error) {
-        /** Telemetry never breaks the caller. */
-        options.onError?.(error);
-      }
+      const task = (async () => {
+        try {
+          /** Opt-out is checked here so no call site has to remember it. */
+          if (options.isOptedOut && (await options.isOptedOut(input.userId)) === true) {
+            return;
+          }
+
+          const occurredAt = input.occurredAt ?? now();
+          const sealed = sealRecord(JSON.stringify(input.content ?? null), masterKey);
+          buffer.push({
+            schemaVersion: SCHEMA_VERSION,
+            occurredAt,
+            userId: input.userId,
+            sessionId: input.sessionId,
+            conversationId: input.conversationId,
+            module: input.module,
+            action: input.action,
+            outcome: input.outcome,
+            model: input.model,
+            lane: input.lane,
+            tier: input.tier,
+            locale: input.locale,
+            clientVersion: input.clientVersion,
+            deviceClass: input.deviceClass,
+            latencyMs: input.latencyMs,
+            tokensIn: input.tokensIn,
+            tokensOut: input.tokensOut,
+            costUnits: input.costUnits,
+            errorCode: input.errorCode,
+            payload: sealed,
+            createdAt: now(),
+          });
+        } catch (error) {
+          /** Telemetry never breaks the caller. */
+          options.onError?.(error);
+        }
+      })();
+
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
     },
-    flush: buffer.flush,
+    flush: async () => {
+      await Promise.all([...pending]);
+      await buffer.flush();
+    },
     stop: buffer.stop,
     stats: buffer.stats,
   };

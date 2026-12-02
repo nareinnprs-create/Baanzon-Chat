@@ -29,6 +29,9 @@ export interface IUser extends Document {
     at?: Date;
     version?: string;
   };
+  /** Settings > Privacy. True means the telemetry writer skips this user. */
+  telemetryOptOut?: boolean;
+  telemetryOptOutAt?: Date;
   password?: string;
   avatar?: string;
   provider: string;
