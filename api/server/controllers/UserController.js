@@ -215,7 +215,7 @@ const updateTrainingConsentController = async (req, res) => {
 /** Settings > Privacy. Default is capture-on, so the stored flag is the opt-out. */
 const getTelemetryOptOutController = async (req, res) => {
   try {
-    const user = await db.getUserById(req.user.id, 'telemetryOptOut');
+    const user = await db.getUserById(req.user.id, 'telemetryOptOut telemetryOptOutAt');
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
