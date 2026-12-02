@@ -1382,6 +1382,23 @@ export const useGetTrainingConsent = (options?: { enabled?: boolean }) => {
   );
 };
 
+export const useUpdateTelemetryOptOutMutation = (
+  options?: UseMutationOptions<t.TTelemetryOptOutResponse, unknown, boolean>,
+): UseMutationResult<t.TTelemetryOptOutResponse, unknown, boolean, unknown> => {
+  return useMutation({
+    mutationFn: (optedOut: boolean) => dataService.updateTelemetryOptOut(optedOut),
+    ...(options || {}),
+  });
+};
+
+export const useGetTelemetryOptOut = (options?: { enabled?: boolean }) => {
+  return useQuery<t.TTelemetryOptOutResponse>(
+    [QueryKeys.telemetryOptOut],
+    () => dataService.getTelemetryOptOut(),
+    options,
+  );
+};
+
 export const useBillingPlayProducts = (options?: { enabled?: boolean }) => {
   return useQuery<{ items: t.TPlayProduct[] }>(
     [QueryKeys.billingPlayProducts],

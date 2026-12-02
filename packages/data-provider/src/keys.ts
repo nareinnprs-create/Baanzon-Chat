@@ -75,6 +75,7 @@ export enum QueryKeys {
   health = 'health',
   userTerms = 'userTerms',
   trainingConsent = 'trainingConsent',
+  telemetryOptOut = 'telemetryOptOut',
   billingPlayProducts = 'billingPlayProducts',
   banner = 'banner',
   /* Memories */

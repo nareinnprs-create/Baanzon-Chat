@@ -33,6 +33,7 @@ import { toggleControl, ThemeSetting, LangSetting } from './controls';
 import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
 import { EngineSTTSetting, EngineTTSSetting } from './SpeechControls';
 import TrainingConsent from '../SettingsTabs/Account/TrainingConsent';
+import TelemetryOptOut from '../SettingsTabs/Account/TelemetryOptOut';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
 import ChatTitleInTab from '../SettingsTabs/General/ChatTitleInTab';
 import AdvancedPrompts from '../SettingsTabs/Chat/AdvancedPrompts';
@@ -860,6 +861,13 @@ export const registry: SettingEntry[] = [
     section: 'danger',
     labelKey: 'com_ui_settings_label_training_consent',
     Component: TrainingConsent,
+  },
+  {
+    id: 'telemetryOptOut',
+    tab: ACCOUNT,
+    section: 'danger',
+    labelKey: 'com_ui_settings_label_telemetry',
+    Component: TelemetryOptOut,
   },
   {
     id: 'deleteAccount',

@@ -1718,6 +1718,14 @@ export function updateTrainingConsent(accepted: boolean): Promise<t.TTrainingCon
   return request.post(endpoints.trainingConsent(), { accepted });
 }
 
+export function getTelemetryOptOut(): Promise<t.TTelemetryOptOutResponse> {
+  return request.get(endpoints.telemetryOptOut());
+}
+
+export function updateTelemetryOptOut(optedOut: boolean): Promise<t.TTelemetryOptOutResponse> {
+  return request.post(endpoints.telemetryOptOut(), { optedOut });
+}
+
 export function getBillingPlayProducts(): Promise<{ items: t.TPlayProduct[] }> {
   return request.get(endpoints.billingPlayProducts());
 }

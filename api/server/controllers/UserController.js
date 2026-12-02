@@ -212,6 +212,41 @@ const updateTrainingConsentController = async (req, res) => {
   }
 };
 
+/** Settings > Privacy. Default is capture-on, so the stored flag is the opt-out. */
+const getTelemetryOptOutController = async (req, res) => {
+  try {
+    const user = await db.getUserById(req.user.id, 'telemetryOptOut');
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    res.status(200).json({
+      telemetryOptOut: !!user.telemetryOptOut,
+      telemetryOptOutAt: user.telemetryOptOutAt || null,
+    });
+  } catch (error) {
+    logger.error('Error fetching telemetry opt-out:', error);
+    res.status(500).json({ message: 'Error fetching telemetry opt-out' });
+  }
+};
+
+const updateTelemetryOptOutController = async (req, res) => {
+  try {
+    const optedOut = req.body?.optedOut === true;
+    const user = await db.setTelemetryOptOut(req.user.id, optedOut);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    res.status(200).json({
+      message: 'Telemetry preference updated',
+      telemetryOptOut: !!user.telemetryOptOut,
+      telemetryOptOutAt: user.telemetryOptOutAt || null,
+    });
+  } catch (error) {
+    logger.error('Error updating telemetry opt-out:', error);
+    res.status(500).json({ message: 'Error updating telemetry opt-out' });
+  }
+};
+
 /** OAuth providers (Google) don't share a phone number; accounts created
  *  through them collect it on first login. The number must be E.164 and
  *  unique across users. */
@@ -741,6 +776,8 @@ module.exports = {
   acceptTermsController,
   getTrainingConsentController,
   updateTrainingConsentController,
+  getTelemetryOptOutController,
+  updateTelemetryOptOutController,
   updatePhoneController,
   deleteUserController,
   verifyEmailController,

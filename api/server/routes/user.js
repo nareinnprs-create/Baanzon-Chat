@@ -7,6 +7,8 @@ const {
   acceptTermsController,
   getTrainingConsentController,
   updateTrainingConsentController,
+  getTelemetryOptOutController,
+  updateTelemetryOptOutController,
   updatePhoneController,
   verifyEmailController,
   deleteUserController,
@@ -38,6 +40,8 @@ router.get('/terms', requireJwtAuth, getTermsStatusController);
 router.post('/terms/accept', requireJwtAuth, acceptTermsController);
 router.get('/training-consent', requireJwtAuth, getTrainingConsentController);
 router.post('/training-consent', requireJwtAuth, updateTrainingConsentController);
+router.get('/telemetry-opt-out', requireJwtAuth, getTelemetryOptOutController);
+router.post('/telemetry-opt-out', requireJwtAuth, updateTelemetryOptOutController);
 router.post('/phone', requireJwtAuth, updatePhoneController);
 router.post('/plugins', requireJwtAuth, updateUserPluginsController);
 router.delete('/delete', requireJwtAuth, canDeleteAccount, configMiddleware, deleteUserController);

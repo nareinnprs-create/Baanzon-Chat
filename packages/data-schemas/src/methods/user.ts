@@ -54,6 +54,7 @@ export function createUserMethods(
   ) => Promise<IUser | null>;
   acceptTerms: (userId: string) => Promise<IUser | null>;
   setTrainingConsent: (userId: string, accepted: boolean) => Promise<IUser | null>;
+  setTelemetryOptOut: (userId: string, optedOut: boolean) => Promise<IUser | null>;
   setPhone: (userId: string, phone: string) => Promise<IUser | 'taken' | null>;
   searchUsers: ({
     searchPattern,
@@ -404,6 +405,23 @@ export function createUserMethods(
           trainingConsent: { accepted, at: new Date(), version: '2026-11-18' },
         },
       },
+      { new: true, runValidators: true },
+    ).lean<IUser>();
+    if (updated) {
+      await invalidateAuthUserDocCache(userId);
+    }
+    return updated;
+  }
+
+  /**
+   * Settings > Privacy: the user's telemetry opt-out. The writer reads this on
+   * every record, so the change takes effect immediately - no session restart.
+   */
+  async function setTelemetryOptOut(userId: string, optedOut: boolean): Promise<IUser | null> {
+    const User = mongoose.models.User;
+    const updated = await User.findOneAndUpdate(
+      { _id: userId },
+      { $set: { telemetryOptOut: optedOut, telemetryOptOutAt: new Date() } },
       { new: true, runValidators: true },
     ).lean<IUser>();
     if (updated) {
@@ -876,6 +894,7 @@ export function createUserMethods(
     claimSamlIdentity,
     acceptTerms,
     setTrainingConsent,
+    setTelemetryOptOut,
     setPhone,
     searchUsers,
     getUserById,

@@ -973,6 +973,11 @@ export type TTrainingConsentResponse = {
   trainingConsentAt: Date | string | null;
 };
 
+export type TTelemetryOptOutResponse = {
+  telemetryOptOut: boolean;
+  telemetryOptOutAt: Date | string | null;
+};
+
 export type TPlayProduct = {
   sku: string;
   kind: 'subscription' | 'pack';
