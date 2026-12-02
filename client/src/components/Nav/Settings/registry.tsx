@@ -703,6 +703,14 @@ export const registry: SettingEntry[] = [
     show: (ctx) => ctx.hasMemoryOptOut,
     Component: MemoryToggle,
   },
+  {
+    id: 'telemetryOptOut',
+    tab: DATA,
+    section: 'memory',
+    labelKey: 'com_ui_settings_label_telemetry',
+    keywords: ['telemetry', 'privacy', 'usage', 'analytics', 'data'],
+    Component: TelemetryOptOut,
+  },
   // Data controls · Code execution
   {
     id: 'defaultStatefulWorkspace',
@@ -861,13 +869,6 @@ export const registry: SettingEntry[] = [
     section: 'danger',
     labelKey: 'com_ui_settings_label_training_consent',
     Component: TrainingConsent,
-  },
-  {
-    id: 'telemetryOptOut',
-    tab: ACCOUNT,
-    section: 'danger',
-    labelKey: 'com_ui_settings_label_telemetry',
-    Component: TelemetryOptOut,
   },
   {
     id: 'deleteAccount',
