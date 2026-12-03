@@ -1,4 +1,4 @@
-import type { Model } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 import type {
   IUsageRecord,
   IUsageRecordDocument,
@@ -15,6 +15,8 @@ export interface UsageRecordMethods {
   listUsageRecords(options?: ListUsageRecordsOptions): Promise<IUsageRecord[]>;
   updateUsageRecord(recordId: string, patch: UpdateUsageRecordInput): Promise<IUsageRecord | null>;
   deleteUsageRecord(recordId: string): Promise<boolean>;
+  /** Sums a user's recorded usage for one key since `from` - the metering read. */
+  sumUsageRecords(params: { userId: string; key: string; from: Date }): Promise<number>;
 }
 
 export function createUsageRecordMethods(mongoose: typeof import('mongoose')): UsageRecordMethods {
@@ -131,11 +133,40 @@ export function createUsageRecordMethods(mongoose: typeof import('mongoose')): U
     return !!deleted;
   }
 
+  /**
+   * Metering read: one user, one key, everything recorded since the window
+   * opened. Aggregated in the database rather than fetched and summed in Node,
+   * because a busy month is thousands of rows and the answer is a single number.
+   */
+  async function sumUsageRecords(params: {
+    userId: string;
+    key: string;
+    from: Date;
+  }): Promise<number> {
+    if (!isValidObjectIdString(params.userId)) {
+      return 0;
+    }
+    const [row] = await UsageRecord()
+      .aggregate<{ total: number }>([
+        {
+          $match: {
+            userId: new Types.ObjectId(params.userId),
+            key: params.key,
+            recordedAt: { $gte: params.from },
+          },
+        },
+        { $group: { _id: null, total: { $sum: '$value' } } },
+      ])
+      .exec();
+    return row?.total ?? 0;
+  }
+
   return {
     createUsageRecord,
     getUsageRecord,
     listUsageRecords,
     updateUsageRecord,
     deleteUsageRecord,
+    sumUsageRecords,
   };
 }

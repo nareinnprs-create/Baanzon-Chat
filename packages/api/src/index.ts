@@ -156,3 +156,5 @@ export * from './rum/proxy';
 export type * from './mcp/types';
 export type * from './flow/types';
 export type * from './types';
+/* Usage metering */
+export * from './metering/meter';
