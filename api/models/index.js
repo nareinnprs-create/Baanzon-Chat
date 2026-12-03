@@ -10,6 +10,61 @@ const methods = createMethods(mongoose, {
   getCache: getLogStores,
 });
 
+/**
+ * Telemetry capture at the message boundary.
+ *
+ * `saveMessage` is the one place every chat turn passes through - the user's
+ * prompt and the assistant's reply are both persisted here - so it captures
+ * both directions without hooking the streaming pipeline. The writer is
+ * fire-and-forget and constructed disabled unless `TELEMETRY_ENABLED=true`, so
+ * this is inert until capture is switched on.
+ *
+ * Required lazily: the telemetry service reads this module, and requiring it at
+ * load time would close the cycle.
+ */
+const baseSaveMessage = methods.saveMessage;
+methods.saveMessage = async function saveMessageWithTelemetry(...args) {
+  const saved = await baseSaveMessage.apply(this, args);
+
+  try {
+    const [context, params] = args;
+    const text = typeof params?.text === 'string' ? params.text : '';
+    if (saved && context?.userId && text) {
+      const { recordTelemetry } = require('~/server/services/Telemetry');
+      recordTelemetry({
+        userId: context.userId,
+        conversationId: params?.conversationId,
+        module: 'chat',
+        action: 'message',
+        outcome: params?.error ? 'error' : 'success',
+        model: params?.model,
+        errorCode: params?.error ? 'message_error' : undefined,
+        content: {
+          text,
+          role: params?.isCreatedBy,
+          messageId: params?.messageId,
+          parentMessageId: params?.parentMessageId,
+          tokenCount: params?.tokenCount,
+          error: params?.error === true,
+          files: Array.isArray(params?.files)
+            ? params.files.map((file) => ({
+                file_id: file?.file_id,
+                filename: file?.filename,
+                type: file?.type,
+                bytes: file?.bytes,
+              }))
+            : undefined,
+        },
+      });
+    }
+  } catch (error) {
+    /** Telemetry must never fail a message save. */
+    require('@librechat/data-schemas').logger.error('[telemetry] capture skipped:', error?.message);
+  }
+
+  return saved;
+};
+
 const seedDatabase = async () => {
   await methods.initializeRoles();
   await methods.seedDefaultRoles();
