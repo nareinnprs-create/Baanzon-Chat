@@ -13,6 +13,7 @@ const adminSkills = require('./admin/skills');
 const adminUsers = require('./admin/users');
 const adminProviders = require('./admin/providers');
 const adminAuditLog = require('./admin/audit');
+const adminTelemetry = require('./admin/telemetry');
 const endpoints = require('./endpoints');
 const staticRoute = require('./static');
 const messages = require('./messages');
@@ -89,6 +90,7 @@ module.exports = {
   adminUsers,
   adminProviders,
   adminAuditLog,
+  adminTelemetry,
   keys,
   apiKeys,
   user,

@@ -56,6 +56,8 @@ export const AUDIT_CATEGORIES = [
   'permission',
   'auth',
   'approval',
+  /** Reading stored user content - telemetry prompts and responses. */
+  'data_access',
 ] as const;
 export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
@@ -70,6 +72,8 @@ export const AUDIT_ACTIONS = [
   'grant.removed',
   'permission.insights_assigned',
   'permission.insights_removed',
+  'data_access.telemetry_listed',
+  'data_access.telemetry_revealed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -79,6 +83,8 @@ export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {
   'grant.removed': 'grant',
   'permission.insights_assigned': 'permission',
   'permission.insights_removed': 'permission',
+  'data_access.telemetry_listed': 'data_access',
+  'data_access.telemetry_revealed': 'data_access',
 };
 
 /** Result of the audited operation. Kept first-class instead of being encoded

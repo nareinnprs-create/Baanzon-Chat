@@ -11,6 +11,16 @@ interface OptOutProjection {
 export interface TelemetryMethods {
   recordTelemetryEvents: (events: ITelemetryEvent[]) => Promise<void>;
   isTelemetryOptedOut: (userId: string) => Promise<boolean>;
+  listTelemetryEvents: (query: {
+    userId?: string;
+    module?: string;
+    outcome?: string;
+    from?: Date;
+    to?: Date;
+    limit: number;
+    offset: number;
+  }) => Promise<{ events: Array<ITelemetryEvent & { _id?: unknown }>; hasMore: boolean }>;
+  findTelemetryEvent: (id: string) => Promise<(ITelemetryEvent & { _id?: unknown }) | null>;
 }
 
 /**
@@ -46,5 +56,47 @@ export function createTelemetryMethods(mongoose: typeof import('mongoose')): Tel
     return user?.telemetryOptOut === true;
   }
 
-  return { recordTelemetryEvents, isTelemetryOptedOut };
+  /** Newest-first page for the admin reader. Never decrypts. */
+  async function listTelemetryEvents(query: {
+    userId?: string;
+    module?: string;
+    outcome?: string;
+    from?: Date;
+    to?: Date;
+    limit: number;
+    offset: number;
+  }): Promise<{ events: Array<ITelemetryEvent & { _id?: unknown }>; hasMore: boolean }> {
+    const filter: Record<string, unknown> = {};
+    if (query.userId) filter.userId = query.userId;
+    if (query.module) filter.module = query.module;
+    if (query.outcome) filter.outcome = query.outcome;
+    if (query.from || query.to) {
+      filter.occurredAt = {
+        ...(query.from ? { $gte: query.from } : {}),
+        ...(query.to ? { $lte: query.to } : {}),
+      };
+    }
+
+    const rows = await TelemetryEvent.find(filter)
+      .sort({ occurredAt: -1 })
+      .skip(query.offset)
+      .limit(query.limit + 1)
+      .lean();
+
+    const hasMore = rows.length > query.limit;
+    return { events: (hasMore ? rows.slice(0, query.limit) : rows) as never[], hasMore };
+  }
+
+  async function findTelemetryEvent(
+    id: string,
+  ): Promise<(ITelemetryEvent & { _id?: unknown }) | null> {
+    return (await TelemetryEvent.findById(id).lean()) as never;
+  }
+
+  return {
+    recordTelemetryEvents,
+    isTelemetryOptedOut,
+    listTelemetryEvents,
+    findTelemetryEvent,
+  };
 }
