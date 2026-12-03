@@ -317,6 +317,32 @@ EOF
   echo "[apply] MIGRATION COMPLETE: gate serving :3080 -> api :$BLUE_PORT"
 fi
 
+# ---- telemetry retention (hourly) ------------------------------------------
+# The retention pass has to run on a schedule or capture accumulates forever,
+# which is the opposite of the 90-day promise. It runs the deployed packages
+# directly rather than calling the admin endpoint, so it needs no credentials,
+# and it resolves the active slot per run so a blue/green flip cannot leave it
+# pointed at a stopped tree.
+if [ "$MODE" = cut ]; then
+  cp "$STAGE_DIR/scripts/pod-telemetry-retention.js" /workspace/telemetry-retention.js 2>/dev/null || true
+  if ! grep -q "baanzon-telemetry-retention" "$SUPERVISOR_CONF" 2>/dev/null; then
+    echo "[apply] installing telemetry retention service"
+    cat >> "$SUPERVISOR_CONF" <<'EOF'
+
+[program:baanzon-telemetry-retention]
+command=/bin/bash -lc 'while true; do sleep 3600; PORT=$(cat /workspace/data/active-port 2>/dev/null); if [ "$PORT" = "3090" ]; then DIR=/workspace/baanzon; else DIR=/workspace/baanzon-next; fi; NODE_PATH="$DIR/node_modules" node /workspace/telemetry-retention.js >> /workspace/data/telemetry-retention.log 2>&1; done'
+directory=/workspace
+autostart=true
+autorestart=true
+stopasgroup=true
+stdout_logfile=/workspace/baanzon/logs/supervisor-retention.log
+redirect_stderr=true
+EOF
+    supervisorctl reread >/dev/null 2>&1 || true
+    supervisorctl update >/dev/null 2>&1 || true
+  fi
+fi
+
 # ---- Diya voice sidecar (Kokoro/MMS on 127.0.0.1:8471) ---------------------
 # One supervised service, independent of the blue/green slots: the api reaches
 # it over localhost, models are cached in /workspace/models.
