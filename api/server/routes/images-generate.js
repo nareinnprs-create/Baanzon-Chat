@@ -178,18 +178,23 @@ router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
       category: verdict.category,
     });
   }
-  await mongoose.connection.db
-    .collection('usage_counters')
-    .updateOne(
-      { key: `img:${req.user.id}:${today}` },
-      { $setOnInsert: { userId: req.user.id, date: today, kind: 'image' }, $inc: { count: 1 } },
-      { upsert: true },
-    );
   try {
     const result = await generateImage(request, { accountId: account, token });
     if (!result) {
       return res.status(502).json({ message: 'Image generation failed' });
     }
+    /**
+     * Count the generation only once it succeeded. Charging the daily cap up
+     * front meant a provider failure cost the user one of their images for the
+     * day, which they cannot get back.
+     */
+    await mongoose.connection.db
+      .collection('usage_counters')
+      .updateOne(
+        { key: `img:${req.user.id}:${today}` },
+        { $setOnInsert: { userId: req.user.id, date: today, kind: 'image' }, $inc: { count: 1 } },
+        { upsert: true },
+      );
     let rendered = result.buffer;
     const overlayTexts = extractOverlayText(request.prompt);
     if (overlayTexts.length > 0) {
