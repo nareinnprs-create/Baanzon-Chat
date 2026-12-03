@@ -8,7 +8,7 @@ import { IThemeRGB } from '../types';
  */
 
 /**
- * Black ink on a white canvas with Baanzon teal accents at AAA contrast.
+ * Black ink on a white canvas with violet accents at AAA contrast.
  */
 export const highContrastLightTheme: IThemeRGB = {
   // Text colors
@@ -23,11 +23,11 @@ export const highContrastLightTheme: IThemeRGB = {
   'rgb-shimmer-dip': '77 77 77', // #4d4d4d
 
   // Link and accent colors
-  'rgb-link': '0 80 77', // #00504d (dark Baanzon teal)
-  'rgb-link-hover': '0 51 48', // #003330
-  'rgb-link-visited': '85 73 180', // #5549b4
-  'rgb-accent-primary': '0 80 77', // #00504d
-  'rgb-accent-primary-hover': '0 51 48', // #003330
+  'rgb-link': '91 33 182', // #5B21B6 (violet 800, AAA on white)
+  'rgb-link-hover': '76 29 149', // #4C1D95 (violet 900)
+  'rgb-link-visited': '76 29 149', // #4C1D95
+  'rgb-accent-primary': '91 33 182', // #5B21B6
+  'rgb-accent-primary-hover': '76 29 149', // #4C1D95
 
   // Ring colors
   'rgb-ring-primary': '0 0 0', // #000000
@@ -54,8 +54,8 @@ export const highContrastLightTheme: IThemeRGB = {
   'rgb-surface-tertiary-alt': '255 255 255', // #ffffff
   'rgb-surface-dialog': '255 255 255', // #ffffff
   'rgb-surface-overlay': '0 0 0', // #000000
-  'rgb-surface-submit': '0 80 77', // #00504d (dark Baanzon teal)
-  'rgb-surface-submit-hover': '0 51 48', // #003330
+  'rgb-surface-submit': '91 33 182', // #5B21B6 (AAA under white label)
+  'rgb-surface-submit-hover': '76 29 149', // #4C1D95
   'rgb-surface-destructive': '161 0 0', // #a10000
   'rgb-surface-destructive-hover': '122 0 0', // #7a0000
   'rgb-surface-chat': '255 255 255', // #ffffff
@@ -98,7 +98,7 @@ export const highContrastLightTheme: IThemeRGB = {
   'rgb-text-on-status': '255 255 255', // #ffffff
 
   // Brand colors
-  'rgb-brand-purple': '85 73 180', // #5549b4
+  'rgb-brand-purple': '91 33 182', // #5B21B6
 
   /** Code syntax highlighting at AAA on white. */
   'rgb-syntax-text': '0 0 0', // #000000
@@ -144,11 +144,11 @@ export const highContrastDarkTheme: IThemeRGB = {
   'rgb-shimmer-dip': '179 179 179', // #b3b3b3
 
   // Link and accent colors
-  'rgb-link': '70 226 210', // #46E2D2 (Luminous Aqua)
-  'rgb-link-hover': '120 240 230', // #78F0E6
+  'rgb-link': '196 181 253', // #C4B5FD (violet 300, AAA on black)
+  'rgb-link-hover': '221 214 254', // #DDD6FE (violet 200)
   'rgb-link-visited': '189 178 255', // #BDB2FF
-  'rgb-accent-primary': '70 226 210', // #46E2D2
-  'rgb-accent-primary-hover': '120 240 230', // #78F0E6
+  'rgb-accent-primary': '196 181 253', // #C4B5FD
+  'rgb-accent-primary-hover': '221 214 254', // #DDD6FE
 
   // Ring colors
   'rgb-ring-primary': '255 255 255', // #ffffff
@@ -175,8 +175,8 @@ export const highContrastDarkTheme: IThemeRGB = {
   'rgb-surface-tertiary-alt': '11 11 15', // #0b0b0f
   'rgb-surface-dialog': '11 11 15', // #0b0b0f
   'rgb-surface-overlay': '0 0 0', // #000000
-  'rgb-surface-submit': '70 226 210', // #46E2D2
-  'rgb-surface-submit-hover': '120 240 230', // #78F0E6
+  'rgb-surface-submit': '196 181 253', // #C4B5FD
+  'rgb-surface-submit-hover': '221 214 254', // #DDD6FE
   'rgb-surface-destructive': '255 143 143', // #ff8f8f
   'rgb-surface-destructive-hover': '255 179 179', // #ffb3b3
   'rgb-surface-chat': '11 11 15', // #0b0b0f
