@@ -81,8 +81,6 @@ const loadPublicPricing = () =>
   import('~/components/Marketing/PublicPricing').then((m) => ({ Component: m.default }));
 const loadPublicDrawRules = () =>
   import('~/components/Marketing/PublicDrawRules').then((m) => ({ Component: m.default }));
-const loadPublicPrivacy = () =>
-  import('~/components/Marketing/PublicPrivacy').then((m) => ({ Component: m.default }));
 
 const loadWorkflowRoute = () =>
   import('./WorkflowRoute').then((m) => ({
@@ -130,11 +128,6 @@ export const router = createBrowserRouter(
     {
       path: '/lucky-draw-rules',
       lazy: loadPublicDrawRules,
-      errorElement: <RouteErrorBoundary />,
-    },
-    {
-      path: '/privacy',
-      lazy: loadPublicPrivacy,
       errorElement: <RouteErrorBoundary />,
     },
     {

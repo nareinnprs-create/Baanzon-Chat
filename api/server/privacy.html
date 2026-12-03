@@ -31,6 +31,7 @@ policy.</p>
   <li><strong>Voice input.</strong> When you use voice mode, your microphone audio is streamed to our servers while the feature is active and processed in real time to transcribe your speech and generate a spoken reply. Your audio itself is not stored; the resulting transcript becomes part of the conversation as described above.</li>
   <li><strong>Session data.</strong> A signed session cookie keeps you logged in, and your interface preferences (such as theme and settings) are stored in your browser or device storage.</li>
   <li><strong>Diagnostics.</strong> When enabled, we collect server logs and basic performance and error metrics (for example, request timing and crash reports). These diagnostics do not include the content of your conversations.</li>
+  <li><strong>Quality and safety telemetry.</strong> To improve answer quality and to detect misuse, we store the prompts you send, the replies you receive, and the output of tools used in a conversation, together with technical details such as the model used, timing, and token counts. Files you attach are recorded by name, type, size and checksum rather than copied into this store. This record is kept separately from your conversation history, is readable only by authorised administrators, and every access to it is logged. You can turn it off at any time in <strong>Settings &rarr; Data &amp; Privacy</strong>; turning it off stops any new capture.</li>
 </ul>
 
 <h2>2. How we use information</h2>
@@ -54,10 +55,11 @@ if required by law.</p>
 access to production data is restricted to the operator.</p>
 
 <h2>5. Retention and your controls</h2>
-<p>We keep your data while your account is active. From the app's <strong>Settings → Data &amp;
-privacy</strong> you can export your data and delete your account (password confirmation required),
-which removes your conversations. You may also request access, correction, or deletion of your data
-by contacting us.</p>
+<p>We keep your data while your account is active. Quality and safety telemetry is kept for 90 days
+in active storage, then moved to cold storage for up to one year, and then permanently deleted. From
+the app's <strong>Settings → Data &amp; privacy</strong> you can turn usage-data sharing off, export
+your data, and delete your account (password confirmation required), which removes your
+conversations. You may also request access, correction, or deletion of your data by contacting us.</p>
 
 <h2>6. Android app</h2>
 <p>The Baanzon Chat Android app is a wrapper around this same service, so the practices above apply.
