@@ -12,6 +12,8 @@ const mongoose = require('mongoose');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { imagesLimiter } = require('~/server/middleware/limiters');
 const { normalizeImageRequest, generateImage, checkImagePrompt } = require('@librechat/api');
+const db = require('~/models');
+const { persistGeneratedImage } = require('~/server/services/Images/persistGeneratedImage');
 
 /** Optional sharp import: the text overlay degrades to the plain image when
  *  the module or the system fonts are missing. */
@@ -205,6 +207,25 @@ router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
     res.setHeader('X-Baanzon-Style', request.style);
     if (result.seed != null) {
       res.setHeader('X-Baanzon-Seed', String(result.seed));
+    }
+    /**
+     * Persist so the image can be listed later. The helper never throws: a
+     * failure to index costs the user nothing, and the bytes still stream.
+     */
+    const persisted = await persistGeneratedImage({
+      db,
+      userId: req.user.id,
+      buffer: rendered,
+      /** Sniffed, not assumed: the provider returns jpeg or png depending on the
+       *  model, and the route already sniffs the same way to set Content-Type. */
+      mime: imageType(rendered).mime,
+      prompt: request.prompt,
+      model: result.model,
+      conversationId: req.body?.conversationId,
+    });
+    if (persisted?.fileId) {
+      res.setHeader('X-Baanzon-File-Id', persisted.fileId);
+      res.setHeader('X-Baanzon-Image-Url', persisted.filepath);
     }
     return sendImage(res, rendered);
   } catch (err) {
