@@ -15,3 +15,4 @@ export type {
   DeepResearchSearchProvider,
   DeepResearchSearchResult,
 } from './types';
+export * from './templates';
