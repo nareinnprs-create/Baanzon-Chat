@@ -317,6 +317,33 @@ EOF
   echo "[apply] MIGRATION COMPLETE: gate serving :3080 -> api :$BLUE_PORT"
 fi
 
+# ---- scraper sidecar (fastCRW contract on 127.0.0.1:3999) -------------------
+# webSearch.scraperProvider is `crw`, but nothing was ever running here, so every
+# page scrape failed with a connection error and results arrived as snippets
+# only. This is the minimal implementation of the contract the agents package
+# calls. It refuses private addresses, caps size and time, and follows redirects
+# only after re-checking them.
+if [ "$MODE" = cut ]; then
+  cp "$STAGE_DIR/scripts/pod-scraper.js" /workspace/pod-scraper.js 2>/dev/null || true
+  if ! grep -q "baanzon-scraper" "$SUPERVISOR_CONF" 2>/dev/null; then
+    echo "[apply] installing scraper sidecar"
+    cat >> "$SUPERVISOR_CONF" <<'EOF'
+
+[program:baanzon-scraper]
+command=/bin/bash -lc 'exec node /workspace/pod-scraper.js'
+directory=/workspace
+autostart=true
+autorestart=true
+stopasgroup=true
+environment=CRW_PORT="3999"
+stdout_logfile=/workspace/baanzon/logs/supervisor-scraper.log
+redirect_stderr=true
+EOF
+    supervisorctl reread >/dev/null 2>&1 || true
+    supervisorctl update >/dev/null 2>&1 || true
+  fi
+fi
+
 # ---- telemetry retention (hourly) ------------------------------------------
 # The retention pass has to run on a schedule or capture accumulates forever,
 # which is the opposite of the 90-day promise. It runs the deployed packages
