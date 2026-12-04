@@ -3615,5 +3615,10 @@
   "com_ui_tenant_select_organization_hint": "Select an organization to see its workspaces.",
   "com_ui_tenant_select_workspace_hint": "Select a workspace to see its projects.",
   "com_ui_tenant_load_error_title": "Could not load the tenant hierarchy",
-  "com_ui_tenant_load_error_description": "Organizations, workspaces and projects could not be loaded."
+  "com_ui_tenant_load_error_description": "Organizations, workspaces and projects could not be loaded.",
+  "com_ui_generated_images": "Generated images",
+  "com_ui_settings_label_generated_images": "Generated images",
+  "com_ui_generated_images_empty": "No images yet",
+  "com_ui_generated_images_empty_hint": "Images you create with Baanzon Chat will appear here.",
+  "com_ui_generated_images_error": "Could not load your images. Try again in a moment."
 }
