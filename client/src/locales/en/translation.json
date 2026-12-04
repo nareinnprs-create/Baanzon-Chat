@@ -3620,5 +3620,6 @@
   "com_ui_settings_label_generated_images": "Generated images",
   "com_ui_generated_images_empty": "No images yet",
   "com_ui_generated_images_empty_hint": "Images you create with Baanzon Chat will appear here.",
-  "com_ui_generated_images_error": "Could not load your images. Try again in a moment."
+  "com_ui_generated_images_error": "Could not load your images. Try again in a moment.",
+  "com_nav_export_pdf_blocked": "Your browser blocked the print window. Allow pop-ups for this site and try again."
 }
