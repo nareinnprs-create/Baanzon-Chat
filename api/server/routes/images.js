@@ -49,7 +49,7 @@ router.get('/', async (req, res) => {
     }));
 
     return res.status(200).json({ images, limit });
-  } catch (error) {
+  } catch (_error) {
     return res.status(500).json({ message: 'Could not load your images' });
   }
 });
