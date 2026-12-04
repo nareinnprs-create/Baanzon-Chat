@@ -23,7 +23,7 @@ function extensionFor(mime) {
   return 'png';
 }
 
-async function persistGeneratedImage({ db, userId, buffer, mime, prompt, model, conversationId }) {
+async function persistGeneratedImage({ db, userId, buffer, mime, model, conversationId }) {
   try {
     if (!userId || !buffer || buffer.length === 0) {
       return null;
@@ -51,9 +51,11 @@ async function persistGeneratedImage({ db, userId, buffer, mime, prompt, model, 
         source: 'local',
         context: 'image_generation',
         conversationId,
-        /** Kept with the record so a reviewer can tell what produced the image
-         *  without joining back to a conversation that may be gone. */
-        metadata: { prompt: String(prompt ?? '').slice(0, 2000), model: model ?? null },
+        /** `model` is a top-level File field. The prompt is not stored here: the
+         *  File schema has no free-form metadata bag, and the prompt already
+         *  lives in the conversation, so copying it would create a second,
+         *  divergent record of the same text. */
+        model: model ?? undefined,
       });
     } catch (recordError) {
       /** Bytes with no record are unreachable and would never be cleaned up. */

@@ -219,7 +219,6 @@ router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
       /** Sniffed, not assumed: the provider returns jpeg or png depending on the
        *  model, and the route already sniffs the same way to set Content-Type. */
       mime: imageType(rendered).mime,
-      prompt: request.prompt,
       model: result.model,
       conversationId: req.body?.conversationId,
     });
