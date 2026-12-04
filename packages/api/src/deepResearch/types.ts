@@ -37,6 +37,8 @@ export interface DeepResearchLlmCaller {
 /** `POST /plan` input after validation. */
 export interface DeepResearchPlanInput {
   topic: string;
+  /** One of the approved report templates; unknown ids fall back to market. */
+  templateId?: string | null;
 }
 
 /** `GET /run` input after validation: the topic plus the step being executed. */

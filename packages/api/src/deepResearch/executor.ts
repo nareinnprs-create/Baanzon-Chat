@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { TDeepResearchPlan, TDeepResearchStatus } from 'librechat-data-provider';
+import { resolveResearchTemplate } from './templates';
 import type {
   DeepResearchEventEmitter,
   DeepResearchPlanInput,
@@ -30,7 +31,7 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
     if (signal.aborted) {
       throw abortError();
     }
-    const template = buildTemplatePlan(topic);
+    const template = buildTemplatePlan(topic, input.templateId);
     if (llm == null) {
       return template;
     }
@@ -206,27 +207,21 @@ function parsePlanSteps(raw: string): TDeepResearchPlan['steps'] {
 }
 
 /** The deterministic fallback plan used when no LLM is wired or parsing fails. */
-function buildTemplatePlan(topic: string): TDeepResearchPlan {
+function buildTemplatePlan(topic: string, templateId?: string | null): TDeepResearchPlan {
+  const template = resolveResearchTemplate(templateId);
   return {
     id: `plan-${randomUUID()}`,
     topic,
-    steps: [
-      {
-        id: 'step-1',
-        title: `Background: ${topic}`,
-        query: `${topic} background context overview`,
-      },
-      {
-        id: 'step-2',
-        title: `Evidence: ${topic}`,
-        query: `${topic} key evidence data findings`,
-      },
-      {
-        id: 'step-3',
-        title: `Synthesis: ${topic}`,
-        query: `${topic} analysis implications outlook`,
-      },
-    ],
+    /**
+     * One step per section rather than a fixed background/evidence/synthesis
+     * split: the template decides what the report must answer, so the plan has
+     * to walk those sections instead of a shape that ignores them.
+     */
+    steps: template.sections.map((section, index) => ({
+      id: `step-${index + 1}`,
+      title: section,
+      query: `${topic} ${section}`,
+    })),
   };
 }
 
