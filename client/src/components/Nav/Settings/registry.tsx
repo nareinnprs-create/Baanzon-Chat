@@ -48,6 +48,7 @@ import PushNotificationsToggle from './PushNotificationsToggle';
 import ChatDirection from '../SettingsTabs/Chat/ChatDirection';
 import { DeleteCache } from '../SettingsTabs/Data/DeleteCache';
 import { ManageFiles } from '../SettingsTabs/Data/ManageFiles';
+import { GeneratedImages } from '../SettingsTabs/Data/GeneratedImages';
 import { smoothStreamingAtom } from '~/store/smoothStreaming';
 import { RevokeKeys } from '../SettingsTabs/Data/RevokeKeys';
 import { ClearChats } from '../SettingsTabs/Data/ClearChats';
@@ -752,6 +753,14 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_settings_label_manage_files',
     keywords: ['file', 'files', 'upload', 'uploads', 'storage', 'attachments'],
     Component: ManageFiles,
+  },
+  {
+    id: 'generatedImages',
+    tab: DATA,
+    section: 'data',
+    labelKey: 'com_ui_settings_label_generated_images',
+    keywords: ['image', 'images', 'generated', 'gallery', 'ai art', 'pictures'],
+    Component: GeneratedImages,
   },
   {
     id: 'archiveAllChats',
