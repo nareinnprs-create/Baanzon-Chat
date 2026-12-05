@@ -58,6 +58,14 @@ const PRINT_STYLES = `
     margin-left: 6pt;
   }
   .librechat-export-print .librechat-export-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .librechat-export-print .librechat-export-images { display: flex; flex-wrap: wrap; gap: 6pt; margin-top: 4pt; }
+  .librechat-export-print .librechat-export-images img {
+    max-width: 45%;
+    max-height: 70mm;
+    object-fit: contain;
+    border: 0.5pt solid #ccc;
+    break-inside: avoid;
+  }
   .librechat-export-print .librechat-export-note {
     font-size: 9pt;
     font-style: italic;
@@ -140,6 +148,13 @@ export default function PrintDocument({ document }: { document: ExportDocument }
           <div className="librechat-export-body" dir="auto">
             {message.text}
           </div>
+          {message.images.length > 0 && (
+            <div className="librechat-export-images">
+              {message.images.map((image) => (
+                <img key={image.url} src={image.url} alt={image.alt} />
+              ))}
+            </div>
+          )}
           {message.error && (
             <p className="librechat-export-note">{localize('com_ui_export_pdf_error_message')}</p>
           )}

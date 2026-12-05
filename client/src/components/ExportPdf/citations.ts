@@ -214,6 +214,13 @@ export function buildExportMessage(message: TMessage, localize: Localize): Expor
     createdAt: formatTimestamp(message.createdAt),
     text,
     citations,
+    images: (message.files ?? [])
+      .filter((file) => file.type?.startsWith('image/'))
+      .map((file) => ({
+        url: file.preview ?? file.filepath ?? '',
+        alt: file.filename ?? localize('com_ui_image_gen'),
+      }))
+      .filter((image) => image.url !== ''),
     error: message.error === true,
   };
 }

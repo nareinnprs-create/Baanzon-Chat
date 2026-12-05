@@ -32,6 +32,8 @@ export type ExportMessage = {
   createdAt?: string;
   text: string;
   citations: ExportCitation[];
+  /** Image files attached to the message, in the order the app shows them. */
+  images: { url: string; alt: string }[];
   error?: boolean;
 };
 

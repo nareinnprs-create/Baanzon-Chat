@@ -213,6 +213,30 @@ describe('PrintDocument', () => {
     const link = screen.getByText('Alpha').closest('a');
     expect(link).toHaveAttribute('href', 'https://alpha.test');
   });
+  it('carries image attachments into the printed document', () => {
+    const document = buildExportDocument({
+      messages: [
+        makeMessage({
+          files: [
+            {
+              file_id: 'f1',
+              type: 'image/png',
+              filepath: '/images/u1/a.png',
+              filename: 'a.png',
+            } as TMessage['files'] extends (infer F)[] | undefined ? F : never,
+          ],
+        }),
+      ],
+      scope: 'conversation',
+      title: 'With image',
+      localize,
+      now: new Date('2024-05-01T12:00:00.000Z'),
+    });
+
+    expect(document.messages[0].images).toEqual([
+      { url: '/images/u1/a.png', alt: 'a.png' },
+    ]);
+  });
 });
 
 describe('ExportPdfDialog', () => {
