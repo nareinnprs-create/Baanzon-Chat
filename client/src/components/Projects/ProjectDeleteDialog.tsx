@@ -1,14 +1,5 @@
 import { useNavigate, useLocation } from 'react-router-dom';
-import {
-  Button,
-  Spinner,
-  OGDialog,
-  OGDialogClose,
-  OGDialogTitle,
-  OGDialogHeader,
-  OGDialogContent,
-  useToastContext,
-} from '@librechat/client';
+import { ConfirmDialog, useToastContext } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import { useDeleteProjectMutation } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
@@ -49,25 +40,15 @@ export default function ProjectDeleteDialog({
   };
 
   return (
-    <OGDialog open={open} onOpenChange={onOpenChange}>
-      <OGDialogContent className="w-11/12 max-w-md" showCloseButton={false}>
-        <OGDialogHeader>
-          <OGDialogTitle>{localize('com_ui_delete_project')}</OGDialogTitle>
-        </OGDialogHeader>
-        <div className="text-sm text-text-secondary">
-          {localize('com_ui_delete_project_confirm', { name: project.name })}
-        </div>
-        <div className="flex justify-end gap-4 pt-4">
-          <OGDialogClose asChild>
-            <Button aria-label={localize('com_ui_cancel')} variant="outline">
-              {localize('com_ui_cancel')}
-            </Button>
-          </OGDialogClose>
-          <Button variant="destructive" onClick={confirmDelete} disabled={deleteProject.isLoading}>
-            {deleteProject.isLoading ? <Spinner className="size-4" /> : localize('com_ui_delete')}
-          </Button>
-        </div>
-      </OGDialogContent>
-    </OGDialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={localize('com_ui_delete_project')}
+      description={localize('com_ui_delete_project_confirm', { name: project.name })}
+      confirmLabel={localize('com_ui_delete')}
+      destructive={true}
+      loading={deleteProject.isLoading}
+      onConfirm={confirmDelete}
+    />
   );
 }

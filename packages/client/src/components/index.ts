@@ -71,6 +71,12 @@ export { default as SelectDropDown } from './SelectDropDown';
 export { default as ControlCombobox } from './ControlCombobox';
 export { default as EmptyState } from './EmptyState';
 export type { EmptyStateProps } from './EmptyState';
+export { default as ConfirmDialog } from './ConfirmDialog';
+export type { ConfirmDialogProps } from './ConfirmDialog';
+export { default as UsageMeter } from './UsageMeter';
+export type { UsageMeterProps } from './UsageMeter';
+export { default as TemplateGallery } from './TemplateGallery';
+export type { TemplateItem, TemplateGalleryProps } from './TemplateGallery';
 export { default as TimePicker, MinutePicker, TimeColumn } from './TimePicker';
 export type {
   TimePickerProps,
