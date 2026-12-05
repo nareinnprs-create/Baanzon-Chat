@@ -14,10 +14,15 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  TemplateGallery,
   Textarea,
+  UsageMeter,
 } from '@librechat/client';
+import type { BrandKit } from 'librechat-data-provider';
+import type { ImageTemplate } from './templates';
 import type { TranslationKeys } from '~/hooks';
 import useFileUploadRouter from '~/hooks/Files/useFileUploadRouter';
+import { IMAGE_TEMPLATES, applyTemplate } from './templates';
 import { fileToReferenceDataUri } from '~/utils/imageIntent';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { imageGenPromptAtom } from './state';
@@ -48,7 +53,44 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
   const [error, setError] = useState('');
   const [result, setResult] = useState<Result | null>(null);
   const [reference, setReference] = useState<{ file: File; url: string } | null>(null);
+  const [kit, setKit] = useState<BrandKit | null>(null);
+  const [usage, setUsage] = useState<{ used: number; cap: number } | null>(null);
+  const [seed, setSeed] = useState<string | null>(null);
   const [requestedPrompt, setRequestedPrompt] = useAtom(imageGenPromptAtom);
+
+  /** The cap and the brand kit are read when the dialog opens, so the meter
+   *  shows the number the route will enforce and a template is painted with
+   *  the account's colours. Both are optional: a failure hides the meter
+   *  rather than blocking generation. */
+  useEffect(() => {
+    if (!open || !token) {
+      return;
+    }
+    let cancelled = false;
+    const headers = { Authorization: `Bearer ${token}` };
+    const readJson = (url: string) =>
+      fetch(url, { headers })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+
+    Promise.all([readJson('/api/brand-kit'), readJson('/api/images/generate/usage')]).then(
+      ([kitBody, usageBody]) => {
+        if (cancelled) {
+          return;
+        }
+        if (kitBody != null) {
+          setKit(kitBody as BrandKit);
+        }
+        if (usageBody != null) {
+          setUsage(usageBody as { used: number; cap: number });
+        }
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, token]);
 
   /** The composer intent chip opens the dialog with the draft already in the
    *  prompt field; consume it once so a later manual open starts clean. */
@@ -96,7 +138,7 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
     }
   };
 
-  const generate = async () => {
+  const generate = async (regenerate = false) => {
     const text = prompt.trim();
     if (!text || running) {
       return;
@@ -117,6 +159,9 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
           style,
           negativePrompt,
           ...(referenceUri ? { reference: referenceUri } : {}),
+          // Regenerate with the previous seed so an edited prompt is the only
+          // thing that changed; a fresh generate still draws a new one.
+          ...(regenerate && seed != null ? { seed: Number(seed) } : {}),
         }),
       });
       if (!res.ok) {
@@ -132,6 +177,8 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
         setError(message);
         return;
       }
+      setSeed(res.headers.get('X-Baanzon-Seed'));
+      setUsage((current) => (current == null ? current : { ...current, used: current.used + 1 }));
       const blob = await res.blob();
       if (result) {
         URL.revokeObjectURL(result.url);
@@ -181,6 +228,27 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
         <OGDialogHeader>
           <OGDialogTitle>{localize('com_ui_image_gen')}</OGDialogTitle>
         </OGDialogHeader>
+        {result == null && prompt.trim() === '' && (
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-medium text-text-secondary">
+              {localize('com_ui_image_gen_templates')}
+            </p>
+            <TemplateGallery
+              items={IMAGE_TEMPLATES.map((template) => ({
+                id: template.id,
+                title: localize(template.title as TranslationKeys),
+                description: localize(template.description as TranslationKeys),
+                icon: template.icon,
+              }))}
+              onSelect={(item) => {
+                const applied = applyTemplate(item as ImageTemplate, kit);
+                setPrompt(applied.prompt);
+                setSize(applied.size);
+                setStyle(applied.style);
+              }}
+            />
+          </div>
+        )}
         <Textarea
           id={fieldId}
           value={prompt}
@@ -224,6 +292,14 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
             disabled={running}
           />
         </div>
+        {usage != null && (
+          <UsageMeter
+            label={localize('com_ui_image_gen_usage')}
+            used={usage.used}
+            limit={usage.cap}
+            unit={localize('com_ui_image_gen_usage_unit')}
+          />
+        )}
         <div className="flex items-center gap-2">
           <input
             ref={fileInput}
@@ -260,11 +336,18 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
           </p>
         )}
         {result && (
-          <img
-            src={result.url}
-            alt={prompt.trim()}
-            className="max-h-80 w-full rounded-lg border border-border-medium object-contain"
-          />
+          <>
+            <img
+              src={result.url}
+              alt={prompt.trim()}
+              className="max-h-80 w-full rounded-lg border border-border-medium object-contain"
+            />
+            {seed != null && (
+              <p className="text-xs text-text-secondary">
+                {localize('com_ui_image_gen_seed')}: {seed}
+              </p>
+            )}
+          </>
         )}
         <div className="flex flex-wrap justify-end gap-2 pt-4">
           {result && (
@@ -273,7 +356,7 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
                 <Download className="mr-1 h-4 w-4" aria-hidden="true" />
                 {localize('com_ui_download')}
               </Button>
-              <Button variant="outline" onClick={generate} disabled={running}>
+              <Button variant="outline" onClick={() => generate(true)} disabled={running}>
                 <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />
                 {localize('com_ui_image_gen_regenerate')}
               </Button>
@@ -285,7 +368,7 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
           <OGDialogClose asChild>
             <Button variant="outline">{localize('com_ui_cancel')}</Button>
           </OGDialogClose>
-          <Button variant="default" disabled={running || prompt.trim() === ''} onClick={generate}>
+          <Button variant="default" disabled={running || prompt.trim() === ''} onClick={() => generate()}>
             {running
               ? localize('com_ui_image_gen_generate') + '…'
               : localize('com_ui_image_gen_generate')}

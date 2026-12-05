@@ -12,6 +12,8 @@ export * from './imageModelRouter';
 export * from './imageGeneration';
 /* Brand kit for generated output */
 export * from './brandKit';
+/* Image usage meter */
+export * from './imageUsage';
 export * from './luckyDraw';
 /* Artifacts */
 export * from './artifacts';

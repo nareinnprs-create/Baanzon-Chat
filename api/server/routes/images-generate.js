@@ -11,7 +11,8 @@ const express = require('express');
 const mongoose = require('mongoose');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { imagesLimiter } = require('~/server/middleware/limiters');
-const { normalizeImageRequest, generateImage, checkImagePrompt } = require('@librechat/api');
+const { normalizeImageRequest, generateImage, checkImagePrompt, createImageUsageHandler } =
+  require('@librechat/api');
 const db = require('~/models');
 const { persistGeneratedImage } = require('~/server/services/Images/persistGeneratedImage');
 
@@ -146,6 +147,27 @@ async function userTier(userId) {
     );
   return String(tier?.subscriptionTier || 'free').toLowerCase();
 }
+
+function istDay() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+async function countImagesToday(userId) {
+  const row = await mongoose.connection.db
+    .collection('usage_counters')
+    .findOne({ key: `img:${userId}:${istDay()}` });
+  return row?.count || 0;
+}
+
+const imageUsage = createImageUsageHandler({
+  tierCap: async (userId) => {
+    const tier = await userTier(userId);
+    return (DAILY[tier] || DAILY.free).cap;
+  },
+  countToday: countImagesToday,
+});
+
+router.get('/usage', requireJwtAuth, imageUsage.getImageUsage);
 
 router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
   const request = normalizeImageRequest(req.body);
