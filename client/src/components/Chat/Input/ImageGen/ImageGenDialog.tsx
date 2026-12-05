@@ -22,10 +22,10 @@ import type { BrandKit } from 'librechat-data-provider';
 import type { ImageTemplate } from './templates';
 import type { TranslationKeys } from '~/hooks';
 import useFileUploadRouter from '~/hooks/Files/useFileUploadRouter';
+import { imageGenPromptAtom, imageGenReferenceAtom } from './state';
 import { IMAGE_TEMPLATES, applyTemplate } from './templates';
 import { fileToReferenceDataUri } from '~/utils/imageIntent';
 import { useAuthContext } from '~/hooks/AuthContext';
-import { imageGenPromptAtom } from './state';
 import { runVariations } from './batch';
 import { useLocalize } from '~/hooks';
 
@@ -61,6 +61,7 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
   const [kit, setKit] = useState<BrandKit | null>(null);
   const [usage, setUsage] = useState<{ used: number; cap: number } | null>(null);
   const [requestedPrompt, setRequestedPrompt] = useAtom(imageGenPromptAtom);
+  const [requestedReference, setRequestedReference] = useAtom(imageGenReferenceAtom);
 
   /** The cap and the brand kit are read when the dialog opens, so the meter
    *  shows the number the route will enforce and a template is painted with
@@ -105,6 +106,36 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
     setPrompt(requestedPrompt);
     setRequestedPrompt('');
   }, [open, requestedPrompt, setRequestedPrompt]);
+
+  /** A gallery image chosen for reuse arrives as a served URL; the reference
+   *  field wants a File, so the bytes are fetched once on the next open. */
+  useEffect(() => {
+    if (!open || !requestedReference) {
+      return;
+    }
+    let cancelled = false;
+    fetch(requestedReference)
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
+      .then((blob) => {
+        if (cancelled) {
+          return;
+        }
+        const name = requestedReference.split('/').pop() || 'reference.png';
+        setReference({
+          file: new File([blob], name, { type: blob.type || 'image/png' }),
+          url: requestedReference,
+        });
+        setRequestedReference(null);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRequestedReference(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, requestedReference, setRequestedReference]);
 
   useEffect(() => {
     return () => {
