@@ -15,6 +15,7 @@ const adminProviders = require('./admin/providers');
 const adminAuditLog = require('./admin/audit');
 const adminTelemetry = require('./admin/telemetry');
 const images = require('./images');
+const brandKit = require('./brandKit');
 const endpoints = require('./endpoints');
 const staticRoute = require('./static');
 const messages = require('./messages');
@@ -141,6 +142,7 @@ module.exports = {
   feedback,
   workflows,
   images,
+  brandKit,
   endpoints,
   assistants,
   categories,

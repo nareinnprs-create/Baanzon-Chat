@@ -10,6 +10,8 @@ export * from './voice';
 /* Image generation */
 export * from './imageModelRouter';
 export * from './imageGeneration';
+/* Brand kit for generated output */
+export * from './brandKit';
 export * from './luckyDraw';
 /* Artifacts */
 export * from './artifacts';

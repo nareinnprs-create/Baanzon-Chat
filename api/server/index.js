@@ -469,6 +469,7 @@ const startServer = async () => {
   app.use('/api/user', routes.user);
   app.use('/api/images/generate', routes.imagesGenerate);
   app.use('/api/images', routes.images);
+  app.use('/api/brand-kit', routes.brandKit);
   app.use('/api/lucky-draw', routes.luckyDraw);
   app.use('/api/admin/lucky-draw', routes.adminLuckyDraw);
   app.use('/api/voice', routes.voice);

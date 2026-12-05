@@ -15,6 +15,7 @@ import { createCodeEnvironmentModel } from './codeEnvironment';
 import { createPlanEntitlementModel } from './planEntitlement';
 import { createToolPermissionModel } from './toolPermission';
 import { createBillingPaymentModel } from './billingPayment';
+import { createTelemetryEventModel } from './telemetryEvent';
 import { createAgentCategoryModel } from './agentCategory';
 import { createOrganizationModel } from './organization';
 import { createNotificationModel } from './notification';
@@ -23,7 +24,6 @@ import { createFlagOverrideModel } from './flagOverride';
 import { createToolVersionModel } from './toolVersion';
 import { createWorkflowRunModel } from './workflowRun';
 import { createUsageRecordModel } from './usageRecord';
-import { createTelemetryEventModel } from './telemetryEvent';
 import { createChatProjectModel } from './chatProject';
 import { createAgentApiKeyModel } from './agentApiKey';
 import { createTransactionModel } from './transaction';
@@ -48,6 +48,7 @@ import { createToolCallModel } from './toolCall';
 import { createAclEntryModel } from './aclEntry';
 import { createAuditLogModel } from './auditLog';
 import { createAgentRunModel } from './agentRun';
+import { createBrandKitModel } from './brandKit';
 import { createEvalRunModel } from './evalRun';
 import { createSessionModel } from './session';
 import { createBalanceModel } from './balance';
@@ -106,6 +107,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   SharedLink: ReturnType<typeof createSharedLinkModel>;
   ToolCall: ReturnType<typeof createToolCallModel>;
   MemoryEntry: ReturnType<typeof createMemoryModel>;
+  BrandKit: ReturnType<typeof createBrandKitModel>;
   PushSubscription: ReturnType<typeof createPushSubscriptionModel>;
   KnowledgeCollection: ReturnType<typeof createKnowledgeCollectionModel>;
   ToolFavorite: ReturnType<typeof createToolFavoriteModel>;
@@ -181,6 +183,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     SharedLink: createSharedLinkModel(mongoose),
     ToolCall: createToolCallModel(mongoose),
     MemoryEntry: createMemoryModel(mongoose),
+    BrandKit: createBrandKitModel(mongoose),
     PushSubscription: createPushSubscriptionModel(mongoose),
     KnowledgeCollection: createKnowledgeCollectionModel(mongoose),
     ToolFavorite: createToolFavoriteModel(mongoose),

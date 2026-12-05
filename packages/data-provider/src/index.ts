@@ -88,3 +88,5 @@ export * from './codeEnvRef';
 export * from './code/worker';
 export * from './code/approval';
 export * from './code/workspace';
+/* brand kit shared by generated images and white-label PDFs */
+export * from './brandKit';

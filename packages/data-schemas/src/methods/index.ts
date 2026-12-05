@@ -15,6 +15,8 @@ import { createRoleMethods, RoleConflictError } from './role';
 import { createKeyMethods, type KeyMethods } from './key';
 /* Memories */
 import { createMemoryMethods, type MemoryMethods } from './memory';
+/* Brand kit */
+import { createBrandKitMethods, type BrandKitMethods } from './brandKit';
 /* Web Push subscriptions */
 import { createPushSubscriptionMethods, type PushSubscriptionMethods } from './pushSubscription';
 /* Tool Favorites */
@@ -551,6 +553,7 @@ export function createMethods(
     ...createKeyMethods(mongoose),
     ...createFileMethods(mongoose),
     ...createMemoryMethods(mongoose),
+    ...createBrandKitMethods(mongoose),
     ...createToolFavoriteMethods(mongoose),
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
