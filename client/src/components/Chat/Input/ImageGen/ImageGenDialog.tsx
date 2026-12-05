@@ -26,12 +26,16 @@ import { IMAGE_TEMPLATES, applyTemplate } from './templates';
 import { fileToReferenceDataUri } from '~/utils/imageIntent';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { imageGenPromptAtom } from './state';
+import { runVariations } from './batch';
 import { useLocalize } from '~/hooks';
 
 const SIZES = ['1:1', '3:2', '2:3', '16:9', '9:16'] as const;
 const STYLES = ['auto', 'photo', 'illustration', 'anime', '3d', 'logo'] as const;
 
-type Result = { blob: Blob; url: string; mime: string };
+type Result = { blob: Blob; url: string; mime: string; seed: string | null };
+
+/** One POST per variation; the burst limiter allows 5 a minute, so 4 is safe. */
+const VARIATIONS = [1, 2, 3, 4] as const;
 
 /**
  * Image generation and editing: prompt plus size, style, negative prompt and
@@ -51,11 +55,11 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
   const [negativePrompt, setNegativePrompt] = useState('');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<Result | null>(null);
+  const [results, setResults] = useState<Result[]>([]);
+  const [variations, setVariations] = useState<number>(1);
   const [reference, setReference] = useState<{ file: File; url: string } | null>(null);
   const [kit, setKit] = useState<BrandKit | null>(null);
   const [usage, setUsage] = useState<{ used: number; cap: number } | null>(null);
-  const [seed, setSeed] = useState<string | null>(null);
   const [requestedPrompt, setRequestedPrompt] = useAtom(imageGenPromptAtom);
 
   /** The cap and the brand kit are read when the dialog opens, so the meter
@@ -104,11 +108,9 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
 
   useEffect(() => {
     return () => {
-      if (result) {
-        URL.revokeObjectURL(result.url);
-      }
+      results.forEach((item) => URL.revokeObjectURL(item.url));
     };
-  }, [result]);
+  }, [results]);
 
   useEffect(() => {
     return () => {
@@ -147,43 +149,62 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
     setError('');
     try {
       const referenceUri = reference ? await fileToReferenceDataUri(reference.file) : undefined;
-      const res = await fetch('/api/images/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          prompt: text,
-          size,
-          style,
-          negativePrompt,
-          ...(referenceUri ? { reference: referenceUri } : {}),
-          // Regenerate with the previous seed so an edited prompt is the only
-          // thing that changed; a fresh generate still draws a new one.
-          ...(regenerate && seed != null ? { seed: Number(seed) } : {}),
-        }),
-      });
-      if (!res.ok) {
-        let message = localize('com_ui_image_gen_failed');
-        try {
-          const data = await res.json();
-          if (typeof data?.message === 'string') {
-            message = data.message;
+      // Regenerate keeps the first seed, so an edited prompt is the only thing
+      // that changed; a fresh generate draws a new one per variation.
+      const seedToReuse = regenerate ? (results[0]?.seed ?? null) : null;
+
+      const requestOne = async (): Promise<Result> => {
+        const res = await fetch('/api/images/generate', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            prompt: text,
+            size,
+            style,
+            negativePrompt,
+            ...(referenceUri ? { reference: referenceUri } : {}),
+            ...(seedToReuse != null ? { seed: Number(seedToReuse) } : {}),
+          }),
+        });
+        if (!res.ok) {
+          let message = localize('com_ui_image_gen_failed');
+          try {
+            const data = await res.json();
+            if (typeof data?.message === 'string') {
+              message = data.message;
+            }
+          } catch {
+            // keep the generic message
           }
-        } catch {
-          // keep the generic message
+          throw new Error(message);
         }
-        setError(message);
-        return;
+        const blob = await res.blob();
+        return {
+          blob,
+          url: URL.createObjectURL(blob),
+          mime: blob.type || 'image/png',
+          seed: res.headers.get('X-Baanzon-Seed'),
+        };
+      };
+
+      const { produced, failed, firstError } = await runVariations(variations, requestOne);
+
+      if (produced.length > 0) {
+        setResults(produced);
+        setUsage((current) =>
+          current == null ? current : { ...current, used: current.used + produced.length },
+        );
       }
-      setSeed(res.headers.get('X-Baanzon-Seed'));
-      setUsage((current) => (current == null ? current : { ...current, used: current.used + 1 }));
-      const blob = await res.blob();
-      if (result) {
-        URL.revokeObjectURL(result.url);
+      if (failed > 0) {
+        setError(
+          produced.length === 0
+            ? (firstError?.message ?? localize('com_ui_image_gen_failed'))
+            : localize('com_ui_image_gen_partial').replace('{failed}', String(failed)),
+        );
       }
-      setResult({ blob, url: URL.createObjectURL(blob), mime: blob.type || 'image/png' });
     } catch (err) {
       setError(String((err as Error).message ?? err));
     } finally {
@@ -201,24 +222,18 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
     return 'img';
   };
 
-  const addToMessage = () => {
-    if (!result) {
-      return;
-    }
-    const file = new File([result.blob], `baanzon-image-${Date.now()}.${extension(result.mime)}`, {
-      type: result.mime,
+  const addToMessage = (chosen: Result) => {
+    const file = new File([chosen.blob], `baanzon-image-${Date.now()}.${extension(chosen.mime)}`, {
+      type: chosen.mime,
     });
     attachFiles([file]);
     onClose();
   };
 
-  const download = () => {
-    if (!result) {
-      return;
-    }
+  const download = (chosen: Result) => {
     const anchor = document.createElement('a');
-    anchor.href = result.url;
-    anchor.download = `baanzon-image-${Date.now()}.${extension(result.mime)}`;
+    anchor.href = chosen.url;
+    anchor.download = `baanzon-image-${Date.now()}.${extension(chosen.mime)}`;
     anchor.click();
   };
 
@@ -228,7 +243,7 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
         <OGDialogHeader>
           <OGDialogTitle>{localize('com_ui_image_gen')}</OGDialogTitle>
         </OGDialogHeader>
-        {result == null && prompt.trim() === '' && (
+        {results.length === 0 && prompt.trim() === '' && (
           <div className="flex flex-col gap-2">
             <p className="text-xs font-medium text-text-secondary">
               {localize('com_ui_image_gen_templates')}
@@ -279,6 +294,22 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
               {STYLES.map((value) => (
                 <SelectItem key={value} value={value}>
                   {localize(`com_ui_image_gen_style_${value}` as TranslationKeys)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={String(variations)}
+            onValueChange={(value) => setVariations(Number(value))}
+            disabled={running}
+          >
+            <SelectTrigger className="w-40" aria-label={localize('com_ui_image_gen_variations')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {VARIATIONS.map((value) => (
+                <SelectItem key={value} value={String(value)}>
+                  {localize('com_ui_image_gen_variations_count').replace('{count}', String(value))}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -335,35 +366,45 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
             {error}
           </p>
         )}
-        {result && (
-          <>
-            <img
-              src={result.url}
-              alt={prompt.trim()}
-              className="max-h-80 w-full rounded-lg border border-border-medium object-contain"
-            />
-            {seed != null && (
-              <p className="text-xs text-text-secondary">
-                {localize('com_ui_image_gen_seed')}: {seed}
-              </p>
-            )}
-          </>
+        {results.length > 0 && (
+          <ul className="grid list-none grid-cols-2 gap-2 p-0">
+            {results.map((item, index) => (
+              <li key={item.url} className="flex flex-col gap-1">
+                <img
+                  src={item.url}
+                  alt={`${prompt.trim()} (${index + 1})`}
+                  className="max-h-56 w-full rounded-lg border border-border-medium object-contain"
+                />
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-xs text-text-secondary">
+                    {item.seed != null
+                      ? `${localize('com_ui_image_gen_seed')}: ${item.seed}`
+                      : ''}
+                  </span>
+                  <span className="flex gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={localize('com_ui_download')}
+                      onClick={() => download(item)}
+                    >
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => addToMessage(item)}>
+                      {localize('com_ui_image_gen_add')}
+                    </Button>
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
         <div className="flex flex-wrap justify-end gap-2 pt-4">
-          {result && (
-            <>
-              <Button variant="outline" onClick={download}>
-                <Download className="mr-1 h-4 w-4" aria-hidden="true" />
-                {localize('com_ui_download')}
-              </Button>
-              <Button variant="outline" onClick={() => generate(true)} disabled={running}>
-                <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />
-                {localize('com_ui_image_gen_regenerate')}
-              </Button>
-              <Button variant="default" onClick={addToMessage}>
-                {localize('com_ui_image_gen_add')}
-              </Button>
-            </>
+          {results.length > 0 && (
+            <Button variant="outline" onClick={() => generate(true)} disabled={running}>
+              <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />
+              {localize('com_ui_image_gen_regenerate')}
+            </Button>
           )}
           <OGDialogClose asChild>
             <Button variant="outline">{localize('com_ui_cancel')}</Button>
