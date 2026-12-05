@@ -35,11 +35,15 @@ export type ExportMessage = {
   error?: boolean;
 };
 
+/** Which branded layout the reader chose. */
+export type ExportTemplate = 'report' | 'brief' | 'study';
+
 /** The whole printable document, built once and handed to the print portal. */
 export type ExportDocument = {
   title: string;
   exportedAt: string;
   scope: ExportPdfScope;
+  template: ExportTemplate;
   messages: ExportMessage[];
 };
 

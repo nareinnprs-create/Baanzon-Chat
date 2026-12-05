@@ -11,6 +11,7 @@ import type {
   ExportDocument,
   ExportMessage,
   ExportPdfScope,
+  ExportTemplate,
   SearchResultsByTurn,
 } from './types';
 import type { TranslationKeys } from '~/hooks';
@@ -272,6 +273,7 @@ export type BuildExportDocumentParams = {
   scope: ExportPdfScope;
   selectedMessageId?: string | null;
   title: string;
+  template?: ExportTemplate;
   localize: Localize;
   now?: Date;
 };
@@ -282,6 +284,7 @@ export function buildExportDocument({
   scope,
   selectedMessageId,
   title,
+  template = 'report',
   localize,
   now = new Date(),
 }: BuildExportDocumentParams): ExportDocument {
@@ -294,6 +297,7 @@ export function buildExportDocument({
     title,
     exportedAt: now.toLocaleString(),
     scope,
+    template,
     messages: selected.map((message) => buildExportMessage(message, localize)),
   };
 }

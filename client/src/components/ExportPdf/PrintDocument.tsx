@@ -1,6 +1,12 @@
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { BrandKit } from 'librechat-data-provider';
 import type { ExportDocument } from './types';
 import { useLocalize } from '~/hooks';
+
+/** Fonts that can actually draw Indic scripts; a brand font alone cannot. */
+const SCRIPT_FALLBACKS =
+  "'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Telugu', 'Noto Sans Bengali', 'Noto Sans Gujarati', 'Noto Sans Kannada', 'Noto Sans Malayalam', 'Noto Sans Gurmukhi', 'Noto Sans Oriya'";
 
 /**
  * Print-only rendering of the export document, portaled to `<body>` so it sits
@@ -27,11 +33,21 @@ const PRINT_STYLES = `
     padding: 0 !important;
     background: #fff !important;
     color: #000 !important;
-    font-family: Georgia, 'Times New Roman', serif;
+    font-family: var(--brand-font, Georgia, 'Times New Roman', serif);
     font-size: 11pt;
     line-height: 1.45;
   }
-  .librechat-export-print .librechat-export-title { font-size: 18pt; margin: 0 0 2pt; }
+  .librechat-export-print .librechat-export-title { font-size: 18pt; margin: 0 0 2pt; color: var(--brand-primary, #000); }
+  /* Brief: tighter, smaller heading, no accent rules - one page where possible. */
+  .librechat-export-print[data-template='brief'] .librechat-export-title { font-size: 15pt; }
+  .librechat-export-print[data-template='brief'] .librechat-export-message { margin: 0 0 9pt; }
+  .librechat-export-print[data-template='brief'] .librechat-export-sources { border-top: none; padding-top: 0; }
+  /* Study: looser body and an accent edge per message, easier to annotate. */
+  .librechat-export-print[data-template='study'] .librechat-export-body { line-height: 1.7; }
+  .librechat-export-print[data-template='study'] .librechat-export-message {
+    border-left: 2pt solid var(--brand-accent, #999);
+    padding-left: 8pt;
+  }
   .librechat-export-print .librechat-export-meta { font-size: 9pt; color: #444; margin: 0 0 12pt; }
   .librechat-export-print .librechat-export-message { margin: 0 0 14pt; break-inside: avoid; }
   .librechat-export-print .librechat-export-message-header { font-weight: 700; margin: 0 0 2pt; }
@@ -65,13 +81,45 @@ const PRINT_STYLES = `
 
 export default function PrintDocument({ document }: { document: ExportDocument }) {
   const localize = useLocalize();
+  const [brand, setBrand] = useState<BrandKit | null>(null);
+
+  /** The kit is read here rather than threaded through the builder: the print
+   *  portal is the only consumer, and a failed read must still print. */
+  useEffect(() => {
+    if (typeof fetch === 'undefined') {
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/brand-kit', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((kit: BrandKit | null) => {
+        if (!cancelled && kit != null) {
+          setBrand(kit);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (typeof window === 'undefined') {
     return null;
   }
 
+  const brandStyle = {
+    '--brand-primary': brand?.colors.primary,
+    '--brand-accent': brand?.colors.accent,
+    '--brand-font': brand != null ? `'${brand.font}', ${SCRIPT_FALLBACKS}` : undefined,
+  } as React.CSSProperties;
+
   return createPortal(
-    <div className="librechat-export-print" data-testid="export-print-document">
+    <div
+      className="librechat-export-print"
+      data-testid="export-print-document"
+      data-template={document.template}
+      style={brandStyle}
+    >
       <style>{PRINT_STYLES}</style>
       <h1 className="librechat-export-title">{document.title}</h1>
       <p className="librechat-export-meta">
@@ -89,7 +137,9 @@ export default function PrintDocument({ document }: { document: ExportDocument }
               <span className="librechat-export-timestamp">{message.createdAt}</span>
             )}
           </div>
-          <div className="librechat-export-body">{message.text}</div>
+          <div className="librechat-export-body" dir="auto">
+            {message.text}
+          </div>
           {message.error && (
             <p className="librechat-export-note">{localize('com_ui_export_pdf_error_message')}</p>
           )}

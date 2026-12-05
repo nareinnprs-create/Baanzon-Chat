@@ -9,6 +9,7 @@ import {
   exportPdfScopeAtom,
   exportPdfSelectedMessageIdAtom,
   exportPdfStatusAtom,
+  exportPdfTemplateAtom,
 } from './state';
 import { useGetConvoIdQuery, useGetMessagesByConvoId } from '~/data-provider';
 import { EXPORT_PDF_SHORTCUT, printDocument } from './print';
@@ -118,6 +119,7 @@ function ExportPdfDialogContainer({
   const [selectedMessageId, setSelectedMessageId] = useAtom(exportPdfSelectedMessageIdAtom);
   const [status, setStatus] = useAtom(exportPdfStatusAtom);
   const [error, setError] = useAtom(exportPdfErrorAtom);
+  const [template, setTemplate] = useAtom(exportPdfTemplateAtom);
   const setDocument = useSetAtom(exportPdfDocumentAtom);
 
   const handleExport = useCallback(async () => {
@@ -132,6 +134,7 @@ function ExportPdfDialogContainer({
         scope,
         selectedMessageId,
         title: conversation?.title || localize('com_ui_export_pdf_document_title'),
+        template,
         localize,
       });
       if (builtDocument.messages.length === 0) {
@@ -155,6 +158,7 @@ function ExportPdfDialogContainer({
     scope,
     selectedMessageId,
     conversation?.title,
+    template,
     localize,
     setStatus,
     setError,
@@ -171,6 +175,8 @@ function ExportPdfDialogContainer({
       onScopeChange={setScope}
       selectedMessageId={selectedMessageId}
       onSelectedMessageChange={setSelectedMessageId}
+      template={template}
+      onTemplateChange={setTemplate}
       status={status}
       error={error}
       onExport={handleExport}

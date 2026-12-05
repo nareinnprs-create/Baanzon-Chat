@@ -220,10 +220,12 @@ describe('ExportPdfDialog', () => {
     open: true,
     onOpenChange: () => {},
     onScopeChange: () => {},
+    onTemplateChange: () => {},
     onSelectedMessageChange: () => {},
     onExport: () => {},
     selectedMessageId: null,
     error: null,
+    template: 'report',
   } as const;
 
   it('shows the empty state and disables export when there are no messages', () => {

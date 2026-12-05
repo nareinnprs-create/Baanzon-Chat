@@ -1,5 +1,5 @@
 import { atom } from 'jotai';
-import type { ExportDocument, ExportPdfScope, ExportPdfStatus } from './types';
+import type { ExportDocument, ExportPdfScope, ExportPdfStatus, ExportTemplate } from './types';
 
 /**
  * Whether the export dialog is open. The host writes it (⌘/Ctrl+Shift+P, close)
@@ -12,6 +12,9 @@ export const exportPdfScopeAtom = atom<ExportPdfScope>('conversation');
 
 /** The message chosen when {@link exportPdfScopeAtom} is `message`. */
 export const exportPdfSelectedMessageIdAtom = atom<string | null>(null);
+
+/** Which branded layout the printed document uses. */
+export const exportPdfTemplateAtom = atom<ExportTemplate>('report');
 
 /** Lifecycle of the current (or last) print run. */
 export const exportPdfStatusAtom = atom<ExportPdfStatus>('idle');

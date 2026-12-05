@@ -12,7 +12,7 @@ import {
 } from '@librechat/client';
 import type { TMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
-import type { ExportPdfScope, ExportPdfStatus } from './types';
+import type { ExportPdfScope, ExportPdfStatus, ExportTemplate } from './types';
 import { linearizeThread } from './citations';
 import { useLocalize } from '~/hooks';
 
@@ -24,6 +24,8 @@ type ExportPdfDialogProps = {
   isLoading?: boolean;
   scope: ExportPdfScope;
   onScopeChange: (scope: ExportPdfScope) => void;
+  template: ExportTemplate;
+  onTemplateChange: (template: ExportTemplate) => void;
   selectedMessageId: string | null;
   onSelectedMessageChange: (messageId: string) => void;
   status: ExportPdfStatus;
@@ -45,6 +47,8 @@ export default function ExportPdfDialog({
   isLoading = false,
   scope,
   onScopeChange,
+  template,
+  onTemplateChange,
   selectedMessageId,
   onSelectedMessageChange,
   status,
@@ -53,6 +57,7 @@ export default function ExportPdfDialog({
 }: ExportPdfDialogProps) {
   const localize = useLocalize();
   const scopeLabelId = useId();
+  const templateLabelId = useId();
 
   const thread = useMemo(() => linearizeThread(messages), [messages]);
 
@@ -81,6 +86,12 @@ export default function ExportPdfDialog({
   const scopeOptions = [
     { value: 'conversation', label: localize('com_ui_export_pdf_scope_conversation') },
     { value: 'message', label: localize('com_ui_export_pdf_scope_message') },
+  ];
+
+  const templateOptions = [
+    { value: 'report', label: localize('com_ui_export_pdf_template_report') },
+    { value: 'brief', label: localize('com_ui_export_pdf_template_brief') },
+    { value: 'study', label: localize('com_ui_export_pdf_template_study') },
   ];
 
   const selection = (
@@ -186,6 +197,19 @@ export default function ExportPdfDialog({
             />
           </div>
         )}
+        <div className="flex flex-col gap-2">
+          <span id={templateLabelId} className="text-sm font-medium text-text-primary">
+            {localize('com_ui_export_pdf_template')}
+          </span>
+          <Radio
+            options={templateOptions}
+            value={template}
+            onChange={(value) => onTemplateChange(value as ExportTemplate)}
+            disabled={busy}
+            fullWidth
+            aria-labelledby={templateLabelId}
+          />
+        </div>
         {statusRegion}
       </div>
     );
