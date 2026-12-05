@@ -53,6 +53,7 @@ const { toPublicModelId } = require('~/server/services/billing/modelRouter');
 const {
   saveMessage,
   saveConvo,
+  getChatProject,
   getMessages,
   getConvo,
   getAgentEventActorSnapshot,
@@ -503,6 +504,27 @@ async function saveErrorTurn(
           ...(typeof chatProjectId === 'string' && chatProjectId.length > 0 && { chatProjectId }),
         }
       : {};
+
+    /**
+     * A new chat in a project starts from the project's brief. Guarded and
+     * best-effort: a project read must never delay or fail a chat turn, and a
+     * conversation that already carries instructions keeps them.
+     */
+    if (seedConvo && typeof chatProjectId === 'string' && chatProjectId.length > 0) {
+      try {
+        const { buildProjectContext, shouldInheritProjectContext } = require('@librechat/api');
+        if (shouldInheritProjectContext(req.body?.instructions)) {
+          const project = await getChatProject(req.user.id, chatProjectId);
+          const projectContext = buildProjectContext(project);
+          if (projectContext) {
+            convoFields.instructions = projectContext;
+          }
+        }
+      } catch (err) {
+        logger.warn('[AgentController] project context not applied', err?.message);
+      }
+    }
+
     await saveConvo(
       reqCtx,
       { conversationId, ...convoFields },
