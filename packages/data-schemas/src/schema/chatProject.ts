@@ -47,6 +47,23 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       type: String,
       default: null,
     },
+    /**
+     * Decisions the project has settled. Kept on the project rather than in a
+     * separate collection: a project holds a handful, they are read with the
+     * project, and one document avoids a join for every open.
+     */
+    decisions: {
+      type: [
+        new Schema(
+          {
+            text: { type: String, required: true, trim: true, maxlength: 500 },
+            decidedAt: { type: Date, default: Date.now },
+          },
+          { _id: true },
+        ),
+      ],
+      default: [],
+    },
     /** Filed away rather than deleted: an archived project keeps its chats. */
     isArchived: {
       type: Boolean,

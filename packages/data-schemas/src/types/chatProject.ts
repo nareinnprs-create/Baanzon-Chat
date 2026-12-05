@@ -14,6 +14,8 @@ export interface IChatProject {
   conversationCount: number;
   lastConversationAt?: Date | null;
   lastConversationId?: string | null;
+  /** Decisions the project has settled, newest last. */
+  decisions?: Array<{ _id?: Types.ObjectId; text: string; decidedAt?: Date }>;
   /** Filed away rather than deleted; an archived project keeps its chats. */
   isArchived?: boolean;
   archivedAt?: Date | null;

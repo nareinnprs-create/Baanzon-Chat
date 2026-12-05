@@ -99,6 +99,16 @@ export interface ProjectDataSource {
     input: ProjectUpdateInput,
   ): Promise<ChatProjectRecord | null>;
   deleteChatProject(user: string, projectId: string): Promise<ProjectDeleteResult>;
+  addProjectDecision(
+    user: string,
+    projectId: string,
+    text: string,
+  ): Promise<ChatProjectRecord | null>;
+  removeProjectDecision(
+    user: string,
+    projectId: string,
+    decisionId: string,
+  ): Promise<ChatProjectRecord | null>;
   assignConversationToProject(
     user: string,
     conversationId: string,
@@ -129,5 +139,7 @@ export interface ProjectHandlers {
   assignConversationToProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   getProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   updateProject: (req: ProjectRequest, res: Response) => Promise<Response>;
+  addDecision: (req: ProjectRequest, res: Response) => Promise<Response>;
+  removeDecision: (req: ProjectRequest, res: Response) => Promise<Response>;
   deleteProject: (req: ProjectRequest, res: Response) => Promise<Response>;
 }

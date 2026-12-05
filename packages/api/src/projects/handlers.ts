@@ -245,6 +245,44 @@ export function createProjectHandlers(deps: ProjectDataSource): ProjectHandlers 
     }
   }
 
+  async function addDecision(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId } = req.params;
+    if (!isValidObjectIdString(projectId)) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+    const text = normalizeString(req.body?.text);
+    if (!text) {
+      return res.status(400).json({ error: 'text is required' });
+    }
+    try {
+      const project = await deps.addProjectDecision(getUserId(req), projectId, text);
+      if (!project) {
+        return res.status(404).json({ error: PROJECT_NOT_FOUND });
+      }
+      return res.status(200).json({ project: serializeChatProject(project) });
+    } catch (error) {
+      logger.error('[projects] Error adding decision', error);
+      return res.status(500).json({ error: 'Error adding decision' });
+    }
+  }
+
+  async function removeDecision(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId, decisionId } = req.params;
+    if (!isValidObjectIdString(projectId) || !isValidObjectIdString(decisionId)) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+    try {
+      const project = await deps.removeProjectDecision(getUserId(req), projectId, decisionId);
+      if (!project) {
+        return res.status(404).json({ error: PROJECT_NOT_FOUND });
+      }
+      return res.status(200).json({ project: serializeChatProject(project) });
+    } catch (error) {
+      logger.error('[projects] Error removing decision', error);
+      return res.status(500).json({ error: 'Error removing decision' });
+    }
+  }
+
   async function updateProject(req: ProjectRequest, res: Response): Promise<Response> {
     const { projectId } = req.params;
     if (!isValidObjectIdString(projectId)) {
@@ -323,6 +361,8 @@ export function createProjectHandlers(deps: ProjectDataSource): ProjectHandlers 
     assignConversationToProject,
     getProject,
     updateProject,
+    addDecision,
+    removeDecision,
     deleteProject,
   };
 }

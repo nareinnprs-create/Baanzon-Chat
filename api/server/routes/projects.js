@@ -12,6 +12,8 @@ const handlers = createProjectHandlers({
   updateChatProject: db.updateChatProject,
   deleteChatProject: db.deleteChatProject,
   assignConversationToProject: db.assignConversationToProject,
+  addProjectDecision: db.addProjectDecision,
+  removeProjectDecision: db.removeProjectDecision,
   assertWorkspaceAccess: createWorkspaceAccessAssert({
     getWorkspace: db.getWorkspace,
     getOrganization: db.getOrganization,
@@ -27,6 +29,8 @@ router.post('/', handlers.createProject);
 router.put('/conversations/:conversationId', handlers.assignConversationToProject);
 router.get('/:projectId', handlers.getProject);
 router.patch('/:projectId', handlers.updateProject);
+router.post('/:projectId/decisions', handlers.addDecision);
+router.delete('/:projectId/decisions/:decisionId', handlers.removeDecision);
 router.delete('/:projectId', handlers.deleteProject);
 
 module.exports = router;

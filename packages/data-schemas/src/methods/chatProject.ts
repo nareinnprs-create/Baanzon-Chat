@@ -93,6 +93,12 @@ export interface ChatProjectMethods {
     projectId: string | null,
   ): Promise<AssignConversationToProjectResult | null>;
   refreshChatProjectStats(user: string, projectId: string): Promise<IChatProject | null>;
+  addProjectDecision(user: string, projectId: string, text: string): Promise<IChatProject | null>;
+  removeProjectDecision(
+    user: string,
+    projectId: string,
+    decisionId: string,
+  ): Promise<IChatProject | null>;
 }
 
 type ProjectCursor = {
@@ -537,6 +543,46 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     ).lean<IChatProject>();
   }
 
+  /**
+   * Records a decision on the project. `$push` rather than read-modify-write so
+   * two people adding one at the same time both land.
+   */
+  async function addProjectDecision(
+    user: string,
+    projectId: string,
+    text: string,
+  ): Promise<IChatProject | null> {
+    if (!isValidObjectIdString(projectId)) {
+      return null;
+    }
+    const trimmed = typeof text === 'string' ? text.trim() : '';
+    if (!trimmed) {
+      throw new Error('Decision text is required');
+    }
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    return await ChatProject.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(projectId), user },
+      { $push: { decisions: { text: trimmed.slice(0, 500), decidedAt: new Date() } } },
+      { new: true, runValidators: true },
+    ).lean<IChatProject>();
+  }
+
+  async function removeProjectDecision(
+    user: string,
+    projectId: string,
+    decisionId: string,
+  ): Promise<IChatProject | null> {
+    if (!isValidObjectIdString(projectId) || !isValidObjectIdString(decisionId)) {
+      return null;
+    }
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    return await ChatProject.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(projectId), user },
+      { $pull: { decisions: { _id: new mongoose.Types.ObjectId(decisionId) } } },
+      { new: true },
+    ).lean<IChatProject>();
+  }
+
   async function deleteChatProject(
     user: string,
     projectId: string,
@@ -683,5 +729,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     deleteChatProject,
     assignConversationToProject,
     refreshChatProjectStats,
+    addProjectDecision,
+    removeProjectDecision,
   };
 }
