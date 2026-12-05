@@ -26,6 +26,7 @@ import { imageGenPromptAtom, imageGenReferenceAtom } from './state';
 import { IMAGE_TEMPLATES, applyTemplate } from './templates';
 import { fileToReferenceDataUri } from '~/utils/imageIntent';
 import { useAuthContext } from '~/hooks/AuthContext';
+import BrandKitPanel from './BrandKitPanel';
 import { runVariations } from './batch';
 import { useLocalize } from '~/hooks';
 
@@ -59,9 +60,11 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
   const [variations, setVariations] = useState<number>(1);
   const [reference, setReference] = useState<{ file: File; url: string } | null>(null);
   const [kit, setKit] = useState<BrandKit | null>(null);
+  const [showKit, setShowKit] = useState(false);
   const [usage, setUsage] = useState<{ used: number; cap: number } | null>(null);
   const [requestedPrompt, setRequestedPrompt] = useAtom(imageGenPromptAtom);
   const [requestedReference, setRequestedReference] = useAtom(imageGenReferenceAtom);
+  const [pendingTemplate, setPendingTemplate] = useState<string | null>(null);
 
   /** The cap and the brand kit are read when the dialog opens, so the meter
    *  shows the number the route will enforce and a template is painted with
@@ -106,6 +109,42 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
     setPrompt(requestedPrompt);
     setRequestedPrompt('');
   }, [open, requestedPrompt, setRequestedPrompt]);
+
+  /** A shareable deep link (`?imageTemplate=poster`) opens the dialog on that
+   *  template. The parameter is read once and removed, so a reload does not
+   *  overwrite a prompt the user has since edited. */
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('imageTemplate');
+    if (id == null) {
+      return;
+    }
+    setPendingTemplate(id);
+    params.delete('imageTemplate');
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      '',
+      `${window.location.pathname}${query !== '' ? `?${query}` : ''}${window.location.hash}`,
+    );
+  }, [open]);
+
+  useEffect(() => {
+    if (pendingTemplate == null) {
+      return;
+    }
+    const template = IMAGE_TEMPLATES.find((item) => item.id === pendingTemplate);
+    if (template != null) {
+      const applied = applyTemplate(template, kit);
+      setPrompt(applied.prompt);
+      setSize(applied.size);
+      setStyle(applied.style);
+    }
+    setPendingTemplate(null);
+  }, [pendingTemplate, kit]);
 
   /** A gallery image chosen for reuse arrives as a served URL; the reference
    *  field wants a File, so the bytes are fetched once on the next open. */
@@ -362,6 +401,19 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
             unit={localize('com_ui_image_gen_usage_unit')}
           />
         )}
+        <div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowKit((current) => !current)}
+            aria-expanded={showKit}
+          >
+            {localize('com_ui_brand_kit')}
+          </Button>
+          {showKit && kit != null && (
+            <BrandKitPanel kit={kit} onSaved={setKit} />
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <input
             ref={fileInput}

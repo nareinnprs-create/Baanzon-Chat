@@ -1,6 +1,8 @@
 import { useCallback } from 'react';
+import { useAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
-import { MessageSquare, Sparkles, Telescope, Waves } from 'lucide-react';
+import { ImagePlus, MessageSquare, Sparkles, Telescope, Waves } from 'lucide-react';
+import { imageGenOpenAtom } from '~/components/Chat/Input/ImageGen/state';
 import { useLocalize } from '~/hooks';
 
 interface CapabilityCardsProps {
@@ -16,6 +18,7 @@ interface CapabilityCardsProps {
 export default function CapabilityCards({ onAsk }: CapabilityCardsProps) {
   const localize = useLocalize();
   const navigate = useNavigate();
+  const [, setImageGenOpen] = useAtom(imageGenOpenAtom);
 
   const ask = useCallback(() => {
     if (onAsk) {
@@ -55,10 +58,17 @@ export default function CapabilityCards({ onAsk }: CapabilityCardsProps) {
       hint: localize('com_ui_cap_talk_hint'),
       onClick: () => navigate('/voice'),
     },
+    {
+      id: 'image',
+      icon: ImagePlus,
+      title: localize('com_ui_cap_image'),
+      hint: localize('com_ui_cap_image_hint'),
+      onClick: () => setImageGenOpen(true),
+    },
   ];
 
   return (
-    <div className="animate-fadeIn mt-6 grid w-full max-w-2xl grid-cols-2 gap-2 px-4 sm:gap-3 lg:grid-cols-4">
+    <div className="animate-fadeIn mt-6 grid w-full max-w-2xl grid-cols-2 gap-2 px-4 sm:gap-3 lg:grid-cols-5">
       {cards.map(({ id, icon: Icon, title, hint, onClick }) => (
         <button
           key={id}
