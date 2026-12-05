@@ -3626,5 +3626,10 @@
   "com_ui_research_template_market": "Market",
   "com_ui_research_template_competitor": "Competitor",
   "com_ui_research_template_academic": "Academic",
-  "com_ui_research_template_policy": "Policy"
+  "com_ui_research_template_policy": "Policy",
+  "com_ui_project_decisions": "Decisions",
+  "com_ui_project_decisions_empty": "Nothing settled yet. Record the decisions this project depends on.",
+  "com_ui_project_decision_placeholder": "What was decided?",
+  "com_ui_project_decision_remove": "Remove decision",
+  "com_ui_project_decision_error": "Could not save. Try again."
 }

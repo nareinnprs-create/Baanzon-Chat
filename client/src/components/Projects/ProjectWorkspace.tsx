@@ -12,6 +12,7 @@ import { useConversationsInfiniteQuery, useProjectQuery } from '~/data-provider'
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
+import ProjectDecisions from './ProjectDecisions';
 import { useLocalize, useNewConvo } from '~/hooks';
 import { cn, clearMessagesCache } from '~/utils';
 import ProjectChatList from './ProjectChatList';
@@ -230,6 +231,8 @@ export default function ProjectWorkspace() {
             {localize('com_ui_new_chat_in_project', { name: project.name })}
           </span>
         </button>
+
+        <ProjectDecisions projectId={project._id} decisions={project.decisions} />
 
         <section className="mt-8 flex min-h-0 flex-1 flex-col">
           <div className="mb-3 flex items-center justify-between gap-3">

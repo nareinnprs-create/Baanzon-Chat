@@ -406,6 +406,10 @@ export type TChatProject = {
   conversationCount: number;
   lastConversationAt?: string | null;
   lastConversationId?: string | null;
+  /** Decisions the project has settled, newest last. */
+  decisions?: Array<{ _id?: string; text: string; decidedAt?: string }>;
+  isArchived?: boolean;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
