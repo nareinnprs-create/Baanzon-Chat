@@ -62,6 +62,7 @@ export default function DeepResearchView({
   const dispatch = useSetAtom(dispatchDeepResearchAtom);
   const store = useStore();
   const [topic, setTopic] = useState(initialTopic);
+  const [templateId, setTemplateId] = useState<string>('market');
   const planControllerRef = useRef<AbortController | null>(null);
 
   /** Latest executor without making the run effect restart when its identity changes. */
@@ -86,7 +87,7 @@ export default function DeepResearchView({
     const controller = new AbortController();
     planControllerRef.current = controller;
     executorRef.current
-      .createPlan(trimmed, controller.signal)
+      .createPlan(trimmed, controller.signal, templateId)
       .then((nextPlan) => {
         if (controller.signal.aborted) {
           return;
@@ -102,7 +103,7 @@ export default function DeepResearchView({
           error: toErrorMessage(caught, localize(DEEP_RESEARCH_LABELS.failureDescription)),
         });
       });
-  }, [dispatch, localize, topic]);
+  }, [dispatch, localize, topic, templateId]);
 
   /**
    * The run engine. It re-runs whenever the flow is `running` and the active
@@ -207,6 +208,20 @@ export default function DeepResearchView({
             placeholder={localize(DEEP_RESEARCH_LABELS.topicPlaceholder)}
             onChange={(event) => setTopic(event.target.value)}
           />
+          <Label htmlFor="deep-research-template">
+            {localize('com_ui_deep_research_template')}
+          </Label>
+          <select
+            id="deep-research-template"
+            value={templateId}
+            onChange={(event) => setTemplateId(event.target.value)}
+            className="h-9 rounded-lg border border-border-light bg-surface-primary px-3 text-sm text-text-primary"
+          >
+            <option value="market">{localize('com_ui_research_template_market')}</option>
+            <option value="competitor">{localize('com_ui_research_template_competitor')}</option>
+            <option value="academic">{localize('com_ui_research_template_academic')}</option>
+            <option value="policy">{localize('com_ui_research_template_policy')}</option>
+          </select>
           <div>
             <Button type="submit" variant="default" size="sm" disabled={topic.trim().length === 0}>
               {localize(DEEP_RESEARCH_LABELS.generatePlan)}
