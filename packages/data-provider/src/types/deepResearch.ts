@@ -89,6 +89,8 @@ export type TDeepResearchStepResult = {
 /** `POST /api/deep-research/plan` body. */
 export type TDeepResearchPlanRequest = {
   topic: string;
+  /** One of the approved report templates; unknown ids fall back to market. */
+  templateId?: string;
 };
 
 /** `GET /api/deep-research/run` query parameters (one step's execution over SSE). */

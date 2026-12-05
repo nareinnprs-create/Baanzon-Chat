@@ -25,7 +25,7 @@ export type ResearchStepResult = {
 
 export interface DeepResearchExecutor {
   /** Build the initial, editable plan for a topic. */
-  createPlan(topic: string, signal: AbortSignal): Promise<ResearchPlan>;
+  createPlan(topic: string, signal: AbortSignal, templateId?: string): Promise<ResearchPlan>;
   /**
    * Run one step. The caller passes an `AbortSignal` it aborts on pause, cancel
    * or unmount; implementations must reject promptly once it fires.
@@ -130,7 +130,13 @@ export function createInMemoryExecutor(
   const reportDelayMs = options.reportDelayMs ?? 0;
 
   return {
-    async createPlan(topic, signal) {
+    /**
+     * The in-memory fallback ignores the template: the template definitions live
+     * server-side in packages/api, and copying them into the client bundle to
+     * shape a degraded-mode plan would be a second source of truth. The backend
+     * path honours the selection; this one produces the generic plan.
+     */
+    async createPlan(topic, signal, _templateId) {
       await delay(planDelayMs, signal);
       return buildPlan(topic, stepCount);
     },

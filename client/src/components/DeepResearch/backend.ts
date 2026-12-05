@@ -220,13 +220,20 @@ export function createBackendDeepResearchExecutor(
   let topic = '';
 
   return {
-    async createPlan(nextTopic: string, signal: AbortSignal): Promise<ResearchPlan> {
+    async createPlan(
+      nextTopic: string,
+      signal: AbortSignal,
+      templateId?: string,
+    ): Promise<ResearchPlan> {
       topic = nextTopic;
       if (!backendAvailable) {
         return fallback.createPlan(nextTopic, signal);
       }
       try {
-        const plan = await dataService.createDeepResearchPlan({ topic: nextTopic });
+        const plan = await dataService.createDeepResearchPlan({
+          topic: nextTopic,
+          ...(templateId ? { templateId } : {}),
+        });
         return toViewPlan(plan);
       } catch (error) {
         if (unavailableStatus(error) != null) {

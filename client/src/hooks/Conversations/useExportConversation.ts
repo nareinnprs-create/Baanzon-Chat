@@ -11,6 +11,7 @@ import useBuildMessageTree from '~/hooks/Messages/useBuildMessageTree';
 import { NotificationSeverity } from '~/common';
 import { formatMessageText } from './format';
 import { cleanupPreset } from '~/utils';
+import { buildPrintableHtml } from '~/utils/printConversation';
 import { useLocalize } from '~/hooks';
 
 type ExportValues = {
@@ -279,6 +280,47 @@ export default function useExportConversation({
     download(blob, `${filename}.json`, 'application/json');
   };
 
+  const exportPdf = async () => {
+    const messages = await buildMessageTree({
+      messageId: conversation?.conversationId,
+      message: null,
+      messages: getMessageTree(),
+      branches: false,
+      recursive: false,
+    });
+
+    const list = Array.isArray(messages) ? messages : [messages];
+    const html = buildPrintableHtml({
+      title: conversation?.title || filename,
+      exportedAt: new Date().toLocaleString(),
+      messages: list
+        .filter((message) => message != null)
+        .map((message) => ({
+          id: String(message.messageId ?? ''),
+          text: formatMessageText({ message, format: 'text', localize }),
+          isCreatedBy: message.isCreatedByUser === true ? 'user' : 'assistant',
+        })),
+    });
+
+    /**
+     * A separate window keeps the app's own print styles out of the document, so
+     * what prints is the white-label layout rather than a screenshot of the UI.
+     */
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      showToast({
+        message: localize('com_nav_export_pdf_blocked'),
+        severity: NotificationSeverity.WARNING,
+      });
+      return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
+  };
+
   const exportConversation = () => {
     if (type === 'json') {
       exportJSON();
@@ -290,6 +332,8 @@ export default function useExportConversation({
       exportCSV();
     } else if (type == 'screenshot') {
       exportScreenshot();
+    } else if (type == 'pdf') {
+      exportPdf();
     }
   };
 

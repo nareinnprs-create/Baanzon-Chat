@@ -31,6 +31,8 @@ const topicSchema = z.string().trim().min(1).max(500);
 
 const planRequestSchema = z.object({
   topic: topicSchema,
+  /** Optional: an unknown template id falls back to the default plan shape. */
+  templateId: z.string().trim().max(40).optional(),
 });
 
 const runParamsSchema = z.object({
@@ -112,7 +114,10 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
     const controller = new AbortController();
     res.on('close', () => controller.abort());
     try {
-      const plan = await runner.createPlan({ topic: parsed.data.topic }, controller.signal);
+      const plan = await runner.createPlan(
+        { topic: parsed.data.topic, templateId: parsed.data.templateId },
+        controller.signal,
+      );
       return res.status(200).json(plan);
     } catch (error) {
       if (isAbortError(error)) {
