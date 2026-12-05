@@ -51,6 +51,8 @@ export interface ListChatProjectsQuery {
   sortDirection?: ChatProjectSortDirection;
   search?: string;
   workspaceId?: string;
+  /** Include archived projects; the default hides them. */
+  includeArchived?: boolean;
 }
 
 /** `POST /api/projects` body. `workspaceId` is optional: omitted means unscoped. */
@@ -66,6 +68,8 @@ export interface ProjectUpdateInput {
   description?: string;
   /** A string moves the project; `null` detaches it (storage `$unset`s the field). */
   workspaceId?: string | null;
+  /** Files the project away without deleting it or its chats. */
+  isArchived?: boolean;
 }
 
 export interface ProjectDeleteResult {

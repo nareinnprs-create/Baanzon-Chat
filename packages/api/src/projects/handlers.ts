@@ -147,6 +147,8 @@ export function createProjectHandlers(deps: ProjectDataSource): ProjectHandlers 
         sortDirection: normalizeSortDirection(req.query.sortDirection),
         search: queryString(req.query.search),
         workspaceId: scope.workspaceId,
+        /** ?archived=1 lists filed-away projects; the default hides them. */
+        includeArchived: req.query.archived === '1' || req.query.archived === 'true',
       });
       /** Unscoped reads are untouched; a scoped one keeps only this workspace's rows. */
       const projects = scope.workspaceId
@@ -259,6 +261,9 @@ export function createProjectHandlers(deps: ProjectDataSource): ProjectHandlers 
     }
     if (req.body?.description !== undefined) {
       input.description = typeof req.body.description === 'string' ? req.body.description : '';
+    }
+    if (req.body?.isArchived !== undefined) {
+      input.isArchived = req.body.isArchived === true;
     }
 
     const scope = resolveWorkspaceScope(req.body?.workspaceId);

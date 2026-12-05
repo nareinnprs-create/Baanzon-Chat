@@ -47,6 +47,15 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       type: String,
       default: null,
     },
+    /** Filed away rather than deleted: an archived project keeps its chats. */
+    isArchived: {
+      type: Boolean,
+      default: false,
+    },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
     tenantId: {
       type: String,
       index: true,

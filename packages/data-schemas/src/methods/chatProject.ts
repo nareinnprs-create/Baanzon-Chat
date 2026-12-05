@@ -23,7 +23,10 @@ export type CreateChatProjectInput = {
   workspaceId?: string | null;
 };
 
-export type UpdateChatProjectInput = Partial<CreateChatProjectInput>;
+export type UpdateChatProjectInput = Partial<CreateChatProjectInput> & {
+  /** Filing a project away keeps its chats; it is not a delete. */
+  isArchived?: boolean;
+};
 
 export type ListChatProjectsOptions = {
   cursor?: string | null;
@@ -31,6 +34,8 @@ export type ListChatProjectsOptions = {
   sortBy?: ChatProjectSortBy;
   sortDirection?: ChatProjectSortDirection;
   search?: string;
+  /** Include archived projects. Absent or false hides them, which is the default. */
+  includeArchived?: boolean;
   /** Narrows the list to one workspace, composed with the user scope. */
   workspaceId?: string | null;
 };
@@ -274,6 +279,10 @@ async function queryProjects(
   const sortDirection = normalizeSortDirection(options.sortDirection);
   const sortOrder: SortOrder = sortDirection === 'asc' ? 1 : -1;
   const filters: FilterQuery<IChatProjectDocument>[] = [scope];
+  /** Archived projects are hidden unless explicitly asked for. */
+  if (options.includeArchived !== true) {
+    filters.push({ isArchived: { $ne: true } });
+  }
 
   if (options.search?.trim()) {
     const searchRegex = { $regex: escapeRegExp(options.search.trim()), $options: 'i' };
@@ -487,7 +496,9 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
 
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-    const update: Partial<Pick<IChatProject, 'name' | 'description' | 'workspaceId'>> = {};
+    const update: Partial<
+      Pick<IChatProject, 'name' | 'description' | 'workspaceId' | 'isArchived' | 'archivedAt'>
+    > = {};
     const unset: { workspaceId?: '' } = {};
     if (typeof input.name === 'string') {
       const name = input.name.trim().slice(0, MAX_CHAT_PROJECT_NAME_LENGTH);
@@ -499,6 +510,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (input.description !== undefined) {
       update.description =
         input.description?.trim().slice(0, MAX_CHAT_PROJECT_DESCRIPTION_LENGTH) ?? '';
+    }
+    /** Filing away is reversible; `archivedAt` records when, for the list order. */
+    if (input.isArchived !== undefined) {
+      update.isArchived = input.isArchived === true;
+      update.archivedAt = input.isArchived === true ? new Date() : null;
     }
     /** `null` detaches the project from its workspace; omitted leaves it alone. */
     if (input.workspaceId !== undefined) {

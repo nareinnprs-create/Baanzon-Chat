@@ -560,6 +560,7 @@ describe('createProjectHandlers', () => {
         sortDirection: 'asc',
         search: 'road',
         workspaceId: undefined,
+        includeArchived: false,
       });
     });
 
