@@ -1,6 +1,11 @@
 import { randomUUID } from 'crypto';
-import type { TDeepResearchPlan, TDeepResearchStatus } from 'librechat-data-provider';
 import type {
+  TDeepResearchPlan,
+  TDeepResearchScope,
+  TDeepResearchStatus,
+} from 'librechat-data-provider';
+import type {
+  DeepResearchAskInput,
   DeepResearchEventEmitter,
   DeepResearchPlanInput,
   DeepResearchRunInput,
@@ -8,6 +13,7 @@ import type {
   DeepResearchRunnerDeps,
   DeepResearchSearchResult,
 } from './types';
+import { DeepResearchUnsupportedError } from './types';
 import { resolveResearchTemplate } from './templates';
 
 /** A step reads at most this many sources before synthesis; bounded on purpose. */
@@ -31,7 +37,7 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
     if (signal.aborted) {
       throw abortError();
     }
-    const template = buildTemplatePlan(topic, input.templateId);
+    const template = buildTemplatePlan(topic, input.templateId, input.scope);
     if (llm == null) {
       return template;
     }
@@ -159,7 +165,35 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
     }
   }
 
-  return { createPlan, runStep, buildReport };
+  /**
+   * A follow-up answered from the report alone. The report is already the
+   * synthesis of every source the run collected, so re-searching here would
+   * answer a different question than the one the reader asked.
+   */
+  async function askReport(input: DeepResearchAskInput, signal: AbortSignal): Promise<string> {
+    if (signal.aborted) {
+      throw abortError();
+    }
+    if (llm == null) {
+      throw new DeepResearchUnsupportedError(
+        'Deep Research has no model configured to answer follow-up questions',
+      );
+    }
+    const context = [
+      `Report: ${input.report.title}`,
+      input.report.summary,
+      ...input.report.sections.map((section) => `## ${section.heading}\n${section.body}`),
+    ].join('\n');
+    const prompt = [
+      'Answer the follow-up question using only the research report below.',
+      'If the report does not contain the answer, say so plainly instead of guessing.',
+      context,
+      `Question: ${input.question}`,
+    ].join('\n\n');
+    return llm.complete(prompt, signal);
+  }
+
+  return { createPlan, runStep, buildReport, askReport };
 }
 
 const EMPTY_STEP_BODY = 'This step did not produce a summary.';
@@ -207,8 +241,13 @@ function parsePlanSteps(raw: string): TDeepResearchPlan['steps'] {
 }
 
 /** The deterministic fallback plan used when no LLM is wired or parsing fails. */
-function buildTemplatePlan(topic: string, templateId?: string | null): TDeepResearchPlan {
+function buildTemplatePlan(
+  topic: string,
+  templateId?: string | null,
+  scope?: TDeepResearchScope | null,
+): TDeepResearchPlan {
   const template = resolveResearchTemplate(templateId);
+  const scopeSuffix = scopeClause(scope);
   return {
     id: `plan-${randomUUID()}`,
     topic,
@@ -220,9 +259,37 @@ function buildTemplatePlan(topic: string, templateId?: string | null): TDeepRese
     steps: template.sections.map((section, index) => ({
       id: `step-${index + 1}`,
       title: section,
-      query: `${topic} ${section}`,
+      query: `${topic} ${section}${scopeSuffix}`,
     })),
   };
+}
+
+/**
+ * The scope as a clause appended to every step query. The queries are what the
+ * search provider actually receives, so this is the one place the controls have
+ * to reach; an absent or default scope appends nothing and the plan is byte-for-
+ * byte what it was before the controls existed.
+ */
+function scopeClause(scope?: TDeepResearchScope | null): string {
+  if (!scope) {
+    return '';
+  }
+  const parts: string[] = [];
+  if (scope.region && scope.region !== 'global') {
+    parts.push(`region: ${scope.region}`);
+  }
+  if (scope.dateRange === 'year') {
+    parts.push('published in the last year');
+  } else if (scope.dateRange === 'month') {
+    parts.push('published in the last month');
+  }
+  if (scope.depth && scope.depth !== 'standard') {
+    parts.push(`depth: ${scope.depth}`);
+  }
+  if (scope.language && scope.language !== 'en') {
+    parts.push(`answer in language: ${scope.language}`);
+  }
+  return parts.length > 0 ? ` [${parts.join('; ')}]` : '';
 }
 
 function progress(

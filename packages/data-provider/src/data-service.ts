@@ -2003,3 +2003,11 @@ export function buildDeepResearchReport(
 ): Promise<dr.TDeepResearchReport> {
   return request.post(endpoints.deepResearchReport(), payload);
 }
+
+/** `POST /api/deep-research/report/ask` — a follow-up answered from the report. */
+export function askDeepResearchReport(payload: {
+  report: dr.TDeepResearchReport;
+  question: string;
+}): Promise<{ answer: string }> {
+  return request.post(endpoints.deepResearchAsk(), payload);
+}

@@ -29,6 +29,7 @@ export type DeepResearchAction =
   | { type: 'step_progress'; stepId: string; progress: number; detail?: string }
   | { type: 'step_completed'; stepId: string; detail?: string }
   | { type: 'step_failed'; stepId: string; error: string }
+  | { type: 'retry_step'; stepId: string }
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'cancel' }
@@ -248,6 +249,37 @@ export function deepResearchReducer(
         stepId: action.stepId,
         detail: action.error,
       });
+    }
+
+    /**
+     * Retry one failed step instead of the whole plan. The engine re-runs
+     * whatever `activeStepId` points at, so pointing it back at the failed step
+     * is enough; completed steps stay completed and the report is rebuilt from
+     * the full plan once the last step lands.
+     */
+    case 'retry_step': {
+      if (state.status !== 'failed' || !state.plan) {
+        return state;
+      }
+      const failedStep = state.plan.steps.find((step) => step.id === action.stepId);
+      if (!failedStep || failedStep.status !== 'failed') {
+        return state;
+      }
+      const plan = markStep(state.plan, action.stepId, {
+        status: 'running',
+        progress: 0,
+        detail: undefined,
+        error: undefined,
+      });
+      const next: DeepResearchState = {
+        ...state,
+        status: 'running',
+        plan,
+        error: null,
+        report: null,
+        activeStepId: action.stepId,
+      };
+      return logged(next, 'status', 'step_retry', { stepId: action.stepId });
     }
 
     case 'pause': {

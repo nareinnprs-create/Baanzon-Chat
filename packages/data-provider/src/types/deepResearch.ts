@@ -86,11 +86,21 @@ export type TDeepResearchStepResult = {
   citations?: TDeepResearchCitation[];
 };
 
+/** Scope the plan carries into every step query. */
+export type TDeepResearchScope = {
+  region: string;
+  dateRange: 'any' | 'year' | 'month';
+  depth: 'quick' | 'standard' | 'deep';
+  language: string;
+};
+
 /** `POST /api/deep-research/plan` body. */
 export type TDeepResearchPlanRequest = {
   topic: string;
   /** One of the approved report templates; unknown ids fall back to market. */
   templateId?: string;
+  /** Where/how to look; absent keeps today's global, any-date, standard run. */
+  scope?: TDeepResearchScope;
 };
 
 /** `GET /api/deep-research/run` query parameters (one step's execution over SSE). */

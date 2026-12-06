@@ -3,10 +3,12 @@ import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { Ban, Microscope, TriangleAlert } from 'lucide-react';
 import { Button, EmptyState, Input, Label, Spinner } from '@librechat/client';
 import type { DeepResearchExecutor } from './api';
+import type { ResearchScope } from './types';
 import { deepResearchStateAtom, dispatchDeepResearchAtom } from './atoms';
 import { RESEARCH_ERROR_NO_PLAN, RESEARCH_ERROR_NO_STEPS } from './state';
 import PlanEditor, { isPlanValid } from './PlanEditor';
 import ProgressTimeline from './ProgressTimeline';
+import { DEFAULT_RESEARCH_SCOPE } from './types';
 import { DEEP_RESEARCH_LABELS } from './labels';
 import ReportView from './ReportView';
 import { useLocalize } from '~/hooks';
@@ -63,6 +65,7 @@ export default function DeepResearchView({
   const store = useStore();
   const [topic, setTopic] = useState(initialTopic);
   const [templateId, setTemplateId] = useState<string>('market');
+  const [scope, setScope] = useState<ResearchScope>(DEFAULT_RESEARCH_SCOPE);
   const planControllerRef = useRef<AbortController | null>(null);
 
   /** Latest executor without making the run effect restart when its identity changes. */
@@ -87,7 +90,7 @@ export default function DeepResearchView({
     const controller = new AbortController();
     planControllerRef.current = controller;
     executorRef.current
-      .createPlan(trimmed, controller.signal, templateId)
+      .createPlan(trimmed, controller.signal, templateId, scope)
       .then((nextPlan) => {
         if (controller.signal.aborted) {
           return;
@@ -103,7 +106,7 @@ export default function DeepResearchView({
           error: toErrorMessage(caught, localize(DEEP_RESEARCH_LABELS.failureDescription)),
         });
       });
-  }, [dispatch, localize, topic, templateId]);
+  }, [dispatch, localize, topic, templateId, scope]);
 
   /**
    * The run engine. It re-runs whenever the flow is `running` and the active
@@ -222,6 +225,75 @@ export default function DeepResearchView({
             <option value="academic">{localize('com_ui_research_template_academic')}</option>
             <option value="policy">{localize('com_ui_research_template_policy')}</option>
           </select>
+
+          <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <legend className="mb-1 text-sm font-medium text-text-primary">
+              {localize('com_ui_deep_research_scope')}
+            </legend>
+            <label className="flex flex-col gap-1 text-xs text-text-secondary">
+              {localize('com_ui_deep_research_scope_region')}
+              <select
+                value={scope.region}
+                onChange={(event) => setScope({ ...scope, region: event.target.value })}
+                className="h-9 rounded-lg border border-border-light bg-surface-primary px-3 text-sm text-text-primary"
+                data-testid="deep-research-scope-region"
+              >
+                <option value="global">
+                  {localize('com_ui_deep_research_scope_region_global')}
+                </option>
+                <option value="IN">{localize('com_ui_deep_research_scope_region_in')}</option>
+                <option value="US">{localize('com_ui_deep_research_scope_region_us')}</option>
+                <option value="EU">{localize('com_ui_deep_research_scope_region_eu')}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-text-secondary">
+              {localize('com_ui_deep_research_scope_date')}
+              <select
+                value={scope.dateRange}
+                onChange={(event) =>
+                  setScope({
+                    ...scope,
+                    dateRange: event.target.value as ResearchScope['dateRange'],
+                  })
+                }
+                className="h-9 rounded-lg border border-border-light bg-surface-primary px-3 text-sm text-text-primary"
+                data-testid="deep-research-scope-date"
+              >
+                <option value="any">{localize('com_ui_deep_research_scope_date_any')}</option>
+                <option value="year">{localize('com_ui_deep_research_scope_date_year')}</option>
+                <option value="month">{localize('com_ui_deep_research_scope_date_month')}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-text-secondary">
+              {localize('com_ui_deep_research_scope_depth')}
+              <select
+                value={scope.depth}
+                onChange={(event) =>
+                  setScope({ ...scope, depth: event.target.value as ResearchScope['depth'] })
+                }
+                className="h-9 rounded-lg border border-border-light bg-surface-primary px-3 text-sm text-text-primary"
+                data-testid="deep-research-scope-depth"
+              >
+                <option value="quick">{localize('com_ui_deep_research_scope_depth_quick')}</option>
+                <option value="standard">
+                  {localize('com_ui_deep_research_scope_depth_standard')}
+                </option>
+                <option value="deep">{localize('com_ui_deep_research_scope_depth_deep')}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-text-secondary">
+              {localize('com_ui_deep_research_scope_language')}
+              <select
+                value={scope.language}
+                onChange={(event) => setScope({ ...scope, language: event.target.value })}
+                className="h-9 rounded-lg border border-border-light bg-surface-primary px-3 text-sm text-text-primary"
+                data-testid="deep-research-scope-language"
+              >
+                <option value="en">{localize('com_ui_deep_research_scope_language_en')}</option>
+                <option value="hi">{localize('com_ui_deep_research_scope_language_hi')}</option>
+              </select>
+            </label>
+          </fieldset>
           <div>
             <Button type="submit" variant="default" size="sm" disabled={topic.trim().length === 0}>
               {localize(DEEP_RESEARCH_LABELS.generatePlan)}
@@ -274,6 +346,7 @@ export default function DeepResearchView({
           onPause={() => dispatch({ type: 'pause' })}
           onResume={() => dispatch({ type: 'resume' })}
           onCancel={() => dispatch({ type: 'cancel' })}
+          onRetryStep={(stepId) => dispatch({ type: 'retry_step', stepId })}
         />
       ) : null}
 
@@ -282,6 +355,9 @@ export default function DeepResearchView({
           report={report}
           onRetry={() => dispatch({ type: 'retry' })}
           onCopy={() => undefined}
+          onAsk={(question) =>
+            executorRef.current.askReport(report, question, new AbortController().signal)
+          }
         />
       ) : null}
 

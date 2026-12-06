@@ -2,6 +2,7 @@ import type {
   TDeepResearchEvent,
   TDeepResearchPlan,
   TDeepResearchReport,
+  TDeepResearchScope,
   TDeepResearchStep,
   TDeepResearchStepResult,
 } from 'librechat-data-provider';
@@ -39,12 +40,20 @@ export interface DeepResearchPlanInput {
   topic: string;
   /** One of the approved report templates; unknown ids fall back to market. */
   templateId?: string | null;
+  /** Where/how to look; absent keeps the global, any-date, standard run. */
+  scope?: TDeepResearchScope | null;
 }
 
 /** `GET /run` input after validation: the topic plus the step being executed. */
 export interface DeepResearchRunInput {
   topic: string;
   step: Pick<TDeepResearchStep, 'id' | 'title' | 'query'>;
+}
+
+/** `POST /report/ask` input: the finished report plus the follow-up question. */
+export interface DeepResearchAskInput {
+  report: TDeepResearchReport;
+  question: string;
 }
 
 export type DeepResearchEventEmitter = (event: DeepResearchEmittedEvent) => void;
@@ -64,6 +73,8 @@ export interface DeepResearchRunner {
     emit: DeepResearchEventEmitter,
   ): Promise<TDeepResearchStepResult>;
   buildReport(plan: TDeepResearchPlan, signal: AbortSignal): Promise<TDeepResearchReport>;
+  /** Answer a follow-up question against a finished report. */
+  askReport(input: DeepResearchAskInput, signal: AbortSignal): Promise<string>;
 }
 
 export interface DeepResearchRunnerDeps {
@@ -78,6 +89,8 @@ export interface DeepResearchHandlers {
   runStep: (req: ServerRequest, res: Response) => Promise<Response | void>;
   /** `POST /report`: compiles the finished plan into a report. */
   buildReport: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** `POST /report/ask`: answers a follow-up question against the report. */
+  askReport: (req: ServerRequest, res: Response) => Promise<Response>;
 }
 
 export interface DeepResearchHandlersDeps {

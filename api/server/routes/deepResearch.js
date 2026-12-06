@@ -62,5 +62,6 @@ router.use(projectsLimiter);
 router.post('/plan', handlers.createPlan);
 router.get('/run', handlers.runStep);
 router.post('/report', handlers.buildReport);
+router.post('/report/ask', handlers.askReport);
 
 module.exports = router;

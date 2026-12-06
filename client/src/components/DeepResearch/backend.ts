@@ -9,7 +9,7 @@ import type {
   TDeepResearchStep,
 } from 'librechat-data-provider';
 import type { DeepResearchExecutor, ResearchStepResult, StepProgressCallback } from './api';
-import type { ResearchPlan, ResearchReport, ResearchStep } from './types';
+import type { ResearchPlan, ResearchReport, ResearchScope, ResearchStep } from './types';
 import { createInMemoryExecutor } from './api';
 
 /**
@@ -224,6 +224,7 @@ export function createBackendDeepResearchExecutor(
       nextTopic: string,
       signal: AbortSignal,
       templateId?: string,
+      scope?: ResearchScope,
     ): Promise<ResearchPlan> {
       topic = nextTopic;
       if (!backendAvailable) {
@@ -233,6 +234,7 @@ export function createBackendDeepResearchExecutor(
         const plan = await dataService.createDeepResearchPlan({
           topic: nextTopic,
           ...(templateId ? { templateId } : {}),
+          ...(scope ? { scope } : {}),
         });
         return toViewPlan(plan);
       } catch (error) {
@@ -268,6 +270,26 @@ export function createBackendDeepResearchExecutor(
         if (unavailableStatus(error) != null) {
           backendAvailable = false;
           return fallback.buildReport(plan, signal);
+        }
+        throw normalizeError(error);
+      }
+    },
+
+    async askReport(
+      report: ResearchReport,
+      question: string,
+      signal: AbortSignal,
+    ): Promise<string> {
+      if (!backendAvailable) {
+        return fallback.askReport(report, question, signal);
+      }
+      try {
+        const result = await dataService.askDeepResearchReport({ report, question });
+        return result.answer;
+      } catch (error) {
+        if (unavailableStatus(error) != null) {
+          backendAvailable = false;
+          return fallback.askReport(report, question, signal);
         }
         throw normalizeError(error);
       }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button } from '@librechat/client';
+import { Button, Input } from '@librechat/client';
 import { Check, Copy, Printer, RotateCcw } from 'lucide-react';
 import type { ExportDocument } from '~/components/ExportPdf/types';
 import type { ResearchCitation, ResearchReport } from './types';
@@ -17,6 +17,8 @@ export type ReportViewProps = {
   onCopy?: (text: string) => void;
   /** Called when the user asks to run the plan again. */
   onRetry?: () => void;
+  /** Answers a follow-up question from the report; absent hides the ask box. */
+  onAsk?: (question: string) => Promise<string>;
 };
 
 /** Flattens a report into the plain text the copy action writes. */
@@ -74,10 +76,13 @@ function CitationItem({ citation, index }: { citation: ResearchCitation; index: 
  * sources list, with copy and retry actions. Sections without citations are
  * still rendered; the sources block is a placeholder list the backend can fill.
  */
-export default function ReportView({ report, onCopy, onRetry }: ReportViewProps) {
+export default function ReportView({ report, onCopy, onRetry, onAsk }: ReportViewProps) {
   const [copied, setCopied] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [printTarget, setPrintTarget] = useState<ExportDocument | null>(null);
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const localize = useLocalize();
 
   const handleCopy = () => {
@@ -110,6 +115,22 @@ export default function ReportView({ report, onCopy, onRetry }: ReportViewProps)
     } finally {
       setPrintTarget(null);
       setPrinting(false);
+    }
+  };
+
+  const handleAsk = async () => {
+    const trimmed = question.trim();
+    if (!onAsk || trimmed === '' || asking) {
+      return;
+    }
+    setAsking(true);
+    setAnswer(null);
+    try {
+      setAnswer(await onAsk(trimmed));
+    } catch {
+      setAnswer(localize(DEEP_RESEARCH_LABELS.askFailed));
+    } finally {
+      setAsking(false);
     }
   };
 
@@ -196,6 +217,51 @@ export default function ReportView({ report, onCopy, onRetry }: ReportViewProps)
           </ul>
         )}
       </section>
+
+      {onAsk ? (
+        <section className="flex flex-col gap-2" data-testid="deep-research-ask">
+          <label
+            htmlFor="deep-research-ask-input"
+            className="text-xs font-medium uppercase tracking-wide text-text-secondary"
+          >
+            {localize(DEEP_RESEARCH_LABELS.askReport)}
+          </label>
+          <div className="flex items-center gap-2">
+            <Input
+              id="deep-research-ask-input"
+              value={question}
+              placeholder={localize(DEEP_RESEARCH_LABELS.askPlaceholder)}
+              onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void handleAsk();
+                }
+              }}
+            />
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              onClick={() => void handleAsk()}
+              disabled={question.trim() === '' || asking}
+              data-testid="deep-research-ask-submit"
+            >
+              {asking
+                ? localize(DEEP_RESEARCH_LABELS.asking)
+                : localize(DEEP_RESEARCH_LABELS.askAction)}
+            </Button>
+          </div>
+          {answer != null ? (
+            <p
+              className="text-sm leading-relaxed text-text-primary"
+              data-testid="deep-research-answer"
+            >
+              {answer}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       {printTarget != null && <PrintDocument document={printTarget} />}
     </article>

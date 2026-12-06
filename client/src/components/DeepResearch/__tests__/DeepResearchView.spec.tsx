@@ -76,7 +76,12 @@ async function resolvePlan(gate: Deferred<ResearchPlan>, plan: ResearchPlan) {
 
 describe('DeepResearchView', () => {
   it('renders the empty state: a topic form with a disabled generate action', () => {
-    renderView({ createPlan: jest.fn(), runStep: jest.fn(), buildReport: jest.fn() });
+    renderView({
+      createPlan: jest.fn(),
+      runStep: jest.fn(),
+      buildReport: jest.fn(),
+      askReport: jest.fn(),
+    });
 
     expect(screen.getByRole('heading', { name: L.featureTitle })).toBeInTheDocument();
     expect(screen.getByLabelText(L.topicLabel)).toBeInTheDocument();
@@ -89,6 +94,7 @@ describe('DeepResearchView', () => {
       createPlan: jest.fn(() => gate.promise),
       runStep: jest.fn(),
       buildReport: jest.fn(),
+      askReport: jest.fn(),
     });
 
     startPlanning();
@@ -111,6 +117,7 @@ describe('DeepResearchView', () => {
       createPlan: jest.fn(() => planGate.promise),
       runStep,
       buildReport,
+      askReport: jest.fn(),
     };
 
     renderView(executor);
@@ -141,6 +148,7 @@ describe('DeepResearchView', () => {
       createPlan: jest.fn(() => planGate.promise),
       runStep,
       buildReport: jest.fn(),
+      askReport: jest.fn(),
     };
 
     renderView(executor);
@@ -166,6 +174,7 @@ describe('DeepResearchView', () => {
       createPlan: jest.fn(() => planGate.promise),
       runStep: jest.fn(() => new Promise<{ detail?: string }>(() => undefined)),
       buildReport: jest.fn(),
+      askReport: jest.fn(),
     };
 
     renderView(executor);
@@ -191,6 +200,7 @@ describe('DeepResearchView', () => {
         throw new Error('Boom');
       }),
       buildReport: jest.fn(),
+      askReport: jest.fn(),
     };
 
     renderView(executor);

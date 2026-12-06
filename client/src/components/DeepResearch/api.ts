@@ -2,6 +2,7 @@ import type {
   ResearchCitation,
   ResearchPlan,
   ResearchReport,
+  ResearchScope,
   ResearchSection,
   ResearchStep,
 } from './types';
@@ -25,7 +26,12 @@ export type ResearchStepResult = {
 
 export interface DeepResearchExecutor {
   /** Build the initial, editable plan for a topic. */
-  createPlan(topic: string, signal: AbortSignal, templateId?: string): Promise<ResearchPlan>;
+  createPlan(
+    topic: string,
+    signal: AbortSignal,
+    templateId?: string,
+    scope?: ResearchScope,
+  ): Promise<ResearchPlan>;
   /**
    * Run one step. The caller passes an `AbortSignal` it aborts on pause, cancel
    * or unmount; implementations must reject promptly once it fires.
@@ -37,6 +43,8 @@ export interface DeepResearchExecutor {
   ): Promise<ResearchStepResult>;
   /** Compile the finished plan into a report. */
   buildReport(plan: ResearchPlan, signal: AbortSignal): Promise<ResearchReport>;
+  /** Answer a follow-up question from the finished report. */
+  askReport(report: ResearchReport, question: string, signal: AbortSignal): Promise<string>;
 }
 
 export type InMemoryExecutorOptions = {
@@ -136,7 +144,7 @@ export function createInMemoryExecutor(
      * shape a degraded-mode plan would be a second source of truth. The backend
      * path honours the selection; this one produces the generic plan.
      */
-    async createPlan(topic, signal, _templateId) {
+    async createPlan(topic, signal, _templateId, _scope) {
       await delay(planDelayMs, signal);
       return buildPlan(topic, stepCount);
     },
@@ -154,6 +162,10 @@ export function createInMemoryExecutor(
     async buildReport(plan, signal) {
       await delay(reportDelayMs, signal);
       return buildReport(plan);
+    },
+    async askReport(report, question, signal) {
+      await delay(stepDelayMs, signal);
+      return `The report "${report.title}" does not answer "${question}" in this demo.`;
     },
   };
 }

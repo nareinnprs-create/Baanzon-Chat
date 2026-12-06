@@ -702,6 +702,7 @@ export const knowledgeRetrieve = (collectionId: string) =>
 const deepResearchRoot = `${BASE_URL}/api/deep-research`;
 export const deepResearchPlan = () => `${deepResearchRoot}/plan`;
 export const deepResearchReport = () => `${deepResearchRoot}/report`;
+export const deepResearchAsk = () => `${deepResearchRoot}/report/ask`;
 /** The step run is an SSE stream consumed through `EventSource`, so it is a GET. */
 export const deepResearchStepRun = (params: dr.TDeepResearchStepRunParams) =>
   `${deepResearchRoot}/run${buildQuery(params)}`;

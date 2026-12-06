@@ -1,5 +1,5 @@
 import { Button, Chip, Progress } from '@librechat/client';
-import { AlertTriangle, Check, Circle, Loader2, Pause, Play, X } from 'lucide-react';
+import { AlertTriangle, Check, Circle, Loader2, Pause, Play, RotateCcw, X } from 'lucide-react';
 import type { ResearchPlan, ResearchStatus, StepStatus } from './types';
 import { DEEP_RESEARCH_LABELS, type DeepResearchLabelKey } from './labels';
 import { useLocalize } from '~/hooks';
@@ -13,6 +13,8 @@ export type ProgressTimelineProps = {
   onPause: () => void;
   onResume: () => void;
   onCancel: () => void;
+  /** Re-run a single failed step without restarting the whole plan. */
+  onRetryStep?: (stepId: string) => void;
 };
 
 type ChipTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
@@ -103,6 +105,7 @@ export default function ProgressTimeline({
   onPause,
   onResume,
   onCancel,
+  onRetryStep,
 }: ProgressTimelineProps) {
   const localize = useLocalize();
   const completed = plan.steps.filter((step) => step.status === 'completed').length;
@@ -153,7 +156,23 @@ export default function ProgressTimeline({
               ) : null}
               {step.detail ? <p className="text-xs text-text-secondary">{step.detail}</p> : null}
               {step.status === 'failed' && step.error ? (
-                <p className="text-xs text-status-error">{step.error}</p>
+                <div className="flex flex-col gap-1">
+                  <p className="text-xs text-status-error">{step.error}</p>
+                  {onRetryStep ? (
+                    <div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onRetryStep(step.id)}
+                        data-testid={`deep-research-retry-step-${step.id}`}
+                      >
+                        <RotateCcw className="size-4" aria-hidden="true" />
+                        {localize(DEEP_RESEARCH_LABELS.retry)}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
             </li>
           );

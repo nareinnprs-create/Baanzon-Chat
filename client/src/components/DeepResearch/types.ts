@@ -62,6 +62,25 @@ export type ResearchSection = {
   citations: ResearchCitation[];
 };
 
+/**
+ * Scope controls the plan carries into every step query: where to look, how
+ * recent the sources must be, how deep to go and which language the report
+ * answers in. Defaults keep today's behaviour (global, any date, standard).
+ */
+export type ResearchScope = {
+  region: string;
+  dateRange: 'any' | 'year' | 'month';
+  depth: 'quick' | 'standard' | 'deep';
+  language: string;
+};
+
+export const DEFAULT_RESEARCH_SCOPE: ResearchScope = {
+  region: 'global',
+  dateRange: 'any',
+  depth: 'standard',
+  language: 'en',
+};
+
 /** The finished research report. */
 export type ResearchReport = {
   planId: string;

@@ -5,11 +5,13 @@ import {
   DEEP_RESEARCH_STREAM_EVENT,
   DEEP_RESEARCH_UNAVAILABLE_CODE,
 } from 'librechat-data-provider';
+import type { TDeepResearchReport, TDeepResearchScope } from 'librechat-data-provider';
 import type { Response } from 'express';
 import type {
   DeepResearchEmittedEvent,
   DeepResearchHandlersDeps,
   DeepResearchHandlers,
+  DeepResearchPlanInput,
 } from './types';
 import type { ServerRequest } from '~/types/http';
 import { DeepResearchUnsupportedError } from './types';
@@ -26,6 +28,7 @@ const AUTH_REQUIRED = 'Authentication required';
 const INVALID_TOPIC = 'topic is required as a non-empty string';
 const INVALID_RUN_PARAMS = 'topic, stepId, title and query are required as non-empty strings';
 const INVALID_PLAN = 'plan requires a topic and at least one step with id, title and query';
+const INVALID_ASK = 'report and question are required';
 
 const topicSchema = z.string().trim().min(1).max(500);
 
@@ -33,6 +36,15 @@ const planRequestSchema = z.object({
   topic: topicSchema,
   /** Optional: an unknown template id falls back to the default plan shape. */
   templateId: z.string().trim().max(40).optional(),
+  /** Where/how to look; every field optional so an older client still plans. */
+  scope: z
+    .object({
+      region: z.string().trim().max(40).optional(),
+      dateRange: z.enum(['any', 'year', 'month']).optional(),
+      depth: z.enum(['quick', 'standard', 'deep']).optional(),
+      language: z.string().trim().max(20).optional(),
+    })
+    .optional(),
 });
 
 const runParamsSchema = z.object({
@@ -64,6 +76,27 @@ const reportRequestSchema = z.object({
     topic: topicSchema,
     steps: reportStepSchema.array().min(1).max(64),
   }),
+});
+
+/**
+ * The report arrives from our own client, so it is shape-checked only loosely;
+ * the question is what a user types, and that is bounded.
+ */
+const askRequestSchema = z.object({
+  report: z.object({
+    title: z.string().max(500),
+    summary: z.string().max(20000).optional(),
+    sections: z
+      .array(
+        z.object({
+          id: z.string().max(200),
+          heading: z.string().max(500),
+          body: z.string().max(20000),
+        }),
+      )
+      .max(64),
+  }),
+  question: z.string().trim().min(1).max(2000),
 });
 
 function resolveUserId(req: ServerRequest): string | null {
@@ -114,10 +147,14 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
     const controller = new AbortController();
     res.on('close', () => controller.abort());
     try {
-      const plan = await runner.createPlan(
-        { topic: parsed.data.topic, templateId: parsed.data.templateId },
-        controller.signal,
-      );
+      const planInput: DeepResearchPlanInput = { topic: parsed.data.topic };
+      if (parsed.data.templateId) {
+        planInput.templateId = parsed.data.templateId;
+      }
+      if (parsed.data.scope) {
+        planInput.scope = parsed.data.scope as TDeepResearchScope;
+      }
+      const plan = await runner.createPlan(planInput, controller.signal);
       return res.status(200).json(plan);
     } catch (error) {
       if (isAbortError(error)) {
@@ -240,5 +277,38 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
     }
   }
 
-  return { createPlan, runStep, buildReport };
+  async function askReport(req: ServerRequest, res: Response): Promise<Response> {
+    if (!gate(req, res)) {
+      return res;
+    }
+    const parsed = askRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: INVALID_ASK });
+    }
+
+    const controller = new AbortController();
+    res.on('close', () => controller.abort());
+    try {
+      const answer = await runner.askReport(
+        {
+          /** The runner reads title, summary and sections only. */
+          report: parsed.data.report as unknown as TDeepResearchReport,
+          question: parsed.data.question,
+        },
+        controller.signal,
+      );
+      return res.status(200).json({ answer });
+    } catch (error) {
+      if (isAbortError(error)) {
+        return res.end();
+      }
+      if (error instanceof DeepResearchUnsupportedError) {
+        return res.status(422).json({ error: error.message });
+      }
+      logger.error('[deepResearch] Error answering follow-up', error);
+      return res.status(500).json({ error: 'Error answering follow-up' });
+    }
+  }
+
+  return { createPlan, runStep, buildReport, askReport };
 }
