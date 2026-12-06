@@ -608,7 +608,18 @@ describe('createDeploymentSkillMethods', () => {
     warnSpy.mockRestore();
   });
 
-  it('waits to return older deployment rows until the DB page boundary advances', async () => {
+  /**
+   * A deployment skill that shadows a persisted row is shown exactly once, at
+   * its own (file-mtime) position, and the persisted twin never appears.
+   *
+   * It cannot take the persisted row's cursor position: that row may sit
+   * outside the page being served, so its position is not known here, and the
+   * merged list has to stay a stable total order across pages. Ordering by the
+   * deployment row's own timestamp is the rule that keeps it exactly once in
+   * both directions - newer than the page boundary (shown on this page) and
+   * older than it (deferred to the next one).
+   */
+  it('shows a shadowing deployment row once and never the persisted twin', async () => {
     const root = await makeTempRoot();
     await writeDeploymentSkill(root, {
       skillsDir: 'config/skills',
@@ -680,16 +691,17 @@ describe('createDeploymentSkillMethods', () => {
       accessibleIds: mergedIds,
       limit: 2,
     });
-    expect(first?.skills.map((skill) => skill.name)).toEqual(['db-visible']);
+    expect(first?.skills.map((skill) => skill.name)).toEqual(['analysis-kit', 'db-visible']);
+    expect(first?.skills.some((skill) => skill._id.equals(hiddenId))).toBe(false);
     expect(first?.has_more).toBe(true);
-    expect(first?.after).toBe(visibleCursor);
 
     const second = await methods.listSkillsByAccess?.({
       accessibleIds: mergedIds,
       limit: 2,
       cursor: first?.after,
     });
-    expect(second?.skills.map((skill) => skill.name)).toEqual(['db-next', 'analysis-kit']);
+    expect(second?.skills.map((skill) => skill.name)).toEqual(['db-next']);
+    expect(second?.skills.some((skill) => skill.name === 'analysis-kit')).toBe(false);
     expect(second?.has_more).toBe(false);
     warnSpy.mockRestore();
   });
