@@ -136,6 +136,10 @@ fi
 
 echo "[apply] preparing prod deps (lockfile cache)"
 cd "$STAGE_DIR" || exit 1
+# npm ci peaks well above the pod's 4 GB while the TTS sidecar holds ~1 GB and
+# the live api keeps serving; the install gets OOM-killed without this. The
+# voice service is restarted by the sidecar step below.
+supervisorctl stop baanzon-voice >/dev/null 2>&1 || true
 # Reuse the active slot's dependency trees when the lockfile is unchanged.
 # npm ci over the network volume takes ~1h and starves the live API, which is
 # how a deploy ends up timing out with the previous release still serving.
@@ -167,6 +171,7 @@ else
     || { echo "[apply] npm ci FAILED"; tail -20 /workspace/npminstall.log; exit 1; }
 fi
 echo "[apply] deps ready: $(ls node_modules | wc -l) top-level packages"
+supervisorctl start baanzon-voice >/dev/null 2>&1 || true
 
 # ---- db audit: repoint MONGO_URI before the new slot boots ------------------
 # a stale pointer to an empty database breaks every login until the next
