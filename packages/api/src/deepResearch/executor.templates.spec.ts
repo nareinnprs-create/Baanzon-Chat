@@ -80,7 +80,7 @@ describe('deep research plan uses the selected template', () => {
 
 describe('deep research follow-up questions', () => {
   it('answers from the report and passes the question to the model', async () => {
-    const complete = jest.fn(async () => 'Because the report says so.');
+    const complete = jest.fn(async (_prompt: string) => 'Because the report says so.');
     const r = createDeepResearchRunner({ llm: { complete } } as never);
 
     const answer = await r.askReport(
