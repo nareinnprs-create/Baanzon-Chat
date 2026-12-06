@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { Button } from '@librechat/client';
-import { Check, Copy, RotateCcw } from 'lucide-react';
+import { Check, Copy, Printer, RotateCcw } from 'lucide-react';
+import type { ExportDocument } from '~/components/ExportPdf/types';
 import type { ResearchCitation, ResearchReport } from './types';
+import PrintDocument from '~/components/ExportPdf/PrintDocument';
+import { printDocument } from '~/components/ExportPdf/print';
+import { reportToExportDocument } from './exportDocument';
 import { DEEP_RESEARCH_LABELS } from './labels';
 import { useLocalize } from '~/hooks';
 
@@ -72,6 +76,8 @@ function CitationItem({ citation, index }: { citation: ResearchCitation; index: 
  */
 export default function ReportView({ report, onCopy, onRetry }: ReportViewProps) {
   const [copied, setCopied] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [printTarget, setPrintTarget] = useState<ExportDocument | null>(null);
   const localize = useLocalize();
 
   const handleCopy = () => {
@@ -79,6 +85,32 @@ export default function ReportView({ report, onCopy, onRetry }: ReportViewProps)
     setCopied(true);
     onCopy?.(text);
     void writeToClipboard(text);
+  };
+
+  /** Print through the same white-label document conversations export with, so
+   *  the report carries the brand kit, the Indic fallbacks and the citation
+   *  styling without a second renderer. */
+  const handleExportPdf = async () => {
+    if (printing) {
+      return;
+    }
+    setPrinting(true);
+    try {
+      setPrintTarget(
+        reportToExportDocument(report, {
+          summaryLabel: localize(DEEP_RESEARCH_LABELS.reportSummary),
+          sourcesLabel: localize(DEEP_RESEARCH_LABELS.reportSources),
+        }),
+      );
+      /** Let React mount the print portal before the OS dialog reads it. */
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      await printDocument();
+    } catch {
+      // A runtime without print support leaves the report as it was.
+    } finally {
+      setPrintTarget(null);
+      setPrinting(false);
+    }
   };
 
   return (
@@ -100,6 +132,17 @@ export default function ReportView({ report, onCopy, onRetry }: ReportViewProps)
             {copied
               ? localize(DEEP_RESEARCH_LABELS.copiedReport)
               : localize(DEEP_RESEARCH_LABELS.copyReport)}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleExportPdf()}
+            disabled={printing}
+            data-testid="deep-research-export-pdf"
+          >
+            <Printer className="size-4" aria-hidden="true" />
+            {localize(DEEP_RESEARCH_LABELS.exportPdf)}
           </Button>
           {onRetry ? (
             <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
@@ -153,6 +196,8 @@ export default function ReportView({ report, onCopy, onRetry }: ReportViewProps)
           </ul>
         )}
       </section>
+
+      {printTarget != null && <PrintDocument document={printTarget} />}
     </article>
   );
 }

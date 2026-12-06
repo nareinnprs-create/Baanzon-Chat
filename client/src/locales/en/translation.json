@@ -1717,6 +1717,7 @@
   "com_ui_deep_research_completed_announcement": "Research complete. {{completed}} of {{total}} steps finished.",
   "com_ui_deep_research_copied_report": "Copied",
   "com_ui_deep_research_copy_report": "Copy report",
+  "com_ui_deep_research_export_pdf": "Export PDF",
   "com_ui_deep_research_failed_announcement": "Research failed: {{reason}}",
   "com_ui_deep_research_failure_description": "The run stopped before it produced a report.",
   "com_ui_deep_research_failure_title": "Research failed",

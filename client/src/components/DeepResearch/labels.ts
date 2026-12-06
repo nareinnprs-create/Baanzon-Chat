@@ -53,6 +53,7 @@ export const DEEP_RESEARCH_LABELS = {
   reportEmpty: 'com_ui_deep_research_report_empty',
   copyReport: 'com_ui_deep_research_copy_report',
   copiedReport: 'com_ui_deep_research_copied_report',
+  exportPdf: 'com_ui_deep_research_export_pdf',
   retry: 'com_ui_deep_research_retry',
   startOver: 'com_ui_deep_research_start_over',
   failureTitle: 'com_ui_deep_research_failure_title',
