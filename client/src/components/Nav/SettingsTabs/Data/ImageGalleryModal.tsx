@@ -85,7 +85,9 @@ export default function ImageGalleryModal({
       if (!res.ok) {
         throw new Error(String(res.status));
       }
-      setImages((current) => (current ?? []).filter((item) => item.fileId !== pendingDelete.fileId));
+      setImages((current) =>
+        (current ?? []).filter((item) => item.fileId !== pendingDelete.fileId),
+      );
       setPendingDelete(null);
     } catch {
       setFailed(true);

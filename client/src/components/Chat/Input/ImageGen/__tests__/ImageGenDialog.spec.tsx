@@ -43,9 +43,7 @@ describe('ImageGenDialog', () => {
     mockAttachFiles.mockClear();
     global.URL.createObjectURL = jest.fn(() => 'blob:generated');
     global.URL.revokeObjectURL = jest.fn();
-    mockFetch(() =>
-      response({ ok: true, blob: new Blob(['PNG fake'], { type: 'image/png' }) }),
-    );
+    mockFetch(() => response({ ok: true, blob: new Blob(['PNG fake'], { type: 'image/png' }) }));
   });
   afterEach(() => {
     jest.restoreAllMocks();

@@ -94,10 +94,7 @@ export function applyTemplate(
     kit == null
       ? ''
       : `Use the brand colours ${kit.colors.primary} for the main shapes, ${kit.colors.accent} for the accent and ${kit.colors.surface} as the background.`;
-  const prompt = template.prompt
-    .replace(BRAND_PLACEHOLDER, brand)
-    .replace(/\s+/g, ' ')
-    .trim();
+  const prompt = template.prompt.replace(BRAND_PLACEHOLDER, brand).replace(/\s+/g, ' ').trim();
 
   return { prompt, size: template.size, style: template.style };
 }

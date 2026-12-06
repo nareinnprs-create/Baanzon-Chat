@@ -59,9 +59,7 @@ function readColor(
   return { value: value.toUpperCase() };
 }
 
-export type BrandKitValidation =
-  | { ok: true; kit: BrandKit }
-  | { ok: false; message: string };
+export type BrandKitValidation = { ok: true; kit: BrandKit } | { ok: false; message: string };
 
 /**
  * Validates a partial kit and fills the rest from {@link DEFAULT_BRAND_KIT}.

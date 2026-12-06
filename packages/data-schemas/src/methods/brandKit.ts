@@ -25,7 +25,12 @@ export function createBrandKitMethods(mongoose: typeof import('mongoose')): {
     const doc = await BrandKit.findOneAndUpdate(
       { user: userId },
       { $set: { logoUrl: kit.logoUrl, font: kit.font, colors: kit.colors } },
-      { upsert: true, new: true, runValidators: true, projection: { logoUrl: 1, font: 1, colors: 1, _id: 0 } },
+      {
+        upsert: true,
+        new: true,
+        runValidators: true,
+        projection: { logoUrl: 1, font: 1, colors: 1, _id: 0 },
+      },
     ).lean<t.BrandKitLean>();
     return doc as t.BrandKitLean;
   }

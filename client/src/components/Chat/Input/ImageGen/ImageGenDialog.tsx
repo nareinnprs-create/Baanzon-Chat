@@ -410,9 +410,7 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
           >
             {localize('com_ui_brand_kit')}
           </Button>
-          {showKit && kit != null && (
-            <BrandKitPanel kit={kit} onSaved={setKit} />
-          )}
+          {showKit && kit != null && <BrandKitPanel kit={kit} onSaved={setKit} />}
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -460,9 +458,7 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
                 />
                 <div className="flex items-center justify-between gap-1">
                   <span className="truncate text-xs text-text-secondary">
-                    {item.seed != null
-                      ? `${localize('com_ui_image_gen_seed')}: ${item.seed}`
-                      : ''}
+                    {item.seed != null ? `${localize('com_ui_image_gen_seed')}: ${item.seed}` : ''}
                   </span>
                   <span className="flex gap-1">
                     <Button
@@ -492,7 +488,11 @@ export default function ImageGenDialog({ open, onClose }: { open: boolean; onClo
           <OGDialogClose asChild>
             <Button variant="outline">{localize('com_ui_cancel')}</Button>
           </OGDialogClose>
-          <Button variant="default" disabled={running || prompt.trim() === ''} onClick={() => generate()}>
+          <Button
+            variant="default"
+            disabled={running || prompt.trim() === ''}
+            onClick={() => generate()}
+          >
             {running
               ? localize('com_ui_image_gen_generate') + '…'
               : localize('com_ui_image_gen_generate')}

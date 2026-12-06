@@ -220,7 +220,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     Device: createDeviceModel(mongoose),
     Subscription: createSubscriptionModel(mongoose),
     UsageRecord: createUsageRecordModel(mongoose),
-  TelemetryEvent: createTelemetryEventModel(mongoose),
+    TelemetryEvent: createTelemetryEventModel(mongoose),
     FlagOverride: createFlagOverrideModel(mongoose),
     PlanEntitlement: createPlanEntitlementModel(mongoose),
     EvalRun: createEvalRunModel(mongoose),

@@ -11,8 +11,12 @@ const express = require('express');
 const mongoose = require('mongoose');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { imagesLimiter } = require('~/server/middleware/limiters');
-const { normalizeImageRequest, generateImage, checkImagePrompt, createImageUsageHandler } =
-  require('@librechat/api');
+const {
+  normalizeImageRequest,
+  generateImage,
+  checkImagePrompt,
+  createImageUsageHandler,
+} = require('@librechat/api');
 const db = require('~/models');
 const { persistGeneratedImage } = require('~/server/services/Images/persistGeneratedImage');
 

@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { BRAND_KIT_FONTS } from 'librechat-data-provider';
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@librechat/client';
+import {
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@librechat/client';
 import type { BrandKit } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { useAuthContext } from '~/hooks/AuthContext';
@@ -40,7 +47,9 @@ export default function BrandKitPanel({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(typeof data?.message === 'string' ? data.message : localize('com_ui_brand_kit_error'));
+        setError(
+          typeof data?.message === 'string' ? data.message : localize('com_ui_brand_kit_error'),
+        );
         return;
       }
       const next: BrandKit = {
@@ -79,7 +88,9 @@ export default function BrandKitPanel({
         ))}
         <Select
           value={draft.font}
-          onValueChange={(value) => setDraft((current) => ({ ...current, font: value as BrandKit['font'] }))}
+          onValueChange={(value) =>
+            setDraft((current) => ({ ...current, font: value as BrandKit['font'] }))
+          }
         >
           <SelectTrigger className="w-32" aria-label={localize('com_ui_brand_kit_font')}>
             <SelectValue />
@@ -115,7 +126,9 @@ export default function BrandKitPanel({
         <Button variant="outline" size="sm" onClick={() => send('DELETE')} disabled={busy}>
           {localize('com_ui_brand_kit_reset')}
         </Button>
-        {saved && <span className="text-xs text-text-secondary">{localize('com_ui_brand_kit_saved')}</span>}
+        {saved && (
+          <span className="text-xs text-text-secondary">{localize('com_ui_brand_kit_saved')}</span>
+        )}
       </div>
     </div>
   );
