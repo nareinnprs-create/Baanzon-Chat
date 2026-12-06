@@ -1,6 +1,6 @@
 import type { ITelemetryEvent, TelemetryModule, TelemetryOutcome } from '@librechat/data-schemas';
-import { createTelemetryBuffer } from './buffer';
 import { parseMasterKey, sealRecord } from './crypto';
+import { createTelemetryBuffer } from './buffer';
 
 /**
  * One telemetry record as a caller supplies it: the queryable dimensions plus

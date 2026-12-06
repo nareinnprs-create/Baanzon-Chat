@@ -1,6 +1,5 @@
 import { randomUUID } from 'crypto';
 import type { TDeepResearchPlan, TDeepResearchStatus } from 'librechat-data-provider';
-import { resolveResearchTemplate } from './templates';
 import type {
   DeepResearchEventEmitter,
   DeepResearchPlanInput,
@@ -9,6 +8,7 @@ import type {
   DeepResearchRunnerDeps,
   DeepResearchSearchResult,
 } from './types';
+import { resolveResearchTemplate } from './templates';
 
 /** A step reads at most this many sources before synthesis; bounded on purpose. */
 const MAX_SOURCES = 8;

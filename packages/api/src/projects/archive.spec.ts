@@ -1,5 +1,5 @@
-import { createProjectHandlers } from './handlers';
 import type { ProjectDataSource } from './types';
+import { createProjectHandlers } from './handlers';
 
 /**
  * Archive is a filing action, not a delete: the project and its chats stay, and

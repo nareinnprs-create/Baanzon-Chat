@@ -3,19 +3,33 @@
  * only builds it from the environment and hands it the model methods, the way
  * `Push/handlers.js` builds its dispatcher.
  *
+ * The model methods are injected through `initTelemetry` rather than required
+ * here: the models entrypoint records through this service, so a `~/models`
+ * require in this file closed a build-time cycle (`api/models/index.js` ->
+ * `Telemetry/index.js` -> `api/models/index.js`).
+ *
  * Off unless `TELEMETRY_ENABLED=true`. A misconfigured `TELEMETRY_KEY` throws
  * here at boot rather than dropping records silently for a week.
  */
 const { createTelemetryWriter, parseMasterKey } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
-const { recordTelemetryEvents, isTelemetryOptedOut } = require('~/models');
 
 /** Resolved once per process. */
 let writer = null;
+/** Model methods, supplied by the models entrypoint. */
+let deps = null;
+
+function initTelemetry(nextDeps) {
+  deps = nextDeps;
+}
 
 function buildWriter() {
   if (process.env.TELEMETRY_ENABLED !== 'true') {
     return createTelemetryWriter({ enabled: false, persist: async () => {} });
+  }
+
+  if (typeof deps?.persist !== 'function') {
+    throw new Error('[telemetry] initTelemetry() must run before capture is enabled');
   }
 
   const key = process.env.TELEMETRY_KEY;
@@ -24,8 +38,8 @@ function buildWriter() {
   return createTelemetryWriter({
     enabled: true,
     masterKey: key,
-    persist: recordTelemetryEvents,
-    isOptedOut: isTelemetryOptedOut,
+    persist: deps.persist,
+    isOptedOut: deps.isOptedOut,
     onError: (error) => logger.error('[telemetry]', error),
   });
 }
@@ -49,4 +63,4 @@ async function flushTelemetry() {
   await getWriter().flush();
 }
 
-module.exports = { recordTelemetry, flushTelemetry, getWriter };
+module.exports = { initTelemetry, recordTelemetry, flushTelemetry, getWriter };

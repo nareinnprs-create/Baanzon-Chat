@@ -1,14 +1,12 @@
 /**
  * Wiring test: the service is inert by default, refuses to start on a bad key,
- * and records through the model methods once enabled.
+ * and records through the injected model methods once enabled.
+ *
+ * The model methods arrive through `initTelemetry` rather than a `~/models`
+ * require, so there is nothing to mock at the module level any more.
  */
 const mockRecordTelemetryEvents = jest.fn().mockResolvedValue(undefined);
 const mockIsTelemetryOptedOut = jest.fn().mockResolvedValue(false);
-
-jest.mock('~/models', () => ({
-  recordTelemetryEvents: (...args) => mockRecordTelemetryEvents(...args),
-  isTelemetryOptedOut: (...args) => mockIsTelemetryOptedOut(...args),
-}));
 
 jest.mock('@librechat/data-schemas', () => ({
   logger: { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn: jest.fn() },
@@ -30,7 +28,12 @@ describe('Telemetry service wiring', () => {
   });
 
   function load() {
-    return require('~/server/services/Telemetry');
+    const service = require('~/server/services/Telemetry');
+    service.initTelemetry({
+      persist: mockRecordTelemetryEvents,
+      isOptedOut: mockIsTelemetryOptedOut,
+    });
+    return service;
   }
 
   it('is inert unless TELEMETRY_ENABLED is true', async () => {
@@ -47,6 +50,13 @@ describe('Telemetry service wiring', () => {
     process.env.TELEMETRY_ENABLED = 'true';
     process.env.TELEMETRY_KEY = 'too-short';
     expect(() => load().getWriter()).toThrow(/must decode to 32 bytes/);
+  });
+
+  it('refuses to enable capture without injected model methods', () => {
+    process.env.TELEMETRY_ENABLED = 'true';
+    process.env.TELEMETRY_KEY = Buffer.alloc(32, 4).toString('hex');
+    const service = require('~/server/services/Telemetry');
+    expect(() => service.getWriter()).toThrow(/initTelemetry\(\) must run/);
   });
 
   it('records through the model methods once enabled', async () => {

@@ -2,12 +2,19 @@ const mongoose = require('mongoose');
 const { createMethods } = require('@librechat/data-schemas');
 const { matchModelName, findMatchingPattern, isDeploymentSkillId } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
+const Telemetry = require('~/server/services/Telemetry');
 
 const methods = createMethods(mongoose, {
   matchModelName,
   findMatchingPattern,
   isExternalSkillId: isDeploymentSkillId,
   getCache: getLogStores,
+});
+
+/** The telemetry service must not require this module (that edge was a cycle). */
+Telemetry.initTelemetry({
+  persist: methods.recordTelemetryEvents,
+  isOptedOut: methods.isTelemetryOptedOut,
 });
 
 /**
@@ -19,8 +26,8 @@ const methods = createMethods(mongoose, {
  * fire-and-forget and constructed disabled unless `TELEMETRY_ENABLED=true`, so
  * this is inert until capture is switched on.
  *
- * Required lazily: the telemetry service reads this module, and requiring it at
- * load time would close the cycle.
+ * The service is required at load and given this module's methods, so it never
+ * requires `~/models` back - that cycle used to fail the static check.
  */
 const baseSaveMessage = methods.saveMessage;
 methods.saveMessage = async function saveMessageWithTelemetry(...args) {
@@ -30,8 +37,7 @@ methods.saveMessage = async function saveMessageWithTelemetry(...args) {
     const [context, params] = args;
     const text = typeof params?.text === 'string' ? params.text : '';
     if (saved && context?.userId && text) {
-      const { recordTelemetry } = require('~/server/services/Telemetry');
-      recordTelemetry({
+      Telemetry.recordTelemetry({
         userId: context.userId,
         conversationId: params?.conversationId,
         module: 'chat',

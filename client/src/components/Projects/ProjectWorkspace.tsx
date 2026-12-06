@@ -12,8 +12,8 @@ import { useConversationsInfiniteQuery, useProjectQuery } from '~/data-provider'
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
-import ProjectDecisions from './ProjectDecisions';
 import { useLocalize, useNewConvo } from '~/hooks';
+import ProjectDecisions from './ProjectDecisions';
 import { cn, clearMessagesCache } from '~/utils';
 import ProjectChatList from './ProjectChatList';
 import store from '~/store';

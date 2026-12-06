@@ -1,7 +1,7 @@
 import type { Model } from 'mongoose';
 import type { ITelemetryEvent } from '~/types/telemetry';
-import { createTelemetryEventModel } from '~/models/telemetryEvent';
 import { createTelemetryEventColdModel } from '~/models/telemetryEventCold';
+import { createTelemetryEventModel } from '~/models/telemetryEvent';
 
 /** Only the one field the opt-out check needs. */
 interface OptOutProjection {

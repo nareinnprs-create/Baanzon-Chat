@@ -7,6 +7,7 @@
 const mockRecordTelemetry = jest.fn();
 
 jest.mock('~/server/services/Telemetry', () => ({
+  initTelemetry: jest.fn(),
   recordTelemetry: (...args) => mockRecordTelemetry(...args),
 }));
 

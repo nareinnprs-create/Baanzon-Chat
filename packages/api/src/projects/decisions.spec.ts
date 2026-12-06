@@ -1,5 +1,5 @@
-import { createProjectHandlers } from './handlers';
 import type { ProjectDataSource } from './types';
+import { createProjectHandlers } from './handlers';
 
 /**
  * Decisions are pushed and pulled on the project document, so the wiring test is

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Label, Button } from '@librechat/client';
-import { useLocalize } from '~/hooks';
 import ImageGalleryModal from './ImageGalleryModal';
+import { useLocalize } from '~/hooks';
 
 /**
  * Settings > Data & Privacy entry for generated images.

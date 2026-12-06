@@ -1,7 +1,7 @@
 import type { Model } from 'mongoose';
 import type { ITelemetryEvent } from '~/types/telemetry';
-import telemetryEventSchema from '~/schema/telemetryEvent';
 import { createTelemetryEventModel } from '~/models/telemetryEvent';
+import telemetryEventSchema from '~/schema/telemetryEvent';
 
 /**
  * Cold tier: the same record shape, one year behind. Kept as a separate
