@@ -18,6 +18,8 @@ jest.mock('~/server/controllers/UserController', () => ({
   getTrainingConsentController: jest.fn((req, res) => res.status(204).end()),
   updateTrainingConsentController: jest.fn((req, res) => res.status(204).end()),
   updatePhoneController: jest.fn((req, res) => res.status(204).end()),
+  getTelemetryOptOutController: jest.fn((req, res) => res.status(204).end()),
+  updateTelemetryOptOutController: jest.fn((req, res) => res.status(204).end()),
 }));
 
 jest.mock('~/server/middleware', () => {
