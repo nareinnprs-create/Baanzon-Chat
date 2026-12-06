@@ -144,13 +144,24 @@ ACTIVE_LOCK=$(lock_hash "$ACTIVE_DIR")
 STAGE_LOCK=$(lock_hash "$STAGE_DIR")
 if [ -n "$ACTIVE_LOCK" ] && [ "$ACTIVE_LOCK" = "$STAGE_LOCK" ] && [ -d "$ACTIVE_DIR/node_modules" ]; then
   echo "[apply] lockfile unchanged - reusing active node_modules"
-  (cd "$ACTIVE_DIR" && find . -maxdepth 2 -name node_modules -type d -prune) | while read -r rel; do
+  # depth 3 reaches workspace trees (./api/node_modules, ./client/node_modules,
+  # ./packages/*/node_modules). Depth 2 skipped packages/*, and a workspace tree
+  # copied as `cp -a src dst` after `cp -al src dst` failed lands as dst/src -
+  # that is how a staged release booted without api/node_modules/cookie-parser.
+  (cd "$ACTIVE_DIR" && find . -maxdepth 3 -name node_modules -type d -prune) | while read -r rel; do
     [ -d "$ACTIVE_DIR/$rel" ] || continue
-    mkdir -p "$(dirname "$STAGE_DIR/$rel")"
+    mkdir -p "$STAGE_DIR/$rel"
     rm -rf "$STAGE_DIR/$rel"
-    cp -al "$ACTIVE_DIR/$rel" "$STAGE_DIR/$rel" 2>/dev/null \
-      || cp -a "$ACTIVE_DIR/$rel" "$STAGE_DIR/$rel"
+    cp -al "$ACTIVE_DIR/$rel/." "$STAGE_DIR/$rel/" 2>/dev/null \
+      || cp -a "$ACTIVE_DIR/$rel/." "$STAGE_DIR/$rel/"
   done
+  # A partial copy must never reach the health gate: resolve the module the api
+  # entrypoint requires from its own tree and top it up from the active slot.
+  if ! (cd "$STAGE_DIR/api" 2>/dev/null && node -e "require('cookie-parser')" >/dev/null 2>&1); then
+    echo "[apply] staging api deps incomplete - copying api/node_modules from active"
+    mkdir -p "$STAGE_DIR/api/node_modules"
+    cp -a "$ACTIVE_DIR/api/node_modules/." "$STAGE_DIR/api/node_modules/" 2>/dev/null || true
+  fi
 else
   (NPM_CONFIG_CACHE=/workspace/.npm-cache npm ci --omit=dev --no-audit --no-fund) >/workspace/npminstall.log 2>&1 \
     || { echo "[apply] npm ci FAILED"; tail -20 /workspace/npminstall.log; exit 1; }
