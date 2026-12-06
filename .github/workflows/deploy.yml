@@ -93,7 +93,9 @@ jobs:
     # A stuck apply must fail in minutes, not burn the 360-minute default. The
     # remote script is also bounded, so a timeout aborts it instead of letting
     # it flip the slot after the job is already dead.
-    timeout-minutes: 45
+    # 90, not 45: a lockfile change forces `npm ci --omit=dev` on the network
+    # volume, which runs well past 45 minutes and used to kill the job mid-install.
+    timeout-minutes: 90
     steps:
       - name: Download artifact
         uses: actions/download-artifact@v4
