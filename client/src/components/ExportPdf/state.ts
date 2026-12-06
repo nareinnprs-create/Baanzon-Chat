@@ -13,6 +13,9 @@ export const exportPdfScopeAtom = atom<ExportPdfScope>('conversation');
 /** The message chosen when {@link exportPdfScopeAtom} is `message`. */
 export const exportPdfSelectedMessageIdAtom = atom<string | null>(null);
 
+/** The messages chosen when {@link exportPdfScopeAtom} is `selection`. */
+export const exportPdfSelectedMessageIdsAtom = atom<string[]>([]);
+
 /** Which branded layout the printed document uses. */
 export const exportPdfTemplateAtom = atom<ExportTemplate>('report');
 

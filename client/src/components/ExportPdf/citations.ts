@@ -279,6 +279,8 @@ export type BuildExportDocumentParams = {
   messages: TMessage[];
   scope: ExportPdfScope;
   selectedMessageId?: string | null;
+  /** The batch chosen for `selection` scope; ignored for the other scopes. */
+  selectedMessageIds?: string[];
   title: string;
   template?: ExportTemplate;
   localize: Localize;
@@ -290,15 +292,23 @@ export function buildExportDocument({
   messages,
   scope,
   selectedMessageId,
+  selectedMessageIds = [],
   title,
   template = 'report',
   localize,
   now = new Date(),
 }: BuildExportDocumentParams): ExportDocument {
-  const selected =
-    scope === 'message'
-      ? messages.filter((message) => message.messageId === selectedMessageId)
-      : linearizeThread(messages);
+  let selected: TMessage[];
+  if (scope === 'message') {
+    selected = messages.filter((message) => message.messageId === selectedMessageId);
+  } else if (scope === 'selection') {
+    /** Keep the thread's own order, so a batch reads the way the chat does
+     *  regardless of the order the reader ticked the boxes. */
+    const wanted = new Set(selectedMessageIds);
+    selected = linearizeThread(messages).filter((message) => wanted.has(message.messageId ?? ''));
+  } else {
+    selected = linearizeThread(messages);
+  }
 
   return {
     title,

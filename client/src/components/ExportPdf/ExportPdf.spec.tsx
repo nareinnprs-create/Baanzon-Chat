@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { Tools, type TAttachment, type TMessage } from 'librechat-data-provider';
 import type { TOptions } from 'i18next';
 import { buildExportDocument, linearizeThread, tokenizeMessageText } from './citations';
@@ -89,6 +89,22 @@ describe('buildExportDocument', () => {
 
     expect(document.messages[0].text).toBe('One[1] two[1].');
     expect(document.messages[0].citations).toHaveLength(1);
+  });
+
+  it('keeps a hand-picked batch in thread order, not tick order', () => {
+    const first = makeMessage({ messageId: 'a', parentMessageId: 'root', text: 'A' });
+    const second = makeMessage({ messageId: 'b', parentMessageId: 'a', text: 'B' });
+    const third = makeMessage({ messageId: 'c', parentMessageId: 'b', text: 'C' });
+
+    const document = buildExportDocument({
+      messages: [third, first, second],
+      scope: 'selection',
+      selectedMessageIds: ['c', 'a'],
+      title: 'Export',
+      localize,
+    });
+
+    expect(document.messages.map((message) => message.id)).toEqual(['a', 'c']);
   });
 
   it('resolves agent file-search sources and keeps highlight text', () => {
@@ -302,5 +318,63 @@ describe('ExportPdfDialog', () => {
 
     expect(screen.getByTestId('export-pdf-run')).toBeDisabled();
     expect(screen.getByTestId('export-pdf-status')).toBeInTheDocument();
+  });
+
+  it('exports a hand-picked batch only once at least one message is ticked', () => {
+    const { rerender } = render(
+      <ExportPdfDialog
+        {...baseProps}
+        messages={[makeMessage({ messageId: 'a' }), makeMessage({ messageId: 'b' })]}
+        scope="selection"
+        selectedMessageIds={[]}
+        status="idle"
+      />,
+    );
+
+    expect(screen.getByTestId('export-pdf-selection-list')).toBeInTheDocument();
+    expect(screen.getByTestId('export-pdf-run')).toBeDisabled();
+
+    rerender(
+      <ExportPdfDialog
+        {...baseProps}
+        messages={[makeMessage({ messageId: 'a' }), makeMessage({ messageId: 'b' })]}
+        scope="selection"
+        selectedMessageIds={['a']}
+        status="idle"
+      />,
+    );
+
+    expect(screen.getByTestId('export-pdf-run')).toBeEnabled();
+  });
+
+  it('offers a share link once the document has printed', () => {
+    const onCopyShareLink = jest.fn();
+    render(
+      <ExportPdfDialog
+        {...baseProps}
+        messages={[makeMessage()]}
+        scope="conversation"
+        status="success"
+        canShareLink={true}
+        onCopyShareLink={onCopyShareLink}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('export-pdf-share-link'));
+    expect(onCopyShareLink).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the share link when the reader cannot create one', () => {
+    render(
+      <ExportPdfDialog
+        {...baseProps}
+        messages={[makeMessage()]}
+        scope="conversation"
+        status="success"
+        canShareLink={false}
+      />,
+    );
+
+    expect(screen.queryByTestId('export-pdf-share-link')).not.toBeInTheDocument();
   });
 });

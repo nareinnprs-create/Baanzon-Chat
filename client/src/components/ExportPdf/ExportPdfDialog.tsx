@@ -28,6 +28,13 @@ type ExportPdfDialogProps = {
   onTemplateChange: (template: ExportTemplate) => void;
   selectedMessageId: string | null;
   onSelectedMessageChange: (messageId: string) => void;
+  /** Batch scope: the ticked messages, in thread order. */
+  selectedMessageIds?: string[];
+  onSelectedMessageIdsChange?: (messageIds: string[]) => void;
+  /** Offered once a document has printed: a link the reader can send instead. */
+  canShareLink?: boolean;
+  shareLinkCopied?: boolean;
+  onCopyShareLink?: () => void;
   status: ExportPdfStatus;
   error?: string | null;
   onExport: () => void;
@@ -51,6 +58,11 @@ export default function ExportPdfDialog({
   onTemplateChange,
   selectedMessageId,
   onSelectedMessageChange,
+  selectedMessageIds = [],
+  onSelectedMessageIdsChange = () => {},
+  canShareLink = false,
+  shareLinkCopied = false,
+  onCopyShareLink,
   status,
   error,
   onExport,
@@ -81,11 +93,21 @@ export default function ExportPdfDialog({
     !isLoading &&
     !isEmpty &&
     !busy &&
-    (scope === 'conversation' || (selectedMessageId != null && selectedMessageId !== ''));
+    (scope === 'conversation' ||
+      (scope === 'message' && selectedMessageId != null && selectedMessageId !== '') ||
+      (scope === 'selection' && selectedMessageIds.length > 0));
+
+  const toggleSelected = (messageId: string, checked: boolean) => {
+    const next = checked
+      ? [...selectedMessageIds, messageId]
+      : selectedMessageIds.filter((id) => id !== messageId);
+    onSelectedMessageIdsChange(next);
+  };
 
   const scopeOptions = [
     { value: 'conversation', label: localize('com_ui_export_pdf_scope_conversation') },
     { value: 'message', label: localize('com_ui_export_pdf_scope_message') },
+    { value: 'selection', label: localize('com_ui_export_pdf_scope_selection') },
   ];
 
   const templateOptions = [
@@ -125,7 +147,24 @@ export default function ExportPdfDialog({
   } else if (status === 'success') {
     statusRegion = (
       <Alert variant="success" data-testid="export-pdf-status">
-        {localize('com_ui_export_pdf_success')}
+        <div className="flex flex-col gap-2">
+          <span>{localize('com_ui_export_pdf_success')}</span>
+          {canShareLink && onCopyShareLink ? (
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onCopyShareLink}
+                data-testid="export-pdf-share-link"
+              >
+                {shareLinkCopied
+                  ? localize('com_ui_export_pdf_share_copied')
+                  : localize('com_ui_export_pdf_share_link')}
+              </Button>
+            </div>
+          ) : null}
+        </div>
       </Alert>
     );
   } else if (status === 'empty') {
@@ -196,6 +235,31 @@ export default function ExportPdfDialog({
               testId="export-pdf-message-dropdown"
             />
           </div>
+        )}
+        {scope === 'selection' && (
+          <fieldset
+            className="flex max-h-56 flex-col gap-1 overflow-y-auto"
+            data-testid="export-pdf-selection-list"
+          >
+            <legend className="mb-1 text-sm font-medium text-text-primary">
+              {localize('com_ui_export_pdf_select_messages')}
+            </legend>
+            {messageOptions.map((option) => (
+              <label
+                key={option.value}
+                className="flex items-start gap-2 rounded-md p-1 text-xs text-text-primary hover:bg-surface-hover"
+              >
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0"
+                  checked={selectedMessageIds.includes(option.value)}
+                  onChange={(event) => toggleSelected(option.value, event.target.checked)}
+                  disabled={busy}
+                />
+                <span className="min-w-0 break-words">{option.label}</span>
+              </label>
+            ))}
+          </fieldset>
         )}
         <div className="flex flex-col gap-2">
           <span id={templateLabelId} className="text-sm font-medium text-text-primary">

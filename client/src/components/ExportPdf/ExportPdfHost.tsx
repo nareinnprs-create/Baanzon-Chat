@@ -1,22 +1,27 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Constants } from 'librechat-data-provider';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { Constants, PermissionTypes, Permissions } from 'librechat-data-provider';
 import {
   exportPdfDialogOpenAtom,
   exportPdfDocumentAtom,
   exportPdfErrorAtom,
   exportPdfScopeAtom,
   exportPdfSelectedMessageIdAtom,
+  exportPdfSelectedMessageIdsAtom,
   exportPdfStatusAtom,
   exportPdfTemplateAtom,
 } from './state';
-import { useGetConvoIdQuery, useGetMessagesByConvoId } from '~/data-provider';
+import {
+  useCreateSharedLinkMutation,
+  useGetConvoIdQuery,
+  useGetMessagesByConvoId,
+} from '~/data-provider';
 import { EXPORT_PDF_SHORTCUT, printDocument } from './print';
+import { useHasAccess, useLocalize } from '~/hooks';
 import { buildExportDocument } from './citations';
 import ExportPdfDialog from './ExportPdfDialog';
 import PrintDocument from './PrintDocument';
-import { useLocalize } from '~/hooks';
 
 /** Give React a beat to mount the print portal before the OS print dialog reads it. */
 function nextTick(): Promise<void> {
@@ -117,10 +122,17 @@ function ExportPdfDialogContainer({
 
   const [scope, setScope] = useAtom(exportPdfScopeAtom);
   const [selectedMessageId, setSelectedMessageId] = useAtom(exportPdfSelectedMessageIdAtom);
+  const [selectedMessageIds, setSelectedMessageIds] = useAtom(exportPdfSelectedMessageIdsAtom);
   const [status, setStatus] = useAtom(exportPdfStatusAtom);
   const [error, setError] = useAtom(exportPdfErrorAtom);
   const [template, setTemplate] = useAtom(exportPdfTemplateAtom);
   const setDocument = useSetAtom(exportPdfDocumentAtom);
+  const [shareLinkCopied, setShareLinkCopied] = useState(false);
+  const createShareLink = useCreateSharedLinkMutation();
+  const canCreateSharedLinks = useHasAccess({
+    permissionType: PermissionTypes.SHARED_LINKS,
+    permission: Permissions.CREATE,
+  });
 
   const handleExport = useCallback(async () => {
     if (status === 'preparing' || status === 'printing') {
@@ -133,6 +145,7 @@ function ExportPdfDialogContainer({
         messages,
         scope,
         selectedMessageId,
+        selectedMessageIds,
         title: conversation?.title || localize('com_ui_export_pdf_document_title'),
         template,
         localize,
@@ -157,6 +170,7 @@ function ExportPdfDialogContainer({
     messages,
     scope,
     selectedMessageId,
+    selectedMessageIds,
     conversation?.title,
     template,
     localize,
@@ -164,6 +178,26 @@ function ExportPdfDialogContainer({
     setError,
     setDocument,
   ]);
+
+  const handleCopyShareLink = useCallback(() => {
+    createShareLink.mutate(
+      { conversationId },
+      {
+        onSuccess: async (data) => {
+          if (!data?.shareId) {
+            return;
+          }
+          const url = `${window.location.origin}/share/${data.shareId}`;
+          try {
+            await navigator.clipboard?.writeText(url);
+          } catch {
+            // Clipboard permission can be denied; the link still exists.
+          }
+          setShareLinkCopied(true);
+        },
+      },
+    );
+  }, [createShareLink, conversationId]);
 
   return (
     <ExportPdfDialog
@@ -175,6 +209,11 @@ function ExportPdfDialogContainer({
       onScopeChange={setScope}
       selectedMessageId={selectedMessageId}
       onSelectedMessageChange={setSelectedMessageId}
+      selectedMessageIds={selectedMessageIds}
+      onSelectedMessageIdsChange={setSelectedMessageIds}
+      canShareLink={canCreateSharedLinks && conversationId !== Constants.NEW_CONVO}
+      shareLinkCopied={shareLinkCopied}
+      onCopyShareLink={handleCopyShareLink}
       template={template}
       onTemplateChange={setTemplate}
       status={status}

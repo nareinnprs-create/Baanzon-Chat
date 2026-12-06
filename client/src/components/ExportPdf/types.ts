@@ -1,10 +1,10 @@
 import type { SearchResultData } from 'librechat-data-provider';
 
 /**
- * What the reader asked to print: the whole (active) conversation, or one
- * message picked from it.
+ * What the reader asked to print: the whole (active) conversation, one message
+ * picked from it, or a hand-picked batch of messages.
  */
-export type ExportPdfScope = 'conversation' | 'message';
+export type ExportPdfScope = 'conversation' | 'message' | 'selection';
 
 /**
  * Lifecycle of a print run. `preparing` and `printing` both disable the export
