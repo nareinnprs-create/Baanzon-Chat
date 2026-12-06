@@ -50,6 +50,7 @@ export * from './types/queuedTurns';
 export * from './types/admin-users';
 export * from './types/feedback-reports';
 export * from './types/usage-summary';
+export * from './types/usage-meters';
 export * from './types/knowledge';
 export * from './types/notifications';
 export * from './types/deepResearch';

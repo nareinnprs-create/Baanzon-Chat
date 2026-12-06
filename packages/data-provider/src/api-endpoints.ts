@@ -584,6 +584,7 @@ export const feedbackAdminItem = (id: string) => `${feedbackAdmin()}/${id}`;
 
 /* Usage (self, all-time) */
 export const usageSummary = () => `${BASE_URL}/api/usage/summary`;
+export const usageMeters = () => `${BASE_URL}/api/usage/meters`;
 
 /* Tool favorites (starred marketplace items) */
 export const toolFavorites = () => `${BASE_URL}/api/user/settings/favorites/tools`;

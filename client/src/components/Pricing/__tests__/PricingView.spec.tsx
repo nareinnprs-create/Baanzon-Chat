@@ -11,6 +11,10 @@ jest.mock('~/hooks', () => ({
   useDocumentTitle: jest.fn(),
 }));
 
+jest.mock('~/data-provider/Usage/Usage', () => ({
+  useUsageMetersQuery: jest.fn(),
+}));
+
 jest.mock('~/data-provider', () => {
   const checkoutApi = { mutate: jest.fn(), isPending: false };
   return {
@@ -34,6 +38,9 @@ const { useBillingProducts, useBillingSubscription, useCreateCheckout } = jest.r
   useCreateCheckout: () => { mutate: jest.Mock; isPending: boolean };
 };
 let checkoutApi: { mutate: jest.Mock; isPending: boolean };
+const { useUsageMetersQuery } = jest.requireMock('~/data-provider/Usage/Usage') as {
+  useUsageMetersQuery: jest.Mock;
+};
 
 const catalog: TBillingProductsResponse = {
   products: [
@@ -72,6 +79,7 @@ describe('PricingView', () => {
     );
     useBillingProducts.mockReturnValue({ data: catalog, isLoading: false });
     useBillingSubscription.mockReturnValue({ data: undefined });
+    useUsageMetersQuery.mockReturnValue({ data: undefined });
   });
 
   it('renders the catalog tiers and credit packs with their INR prices', () => {
@@ -146,5 +154,42 @@ describe('PricingView', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'com_ui_pricing_topup' })).not.toBeInTheDocument();
     expect(checkoutApi.mutate).not.toHaveBeenCalled();
+  });
+
+  it('shows today\u2019s usage and prompts once a cap reaches 80%', () => {
+    useUsageMetersQuery.mockReturnValue({
+      data: {
+        plan: 'free',
+        day: '2026-12-06',
+        meters: [
+          { resource: 'messages', used: 40, limit: null, unit: 'messages' },
+          { resource: 'images', used: 4, limit: 5, unit: 'images' },
+          { resource: 'voice', used: 2, limit: 10, unit: 'min' },
+        ],
+      },
+    });
+    renderView();
+
+    expect(screen.getByText('com_ui_pricing_usage_title')).toBeInTheDocument();
+    expect(screen.getByText('4 of 5 images')).toBeInTheDocument();
+    expect(screen.getByText('40 messages')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_pricing_usage_upgrade')).toBeInTheDocument();
+  });
+
+  it('does not prompt while every cap still has headroom', () => {
+    useUsageMetersQuery.mockReturnValue({
+      data: {
+        plan: 'pro',
+        day: '2026-12-06',
+        meters: [
+          { resource: 'messages', used: 5, limit: null, unit: 'messages' },
+          { resource: 'images', used: 1, limit: 75, unit: 'images' },
+        ],
+      },
+    });
+    renderView();
+
+    expect(screen.getByText('1 of 75 images')).toBeInTheDocument();
+    expect(screen.queryByText('com_ui_pricing_usage_upgrade')).not.toBeInTheDocument();
   });
 });

@@ -23,6 +23,7 @@ export enum QueryKeys {
   adminUsers = 'adminUsers',
   feedback = 'feedback',
   usageSummary = 'usageSummary',
+  usageMeters = 'usageMeters',
   endpoints = 'endpoints',
   tokenConfig = 'tokenConfig',
   presets = 'presets',

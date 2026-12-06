@@ -14,6 +14,7 @@ import type {
 } from './types/admin-users';
 import type { TInsightsAccessResponse, TInsightsParams, TInsightsResponse } from './types/insights';
 import type { TUsageSummary } from './types/usage-summary';
+import type { TUsageMeters } from './types/usage-meters';
 import type { TFileConfig } from './file-config';
 import type * as t from './types';
 import * as permissions from './accessPermissions';
@@ -1192,6 +1193,11 @@ export function updateFeedbackReportStatus(
 /** All-time usage totals for the signed-in user (`GET /api/usage/summary`). */
 export function getUsageSummary(): Promise<TUsageSummary> {
   return request.get(endpoints.usageSummary());
+}
+
+/** Today's metered usage against the caps the routes enforce (`GET /api/usage/meters`). */
+export function getUsageMeters(): Promise<TUsageMeters> {
+  return request.get(endpoints.usageMeters());
 }
 
 /** Opens a Dodo hosted checkout for a plan subscription or a credit pack. */

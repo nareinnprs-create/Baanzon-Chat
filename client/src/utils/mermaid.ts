@@ -689,19 +689,23 @@ function loadPurify(): Promise<Purify> {
 
 export const sanitizeMermaidSvg = async (svg: string): Promise<string> => {
   const DOMPurify = await loadPurify();
-  return new XMLSerializer().serializeToString(
-    DOMPurify().sanitize(svg, {
-      USE_PROFILES: { svg: true, svgFilters: true, html: true },
-      ADD_TAGS: ['foreignObject', 'use', 'switch'],
-      ADD_ATTR: [
-        'dominant-baseline',
-        'text-anchor',
-        'requiredFeatures',
-        'systemLanguage',
-        'xmlns:xlink',
-      ],
-      HTML_INTEGRATION_POINTS: { foreignobject: true },
-      RETURN_DOM_FRAGMENT: true,
-    }),
-  );
+  /** dompurify 3.5 types the fragment return as nullable; an empty render is the
+   *  safe outcome rather than serialising null. */
+  const fragment = DOMPurify().sanitize(svg, {
+    USE_PROFILES: { svg: true, svgFilters: true, html: true },
+    ADD_TAGS: ['foreignObject', 'use', 'switch'],
+    ADD_ATTR: [
+      'dominant-baseline',
+      'text-anchor',
+      'requiredFeatures',
+      'systemLanguage',
+      'xmlns:xlink',
+    ],
+    HTML_INTEGRATION_POINTS: { foreignobject: true },
+    RETURN_DOM_FRAGMENT: true,
+  });
+  if (fragment == null) {
+    return '';
+  }
+  return new XMLSerializer().serializeToString(fragment);
 };

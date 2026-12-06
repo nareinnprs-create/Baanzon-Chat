@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Button } from '@librechat/client';
 import { useSearchParams } from 'react-router-dom';
+import { Button, UsageMeter } from '@librechat/client';
 import { AlertCircle, Check, Sparkles } from 'lucide-react';
 import type { TCheckoutRequest, TPlanProduct, TPackProduct } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
@@ -10,6 +10,7 @@ import {
   useCreateCheckout,
   useStudentStatus,
 } from '~/data-provider';
+import { useUsageMetersQuery } from '~/data-provider/Usage/Usage';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import { redirectTo } from '~/utils/fullPageRedirect';
 import { isAndroidApp } from '~/utils/androidApp';
@@ -196,6 +197,44 @@ function PackCard({
   );
 }
 
+/** Today's metered usage, read from the same counters the routes enforce. A
+ *  meter that is at 80% of its cap is where an upgrade prompt earns its space. */
+function UsageCard() {
+  const localize = useLocalize();
+  const { data } = useUsageMetersQuery();
+  const meters = data?.meters ?? [];
+  if (meters.length === 0) {
+    return null;
+  }
+  const labelKeys: Record<string, TranslationKeys> = {
+    messages: 'com_ui_pricing_usage_messages',
+    images: 'com_ui_pricing_usage_images',
+    voice: 'com_ui_pricing_usage_voice',
+  };
+  const nearCap = meters.some(
+    (meter) => meter.limit != null && meter.limit > 0 && meter.used / meter.limit >= 0.8,
+  );
+  return (
+    <Card className="mt-4">
+      <h2 className="text-sm font-medium text-text-secondary">
+        {localize('com_ui_pricing_usage_title')}
+      </h2>
+      <div className="flex flex-col gap-3">
+        {meters.map((meter) => (
+          <UsageMeter
+            key={meter.resource}
+            label={localize(labelKeys[meter.resource] ?? 'com_ui_pricing_usage_title')}
+            used={meter.used}
+            limit={meter.limit}
+            unit={meter.unit}
+          />
+        ))}
+      </div>
+      {nearCap && <p className="text-xs text-text-secondary">{localize('com_ui_pricing_usage_upgrade')}</p>}
+    </Card>
+  );
+}
+
 /** The purchase surface the backend billing routes already serve: the public
  *  catalog from `GET /api/billing/products`, and Dodo hosted checkout opened by
  *  `POST /api/billing/checkout` for one plan subscription or one credit pack. */
@@ -231,6 +270,7 @@ export function PricingView() {
             {localize('com_ui_pricing_title')}
           </h1>
         </div>
+        <UsageCard />
         <PlayBilling />
       </div>
     );
@@ -251,6 +291,8 @@ export function PricingView() {
         </h1>
         <p className="mt-1 text-sm text-text-secondary">{localize('com_ui_pricing_subtitle')}</p>
       </div>
+
+      <UsageCard />
 
       {mockPack != null && (
         <p className="mt-3 flex items-center gap-2 rounded-md border border-border-light p-3 text-sm text-text-secondary">

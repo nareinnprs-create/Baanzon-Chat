@@ -32,12 +32,7 @@ try {
 const router = express.Router();
 const MAX_PER_WINDOW = 5;
 const hits = new Map(); // userId -> [timestamps] (burst guard)
-const DAILY = {
-  free: { cap: 5 },
-  lite: { cap: 15 },
-  pro: { cap: 75 },
-  enterprise: { cap: 300 },
-};
+const { imageCapFor } = require('~/server/config/planCaps');
 
 function limited(userId, cap) {
   const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -166,7 +161,7 @@ async function countImagesToday(userId) {
 const imageUsage = createImageUsageHandler({
   tierCap: async (userId) => {
     const tier = await userTier(userId);
-    return (DAILY[tier] || DAILY.free).cap;
+    return imageCapFor(tier);
   },
   countToday: countImagesToday,
 });
@@ -179,7 +174,7 @@ router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
     return res.status(400).json({ message: 'prompt is required' });
   }
   const tier = await userTier(req.user.id);
-  const { cap } = DAILY[tier] || DAILY.free;
+  const cap = imageCapFor(tier);
   if (limited(`${req.user.id}`, MAX_PER_WINDOW)) {
     return res.status(429).json({ message: 'Too many images this minute - try again shortly.' });
   }

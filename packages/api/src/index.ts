@@ -14,6 +14,7 @@ export * from './imageGeneration';
 export * from './brandKit';
 /* Image usage meter */
 export * from './imageUsage';
+export * from './usageMeters';
 export * from './luckyDraw';
 /* Artifacts */
 export * from './artifacts';
