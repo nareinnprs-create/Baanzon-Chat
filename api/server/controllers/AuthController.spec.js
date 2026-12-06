@@ -2416,7 +2416,7 @@ describe('registrationController - invite consumption', () => {
 
   it('leaves the invite when registration is rejected', () => {
     /** A mistyped password confirmation is the common case; it has to stay retryable. */
-    registerUser.mockResolvedValue({ status: 404, message: 'The passwords did not match' });
+    registerUser.mockResolvedValue({ status: 400, message: 'The passwords did not match' });
 
     return registrationController({ body: {}, invite }, buildRes()).then(() => {
       expect(deleteTokens).not.toHaveBeenCalled();

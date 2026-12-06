@@ -405,7 +405,7 @@ const registerUser = async (user, additionalData = {}) => {
       { name: 'Validation error:', value: errorMessage },
     );
 
-    return { status: 404, message: errorMessage };
+    return { status: 400, message: errorMessage };
   }
 
   const { email, password, name, username, phone, trainingConsentAccepted } = result.data;
