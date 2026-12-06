@@ -163,7 +163,7 @@ if [ -n "$ACTIVE_LOCK" ] && [ "$ACTIVE_LOCK" = "$STAGE_LOCK" ] && [ -d "$ACTIVE_
     cp -a "$ACTIVE_DIR/api/node_modules/." "$STAGE_DIR/api/node_modules/" 2>/dev/null || true
   fi
 else
-  (NPM_CONFIG_CACHE=/workspace/.npm-cache npm ci --omit=dev --no-audit --no-fund) >/workspace/npminstall.log 2>&1 \
+  (NPM_CONFIG_CACHE=/workspace/.npm-cache npm ci --omit=dev --no-audit --no-fund --prefer-offline) >/workspace/npminstall.log 2>&1 \
     || { echo "[apply] npm ci FAILED"; tail -20 /workspace/npminstall.log; exit 1; }
 fi
 echo "[apply] deps ready: $(ls node_modules | wc -l) top-level packages"
