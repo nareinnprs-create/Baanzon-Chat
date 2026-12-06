@@ -148,11 +148,11 @@ describe('markdown artifacts', () => {
       const overrideIndex = contrastDark.lastIndexOf('.markdown-body { color: #ffffff');
       expect(overrideIndex).toBeGreaterThan(contrastDark.indexOf('prefers-color-scheme: dark'));
       expect(contrastDark).toContain('background-color: #0b0b0f');
-      expect(contrastDark).toContain('color: #46e2d2');
+      expect(contrastDark).toContain('color: #c4b5fd');
 
       const contrastLight = getMarkdownFiles('# Test', false, true)['index.html'];
       expect(contrastLight).toContain('.markdown-body { color: #000000');
-      expect(contrastLight).toContain('color: #00504d');
+      expect(contrastLight).toContain('color: #5b21b6');
     });
 
     /** Anything the base sheet colours inside the media query has to be answered

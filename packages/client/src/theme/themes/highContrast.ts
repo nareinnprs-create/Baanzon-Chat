@@ -164,7 +164,7 @@ export const highContrastDarkTheme: IThemeRGB = {
   'rgb-surface-hover': '29 58 61', // #1D3A3D
   'rgb-surface-hover-alt': '53 83 87', // #355357
   'rgb-surface-composer-hover': '29 58 61', // #1D3A3D
-  'rgb-surface-primary': '11 11 15', // #0B0B0F (mirrors darkTheme — one dark canvas)
+  'rgb-surface-primary': '11 11 15', // #0B0B0F (mirrors darkTheme - one dark canvas)
   'rgb-chart-widget-surface': '11 11 15', // #0b0b0f
   'rgb-chart-widget-stroke': '255 255 255', // #ffffff
   'rgb-surface-primary-alt': '11 11 15', // #0b0b0f
