@@ -40,7 +40,8 @@ export function createUsageMetersHandler(deps: UsageMetersDeps): {
   getUsageMeters: (req: ServerRequest, res: Response) => Promise<Response>;
 } {
   const now = deps.now ?? (() => new Date());
-  const day = deps.day ?? ((at: Date) => at.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
+  const day =
+    deps.day ?? ((at: Date) => at.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
 
   async function getUsageMeters(req: ServerRequest, res: Response): Promise<Response> {
     const userId = req.user?.id;

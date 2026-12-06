@@ -230,7 +230,9 @@ function UsageCard() {
           />
         ))}
       </div>
-      {nearCap && <p className="text-xs text-text-secondary">{localize('com_ui_pricing_usage_upgrade')}</p>}
+      {nearCap && (
+        <p className="text-xs text-text-secondary">{localize('com_ui_pricing_usage_upgrade')}</p>
+      )}
     </Card>
   );
 }

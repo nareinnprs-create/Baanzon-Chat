@@ -14,7 +14,7 @@ const IMAGE_DAILY_CAPS = {
 
 /** Cap for a plan name; unknown plans fall back to free. */
 function imageCapFor(plan) {
-  return (IMAGE_DAILY_CAPS[String(plan).toLowerCase()] ?? IMAGE_DAILY_CAPS.free);
+  return IMAGE_DAILY_CAPS[String(plan).toLowerCase()] ?? IMAGE_DAILY_CAPS.free;
 }
 
 module.exports = { IMAGE_DAILY_CAPS, imageCapFor };
