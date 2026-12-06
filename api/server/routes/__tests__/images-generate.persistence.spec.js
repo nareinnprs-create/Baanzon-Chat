@@ -14,6 +14,11 @@ jest.mock('@librechat/api', () => ({
   normalizeImageRequest: () => ({ prompt: 'a cat', size: '1024x1024', style: 'vivid' }),
   checkImagePrompt: async () => ({ safe: true }),
   generateImage: (...args) => mockGenerateImage(...args),
+  // The route mounts the usage meter beside the generate handler; the suite
+  // never calls it, so the stub only has to exist at module load.
+  createImageUsageHandler: () => ({
+    getImageUsage: (_req, res) => res.status(200).json({ used: 0, cap: 5 }),
+  }),
 }));
 
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {

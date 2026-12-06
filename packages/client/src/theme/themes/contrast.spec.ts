@@ -13,11 +13,6 @@ const WCAG_NON_TEXT = 3;
 
 type Rgb = [number, number, number];
 
-function toRgb(value: string): Rgb {
-  const [r, g, b] = value.split(/\s+/).map(Number);
-  return [r, g, b];
-}
-
 function relativeLuminance([r, g, b]: Rgb): number {
   const channel = (value: number) => {
     const s = value / 255;
@@ -60,6 +55,17 @@ const interactiveBoundaries: Array<keyof IThemeRGB> = [
   'rgb-switch-unchecked',
 ];
 
+/** Token lookup that fails loudly: a missing token is a broken theme, and
+ *  passing `undefined` into the ratio maths would report a nonsense number. */
+function toRgb(theme: IThemeRGB, token: keyof IThemeRGB): Rgb {
+  const value = theme[token];
+  if (typeof value !== 'string') {
+    throw new Error(`theme is missing ${token}`);
+  }
+  const [r, g, b] = value.split(/\s+/).map(Number);
+  return [r, g, b];
+}
+
 describe.each([
   ['light', defaultTheme],
   ['dark', darkTheme],
@@ -69,7 +75,7 @@ describe.each([
 
     for (const text of textTokens) {
       for (const surface of textSurfaces) {
-        const ratio = contrastRatio(toRgb(theme[text]), toRgb(theme[surface]));
+        const ratio = contrastRatio(toRgb(theme, text), toRgb(theme, surface));
         if (ratio < WCAG_AA_TEXT) {
           failures.push(`${text} on ${surface}: ${ratio.toFixed(2)}:1`);
         }
@@ -81,13 +87,13 @@ describe.each([
 
   it('renders the link at AA on the primary surface', () => {
     expect(
-      contrastRatio(toRgb(theme['rgb-link']), toRgb(theme['rgb-surface-primary'])),
+      contrastRatio(toRgb(theme, 'rgb-link'), toRgb(theme, 'rgb-surface-primary')),
     ).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
   });
 
   it('carries a readable label on the submit fill', () => {
     expect(
-      contrastRatio(toRgb(theme['rgb-text-on-status']), toRgb(theme['rgb-surface-submit'])),
+      contrastRatio(toRgb(theme, 'rgb-text-on-status'), toRgb(theme, 'rgb-surface-submit')),
     ).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
   });
 
@@ -96,14 +102,14 @@ describe.each([
    *  one theme and fails axe in the other. */
   it('carries the inverted label on the submit fill', () => {
     expect(
-      contrastRatio(toRgb(theme['rgb-text-inverted']), toRgb(theme['rgb-surface-submit'])),
+      contrastRatio(toRgb(theme, 'rgb-text-inverted'), toRgb(theme, 'rgb-surface-submit')),
     ).toBeGreaterThanOrEqual(WCAG_AA_TEXT);
   });
 
   it('marks interactive boundaries at 3:1 against the primary surface', () => {
     for (const token of interactiveBoundaries) {
       expect(
-        contrastRatio(toRgb(theme[token]), toRgb(theme['rgb-surface-primary'])),
+        contrastRatio(toRgb(theme, token), toRgb(theme, 'rgb-surface-primary')),
       ).toBeGreaterThanOrEqual(WCAG_NON_TEXT);
     }
   });
