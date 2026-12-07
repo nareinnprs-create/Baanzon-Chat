@@ -339,13 +339,18 @@ const startServer = async () => {
           namespace: 'android_app',
           package_name: 'com.opraiz.baanzonchat',
           sha256_cert_fingerprints: [
-            /* Current upload key (baanzon-upload-2, generated 2026-11-27): only
-               matters for sideloaded APKs. Play-distributed installs verify
-               against the Play app signing certificate, added after the first
-               upload. */
+            /* Source: Play Console -> App integrity -> App signing certificates,
+               exported 2026-12-07. The first two are the upload key
+               (baanzon-upload-2, generated 2026-11-27) and the app-signing
+               certificate added after the first upload; the rest are the
+               additional signing certificates Play lists for this package.
+               Every certificate an installed APK can carry must be here, or
+               Chrome refuses the TWA and opens a Custom Tab with a URL bar. */
             'EA:98:46:0E:FE:CD:7F:FD:2D:AA:7F:C4:F9:6E:9A:69:B1:B9:99:0E:A4:03:23:1E:AC:4B:D0:80:C5:42:E5:AB',
-            /* Previous upload key, kept for phones with an older sideloaded APK. */
             'E8:16:29:02:FD:28:DF:EB:A3:C3:47:1D:B5:DB:61:CE:4A:4E:47:B3:08:40:68:37:30:13:0C:3F:7B:EC:E0:13',
+            '71:4D:14:13:B9:D9:96:7F:ED:C8:B0:4C:E1:3D:2C:25:27:AA:84:16:2F:37:DB:BB:3A:B1:20:35:1C:66:D1:E3',
+            '6C:95:D3:D8:4D:16:D1:0E:2E:FB:A4:6E:49:6F:B2:4A:1B:1E:8A:FC:6D:EB:51:35:E7:71:7B:B5:60:06:88:8B',
+            'E9:1C:A4:C9:85:D7:F0:3C:B6:8F:B3:B6:1D:E6:2A:89:FE:86:34:4F:AF:3F:17:AC:79:6C:D1:97:11:30:45:FD',
           ],
         },
       },
