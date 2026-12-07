@@ -77,8 +77,10 @@ export default function PhoneRequired({
           </p>
         )}
         <div className="mt-5">
-          <div className="mb-4 flex gap-2">
-            <div className="relative w-2/5">
+          {/* Stacked on phones: side by side the country column is ~105px wide
+              and clips "India (+91)" to "India (+". Full width each until sm. */}
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+            <div className="relative w-full sm:w-2/5">
               <select
                 id="phoneCountry"
                 aria-label={localize('com_auth_phone_country')}
@@ -101,7 +103,7 @@ export default function PhoneRequired({
               aria-label={localize('com_auth_phone')}
               value={national}
               onChange={(e) => setNational(e.target.value)}
-              className="w-3/5"
+              className="w-full sm:w-3/5"
               placeholder=" "
             />
           </div>
