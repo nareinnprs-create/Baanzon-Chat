@@ -50,6 +50,7 @@ export const balance = () => `${BASE_URL}/api/balance`;
 export const userPlugins = () => `${BASE_URL}/api/user/plugins`;
 
 export const deleteUser = () => `${BASE_URL}/api/user/delete`;
+export const userPhone = () => `${BASE_URL}/api/user/phone`;
 export const codeEnvironments = () => `${BASE_URL}/api/code-environments`;
 export const codeEnvironmentPairings = () => `${codeEnvironments()}/pairings`;
 export const codeEnvironmentById = (id: string) =>

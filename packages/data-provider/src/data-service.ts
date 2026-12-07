@@ -103,6 +103,13 @@ export function deleteUser(payload?: t.TDeleteUserRequest): Promise<unknown> {
   return request.deleteWithOptions(endpoints.deleteUser(), { data: payload });
 }
 
+/** Collects the phone number Google sign-up could not provide (`POST /api/user/phone`). */
+export function updatePhone(payload: {
+  phone: string;
+}): Promise<{ message: string; phone?: string }> {
+  return request.post(endpoints.userPhone(), payload);
+}
+
 export function getCodeEnvironments(): Promise<t.TCodeEnvironmentsResponse> {
   return request.get(endpoints.codeEnvironments());
 }

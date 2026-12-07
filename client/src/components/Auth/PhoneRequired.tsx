@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Button, Input } from '@librechat/client';
 import { useMutation } from '@tanstack/react-query';
+import { dataService } from 'librechat-data-provider';
 import {
   CountryCode,
   getCountries,
@@ -33,22 +34,19 @@ export default function PhoneRequired({
   const dial = getCountryCallingCode(country);
 
   const mutation = useMutation({
-    mutationFn: (phone: string) => {
-      const endpoint = '/api/user/phone';
-      return fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone }),
-      }).then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(body.message || localize('com_auth_phone_invalid'));
-        }
-        return body;
-      });
-    },
+    /**
+     * Must go through the data-service: it attaches the bearer token the route
+     * requires. The previous raw `fetch` sent no Authorization header, so every
+     * Google-created account saw "No auth token" and could never get past this
+     * screen.
+     */
+    mutationFn: (phone: string) => dataService.updatePhone({ phone }),
     onSuccess: () => onDone(),
-    onError: (err: Error) => setError(err.message || localize('com_auth_phone_invalid')),
+    onError: (err: unknown) => {
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data
+        ?.message;
+      setError(message || localize('com_auth_phone_invalid'));
+    },
   });
 
   const submit = () => {
