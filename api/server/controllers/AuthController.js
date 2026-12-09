@@ -60,13 +60,14 @@ const registrationController = async (req, res) => {
     const response = await registerUser(req.body);
     const { status, message } = response;
     /** Signup-funnel telemetry: one line per attempt, no PII. The dial code is
-     *  enough to see which countries convert; phone is record-only, no OTP. */
-    logger.info('[registrationController] attempt', {
-      status,
-      userCreated: response.userCreated === true,
-      hasPhone: Boolean(req.body?.phone),
-      phoneDial: req.body?.phone?.slice?.(0, 3),
-    });
+     *  enough to see which countries convert; phone is record-only, no OTP.
+     *  Values live in the message because the logger truncates metadata. */
+    const dial = typeof req.body?.phone === 'string' ? req.body.phone.slice(0, 3) : 'none';
+    logger.info(
+      `[registrationController] attempt status=${status} created=${
+        response.userCreated === true
+      } phone=${dial}`,
+    );
     /** Consume the invite only once the account exists. `registerUser` returns the same
      * 200 whether it created a user or found the email already in use, so the decision
      * rests on `userCreated` rather than the status. A failure to delete leaves a
