@@ -17,7 +17,7 @@ import { useLocalize, TranslationKeys } from '~/hooks';
 import SocialLoginRender from './SocialLoginRender';
 import { ErrorMessage } from './ErrorMessage';
 
-type TRegistrationFormValues = TRegisterUser & { phoneNational: string };
+type TRegistrationFormValues = TRegisterUser & { phoneNational?: string };
 
 /** Fallback matches the deployment's primary audience; overridden by the browser locale. */
 const DEFAULT_COUNTRY: CountryCode = 'IN';
@@ -194,9 +194,11 @@ const Registration: React.FC = () => {
             aria-label="Registration form"
             method="POST"
             onSubmit={handleSubmit(({ phoneNational, ...data }: TRegistrationFormValues) => {
+              const national = phoneNational?.replace(/\D/g, '') ?? '';
               registerUser.mutate({
                 ...data,
-                phone: `+${dial}${phoneNational.replace(/\D/g, '')}`,
+                /** Optional and record-only: send nothing rather than a bare dial code. */
+                phone: national ? `+${dial}${national}` : undefined,
                 token: token ?? undefined,
               });
             })}
@@ -240,7 +242,7 @@ const Registration: React.FC = () => {
             })}
             <div className="mb-4">
               <div className="flex items-start gap-2">
-                <div className="w-[38%] shrink-0">
+                <div className="w-[42%] shrink-0">
                   <label
                     htmlFor="phoneCountry"
                     className="mb-1 block text-xs font-medium text-text-secondary"
@@ -257,7 +259,7 @@ const Registration: React.FC = () => {
                   >
                     {countryOptions.map((option) => (
                       <option key={option.code} value={option.code}>
-                        {option.code} +{option.dial}
+                        {option.name} (+{option.dial})
                       </option>
                     ))}
                   </select>
@@ -275,11 +277,18 @@ const Registration: React.FC = () => {
                     autoComplete="tel-national"
                     aria-label={localize('com_auth_phone')}
                     {...register('phoneNational', {
-                      required: localize('com_auth_phone_required'),
-                      validate: (value: string) =>
-                        isValidPhoneNumber(
-                          `+${getCountryCallingCode(countryRef.current)}${value.replace(/\D/g, '')}`,
-                        ) || localize('com_auth_phone_invalid'),
+                      /** Optional, record-only: empty is valid, a value must parse. */
+                      validate: (value?: string) => {
+                        const national = (value ?? '').replace(/\D/g, '');
+                        if (!national) {
+                          return true;
+                        }
+                        return (
+                          isValidPhoneNumber(
+                            `+${getCountryCallingCode(countryRef.current)}${national}`,
+                          ) || localize('com_auth_phone_invalid')
+                        );
+                      },
                     })}
                     aria-invalid={!!errors.phoneNational}
                     className={authSelectClassName}

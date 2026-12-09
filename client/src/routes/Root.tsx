@@ -35,7 +35,6 @@ import { InConversationFind } from '~/components/InConversationFind';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
 import { NotificationsBell } from '~/components/Notifications';
 import { CommandPalette } from '~/components/CommandPalette';
-import PhoneRequired from '~/components/Auth/PhoneRequired';
 import useDrawerDismiss from '~/hooks/Nav/useDrawerDismiss';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
@@ -99,7 +98,7 @@ export default function Root() {
     },
     [setSidebarExpanded],
   );
-  const { isAuthenticated, logout, user } = useAuthContext();
+  const { isAuthenticated, logout } = useAuthContext();
   const localize = useLocalize();
   /**
    * Close the mobile drawer on navigation. Without this, a destination opened
@@ -116,14 +115,6 @@ export default function Root() {
   }, [location.pathname]);
   /** Releases feature-catalog queries after first paint on browser idle. */
   useCatalogWarmup(isAuthenticated);
-
-  /** Google OAuth accounts are created without a phone number; the terms
-   *  allow it, but our signup policy collects one — gate the app until the
-   *  user adds it (once per account; `phoneGateCleared` survives re-renders
-   *  until the auth context refreshes with the saved number). */
-  const [phoneGateCleared, setPhoneGateCleared] = useState(false);
-  const needsPhone =
-    isAuthenticated && user?.provider === 'google' && !user?.phone && !phoneGateCleared;
 
   useDrawerSwipe({
     paneRef,
@@ -170,18 +161,6 @@ export default function Root() {
       <div className="grid min-h-[100dvh] place-items-center bg-surface-primary">
         <Wordmark className="animate-pulse opacity-70" />
       </div>
-    );
-  }
-
-  if (needsPhone) {
-    return (
-      <PhoneRequired
-        onDone={() => setPhoneGateCleared(true)}
-        onSignOut={() => {
-          setPhoneGateCleared(false);
-          logout('/login?redirect=false');
-        }}
-      />
     );
   }
 

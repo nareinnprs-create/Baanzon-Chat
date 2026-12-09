@@ -43,7 +43,7 @@ router.post('/enter', requireJwtAuth, async (req, res) => {
       return res.status(409).json({
         message:
           status.phase === 'open'
-            ? 'Add a verified email and a phone number before entering.'
+            ? 'Verify your email address before entering.'
             : 'The draw is closed.',
         ...status,
       });

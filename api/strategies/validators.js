@@ -20,6 +20,13 @@ const allowedCharactersRegex = new RegExp(
 );
 const injectionPatternsRegex = /('|--|\$ne|\$gt|\$lt|\$or|\{|\}|\*|;|<|>|\/|=)/i;
 
+/** Phone is collected for the account record only; an empty field or an omitted
+ *  key is valid, a present value must still be E.164. */
+const optionalPhoneSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  phoneSchema.optional(),
+);
+
 const usernameSchema = z
   .string()
   .min(2)
@@ -47,7 +54,7 @@ const registerSchema = z
     name: z.string().min(3).max(80),
     username: usernameSchema,
     email: z.string().email(),
-    phone: phoneSchema,
+    phone: optionalPhoneSchema,
     /** Explicit opt-in to have conversation content used for AI improvement. */
     trainingConsentAccepted: z.boolean().optional(),
     password: z

@@ -221,6 +221,36 @@ test('composes the E.164 phone number from the country code on submit', async ()
   });
 });
 
+test('submits without a phone number', async () => {
+  const mutate = jest.fn();
+  const { getByRole, getByTestId } = setup({
+    useRegisterUserMutationReturnValue: {
+      isLoading: false,
+      isError: false,
+      mutate,
+      data: {},
+      isSuccess: false,
+      error: null as Error | null,
+    },
+  });
+
+  await userEvent.type(getByRole('textbox', { name: /Full name/i }), 'John Doe');
+  await userEvent.type(getByRole('textbox', { name: /Username/i }), 'johndoe');
+  await userEvent.type(getByRole('textbox', { name: /Email/i }), 'test@test.com');
+  await userEvent.type(getByTestId('password'), 'password');
+  await userEvent.type(getByTestId('confirm_password'), 'password');
+  await userEvent.click(getByRole('button', { name: /Submit registration/i }));
+
+  await waitFor(() => {
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: 'test@test.com',
+        phone: undefined,
+      }),
+    );
+  });
+});
+
 test('shows error message when registration fails', async () => {
   const mutate = jest.fn();
   const { getByTestId, getByRole } = setup({

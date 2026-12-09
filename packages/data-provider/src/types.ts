@@ -718,8 +718,9 @@ export type TRegisterUser = {
   name: string;
   email: string;
   username: string;
-  /** E.164 (`+<country code><number>`), composed from the country-code selector. */
-  phone: string;
+  /** E.164 (`+<country code><number>`), composed from the country-code selector.
+   *  Optional: collected for the account record, no OTP is sent. */
+  phone?: string;
   password: string;
   confirm_password?: string;
   /** Explicit opt-in to have conversation content used for AI improvement. */

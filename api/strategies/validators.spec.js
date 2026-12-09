@@ -88,7 +88,7 @@ describe('Zod Schemas', () => {
       expect(result.success).toBe(true);
     });
 
-    it('should require the username and phone', () => {
+    it('should require the username', () => {
       expect(
         registerSchema.safeParse({
           name: 'John Doe',
@@ -100,22 +100,32 @@ describe('Zod Schemas', () => {
       ).toBe(false);
     });
 
-    it('should reject a missing or malformed phone number', () => {
+    it('should accept an omitted phone number and reject a malformed one', () => {
+      expect(
+        registerSchema.safeParse({
+          name: 'John Doe',
+          username: 'john_doe',
+          email: 'john@example.com',
+          password: 'password123',
+          confirm_password: 'password123',
+        }).success,
+      ).toBe(true);
+      expect(
+        registerSchema.safeParse({
+          name: 'John Doe',
+          username: 'john_doe',
+          email: 'john@example.com',
+          phone: '',
+          password: 'password123',
+          confirm_password: 'password123',
+        }).success,
+      ).toBe(true);
       expect(
         registerSchema.safeParse({
           name: 'John Doe',
           username: 'john_doe',
           email: 'john@example.com',
           phone: '919876543210',
-          password: 'password123',
-          confirm_password: 'password123',
-        }).success,
-      ).toBe(false);
-      expect(
-        registerSchema.safeParse({
-          name: 'John Doe',
-          username: 'john_doe',
-          email: 'john@example.com',
           password: 'password123',
           confirm_password: 'password123',
         }).success,
