@@ -385,6 +385,16 @@ const startServer = async () => {
 
   /* Middleware */
   app.use(requestContextMiddleware);
+  /** A Trusted Web Activity launch is the only navigation that carries
+   *  `Referer: android-app://<package>`; one line per launch makes Play
+   *  installs comparable to app opens without the Play Console. */
+  app.use((req, _res, next) => {
+    const referer = req.headers.referer;
+    if (typeof referer === 'string' && referer.startsWith('android-app://')) {
+      logger.info('[app] launch', { referer, path: req.path });
+    }
+    next();
+  });
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
   app.use(metricsMiddleware);
   app.use(noIndex);
