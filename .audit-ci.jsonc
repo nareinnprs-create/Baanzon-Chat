@@ -22,6 +22,14 @@
     // rollup and jest chains never ship in the client bundle or server
     // runtime, so the ReDoS surface is a developer machine mid-build.
     // Review: when a patched picomatch lands; remove after `npm audit` clears.
-    "GHSA-fc5q-39xc-vjpf"
+    "GHSA-fc5q-39xc-vjpf",
+    // GHSA-qmhq-mh7j-xr7c — MongoDB Node driver SRV validation lets a crafted
+    // SRV record redirect database traffic. Only `mongodb+srv://` connection
+    // strings are affected, and the advisory states `mongodb://` is not
+    // impacted: this deployment connects with `mongodb://127.0.0.1`, a direct
+    // local socket with no SRV lookup. Patched only in driver 7.8.0, which the
+    // mongoose 8 line cannot take.
+    // Review: at the mongoose 9 / driver 7.8 migration.
+    "GHSA-qmhq-mh7j-xr7c"
   ]
 }
