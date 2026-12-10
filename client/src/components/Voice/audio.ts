@@ -95,18 +95,55 @@ export interface TranscriptionResult {
   language: string | null;
 }
 
+/**
+ * The daily budget is gone. Callers map this to "limit reached, resets
+ * tomorrow" instead of a generic failure, which is what a 429 used to look
+ * like on all three voice surfaces.
+ */
+export type VoiceQuotaScope = 'voice' | 'scribe' | 'read_aloud';
+
+export class VoiceQuotaError extends Error {
+  scope: VoiceQuotaScope;
+
+  constructor(scope: VoiceQuotaScope) {
+    super(`voice quota exhausted: ${scope}`);
+    this.name = 'VoiceQuotaError';
+    this.scope = scope;
+  }
+}
+
+async function quotaScopeFor(
+  response: Response,
+  fallback: VoiceQuotaScope,
+): Promise<VoiceQuotaScope> {
+  const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+  if (body?.error === 'scribe_quota_exhausted') {
+    return 'scribe';
+  }
+  if (body?.error === 'read_aloud_limit') {
+    return 'read_aloud';
+  }
+  return fallback;
+}
+
 /** Speech in: audio blob -> transcript (+ detected language). */
 export async function transcribeAudio(
   blob: Blob,
   token?: string | null,
   language?: string,
+  purpose: 'orb' | 'scribe' = 'orb',
 ): Promise<TranscriptionResult> {
   const audio = await blobToBase64(blob);
   const response = await voiceFetch('/api/voice/stt', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
-    body: JSON.stringify({ audio, ...(language ? { language } : {}) }),
+    body: JSON.stringify({ audio, purpose, ...(language ? { language } : {}) }),
   });
+  if (response.status === 429) {
+    throw new VoiceQuotaError(
+      await quotaScopeFor(response, purpose === 'scribe' ? 'scribe' : 'voice'),
+    );
+  }
   if (response.status === 422) {
     // The server refused the clip: no speech, a known Whisper artifact, or a
     // language it cannot speak. Silence is the right outcome, not an error.
@@ -127,12 +164,16 @@ export async function synthesizeSpeech(
   text: string,
   lang: string,
   token?: string | null,
+  purpose: 'orb' | 'read_aloud' = 'read_aloud',
 ): Promise<Blob> {
   const response = await voiceFetch('/api/voice/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
-    body: JSON.stringify({ text, lang }),
+    body: JSON.stringify({ text, lang, purpose }),
   });
+  if (response.status === 429) {
+    throw new VoiceQuotaError('read_aloud');
+  }
   if (!response.ok) {
     throw new Error(`speech synthesis failed (${response.status})`);
   }

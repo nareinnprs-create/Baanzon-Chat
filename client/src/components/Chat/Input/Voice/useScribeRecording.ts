@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { transcribeAudio } from '~/components/Voice/audio';
+import { VoiceQuotaError, transcribeAudio } from '~/components/Voice/audio';
 
 /**
  * Dictation recording for the composer.
@@ -49,7 +49,8 @@ export interface ScribeOptions {
       | 'com_ui_voice_mic_permission_denied'
       | 'com_ui_voice_mic_unavailable'
       | 'com_ui_voice_no_speech'
-      | 'com_ui_voice_transcription_failed',
+      | 'com_ui_voice_transcription_failed'
+      | 'com_ui_voice_quota_reached',
   ) => void;
 }
 
@@ -101,14 +102,18 @@ export default function useScribeRecording({ token, onText, onError }: ScribeOpt
     }
     setState('transcribing');
     try {
-      const { text } = await transcribeAudio(blob, tokenRef.current);
+      const { text } = await transcribeAudio(blob, tokenRef.current, undefined, 'scribe');
       if (!text) {
         errorRef.current('com_ui_voice_no_speech');
       } else if (!cancelledRef.current) {
         textRef.current(text);
       }
-    } catch {
-      errorRef.current('com_ui_voice_transcription_failed');
+    } catch (error) {
+      errorRef.current(
+        error instanceof VoiceQuotaError
+          ? 'com_ui_voice_quota_reached'
+          : 'com_ui_voice_transcription_failed',
+      );
     } finally {
       setState('idle');
     }
@@ -147,7 +152,11 @@ export default function useScribeRecording({ token, onText, onError }: ScribeOpt
     chunksRef.current = [];
     let recorder: MediaRecorder;
     try {
-      recorder = new MediaRecorder(stream, { mimeType: pickMime() });
+      recorder = new MediaRecorder(stream, {
+        mimeType: pickMime(),
+        /** Pinned so the server's bytes->seconds charge matches reality. */
+        audioBitsPerSecond: 32000,
+      });
     } catch {
       releaseStream();
       errorRef.current('com_ui_voice_mic_unavailable');

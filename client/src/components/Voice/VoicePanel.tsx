@@ -1,13 +1,14 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { CircleSlash2, Waves, X } from 'lucide-react';
 import { Alert, Button, EmptyState, Spinner, TooltipAnchor } from '@librechat/client';
 import type { ReactNode } from 'react';
 import type { VoiceHistoryTurn, VoiceOptions, VoiceStatus, VoiceTranscriptRole } from './types';
 import { VOICE_LANGUAGES, readVoiceLanguage, writeVoiceLanguage } from './languages';
+import { VOICE_LABELS as L, formatVoiceLabel } from './labels';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import { useAuthToken } from '~/hooks/AuthContext';
 import useDiyaVoice from '~/hooks/useDiyaVoice';
-import { VOICE_LABELS as L } from './labels';
+import { voiceFetch } from './authFetch';
 import { requestDiyaTurn } from './api';
 import { cn } from '~/utils';
 import Orb from './Orb';
@@ -79,6 +80,27 @@ export default function VoicePanel({
   const token = useAuthToken();
   const languageSelectId = useId();
   const [language, setLanguage] = useState(readVoiceLanguage);
+  /** Minutes left today, so the orb's limit is visible before it is hit. */
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void voiceFetch('/api/voice/config', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (live && typeof data?.remainingSeconds === 'number') {
+          setRemainingSeconds(data.remainingSeconds);
+        }
+      })
+      .catch(() => {
+        /* the limit line is informational; a failed read hides it */
+      });
+    return () => {
+      live = false;
+    };
+  }, [token]);
   const defaultTurn = useCallback(
     (text: string, history: VoiceHistoryTurn[], signal: AbortSignal, languageHint?: string) =>
       requestDiyaTurn(text, history, signal, token ?? undefined, languageHint),
@@ -136,6 +158,17 @@ export default function VoicePanel({
           {STATUS_LABELS[status]}
           <span className="sr-only">{statusAnnouncement(status, voice.bargeIn)}</span>
         </p>
+
+        {remainingSeconds != null ? (
+          <p
+            className={cn('text-xs text-text-secondary', overlay && 'text-center')}
+            data-testid="voice-remaining"
+          >
+            {formatVoiceLabel('remaining', {
+              time: `${Math.max(0, Math.ceil(remainingSeconds / 60))}m`,
+            })}
+          </p>
+        ) : null}
 
         <div
           className={cn('flex items-center justify-center gap-2 text-sm', overlay && 'flex-col')}

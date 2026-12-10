@@ -38,6 +38,7 @@ const KEYS = {
   speakerAssistant: 'com_ui_voice_speaker_assistant',
   errorTitle: 'com_ui_voice_error_title',
   errorDescription: 'com_ui_voice_error_description',
+  quotaReached: 'com_ui_voice_quota_orb',
   micPermissionDenied: 'com_ui_voice_mic_permission_denied',
   micUnavailable: 'com_ui_voice_mic_unavailable',
   turnUnavailable: 'com_ui_voice_turn_unavailable',

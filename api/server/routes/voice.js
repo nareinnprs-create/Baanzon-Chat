@@ -26,6 +26,7 @@ const {
   isLikelyHallucination,
   normalizeVoiceLang,
   resolveVoiceLang,
+  VOICE_TIER_MINUTES,
 } = require('@librechat/api');
 const { cfRun, synthesize } = require('~/server/services/Voice/ttsLadder');
 
@@ -84,11 +85,46 @@ function voiceCounters() {
  * gateway, which the orb never touches, so `/config` reported a number that
  * never moved. Both audio routes charge here now.
  */
-async function voiceRemaining(userId) {
-  const config = buildVoiceConfig(null);
+async function voiceRemaining(userId, voiceConfig) {
+  const config = voiceConfig ?? buildVoiceConfig(null);
   const tier = normalizeTier(await userTier(userId));
   const counter = await voiceCounters().findOne({ key: `voice:${userId}:${voiceDay()}` });
   return remainingSeconds(tier, counter?.count || 0, config.tierMinutes);
+}
+
+/**
+ * Dictation is speech-in only - no model call, no synthesis - so it must not
+ * spend the orb's minutes. It gets its own daily budget, scaled off the same
+ * per-tier minutes so a plan change moves both together.
+ */
+const SCRIBE_TIER_MULTIPLE = 3;
+
+function scribeCapSeconds(tier, tierMinutes) {
+  const minutes = (tierMinutes?.[tier] ?? VOICE_TIER_MINUTES[tier] ?? 10) * SCRIBE_TIER_MULTIPLE;
+  return Math.round(minutes * 60);
+}
+
+async function scribeRemaining(userId, voiceConfig) {
+  const config = voiceConfig ?? buildVoiceConfig(null);
+  const tier = normalizeTier(await userTier(userId));
+  const counter = await voiceCounters().findOne({ key: `stt:${userId}:${voiceDay()}` });
+  return Math.max(0, scribeCapSeconds(tier, config.tierMinutes) - (counter?.count || 0));
+}
+
+function chargeScribe(userId, seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return;
+  }
+  voiceCounters()
+    .updateOne(
+      { key: `stt:${userId}:${voiceDay()}` },
+      {
+        $setOnInsert: { userId, date: voiceDay(), kind: 'stt' },
+        $inc: { count: Math.round(seconds) },
+      },
+      { upsert: true },
+    )
+    .catch((error) => logger.warn(`[voice] scribe metering write failed: ${error.message}`));
 }
 
 /** Wall-clock-ish charge; a failure must never break the reply. */
@@ -106,6 +142,15 @@ function chargeVoice(userId, seconds) {
       { upsert: true },
     )
     .catch((error) => logger.warn(`[voice] metering write failed: ${error.message}`));
+}
+
+/** Speech in is billed to one of two independent daily budgets. */
+function chargeVoiceOrScribe(userId, seconds, isScribe) {
+  if (isScribe) {
+    chargeScribe(userId, seconds);
+    return;
+  }
+  chargeVoice(userId, seconds);
 }
 
 /** Rough speech duration of an opus clip (~32kbps) and of spoken text. */
@@ -159,8 +204,9 @@ router.get('/config', requireJwtAuth, configMiddleware, async (req, res) => {
 });
 
 /** Speech in: base64 audio -> text (+ language when the engine reports it). */
-router.post('/stt', requireJwtAuth, voiceLimiter, async (req, res) => {
-  const { audio, language: requestedLanguage } = req.body ?? {};
+router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, res) => {
+  const { audio, language: requestedLanguage, purpose } = req.body ?? {};
+  const isScribe = purpose === 'scribe';
   if (typeof audio !== 'string' || audio.length === 0) {
     return res.status(400).json({ error: 'audio is required (base64)' });
   }
@@ -178,9 +224,14 @@ router.post('/stt', requireJwtAuth, voiceLimiter, async (req, res) => {
     return res.status(413).json({ error: 'audio size out of range' });
   }
   try {
-    const remaining = await voiceRemaining(req.user.id);
+    const voiceConfig = buildVoiceConfig(req?.config?.voice ?? null);
+    const remaining = isScribe
+      ? await scribeRemaining(req.user.id, voiceConfig)
+      : await voiceRemaining(req.user.id, voiceConfig);
     if (remaining <= 0) {
-      return res.status(429).json({ error: 'voice_quota_exhausted' });
+      return res
+        .status(429)
+        .json({ error: isScribe ? 'scribe_quota_exhausted' : 'voice_quota_exhausted' });
     }
   } catch {
     // A broken counter must not block speech in; metering still applies.
@@ -214,7 +265,7 @@ router.post('/stt', requireJwtAuth, voiceLimiter, async (req, res) => {
       logger.warn(`[voice] stt dropped an unsupported language: ${String(reported).slice(0, 12)}`);
       return res.status(422).json({ error: 'unsupported language' });
     }
-    chargeVoice(req.user.id, audioSeconds(bytes.length));
+    chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
     logger.debug(
       `[voice] stt ok lang=${language} reported=${reported || '?'} bytes=${bytes.length} ms=${
         Date.now() - startedAt
@@ -232,6 +283,8 @@ router.post('/tts', requireJwtAuth, ttsLimiter, async (req, res) => {
   const text = String(req.body?.text || '')
     .slice(0, 1200)
     .trim();
+  /** The orb's own replies are part of its voice turn, not read-aloud. */
+  const isOrb = req.body?.purpose === 'orb';
   if (!text) {
     return res.status(400).json({ error: 'text is required' });
   }
@@ -246,16 +299,20 @@ router.post('/tts', requireJwtAuth, ttsLimiter, async (req, res) => {
     return res.status(422).json({ error: 'unsupported language' });
   }
   try {
-    const remaining = await ttsRemaining(req.user.id);
-    if (remaining <= 0) {
-      return res.status(429).json({ error: 'read_aloud_limit' });
+    if (!isOrb) {
+      const remaining = await ttsRemaining(req.user.id);
+      if (remaining <= 0) {
+        return res.status(429).json({ error: 'read_aloud_limit' });
+      }
     }
   } catch {
     // Fail open on a counter read error; the reply still gets spoken.
   }
   try {
     const audio = await synthesize(text, lang);
-    chargeTts(req.user.id, text.length);
+    if (!isOrb) {
+      chargeTts(req.user.id, text.length);
+    }
     res.setHeader('Content-Type', audio.mime);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Voice-Engine', audio.engine);

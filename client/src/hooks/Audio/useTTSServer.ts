@@ -6,6 +6,7 @@ import type { PlayingBuffer } from '~/utils/voice/output';
 import { getPlaybackContext, playBuffer, primeOutput } from '~/utils/voice/output';
 import { chunkForSpeech } from '~/components/Chat/Input/Voice/speech';
 import { synthesizeSpeech } from '~/components/Voice/audio';
+import { VoiceQuotaError } from '~/components/Voice/audio';
 import { useAuthToken } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
@@ -71,7 +72,7 @@ export default function useTTSServer({
           if (runRef.current !== run) {
             return false;
           }
-          const blob = await synthesizeSpeech(piece, '', token ?? undefined);
+          const blob = await synthesizeSpeech(piece, '', token ?? undefined, 'read_aloud');
           if (runRef.current !== run) {
             return false;
           }
@@ -105,7 +106,10 @@ export default function useTTSServer({
           setIsLoading(false);
           setSpeaking(false);
           showToast({
-            message: localize('com_nav_audio_play_error', { 0: (error as Error).message }),
+            message:
+              error instanceof VoiceQuotaError
+                ? localize('com_ui_read_aloud_quota_reached')
+                : localize('com_nav_audio_play_error', { 0: (error as Error).message }),
             status: 'error',
           });
         }

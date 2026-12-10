@@ -32,6 +32,7 @@ import {
 } from '~/utils/voice/output';
 import { normalizeVoiceLang, synthesizeSpeech, transcribeAudio } from '~/components/Voice/audio';
 import { chunkForSpeech as chunkTextForSpeech } from '~/components/Chat/Input/Voice/speech';
+import { VoiceQuotaError } from '~/components/Voice/audio';
 import { VOICE_LABELS } from '~/components/Voice/labels';
 import { DiyaTurnError } from '~/components/Voice/api';
 
@@ -397,6 +398,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
           blob,
           tokenRef.current,
           pinnedLanguageRef.current || undefined,
+          'orb',
         );
         if (!text || stoppedRef.current) {
           return;
@@ -423,9 +425,13 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         upsertTranscript(transcript);
         onTranscriptRef.current?.(transcript);
         void handleTurn(text);
-      } catch {
+      } catch (caught) {
         if (!stoppedRef.current) {
-          setError(VOICE_LABELS.errorDescription);
+          setError(
+            caught instanceof VoiceQuotaError
+              ? VOICE_LABELS.quotaReached
+              : VOICE_LABELS.errorDescription,
+          );
         }
       }
     },
@@ -445,7 +451,11 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
       return;
     }
     try {
-      const recorder = new MediaRecorder(stream, { mimeType: pickRecorderMime() });
+      const recorder = new MediaRecorder(stream, {
+        mimeType: pickRecorderMime(),
+        /** Pinned so the server's bytes->seconds charge matches reality. */
+        audioBitsPerSecond: 32000,
+      });
       recorderChunksRef.current = [];
       recordingStartedAtRef.current = Date.now();
       recorder.ondataavailable = (event) => {
@@ -511,6 +521,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         stoppedRef.current || mutedRef.current || speakTokenRef.current !== token;
       const player = primePlayer();
       let failed = false;
+      let quotaHit = false;
       setStatus('speaking');
       for (const piece of pieces) {
         if (cancelled()) {
@@ -519,10 +530,11 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         }
         let blob: Blob;
         try {
-          blob = await synthesizeSpeech(piece, lang, tokenRef.current);
-        } catch {
+          blob = await synthesizeSpeech(piece, lang, tokenRef.current, 'orb');
+        } catch (caught) {
           // A dead provider must not be retried sentence by sentence, and it
           // must not look like success: surface it instead of staying silent.
+          quotaHit = caught instanceof VoiceQuotaError;
           failed = true;
           break;
         }
@@ -601,7 +613,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         }
       }
       if (failed) {
-        setError(VOICE_LABELS.speakFailed);
+        setError(quotaHit ? VOICE_LABELS.quotaReached : VOICE_LABELS.speakFailed);
       }
       finishSpeaking();
     },
