@@ -30,6 +30,6 @@
     // local socket with no SRV lookup. Patched only in driver 7.8.0, which the
     // mongoose 8 line cannot take.
     // Review: at the mongoose 9 / driver 7.8 migration.
-    "GHSA-qmhq-mh7j-xr7c"
-  ]
+    "GHSA-qmhq-mh7j-xr7c",
+  ],
 }
