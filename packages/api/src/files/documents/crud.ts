@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import yauzl from 'yauzl';
+import { logger } from '@librechat/data-schemas';
 import { megabyte, excelMimeTypes, FileSources } from 'librechat-data-provider';
 import type { TextItem } from 'pdfjs-dist/types/src/display/api';
 import type { MistralOCRUploadResult } from '~/types';
@@ -10,6 +11,9 @@ type FileParseFn = (file: Express.Multer.File) => Promise<string>;
 const DOCUMENT_PARSER_MAX_FILE_SIZE = 15 * megabyte;
 const ODT_MAX_DECOMPRESSED_SIZE = 50 * megabyte;
 
+/** Below this many characters a PDF page has no usable text layer. */
+const PDF_TEXT_LAYER_MIN_CHARS = 40;
+
 /**
  * Parses an uploaded document and extracts its text content and metadata.
  * Handled types must stay in sync with `documentParserMimeTypes` from data-provider.
@@ -18,8 +22,14 @@ const ODT_MAX_DECOMPRESSED_SIZE = 50 * megabyte;
  */
 export async function parseDocument({
   file,
+  ocrPdf,
 }: {
   file: Express.Multer.File;
+  /**
+   * Reads a PDF with no text layer (a scan) through OCR. Supplied by the caller
+   * that owns provider credentials; absent keeps the old fail-closed behaviour.
+   */
+  ocrPdf?: (buffer: Buffer) => Promise<string>;
 }): Promise<MistralOCRUploadResult> {
   const parseFn = getParserForMimeType(file.mimetype);
   if (!parseFn) {
@@ -35,7 +45,31 @@ export async function parseDocument({
     );
   }
 
-  const text = await parseFn(file);
+  let text = await parseFn(file);
+
+  /**
+   * A scanned PDF parses to (almost) nothing. Rather than failing the upload,
+   * render its pages and read them - the same text the user can see.
+   */
+  if (
+    file.mimetype === 'application/pdf' &&
+    ocrPdf != null &&
+    text.trim().length < PDF_TEXT_LAYER_MIN_CHARS
+  ) {
+    try {
+      const buffer = await fs.promises.readFile(file.path);
+      const ocrText = await ocrPdf(buffer);
+      if (ocrText.trim().length > text.trim().length) {
+        text = ocrText;
+      }
+    } catch (error) {
+      // OCR is a rescue path: a failure leaves the original (empty) text and
+      // the normal "no text found" error below.
+      logger.warn(
+        `[parseDocument] OCR failed for "${file.originalname}": ${(error as Error).message}`,
+      );
+    }
+  }
 
   if (!text?.trim()) {
     throw new Error('No text found in document');

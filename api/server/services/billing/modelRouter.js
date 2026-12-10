@@ -57,11 +57,15 @@ const MODEL_BUDGET_OVERRIDES = {
 
 /** Ordered vision failover: strongest reader first, OCR/detail model last.
  *  Every member accepts an image; the shim translates each model's own run
- *  shape (see packages/api cloudflareVisionRun). */
+ *  shape (see packages/api cloudflareVisionRun).
+ *
+ *  llama-3.2-11b is deliberately absent: in the 2026-12-10 probe it did not
+ *  transcribe at all and invented UI that was not in the image ("language
+ *  dropdown"), so as a fallback it produced confident fiction. Scout and
+ *  mistral both transcribe; moondream covers English detail and refuses Indic. */
 const VISION_CHAIN = [
   '@cf/meta/llama-4-scout-17b-16e-instruct',
   '@cf/mistralai/mistral-small-3.1-24b-instruct',
-  '@cf/meta/llama-3.2-11b-vision-instruct',
   '@cf/moondream/moondream3.1-9B-A2B',
 ];
 

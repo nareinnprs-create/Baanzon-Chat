@@ -1,4 +1,5 @@
 const { FileSources } = require('librechat-data-provider');
+const ocrPdf = require('~/server/services/Files/pdfOcr');
 const {
   getS3URL,
   saveURLToS3WithMetadata,
@@ -303,7 +304,8 @@ const documentParserStrategy = () => ({
   deleteFile: null,
   /** @type {typeof getLocalFileStream | null} */
   getDownloadStream: null,
-  handleFileUpload: parseDocument,
+  /** OCR rescues a PDF whose text layer is empty (a scan). */
+  handleFileUpload: (args) => parseDocument({ ...args, ocrPdf }),
 });
 
 // Strategy Selector

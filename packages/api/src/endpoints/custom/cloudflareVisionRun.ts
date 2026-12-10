@@ -38,6 +38,64 @@ export function attachCloudflareVisionRunFetch<T extends object>(
 const MOONDREAM = '@cf/moondream/moondream3.1-9B-A2B';
 
 /**
+ * The transcription contract every vision request carries.
+ *
+ * Probes on 2026-12-10: both working models silently converted Gujarati text
+ * into Devanagari, the weakest fallback invented UI that was not in the image,
+ * and moondream returned replacement characters for Indic. The instruction is
+ * what stops the first two - transcribe verbatim, keep the script, refuse
+ * rather than guess.
+ */
+const VISION_CONTRACT = [
+  'When the image contains text, transcribe it exactly as written, keeping the original script and language.',
+  'Never transliterate or translate text into another script unless the user explicitly asks for it.',
+  'If you cannot read a script reliably, say so instead of guessing.',
+  'Answer in the language the user wrote in.',
+].join(' ');
+
+/** Scripts moondream mangles; it must not be the last resort for them. Kept as
+ *  ranges joined at runtime so no single literal is a character class. */
+const INDIC_RANGES = [
+  '\\u0900-\\u097F',
+  '\\u0980-\\u09FF',
+  '\\u0A00-\\u0A7F',
+  '\\u0A80-\\u0AFF',
+  '\\u0B00-\\u0B7F',
+  '\\u0B80-\\u0BFF',
+  '\\u0C00-\\u0C7F',
+  '\\u0C80-\\u0CFF',
+  '\\u0D00-\\u0D7F',
+];
+// eslint-disable-next-line no-misleading-character-class -- script-block ranges, not combined glyphs
+const INDIC_SCRIPT_RE = new RegExp('[' + INDIC_RANGES.join('') + ']');
+
+/**
+ * Prepends the contract as a system message. An existing system message keeps
+ * its own text and gains the contract after it, so a caller's persona is not
+ * replaced.
+ */
+function withVisionContract(requestBody: string): string {
+  const parsed = parseBody(requestBody);
+  if (!parsed || !Array.isArray(parsed.messages)) {
+    return requestBody;
+  }
+  const messages = parsed.messages as Array<{ role?: unknown; content?: unknown }>;
+  const first = messages[0];
+  if (first?.role === 'system') {
+    const text = typeof first.content === 'string' ? first.content : '';
+    const content = text === '' ? VISION_CONTRACT : `${text}\n\n${VISION_CONTRACT}`;
+    return JSON.stringify({
+      ...parsed,
+      messages: [{ ...first, content }, ...messages.slice(1)],
+    });
+  }
+  return JSON.stringify({
+    ...parsed,
+    messages: [{ role: 'system', content: VISION_CONTRACT }, ...messages],
+  });
+}
+
+/**
  * Models that actually read images. Everything else in the routing chains is
  * text-only, so an image part has to be removed before the request goes out.
  */
@@ -120,6 +178,31 @@ function stripImageParts(requestBody: string): string | null {
 }
 
 /**
+ * The last user message's text. Used to decide whether the fallback model can
+ * be trusted with the request at all.
+ */
+function extractQuestionText(requestBody: string): string {
+  const parsed = parseBody(requestBody);
+  if (!parsed || !Array.isArray(parsed.messages)) {
+    return '';
+  }
+  const messages = parsed.messages as Array<{ role?: unknown; content?: unknown }>;
+  const texts: string[] = [];
+  for (const message of messages) {
+    if (message?.role !== 'user' || !Array.isArray(message.content)) {
+      continue;
+    }
+    for (const part of message.content) {
+      const record = part as { type?: unknown; text?: unknown };
+      if (record?.type === 'text' && typeof record.text === 'string') {
+        texts.push(record.text);
+      }
+    }
+  }
+  return texts.join('\n');
+}
+
+/**
  * Moondream takes `{ image, question }` (one image, one prompt) rather than
  * OpenAI messages. Build that from the last user message; its non-streaming
  * run envelope comes back empty, so the request always streams.
@@ -160,9 +243,10 @@ function buildMoondreamBody(requestBody: string): string | null {
   if (!image) {
     return null;
   }
+  const ask = question || "What's in this image?";
   return JSON.stringify({
     image,
-    question: question || "What's in this image?",
+    question: `${VISION_CONTRACT} ${ask}`,
     stream: true,
   });
 }
@@ -192,7 +276,25 @@ const cloudflareVisionRunFetch = async (
     return fetch(input, init);
   }
   const isMoondream = model === MOONDREAM;
-  const body = isMoondream ? buildMoondreamBody(requestBody) : requestBody;
+  if (isMoondream) {
+    /**
+     * Moondream returned replacement characters for Hindi and Tamil in the
+     * 2026-12-10 probe and invented a number for the Hindi line. Refusing is
+     * the honest outcome for a script it cannot read; the gateway surfaces it
+     * as a failed turn instead of showing garbage.
+     */
+    const question = extractQuestionText(requestBody);
+    if (INDIC_SCRIPT_RE.test(question)) {
+      logger.warn('[cloudflareVision] moondream refused an Indic transcription request');
+      return new Response(
+        JSON.stringify({
+          error: 'This image contains text this model cannot read reliably.',
+        }),
+        { status: 422, headers: { 'content-type': 'application/json' } },
+      );
+    }
+  }
+  const body = isMoondream ? buildMoondreamBody(requestBody) : withVisionContract(requestBody);
   if (body == null) {
     return fetch(input, init);
   }

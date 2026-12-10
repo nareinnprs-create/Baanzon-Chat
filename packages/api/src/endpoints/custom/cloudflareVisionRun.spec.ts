@@ -78,8 +78,17 @@ describe('attachCloudflareVisionRunFetch', () => {
     });
     expect(global.fetch).toHaveBeenCalledWith(
       'https://api.cloudflare.com/client/v4/accounts/acct123/ai/run/@cf/meta/llama-3.2-11b-vision-instruct',
-      expect.objectContaining({ method: 'POST', body: imageBody() }),
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('transcribe it exactly as written'),
+      }),
     );
+    const forwarded = JSON.parse(
+      ((global.fetch as unknown as jest.Mock).mock.calls[0][1] as { body: string }).body,
+    ) as { messages: Array<{ role: string; content: unknown }> };
+    expect(forwarded.messages[0].role).toBe('system');
+    expect(forwarded.messages[0].content).toContain('You are helpful.');
+    expect(JSON.stringify(forwarded.messages)).toContain(RED_PNG_DATA_URI);
     const completion = await res.json();
     expect(completion.object).toBe('chat.completion');
     expect(completion.choices[0].message).toEqual({ role: 'assistant', content: 'Red.' });
@@ -216,11 +225,42 @@ describe('attachCloudflareVisionRunFetch', () => {
     });
     const [url, init] = run.mock.calls[0] as [string, RequestInit];
     expect(url).toContain('/ai/run/@cf/moondream/moondream3.1-9B-A2B');
-    expect(JSON.parse(String(init.body))).toMatchObject({
-      image: RED_PNG_DATA_URI,
-      question: 'What color?',
-      stream: true,
+    const sent = JSON.parse(String(init.body)) as {
+      image: string;
+      question: string;
+      stream: boolean;
+    };
+    expect(sent.image).toBe(RED_PNG_DATA_URI);
+    expect(sent.question).toContain('What color?');
+    expect(sent.question).toContain('transcribe it exactly as written');
+    expect(sent.stream).toBe(true);
+  });
+
+  it('refuses an Indic transcription at moondream instead of returning garbage', async () => {
+    const run = jest.spyOn(global, 'fetch');
+    const configOptions: Record<string, unknown> = { baseURL: UNIVERSAL_BASE };
+    attachCloudflareVisionRunFetch(configOptions);
+    const fetchFn = configOptions.fetch as typeof fetch;
+    const body = JSON.stringify({
+      model: '@cf/moondream/moondream3.1-9B-A2B',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: '\u092F\u0939 \u0915\u094D\u092F\u093E \u0932\u093F\u0916\u093E \u0939\u0948?',
+            },
+            { type: 'image_url', image_url: { url: RED_PNG_DATA_URI } },
+          ],
+        },
+      ],
     });
+
+    const res = await fetchFn(`${UNIVERSAL_BASE}/chat/completions`, { method: 'POST', body });
+
+    expect(res.status).toBe(422);
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('drops image parts when the routed model is text-only', async () => {
