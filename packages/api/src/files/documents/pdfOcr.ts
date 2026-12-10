@@ -38,19 +38,25 @@ export async function renderPdfPages(
   const pageCount = Math.min(pdf.numPages, maxPages);
   const images: Buffer[] = [];
 
-  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
-    const page = await pdf.getPage(pageNumber);
-    const viewport = page.getViewport({ scale: RENDER_SCALE });
-    const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-    const context = canvas.getContext('2d');
-    // pdfjs types the context against its own DOM shim; the napi canvas is the
-    // same 2d surface at runtime, and pdfjs 5 requires the canvas alongside it.
-    await page.render({
-      canvas: canvas as never,
-      canvasContext: context as never,
-      viewport,
-    }).promise;
-    images.push(await canvas.encode('jpeg', 80));
+  try {
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: RENDER_SCALE });
+      const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+      const context = canvas.getContext('2d');
+      // pdfjs types the context against its own DOM shim; the napi canvas is the
+      // same 2d surface at runtime, and pdfjs 5 requires the canvas alongside it.
+      await page.render({
+        canvas: canvas as never,
+        canvasContext: context as never,
+        viewport,
+      }).promise;
+      images.push(await canvas.encode('jpeg', 80));
+    }
+  } finally {
+    /** Without destroy() pdfjs keeps its worker and page buffers, which keeps
+     *  the process alive and leaks one document per upload. */
+    await pdf.destroy().catch(() => undefined);
   }
 
   return images;

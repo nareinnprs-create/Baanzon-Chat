@@ -19,6 +19,8 @@ async function readPage(model, imageBase64, prompt, account, token) {
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      /** A stalled provider must not hang the upload behind it. */
+      signal: AbortSignal.timeout(20000),
       body: JSON.stringify({
         messages: [
           {

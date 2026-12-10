@@ -113,14 +113,20 @@ async function pdfToText(file: Express.Multer.File): Promise<string> {
   const pdf = await getDocument({ data }).promise;
 
   let fullText = '';
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
-    const textContent = await page.getTextContent();
-    const pageText = textContent.items
-      .filter((item): item is TextItem => !('type' in item))
-      .map((item) => item.str)
-      .join(' ');
-    fullText += pageText + '\n';
+  try {
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const textContent = await page.getTextContent();
+      const pageText = textContent.items
+        .filter((item): item is TextItem => !('type' in item))
+        .map((item) => item.str)
+        .join(' ');
+      fullText += pageText + '\n';
+    }
+  } finally {
+    /** pdfjs keeps a worker and page buffers alive until the document is
+     *  destroyed; without this every parsed PDF leaks handles. */
+    await pdf.destroy().catch(() => undefined);
   }
 
   return fullText;
