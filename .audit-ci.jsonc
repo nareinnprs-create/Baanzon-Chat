@@ -31,5 +31,15 @@
     // mongoose 8 line cannot take.
     // Review: at the mongoose 9 / driver 7.8 migration.
     "GHSA-qmhq-mh7j-xr7c",
+    // GHSA-77w5-j825-v4qm — driver timeout can leave an unread reply on a pooled
+    // connection. The advisory states applications that never set `timeoutMS`
+    // are not affected, and nothing in this tree passes it to MongoClient (the
+    // only `timeoutMs` identifiers are local Flux API polling variables).
+    // Patched in 6.22.0 / 7.8.0; the 7.x instance is the dev-only
+    // mongodb-memory-server harness, which rejects a newer driver at the
+    // handshake, so it stays pinned.
+    // Review: when mongodb-memory-server can take driver 7.8+, or at the
+    // mongoose 9 migration.
+    "GHSA-77w5-j825-v4qm",
   ],
 }
