@@ -190,13 +190,18 @@ link_deps_from() {
 # those links at the slot's own sources after linking.
 relink_workspace_links() {
   local dst="$1" link target rest
-  for link in "$dst"/node_modules/@librechat/* "$dst"/node_modules/.bin/*; do
+  for link in "$dst"/node_modules/* "$dst"/node_modules/@librechat/*; do
     [ -L "$link" ] || continue
     target=$(readlink "$link" 2>/dev/null) || continue
     case "$target" in
-      ../../*)
-        rest=${target#../../}
-        ln -sfn "$dst/$rest" "$link"
+      ../*)
+        rest=${target#../}
+        rest=${rest#../}
+        # Only links that point at the slot's own sources are workspace links;
+        # `.bin` entries resolve inside node_modules and are left alone.
+        if [ -e "$dst/$rest" ]; then
+          ln -sfn "$dst/$rest" "$link"
+        fi
         ;;
     esac
   done
