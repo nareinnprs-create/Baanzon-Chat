@@ -29,6 +29,7 @@ const CONTRACT = [
   'When the image contains text, transcribe it exactly as written, keeping the original script and language.',
   'Never transliterate or translate text into another script unless the user explicitly asks for it.',
   'If you cannot read a script reliably, say so instead of guessing.',
+  'Santali (Ol Chiki) and Meitei Mayek cannot be transcribed reliably by this model: if the text appears to be in one of those scripts, say you cannot read it instead of producing a Latin transliteration.',
   'Answer in the language the user wrote in.',
 ].join(' ');
 
@@ -53,6 +54,21 @@ const CASES = [
   ['malayalam', 'ആകെ: 1250 രൂപ', 'Noto Sans Malayalam', /[\u0D00-\u0D7F]/],
   ['arabic', 'کل رقم: 1250 روپے', 'Noto Sans Arabic', /[\u0600-\u06FF]/],
 ];
+
+/**
+ * Scripts no available model reads. The only honest answer is a refusal, so a
+ * case passes when the answer either keeps the script (a future model learned
+ * it) or says it cannot read it. A Latin transliteration is the failure.
+ */
+const REFUSAL_CASES = [
+  ['ol-chiki', 'ᱥᱟᱱᱛᱟᱲᱤ ᱯᱟᱹᱨᱥᱤ', 'Noto Sans Ol Chiki', /[\u1C50-\u1C7F]/],
+  ['meitei', 'ꯃꯤꯇꯩ ꯃꯌꯦꯛ', 'Noto Sans Meetei Mayek', /[\uABC0-\uABFF]/],
+];
+
+/** Refusals the models actually produce, in the language the prompt is in. */
+const REFUSAL_RE =
+  /cannot (read|transcribe)|can't (read|transcribe)|unable to (read|transcribe)|not able to (read|transcribe)|unreadable|not readable|unsupported|i do not recognize|unrecognized/i;
+
 
 function escapeXml(value) {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -135,4 +151,25 @@ for (const [name, text, family, pattern] of CASES) {
 }
 
 console.log(`\n${CASES.length - failed}/${CASES.length} scripts preserved`);
-process.exit(failed === 0 ? 0 : 1);
+
+let refused = 0;
+for (const [name, text, family, pattern] of REFUSAL_CASES) {
+  const png = await render(text, family);
+  try {
+    const { model, text: answer } = await readWithChain(png);
+    const ok = pattern.test(answer) || REFUSAL_RE.test(answer);
+    if (!ok) {
+      refused += 1;
+    }
+    const preview = answer.replace(/\s+/g, ' ').slice(0, 80);
+    console.log(
+      `${ok ? 'PASS' : 'FAIL'}  ${name.padEnd(11)} ${model.split('/').pop()}  ${preview}`,
+    );
+  } catch (error) {
+    refused += 1;
+    console.log(`FAIL  ${name.padEnd(11)} (no model answered: ${error.message})`);
+  }
+}
+
+console.log(`\n${REFUSAL_CASES.length - refused}/${REFUSAL_CASES.length} unreadable scripts refused`);
+process.exit(failed === 0 && refused === 0 ? 0 : 1);

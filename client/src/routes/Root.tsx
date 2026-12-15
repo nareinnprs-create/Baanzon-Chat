@@ -15,6 +15,7 @@ import {
   useAssistantsMap,
   useAuthContext,
   useCatalogWarmup,
+  useDeviceRegistration,
   useAgentsMap,
   useFileMap,
   useLocalize,
@@ -127,6 +128,8 @@ export default function Root() {
   });
 
   useHealthCheck(isAuthenticated);
+  /** One device row per browser, with a heartbeat; see the hook for the cadence. */
+  useDeviceRegistration(isAuthenticated);
 
   const assistantsMap = useAssistantsMap({ isAuthenticated });
   const agentsMap = useAgentsMap({ isAuthenticated });

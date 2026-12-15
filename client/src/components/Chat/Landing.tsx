@@ -17,6 +17,8 @@ import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
 import LuckyDrawCard from '~/components/LuckyDraw/LuckyDrawCard';
 import CapabilityCards from '~/components/Chat/CapabilityCards';
+import LanguageFirst from '~/components/Chat/LanguageFirst';
+import ContinueCard from '~/components/Chat/ContinueCard';
 import AgentContact from '~/components/Agents/AgentContact';
 import ConvoIcon from '~/components/Endpoints/ConvoIcon';
 import temporaryStore from '~/store/temporary';
@@ -244,7 +246,9 @@ export default function Landing({
             className="animate-fadeIn mt-2 max-w-md justify-center text-center text-sm"
           />
         )}
+        {!isTemporary && !isAgent && !isAssistant && <LanguageFirst />}
         {!isTemporary && !isAgent && !isAssistant && <CapabilityCards />}
+        {!isTemporary && !isAgent && !isAssistant && <ContinueCard />}
         {!isTemporary && !isAgent && !isAssistant && <LuckyDrawCard />}
       </div>
     </div>

@@ -170,17 +170,22 @@ describe.each([
   });
 
   it('uses the mode canvas for code blocks instead of the stock grey', () => {
-    /** The dark mode's canvas is the Baanzon deep-ocean ink every surface in the
-     *  palette is built on, not pure black, so the canvas is read off the theme
-     *  rather than restated as a literal here. */
+    /** The dark mode's canvas is the Baanzon brand canvas every surface in the
+     *  palette is built on, so the canvas is read off the theme rather than
+     *  restated as a literal here. */
     const canvas =
       theme === highContrastDarkTheme
         ? theme['rgb-presentation']
         : theme['rgb-surface-primary-alt'];
-    const stock = theme === highContrastDarkTheme ? darkTheme : defaultTheme;
 
     expect(theme['rgb-surface-code']).toBe(canvas);
-    expect(theme['rgb-surface-code']).not.toBe(stock['rgb-surface-code']);
+    if (theme === highContrastDarkTheme) {
+      /** Brand-tokenised: the code surface is the brand dark canvas, which is
+       *  what proves it is not the stock theme's grey fallback. */
+      expect(theme['rgb-surface-code']).toBe(darkTheme['rgb-surface-primary']);
+    } else {
+      expect(theme['rgb-surface-code']).not.toBe(defaultTheme['rgb-surface-code']);
+    }
   });
 
   it('keeps neutral text at WCAG AAA on every canvas and hover fill', () => {

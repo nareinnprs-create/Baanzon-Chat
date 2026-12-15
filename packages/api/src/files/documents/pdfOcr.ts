@@ -1,19 +1,36 @@
 import { logger } from '@librechat/data-schemas';
 
 /**
- * OCR for PDFs whose text layer is empty - scans, phone exports, photographed
- * documents. `parseDocument` extracts the text layer; when a page has almost
- * none, the page is rendered to an image and read by a vision model instead of
- * failing with "No text found in document".
+ * OCR for PDF pages that have no text layer - scans, phone exports, photographed
+ * documents. `parseDocument` extracts the text layer page by page; a page with
+ * almost none is rendered to an image and read by a vision model, so a mixed
+ * document (a typed cover followed by scans) is read in full instead of losing
+ * every scanned page behind the typed one.
  */
 
 export interface PdfOcrDeps {
   /** Reads one rendered page; returns the transcribed text. */
   recognize: (imageBase64: string, prompt: string) => Promise<string>;
-  /** Renders PDF pages to JPEG buffers. Injectable so the flow is testable. */
-  render?: (buffer: Buffer) => Promise<Buffer[]>;
+  /** Renders the requested 1-based pages. Injectable so the flow is testable. */
+  render?: (
+    buffer: Buffer,
+    pages: number[] | undefined,
+    maxPages: number,
+  ) => Promise<RenderedPage[]>;
   /** Pages read per document; a long scan is truncated rather than unbounded. */
   maxPages?: number;
+  /** Pages read at once. Each page is one vision call, so this bounds burst load. */
+  concurrency?: number;
+}
+
+export interface RenderedPage {
+  page: number;
+  image: Buffer;
+}
+
+export interface PdfOcrPage {
+  page: number;
+  text: string;
 }
 
 /** The prompt every OCR page is read with; kept here so it cannot drift per caller. */
@@ -24,22 +41,34 @@ export const PDF_OCR_PROMPT = [
   'Output only the transcription, with no commentary.',
 ].join(' ');
 
-const DEFAULT_MAX_PAGES = 5;
+/**
+ * Pages read per document when the caller does not pass a budget. Twenty covers
+ * a normal scanned report; `PDF_OCR_MAX_PAGES` raises or lowers it per deploy.
+ */
+export const DEFAULT_MAX_PAGES = 20;
 const RENDER_SCALE = 2;
+const DEFAULT_CONCURRENCY = 3;
 
-/** Renders up to `maxPages` pages at 2x (~144 dpi) as JPEG buffers. */
+/** Renders the given 1-based pages at 2x (~144 dpi) as JPEG buffers. */
 export async function renderPdfPages(
   buffer: Buffer,
+  pages: number[] | undefined,
   maxPages = DEFAULT_MAX_PAGES,
-): Promise<Buffer[]> {
+): Promise<RenderedPage[]> {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const { createCanvas } = await import('@napi-rs/canvas');
   const pdf = await getDocument({ data: new Uint8Array(buffer) }).promise;
-  const pageCount = Math.min(pdf.numPages, maxPages);
-  const images: Buffer[] = [];
+  const budget = Math.max(maxPages, 0);
+  /** No page list means "read the document from the start", capped by the budget. */
+  const selected =
+    pages ?? Array.from({ length: Math.min(pdf.numPages, budget) }, (_, index) => index + 1);
+  const images: RenderedPage[] = [];
 
   try {
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
+    for (const pageNumber of selected.slice(0, budget)) {
+      if (pageNumber < 1 || pageNumber > pdf.numPages) {
+        continue;
+      }
       const page = await pdf.getPage(pageNumber);
       const viewport = page.getViewport({ scale: RENDER_SCALE });
       const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
@@ -51,7 +80,7 @@ export async function renderPdfPages(
         canvasContext: context as never,
         viewport,
       }).promise;
-      images.push(await canvas.encode('jpeg', 80));
+      images.push({ page: pageNumber, image: await canvas.encode('jpeg', 80) });
     }
   } finally {
     /** Without destroy() pdfjs keeps its worker and page buffers, which keeps
@@ -62,27 +91,57 @@ export async function renderPdfPages(
   return images;
 }
 
+/** Reads at most `limit` pages at a time, preserving input order in the result. */
+async function mapWithLimit<T, R>(
+  items: T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(Math.max(limit, 1), items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 /**
  * Builds the OCR reader for `parseDocument`. A page that fails to read is
- * logged and skipped rather than failing the whole document: a five-page scan
- * with one unreadable page is still worth four pages of text.
+ * logged and dropped rather than failing the whole document: a scan with one
+ * unreadable page is still worth every other page.
+ *
+ * `pages` is the list of 1-based pages to read; omitted means "all pages", and
+ * the budget in `maxPages` still applies.
  */
-export function createPdfOcr(deps: PdfOcrDeps): (buffer: Buffer) => Promise<string> {
-  const render = deps.render ?? ((buffer: Buffer) => renderPdfPages(buffer, deps.maxPages));
+export function createPdfOcr(
+  deps: PdfOcrDeps,
+): (buffer: Buffer, pages?: number[]) => Promise<PdfOcrPage[]> {
+  const maxPages = deps.maxPages ?? DEFAULT_MAX_PAGES;
+  const concurrency = deps.concurrency ?? DEFAULT_CONCURRENCY;
+  const render = deps.render ?? renderPdfPages;
 
-  return async function ocrPdf(buffer: Buffer): Promise<string> {
-    const pages = await render(buffer);
-    const texts: string[] = [];
-    for (const [index, page] of pages.entries()) {
-      try {
-        const text = await deps.recognize(page.toString('base64'), PDF_OCR_PROMPT);
-        if (text.trim() !== '') {
-          texts.push(text.trim());
-        }
-      } catch (error) {
-        logger.warn(`[pdfOcr] page ${index + 1} could not be read: ${(error as Error).message}`);
-      }
+  return async function ocrPdf(buffer: Buffer, pages?: number[]): Promise<PdfOcrPage[]> {
+    const budget = Math.max(maxPages, 0);
+    if (budget === 0 || pages?.length === 0) {
+      return [];
     }
-    return texts.join('\n\n');
+    const selected = pages?.slice(0, budget);
+
+    const rendered = await render(buffer, selected, budget);
+    const read = await mapWithLimit(rendered, concurrency, async (page) => {
+      try {
+        const text = await deps.recognize(page.image.toString('base64'), PDF_OCR_PROMPT);
+        return { page: page.page, text: text.trim() };
+      } catch (error) {
+        logger.warn(`[pdfOcr] page ${page.page} could not be read: ${(error as Error).message}`);
+        return { page: page.page, text: '' };
+      }
+    });
+
+    return read.filter((page) => page.text !== '');
   };
 }

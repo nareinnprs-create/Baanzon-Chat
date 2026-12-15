@@ -154,36 +154,36 @@ export const highContrastDarkTheme: IThemeRGB = {
   'rgb-ring-primary': '255 255 255', // #ffffff
 
   // Header colors
-  'rgb-header-primary': '11 11 15', // #0b0b0f (Deep Ocean background)
-  'rgb-header-hover': '29 58 61', // #1D3A3D
-  'rgb-header-button-hover': '29 58 61', // #1D3A3D
+  'rgb-header-primary': '32 35 38', // #202326 (Canvas)
+  'rgb-header-hover': '38 41 44', // #26292C (Elevated)
+  'rgb-header-button-hover': '38 41 44', // #26292C (Elevated)
 
   // Surface colors
-  'rgb-surface-active': '29 58 61', // #1D3A3D
-  'rgb-surface-active-alt': '29 58 61', // #1D3A3D
-  'rgb-surface-hover': '29 58 61', // #1D3A3D
-  'rgb-surface-hover-alt': '53 83 87', // #355357
-  'rgb-surface-composer-hover': '29 58 61', // #1D3A3D
-  'rgb-surface-primary': '11 11 15', // #0B0B0F (mirrors darkTheme - one dark canvas)
-  'rgb-chart-widget-surface': '11 11 15', // #0b0b0f
+  'rgb-surface-active': '65 70 73', // #414649 (Secondary)
+  'rgb-surface-active-alt': '32 35 38', // #202326 (Canvas)
+  'rgb-surface-hover': '38 41 44', // #26292C (Elevated)
+  'rgb-surface-hover-alt': '65 70 73', // #414649 (Chip)
+  'rgb-surface-composer-hover': '38 41 44', // #26292C (Elevated)
+  'rgb-surface-primary': '32 35 38', // #202326 (Canvas, mirrors darkTheme)
+  'rgb-chart-widget-surface': '32 35 38', // #202326 (Canvas)
   'rgb-chart-widget-stroke': '255 255 255', // #ffffff
-  'rgb-surface-primary-alt': '11 11 15', // #0b0b0f
-  'rgb-surface-primary-contrast': '11 11 15', // #0b0b0f
-  'rgb-surface-secondary': '11 11 15', // #0b0b0f
-  'rgb-surface-secondary-alt': '11 11 15', // #0b0b0f
-  'rgb-surface-tertiary': '11 11 15', // #0b0b0f
-  'rgb-surface-tertiary-alt': '11 11 15', // #0b0b0f
-  'rgb-surface-dialog': '11 11 15', // #0b0b0f
+  'rgb-surface-primary-alt': '32 35 38', // #202326 (Canvas)
+  'rgb-surface-primary-contrast': '38 41 44', // #26292C (Elevated)
+  'rgb-surface-secondary': '32 35 38', // #202326 (Canvas)
+  'rgb-surface-secondary-alt': '38 41 44', // #26292C (Elevated)
+  'rgb-surface-tertiary': '65 70 73', // #414649 (Chip)
+  'rgb-surface-tertiary-alt': '38 41 44', // #26292C (Elevated)
+  'rgb-surface-dialog': '32 35 38', // #202326 (Canvas)
   'rgb-surface-overlay': '0 0 0', // #000000
   'rgb-surface-submit': '196 181 253', // #C4B5FD
   'rgb-surface-submit-hover': '221 214 254', // #DDD6FE
   'rgb-surface-destructive': '255 143 143', // #ff8f8f
   'rgb-surface-destructive-hover': '255 179 179', // #ffb3b3
-  'rgb-surface-chat': '11 11 15', // #0b0b0f
-  'rgb-surface-code': '11 11 15', // #0b0b0f
+  'rgb-surface-chat': '38 41 44', // #26292C (Elevated)
+  'rgb-surface-code': '32 35 38', // #202326 (Canvas)
   'rgb-surface-inverted': '255 255 255', // #ffffff
   'rgb-surface-inverted-hover': '212 212 212', // #d4d4d4
-  'rgb-text-inverted': '11 11 15', // #0b0b0f
+  'rgb-text-inverted': '32 35 38', // #202326 (Canvas)
   'rgb-surface-fixed': '255 255 255', // #ffffff
   'rgb-surface-fixed-hover': '212 212 212', // #d4d4d4
   'rgb-text-fixed': '0 0 0', // #000000
@@ -198,25 +198,25 @@ export const highContrastDarkTheme: IThemeRGB = {
 
   // Status colors
   'rgb-status-success': '70 226 210', // #46E2D2
-  'rgb-status-success-subtle': '11 11 15', // #0b0b0f
+  'rgb-status-success-subtle': '32 35 38', // #202326 (Canvas)
   'rgb-status-success-border': '70 226 210', // #46E2D2
   'rgb-status-success-strong': '70 226 210', // #46E2D2
   'rgb-status-info': '70 226 210', // #46E2D2
-  'rgb-status-info-subtle': '11 11 15', // #0b0b0f
+  'rgb-status-info-subtle': '32 35 38', // #202326 (Canvas)
   'rgb-status-info-border': '70 226 210', // #46E2D2
   'rgb-status-info-strong': '70 226 210', // #46E2D2
   'rgb-status-warning': '255 201 77', // #ffc94d
-  'rgb-status-warning-subtle': '11 11 15', // #0b0b0f
+  'rgb-status-warning-subtle': '32 35 38', // #202326 (Canvas)
   'rgb-status-warning-border': '255 201 77', // #ffc94d
   'rgb-status-warning-strong': '255 201 77', // #ffc94d
   'rgb-status-error': '255 143 143', // #ff8f8f
-  'rgb-status-error-subtle': '11 11 15', // #0b0b0f
+  'rgb-status-error-subtle': '32 35 38', // #202326 (Canvas)
   'rgb-status-error-border': '255 143 143', // #ff8f8f
   'rgb-status-error-strong': '255 143 143', // #ff8f8f
   'rgb-status-neutral': '255 255 255', // #ffffff
-  'rgb-status-neutral-subtle': '11 11 15', // #0b0b0f
+  'rgb-status-neutral-subtle': '32 35 38', // #202326 (Canvas)
   'rgb-status-neutral-border': '255 255 255', // #ffffff
-  'rgb-text-on-status': '11 11 15', // #0b0b0f
+  'rgb-text-on-status': '32 35 38', // #202326 (Canvas)
 
   // Brand colors
   'rgb-brand-purple': '189 178 255', // #BDB2FF
@@ -228,7 +228,7 @@ export const highContrastDarkTheme: IThemeRGB = {
   'rgb-syntax-builtin': '216 194 157', // #D8C29D (Champagne)
   'rgb-syntax-keyword': '70 226 210', // #46E2D2 (Luminous Aqua)
   'rgb-syntax-string': '53 214 199', // #35D6C7
-  'rgb-syntax-attr': '169 152 255', // #A998FF (Orchid)
+  'rgb-syntax-attr': '191 179 255', // #BFB3FF (Orchid, stepped for AAA on the brand canvas)
   'rgb-syntax-title': '255 143 143', // #ff8f8f
 
   /** Categorical series scale at AAA on dark canvas. Every slot must be a
@@ -246,5 +246,5 @@ export const highContrastDarkTheme: IThemeRGB = {
   'rgb-switch-unchecked': '128 128 128', // #808080
 
   // Presentation
-  'rgb-presentation': '11 11 15', // #0b0b0f
+  'rgb-presentation': '32 35 38', // #202326 (Canvas)
 };

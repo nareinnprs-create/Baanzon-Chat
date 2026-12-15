@@ -63,4 +63,8 @@ async function recognize(imageBase64, prompt) {
   throw lastError ?? new Error('OCR failed');
 }
 
-module.exports = createPdfOcr({ recognize });
+module.exports = createPdfOcr({
+  recognize,
+  /** A per-deploy page budget; unset keeps the module default. */
+  maxPages: Number(process.env.PDF_OCR_MAX_PAGES) || undefined,
+});

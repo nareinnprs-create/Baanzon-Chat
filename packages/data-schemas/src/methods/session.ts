@@ -102,13 +102,14 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
         user: userId,
         refreshTokenHash,
         expiration: options.expiration,
+        lastSeenAt: new Date(),
       };
       if (options.tenantId) {
         update.tenantId = options.tenantId;
       }
       const session = await Session.findOneAndUpdate(
         { user: userId, refreshTokenHash },
-        { $set: update },
+        { $set: update, $setOnInsert: { createdAt: new Date() } },
         { upsert: true, new: true, setDefaultsOnInsert: true },
       ).exec();
       if (!session) {
@@ -196,6 +197,7 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
       }
 
       sessionDoc.expiration = newExpiration || new Date(Date.now() + expiresIn);
+      sessionDoc.lastSeenAt = new Date();
       return await sessionDoc.save();
     } catch (error) {
       logger.error('[updateExpiration] Error updating session:', error);
@@ -307,6 +309,9 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
       });
 
       session.refreshTokenHash = await hashToken(refreshToken);
+      /** Every issued or refreshed token is activity: the row is what the
+       *  activity report reads, so it moves with the token. */
+      session.lastSeenAt = new Date();
       await session.save();
 
       return refreshToken;

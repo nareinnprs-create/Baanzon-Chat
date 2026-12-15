@@ -29,7 +29,7 @@ export async function parseDocument({
    * Reads a PDF with no text layer (a scan) through OCR. Supplied by the caller
    * that owns provider credentials; absent keeps the old fail-closed behaviour.
    */
-  ocrPdf?: (buffer: Buffer) => Promise<string>;
+  ocrPdf?: (buffer: Buffer, pages?: number[]) => Promise<Array<{ page: number; text: string }>>;
 }): Promise<MistralOCRUploadResult> {
   const parseFn = getParserForMimeType(file.mimetype);
   if (!parseFn) {
@@ -45,31 +45,8 @@ export async function parseDocument({
     );
   }
 
-  let text = await parseFn(file);
-
-  /**
-   * A scanned PDF parses to (almost) nothing. Rather than failing the upload,
-   * render its pages and read them - the same text the user can see.
-   */
-  if (
-    file.mimetype === 'application/pdf' &&
-    ocrPdf != null &&
-    text.trim().length < PDF_TEXT_LAYER_MIN_CHARS
-  ) {
-    try {
-      const buffer = await fs.promises.readFile(file.path);
-      const ocrText = await ocrPdf(buffer);
-      if (ocrText.trim().length > text.trim().length) {
-        text = ocrText;
-      }
-    } catch (error) {
-      // OCR is a rescue path: a failure leaves the original (empty) text and
-      // the normal "no text found" error below.
-      logger.warn(
-        `[parseDocument] OCR failed for "${file.originalname}": ${(error as Error).message}`,
-      );
-    }
-  }
+  const text =
+    file.mimetype === 'application/pdf' ? await parsePdf(file, ocrPdf) : await parseFn(file);
 
   if (!text?.trim()) {
     throw new Error('No text found in document');
@@ -104,24 +81,66 @@ function getParserForMimeType(mimetype: string): FileParseFn | undefined {
   return undefined;
 }
 
-/** Parses PDF, returns text inside. */
-async function pdfToText(file: Express.Multer.File): Promise<string> {
+/**
+ * Reads a PDF page by page. A page whose text layer is empty (a scan inside an
+ * otherwise typed document) is rendered and read by OCR, then merged back in
+ * place, so a mixed PDF keeps the typed pages and gains the scanned ones.
+ */
+async function parsePdf(
+  file: Express.Multer.File,
+  ocrPdf?: (buffer: Buffer, pages?: number[]) => Promise<Array<{ page: number; text: string }>>,
+): Promise<string> {
+  const pages = await pdfPagesToText(file);
+  const emptyPages = pages
+    .map((pageText, index) => ({ page: index + 1, chars: pageText.trim().length }))
+    .filter((entry) => entry.chars < PDF_TEXT_LAYER_MIN_CHARS)
+    .map((entry) => entry.page);
+
+  if (ocrPdf == null || emptyPages.length === 0) {
+    return pages.join('\n');
+  }
+
+  try {
+    const buffer = await fs.promises.readFile(file.path);
+    const read = await ocrPdf(buffer, emptyPages);
+    const byPage = new Map(read.map((entry) => [entry.page, entry.text]));
+    return pages
+      .map((pageText, index) => {
+        const ocrText = byPage.get(index + 1);
+        return ocrText != null && ocrText.trim().length > pageText.trim().length
+          ? ocrText
+          : pageText;
+      })
+      .join('\n');
+  } catch (error) {
+    // OCR is a rescue path: a failure leaves the text layer as parsed and the
+    // normal "no text found" error below still applies to an empty document.
+    logger.warn(
+      `[parseDocument] OCR failed for "${file.originalname}": ${(error as Error).message}`,
+    );
+    return pages.join('\n');
+  }
+}
+
+/** Parses PDF, returns the text layer of each page in order. */
+async function pdfPagesToText(file: Express.Multer.File): Promise<string[]> {
   // Imported inline so that Jest can test other routes without failing due to loading ESM
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
 
   const data = new Uint8Array(await fs.promises.readFile(file.path));
   const pdf = await getDocument({ data }).promise;
 
-  let fullText = '';
+  const pages: string[] = [];
   try {
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
       const textContent = await page.getTextContent();
-      const pageText = textContent.items
-        .filter((item): item is TextItem => !('type' in item))
-        .map((item) => item.str)
-        .join(' ');
-      fullText += pageText + '\n';
+      pages.push(
+        textContent.items
+          .filter((item): item is TextItem => !('type' in item))
+          .map((item) => item.str)
+          .join(' '),
+      );
     }
   } finally {
     /** pdfjs keeps a worker and page buffers alive until the document is
@@ -129,7 +148,12 @@ async function pdfToText(file: Express.Multer.File): Promise<string> {
     await pdf.destroy().catch(() => undefined);
   }
 
-  return fullText;
+  return pages;
+}
+
+/** Parses PDF, returns text inside. */
+async function pdfToText(file: Express.Multer.File): Promise<string> {
+  return (await pdfPagesToText(file)).join('\n');
 }
 
 /** Parses Word document, returns text inside. */

@@ -4,6 +4,7 @@
  * output and attachment metadata live in the sealed payload.
  */
 export type TelemetryModule =
+  | 'auth'
   | 'chat'
   | 'images'
   | 'research'

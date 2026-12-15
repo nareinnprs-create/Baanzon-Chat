@@ -43,6 +43,7 @@ const voice = require('./voice');
 const evals = require('./evals');
 const trust = require('./trust');
 const searchAll = require('./search-all');
+const devices = require('./devices');
 const organizations = require('./organizations');
 const workspaces = require('./workspaces');
 const prompts = require('./prompts');
@@ -137,6 +138,7 @@ module.exports = {
   knowledge,
   notifications,
   push,
+  devices,
   usageRecords,
   usage,
   feedback,

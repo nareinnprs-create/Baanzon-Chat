@@ -46,6 +46,7 @@ const {
 } = require('~/models');
 const { registerSchema } = require('~/strategies/validators');
 const { getAppConfig } = require('~/server/services/Config');
+const { recordTelemetry } = require('~/server/services/Telemetry');
 const { sendEmail } = require('~/server/utils');
 const luckyDraw = require('~/server/services/luckyDraw');
 
@@ -753,6 +754,7 @@ const setAuthTokens = async (userId, res, _session = null, req = null) => {
     let session = _session;
     let refreshToken;
     let refreshTokenExpires;
+    let isNewSession = false;
     const expiresIn = math(process.env.REFRESH_TOKEN_EXPIRY, DEFAULT_REFRESH_TOKEN_EXPIRY);
 
     if (session && session._id && session.expiration != null) {
@@ -763,9 +765,32 @@ const setAuthTokens = async (userId, res, _session = null, req = null) => {
       session = result.session;
       refreshToken = result.refreshToken;
       refreshTokenExpires = session.expiration.getTime();
+      isNewSession = true;
     }
 
+    /**
+     * One record per issued or refreshed session. This is the only place a
+     * session token is minted, so activity reporting gets every login and every
+     * returning device without a second hook in the refresh controller.
+     */
     const user = await getUserById(userId);
+    try {
+      recordTelemetry({
+        userId: String(userId),
+        sessionId: session?._id ? String(session._id) : undefined,
+        module: 'auth',
+        action: isNewSession ? 'session_start' : 'session_refresh',
+        outcome: 'success',
+        deviceClass: req?.headers?.['user-agent'] ? 'web' : undefined,
+        content: {
+          userAgent: req?.headers?.['user-agent'] ?? null,
+          provider: user?.provider ?? null,
+        },
+      });
+    } catch (error) {
+      logger.error('[setAuthTokens] telemetry capture skipped:', error?.message);
+    }
+
     const sessionExpiry = math(process.env.SESSION_EXPIRY, DEFAULT_SESSION_EXPIRY);
     const token = await generateToken(user, sessionExpiry);
 

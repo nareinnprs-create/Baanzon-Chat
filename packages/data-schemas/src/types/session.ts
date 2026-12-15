@@ -5,6 +5,10 @@ export interface ISession extends Document {
   expiration: Date;
   user: Types.ObjectId;
   tenantId?: string;
+  /** When the session was first issued. Activity reporting reads this. */
+  createdAt?: Date;
+  /** Last time the session was refreshed, i.e. the last time this device was seen. */
+  lastSeenAt?: Date;
 }
 
 export interface CreateSessionOptions {

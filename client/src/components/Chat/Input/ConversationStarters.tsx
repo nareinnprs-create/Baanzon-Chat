@@ -7,12 +7,13 @@ import {
 } from '~/data-provider';
 import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
-import { useSubmitMessage } from '~/hooks';
+import { useLocalize, useSubmitMessage } from '~/hooks';
 
 const ConversationStarters = () => {
   const { conversation } = useChatContext();
   const agentsMap = useAgentsMapContext();
   const assistantMap = useAssistantsMapContext();
+  const localize = useLocalize();
   const { data: endpointsConfig } = useGetEndpointsQuery();
   const { data: startupConfig } = useGetStartupConfig();
 
@@ -58,8 +59,21 @@ const ConversationStarters = () => {
       return [];
     }
 
-    return documentsMap.get(entity?.id ?? '')?.conversation_starters ?? [];
-  }, [documentsMap, isAgent, entity, modelSpec]);
+    const configured = documentsMap.get(entity?.id ?? '')?.conversation_starters ?? [];
+    if (configured.length > 0) {
+      return configured;
+    }
+
+    /**
+     * Nothing configured: three defaults, in the interface language, so a first
+     * chat is never a blank composer with no example of what this product does.
+     */
+    return [
+      localize('com_ui_starter_1'),
+      localize('com_ui_starter_2'),
+      localize('com_ui_starter_3'),
+    ];
+  }, [documentsMap, entity, isAgent, localize, modelSpec]);
 
   const { submitMessage } = useSubmitMessage();
   const sendConversationStarter = useCallback(

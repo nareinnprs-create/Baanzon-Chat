@@ -134,42 +134,75 @@ if ! BAANZON_ENV="$ACTIVE_DIR/.env" NODE_PATH="$ACTIVE_DIR/node_modules" node "$
   exit 1
 fi
 
-echo "[apply] preparing prod deps (lockfile cache)"
+echo "[apply] preparing prod deps (shared dependency store)"
 cd "$STAGE_DIR" || exit 1
 # npm ci peaks well above the pod's 4 GB while the TTS sidecar holds ~1 GB and
 # the live api keeps serving; the install gets OOM-killed without this. The
 # voice service is restarted by the sidecar step below.
 supervisorctl stop baanzon-voice >/dev/null 2>&1 || true
-# Reuse the active slot's dependency trees when the lockfile is unchanged.
-# npm ci over the network volume takes ~1h and starves the live API, which is
-# how a deploy ends up timing out with the previous release still serving.
+
+# Dependency trees live once per lockfile in /workspace/.deps/<hash> and every
+# slot links to them. Copying them per deploy cost 11m45s for 1.2 GB of
+# hardlinks on the network volume (measured 2026-12-15) plus 6m22s to delete the
+# previous copy, which was most of a deploy. Symlinked trees resolve normally
+# (`require.resolve` returns the store path) and, unlike the earlier attempt,
+# the target sits outside the slot so a stage reset cannot delete it.
+DEPS_ROOT=/workspace/.deps
 lock_hash() { sha256sum "$1/package-lock.json" 2>/dev/null | cut -d' ' -f1; }
 ACTIVE_LOCK=$(lock_hash "$ACTIVE_DIR")
 STAGE_LOCK=$(lock_hash "$STAGE_DIR")
-if [ -n "$ACTIVE_LOCK" ] && [ "$ACTIVE_LOCK" = "$STAGE_LOCK" ] && [ -d "$ACTIVE_DIR/node_modules" ]; then
-  echo "[apply] lockfile unchanged - reusing active node_modules"
-  # depth 3 reaches workspace trees (./api/node_modules, ./client/node_modules,
-  # ./packages/*/node_modules). Depth 2 skipped packages/*, and a workspace tree
-  # copied as `cp -a src dst` after `cp -al src dst` failed lands as dst/src -
-  # that is how a staged release booted without api/node_modules/cookie-parser.
-  (cd "$ACTIVE_DIR" && find . -maxdepth 3 -name node_modules -type d -prune) | while read -r rel; do
-    [ -d "$ACTIVE_DIR/$rel" ] || continue
-    mkdir -p "$STAGE_DIR/$rel"
-    rm -rf "$STAGE_DIR/$rel"
-    cp -al "$ACTIVE_DIR/$rel/." "$STAGE_DIR/$rel/" 2>/dev/null \
-      || cp -a "$ACTIVE_DIR/$rel/." "$STAGE_DIR/$rel/"
+
+# depth 3 reaches workspace trees (./api/node_modules, ./client/node_modules,
+# ./packages/*/node_modules).
+deps_trees() { (cd "$1" && find . -maxdepth 3 -name node_modules -type d -prune | sed 's#^\./##'); }
+
+link_deps_from() {
+  local src="$1" dst="$2" rel
+  deps_trees "$src" | while read -r rel; do
+    [ -d "$src/$rel" ] || continue
+    mkdir -p "$dst/$rel"
+    rm -rf "$dst/$rel"
+    ln -s "$src/$rel" "$dst/$rel"
   done
-  # A partial copy must never reach the health gate: resolve the module the api
-  # entrypoint requires from its own tree and top it up from the active slot.
-  if ! (cd "$STAGE_DIR/api" 2>/dev/null && node -e "require('cookie-parser')" >/dev/null 2>&1); then
-    echo "[apply] staging api deps incomplete - copying api/node_modules from active"
-    mkdir -p "$STAGE_DIR/api/node_modules"
-    cp -a "$ACTIVE_DIR/api/node_modules/." "$STAGE_DIR/api/node_modules/" 2>/dev/null || true
-  fi
+}
+
+if [ -n "$STAGE_LOCK" ] && [ -d "$DEPS_ROOT/$STAGE_LOCK/node_modules" ]; then
+  echo "[apply] lockfile $STAGE_LOCK already staged - linking deps (no copy)"
+  link_deps_from "$DEPS_ROOT/$STAGE_LOCK" "$STAGE_DIR"
+elif [ -n "$ACTIVE_LOCK" ] && [ "$ACTIVE_LOCK" = "$STAGE_LOCK" ] && [ -d "$ACTIVE_DIR/node_modules" ]; then
+  echo "[apply] adopting active node_modules into the shared store (one-time copy)"
+  mkdir -p "$DEPS_ROOT/$STAGE_LOCK"
+  deps_trees "$ACTIVE_DIR" | while read -r rel; do
+    mkdir -p "$DEPS_ROOT/$STAGE_LOCK/$rel"
+    rm -rf "$DEPS_ROOT/$STAGE_LOCK/$rel"
+    cp -al "$ACTIVE_DIR/$rel/." "$DEPS_ROOT/$STAGE_LOCK/$rel/" 2>/dev/null \
+      || cp -a "$ACTIVE_DIR/$rel/." "$DEPS_ROOT/$STAGE_LOCK/$rel/"
+  done
+  link_deps_from "$DEPS_ROOT/$STAGE_LOCK" "$STAGE_DIR"
 else
   (NPM_CONFIG_CACHE=/workspace/.npm-cache npm ci --omit=dev --no-audit --no-fund --prefer-offline) >/workspace/npminstall.log 2>&1 \
     || { echo "[apply] npm ci FAILED"; tail -20 /workspace/npminstall.log; exit 1; }
+  # Publish the install to the store, then link the slot to it so the next
+  # deploy with this lockfile skips npm ci entirely.
+  echo "[apply] publishing installed deps to $DEPS_ROOT/$STAGE_LOCK"
+  mkdir -p "$DEPS_ROOT/$STAGE_LOCK"
+  deps_trees "$STAGE_DIR" | while read -r rel; do
+    mkdir -p "$DEPS_ROOT/$STAGE_LOCK/$rel"
+    rm -rf "$DEPS_ROOT/$STAGE_LOCK/$rel"
+    mv "$STAGE_DIR/$rel" "$DEPS_ROOT/$STAGE_LOCK/$rel"
+    ln -s "$DEPS_ROOT/$STAGE_LOCK/$rel" "$STAGE_DIR/$rel"
+  done
 fi
+# A partial link must never reach the health gate: resolve the module the api
+# entrypoint requires from its own tree.
+if ! (cd "$STAGE_DIR/api" 2>/dev/null && node -e "require('cookie-parser')" >/dev/null 2>&1); then
+  echo "[apply] staged api deps unresolvable - refusing to boot"
+  exit 1
+fi
+# Keep the current and previous store; older lockfiles are dead weight.
+ls -1dt "$DEPS_ROOT"/* 2>/dev/null | tail -n +3 | while read -r old; do
+  [ "$old" = "$DEPS_ROOT/$STAGE_LOCK" ] || rm -rf "$old"
+done
 echo "[apply] deps ready: $(ls node_modules | wc -l) top-level packages"
 supervisorctl start baanzon-voice >/dev/null 2>&1 || true
 

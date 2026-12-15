@@ -34,7 +34,9 @@ describe('upsertSession', () => {
           refreshTokenHash,
           expiration,
           tenantId: 'tenant-a',
+          lastSeenAt: expect.any(Date),
         },
+        $setOnInsert: { createdAt: expect.any(Date) },
       },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );

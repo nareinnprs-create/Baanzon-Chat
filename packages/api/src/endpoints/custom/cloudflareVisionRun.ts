@@ -50,6 +50,7 @@ const VISION_CONTRACT = [
   'When the image contains text, transcribe it exactly as written, keeping the original script and language.',
   'Never transliterate or translate text into another script unless the user explicitly asks for it.',
   'If you cannot read a script reliably, say so instead of guessing.',
+  'Santali (Ol Chiki) and Meitei Mayek cannot be transcribed reliably by this model: if the text appears to be in one of those scripts, say you cannot read it instead of producing a Latin transliteration.',
   'Answer in the language the user wrote in.',
 ].join(' ');
 
@@ -65,7 +66,12 @@ const INDIC_RANGES = [
   '\\u0C00-\\u0C7F',
   '\\u0C80-\\u0CFF',
   '\\u0D00-\\u0D7F',
+  /** Ol Chiki (Santali) and Meitei Mayek: no available model reads them, so a
+   *  request naming either must not fall through to a model that invents one. */
+  '\\u1C50-\\u1C7F',
+  '\\uABC0-\\uABFF',
 ];
+
 // eslint-disable-next-line no-misleading-character-class -- script-block ranges, not combined glyphs
 const INDIC_SCRIPT_RE = new RegExp('[' + INDIC_RANGES.join('') + ']');
 
