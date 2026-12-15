@@ -77,6 +77,17 @@ for i in 1 2 3 4; do
   echo "[apply] rm retry $i (network-volume rm race)"; sleep 5
 done
 rm -rf "$STAGE_DIR" 2>/dev/null || true
+# A rename is the only reliable way to clear this volume when rm leaves native
+# binaries behind; the tarball then extracts into a guaranteed-empty tree.
+if [ -e "$STAGE_DIR" ]; then
+  STALE_DIR="$STAGE_DIR.stale.$(date +%s)"
+  if mv "$STAGE_DIR" "$STALE_DIR" 2>/dev/null; then
+    (rm -rf "$STALE_DIR" >/dev/null 2>&1 &)
+  else
+    echo "[apply] could not clear $STAGE_DIR - refusing to stage over it"
+    exit 1
+  fi
+fi
 mkdir -p "$STAGE_DIR/logs"
 tar --no-same-owner --no-same-permissions -xzf "$RELEASE_SRC/baanzon-app.tar.gz" -C "$STAGE_DIR"
 
@@ -160,9 +171,34 @@ link_deps_from() {
   local src="$1" dst="$2" rel
   deps_trees "$src" | while read -r rel; do
     [ -d "$src/$rel" ] || continue
-    mkdir -p "$dst/$rel"
-    rm -rf "$dst/$rel"
-    ln -s "$src/$rel" "$dst/$rel"
+    mkdir -p "$(dirname "$dst/$rel")"
+    # `rm -rf` can leave a native-binary directory behind on this network volume
+    # (@img, @napi-rs); a rename always works, and `ln -sfn` replaces rather than
+    # nesting a second node_modules inside the one that survived.
+    rm -rf "$dst/$rel" 2>/dev/null || true
+    if [ -e "$dst/$rel" ] || [ -L "$dst/$rel" ]; then
+      mv "$dst/$rel" "$dst/$rel.stale.$$" 2>/dev/null || true
+    fi
+    ln -sfn "$src/$rel" "$dst/$rel"
+  done
+}
+
+# Workspace packages are self-linked with relative paths (`@librechat/api ->
+# ../../packages/api`). A tree relocated into the shared store keeps that
+# relative target, which then points inside the store, where only node_modules
+# exists - the slot fails to resolve `@librechat/api` and never boots. Repoint
+# those links at the slot's own sources after linking.
+relink_workspace_links() {
+  local dst="$1" link target rest
+  for link in "$dst"/node_modules/@librechat/* "$dst"/node_modules/.bin/*; do
+    [ -L "$link" ] || continue
+    target=$(readlink "$link" 2>/dev/null) || continue
+    case "$target" in
+      ../../*)
+        rest=${target#../../}
+        ln -sfn "$dst/$rest" "$link"
+        ;;
+    esac
   done
 }
 
@@ -193,8 +229,15 @@ else
     ln -s "$DEPS_ROOT/$STAGE_LOCK/$rel" "$STAGE_DIR/$rel"
   done
 fi
-# A partial link must never reach the health gate: resolve the module the api
-# entrypoint requires from its own tree.
+# A partial link must never reach the health gate: resolve a module from the
+# workspace root and one from the api tree, because the two trees fail
+# independently (the root tree is what carries express, mongoose and dotenv),
+# and a workspace package resolves only when its self-link was repointed.
+relink_workspace_links "$STAGE_DIR"
+if ! (cd "$STAGE_DIR" 2>/dev/null && node -e "require('dotenv'); require('@librechat/api')" >/dev/null 2>&1); then
+  echo "[apply] staged root deps unresolvable - refusing to boot"
+  exit 1
+fi
 if ! (cd "$STAGE_DIR/api" 2>/dev/null && node -e "require('cookie-parser')" >/dev/null 2>&1); then
   echo "[apply] staged api deps unresolvable - refusing to boot"
   exit 1
