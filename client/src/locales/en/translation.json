@@ -1514,6 +1514,8 @@
   "com_ui_starter_2": "Write a message I can send to a customer in my language",
   "com_ui_starter_3": "Help me with my studies, step by step",
   "com_ui_continue_where_left_off": "Continue where you left off",
+  "com_ui_export_memories": "Export memories",
+  "com_ui_export_failed": "Export failed. Please try again.",
   "com_ui_language_first_title": "Choose your language",
   "com_ui_language_first_hint": "The whole app will switch, and answers will come in it.",
   "com_ui_close_artifact": "Close artifact",

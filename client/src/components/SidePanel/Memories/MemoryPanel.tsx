@@ -1,5 +1,5 @@
-import { useMemo, useState, useEffect } from 'react';
-import { Plus } from 'lucide-react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
+import { Plus, Download } from 'lucide-react';
 import { matchSorter } from 'match-sorter';
 import { SystemRoles, PermissionTypes, Permissions } from 'librechat-data-provider';
 import {
@@ -18,6 +18,7 @@ import {
   useGetUserQuery,
 } from '~/data-provider';
 import { useLocalize, useAuthContext, useHasAccess } from '~/hooks';
+import { useAuthToken } from '~/hooks/AuthContext';
 import { PanelFooter, PanelContent } from '~/components/ui';
 import MemoryCardSkeleton from './MemoryCardSkeleton';
 import MemoryCreateDialog from './MemoryCreateDialog';
@@ -33,6 +34,7 @@ const PARTITION_PERSONAL = 'personal';
 export default function MemoryPanel() {
   const localize = useLocalize();
   const { user } = useAuthContext();
+  const token = useAuthToken();
   const { data: userData } = useGetUserQuery();
   const { data: memData, isLoading } = useMemoriesQuery();
   const { showToast } = useToastContext();
@@ -89,6 +91,26 @@ export default function MemoryPanel() {
   });
 
   const memories: TUserMemory[] = useMemo(() => memData?.memories ?? [], [memData]);
+
+  /** Data portability: the same JSON `POST /memories` accepts, one click. */
+  const handleExport = useCallback(async () => {
+    try {
+      const response = await fetch('/api/memories/export', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!response.ok) {
+        throw new Error(`export failed (${response.status})`);
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `baanzon-memory-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      showToast({ message: localize('com_ui_export_failed'), status: 'error' });
+    }
+  }, [localize, showToast, token]);
 
   const partitionOptions = useMemo(() => {
     const agentsById = new Map<string, string>();
@@ -163,6 +185,24 @@ export default function MemoryPanel() {
             onChange={(e) => setSearchQuery(e.target.value)}
             containerClassName="flex-1"
           />
+          {hasReadAccess && memories.length > 0 && (
+            <TooltipAnchor
+              description={localize('com_ui_export_memories')}
+              side="bottom"
+              render={
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-9 shrink-0 bg-transparent"
+                  aria-label={localize('com_ui_export_memories')}
+                  onClick={() => void handleExport()}
+                  data-testid="export-memories"
+                >
+                  <Download className="size-4" aria-hidden="true" />
+                </Button>
+              }
+            />
+          )}
           {hasCreateAccess && (
             <MemoryCreateDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
               <OGDialogTrigger asChild>

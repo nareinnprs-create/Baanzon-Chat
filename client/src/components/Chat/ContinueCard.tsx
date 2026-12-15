@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import { History } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useConversationsInfiniteQuery } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 

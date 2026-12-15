@@ -1,5 +1,5 @@
 const express = require('express');
-const { isValidMemoryKey } = require('@librechat/data-schemas');
+const { isValidMemoryKey, logger } = require('@librechat/data-schemas');
 const {
   Tokenizer,
   generateCheckAccess,
@@ -168,6 +168,32 @@ router.get('/', checkMemoryRead, configMiddleware, async (req, res) => {
     });
   } catch (_error) {
     res.status(500).json({ error: 'Failed to retrieve memories.' });
+  }
+});
+
+/**
+ * GET /memories/export
+ * Everything the assistant remembers about this user, as a JSON download.
+ * Data portability: a user can take their memory out without deleting it, and
+ * the file is the same shape `POST /memories` accepts back.
+ */
+router.get('/export', checkMemoryRead, async (req, res) => {
+  try {
+    const memories = await getAllUserMemories(req.user.id);
+    const exported = memories.map((memory) => ({
+      key: memory.key,
+      value: memory.value,
+      agentId: memory.agentId ? String(memory.agentId) : null,
+      tokenCount: memory.tokenCount ?? null,
+      updated_at: memory.updated_at ?? null,
+    }));
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="baanzon-memory-${stamp}.json"`);
+    res.send(JSON.stringify({ exportedAt: new Date().toISOString(), memories: exported }, null, 2));
+  } catch (error) {
+    logger.error('[memories] export failed', error);
+    res.status(500).json({ error: 'Failed to export memories.' });
   }
 });
 

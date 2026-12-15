@@ -69,7 +69,6 @@ const REFUSAL_CASES = [
 const REFUSAL_RE =
   /cannot (read|transcribe)|can't (read|transcribe)|unable to (read|transcribe)|not able to (read|transcribe)|unreadable|not readable|unsupported|i do not recognize|unrecognized/i;
 
-
 function escapeXml(value) {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
@@ -171,5 +170,7 @@ for (const [name, text, family, pattern] of REFUSAL_CASES) {
   }
 }
 
-console.log(`\n${REFUSAL_CASES.length - refused}/${REFUSAL_CASES.length} unreadable scripts refused`);
+console.log(
+  `\n${REFUSAL_CASES.length - refused}/${REFUSAL_CASES.length} unreadable scripts refused`,
+);
 process.exit(failed === 0 && refused === 0 ? 0 : 1);
