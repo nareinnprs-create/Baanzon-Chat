@@ -14,6 +14,6 @@ router.get('/', handlers.list);
 router.post('/', handlers.create);
 router.get('/:id', handlers.get);
 router.patch('/:id', handlers.update);
-router.delete('/:id', handlers.remove);
+router.delete('/:id', handlers.delete);
 
 module.exports = router;
