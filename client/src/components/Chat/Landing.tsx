@@ -1,7 +1,7 @@
 import { useMemo, useCallback, useState, useEffect, useRef } from 'react';
-import { useRecoilValue } from 'recoil';
 import { easings } from '@react-spring/web';
 import { MessageCircleDashed } from 'lucide-react';
+import { useRecoilValue, useRecoilState } from 'recoil';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { BirthdayIcon, TooltipAnchor, SplitText } from '@librechat/client';
 import {
@@ -13,15 +13,16 @@ import {
   CONFIG_HTML_MEDIA_ATTR,
 } from '~/utils';
 import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
+import LanguageFirst, { LANGUAGE_PICKED_KEY } from '~/components/Chat/LanguageFirst';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
 import LuckyDrawCard from '~/components/LuckyDraw/LuckyDrawCard';
 import CapabilityCards from '~/components/Chat/CapabilityCards';
-import LanguageFirst from '~/components/Chat/LanguageFirst';
 import AgentContact from '~/components/Agents/AgentContact';
 import ContinueCard from '~/components/Chat/ContinueCard';
 import ConvoIcon from '~/components/Endpoints/ConvoIcon';
 import temporaryStore from '~/store/temporary';
+import languageStore from '~/store/language';
 
 const containerClassName =
   'shadow-stroke relative flex h-full items-center justify-center rounded-full bg-presentation text-text-primary dark:after:shadow-none ';
@@ -68,6 +69,31 @@ export default function Landing({
   const [lineCount, setLineCount] = useState(1);
   const [contentHeight, setContentHeight] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
+  const [lang, setLang] = useRecoilState(languageStore.lang);
+  /** Null until read on the client; the picker hides once a choice is stored. */
+  const [languagePicked, setLanguagePicked] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    try {
+      setLanguagePicked(window.localStorage.getItem(LANGUAGE_PICKED_KEY) != null);
+    } catch {
+      /** Private mode: showing the row again is harmless. */
+      setLanguagePicked(false);
+    }
+  }, []);
+
+  const handleLanguageChoose = useCallback(
+    (code: string) => {
+      setLang(code);
+      try {
+        window.localStorage.setItem(LANGUAGE_PICKED_KEY, code);
+      } catch {
+        /** Nothing to remember without storage; the switch still happens. */
+      }
+      setLanguagePicked(true);
+    },
+    [setLang],
+  );
 
   const endpointType = useMemo(() => {
     let ep = conversation?.endpoint ?? '';
@@ -246,7 +272,9 @@ export default function Landing({
             className="animate-fadeIn mt-2 max-w-md justify-center text-center text-sm"
           />
         )}
-        {!isTemporary && !isAgent && !isAssistant && <LanguageFirst />}
+        {!isTemporary && !isAgent && !isAssistant && languagePicked === false && (
+          <LanguageFirst lang={lang} onChoose={handleLanguageChoose} />
+        )}
         {!isTemporary && !isAgent && !isAssistant && <CapabilityCards />}
         {!isTemporary && !isAgent && !isAssistant && <ContinueCard />}
         {!isTemporary && !isAgent && !isAssistant && <LuckyDrawCard />}

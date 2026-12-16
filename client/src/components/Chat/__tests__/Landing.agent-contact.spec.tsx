@@ -21,6 +21,7 @@ jest.mock('librechat-data-provider', () => ({
     azureOpenAI: 'azureOpenAI',
     openAI: 'openAI',
   },
+  SettingsViews: { default: 'general' },
 }));
 
 jest.mock('@librechat/client', () => ({
@@ -39,6 +40,7 @@ jest.mock('~/Providers', () => ({
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: { interface: {} } }),
   useGetEndpointsQuery: () => ({ data: {} }),
+  useConversationsInfiniteQuery: () => ({ data: undefined }),
 }));
 
 jest.mock('~/hooks', () => ({

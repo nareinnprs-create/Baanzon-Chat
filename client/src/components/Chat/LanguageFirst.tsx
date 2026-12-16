@@ -1,7 +1,4 @@
-import { useCallback, useState } from 'react';
-import { useRecoilState } from 'recoil';
 import { useLocalize } from '~/hooks';
-import store from '~/store';
 
 /**
  * First-run language choice, offered once on the landing page.
@@ -10,8 +7,11 @@ import store from '~/store';
  * user lands in English and has to find Settings to change it. Picking here
  * switches the whole app and the reply language in one tap; the choice is
  * remembered so the row never returns.
+ *
+ * Presentational on purpose: the language atom lives in the store barrel, and
+ * importing that here broke the Landing test graph's import order.
  */
-const PICKED_KEY = 'baanzon.languagePicked';
+export const LANGUAGE_PICKED_KEY = 'baanzon.languagePicked';
 
 const CHOICES: ReadonlyArray<{ code: string; label: string }> = [
   { code: 'en-US', label: 'English' },
@@ -24,36 +24,14 @@ const CHOICES: ReadonlyArray<{ code: string; label: string }> = [
   { code: 'ml', label: 'മലയാളം' },
 ];
 
-function alreadyPicked(): boolean {
-  try {
-    return window.localStorage.getItem(PICKED_KEY) != null;
-  } catch {
-    /** Private mode: showing the row again is harmless. */
-    return false;
-  }
-}
-
-export default function LanguageFirst() {
+export default function LanguageFirst({
+  lang,
+  onChoose,
+}: {
+  lang: string;
+  onChoose: (code: string) => void;
+}) {
   const localize = useLocalize();
-  const [lang, setLang] = useRecoilState(store.lang);
-  const [hidden, setHidden] = useState(alreadyPicked);
-
-  const choose = useCallback(
-    (code: string) => {
-      setLang(code);
-      try {
-        window.localStorage.setItem(PICKED_KEY, code);
-      } catch {
-        /** Nothing to remember without storage; the switch still happens. */
-      }
-      setHidden(true);
-    },
-    [setLang],
-  );
-
-  if (hidden) {
-    return null;
-  }
 
   return (
     <section
@@ -72,7 +50,7 @@ export default function LanguageFirst() {
             key={code}
             type="button"
             lang={code}
-            onClick={() => choose(code)}
+            onClick={() => onChoose(code)}
             aria-pressed={lang === code}
             data-testid={`language-first-${code}`}
             className="rounded-full border border-border-light bg-surface-secondary px-3 py-1.5 text-sm text-text-primary transition-colors hover:border-border-heavy hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary aria-pressed:border-border-heavy aria-pressed:bg-surface-tertiary"
