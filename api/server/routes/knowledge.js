@@ -48,7 +48,8 @@ const mongoStore = useMemoryStore
     });
 
 /** MongoDB when a connection is open; the process-scoped store otherwise (tests, early boot). */
-const activeStore = () => (mongoStore != null && mongoose.connection?.db != null ? mongoStore : memoryStore);
+const activeStore = () =>
+  mongoStore != null && mongoose.connection?.db != null ? mongoStore : memoryStore;
 
 const vectorStore = {
   upsertChunk: (collectionId, chunk) => activeStore().upsertChunk(collectionId, chunk),
