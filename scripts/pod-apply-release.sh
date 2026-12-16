@@ -172,6 +172,41 @@ link_deps_from() {
   deps_trees "$src" | while read -r rel; do
     [ -d "$src/$rel" ] || continue
     mkdir -p "$(dirname "$dst/$rel")"
+    if [ "$rel" = "node_modules" ]; then
+      # The root tree becomes a slot-local directory of links into the store,
+      # so the workspace self-links (which must point at THIS slot's sources)
+      # cannot be overwritten by the other slot staging.
+      rm -rf "$dst/node_modules" 2>/dev/null || true
+      if [ -e "$dst/node_modules" ] || [ -L "$dst/node_modules" ]; then
+        mv "$dst/node_modules" "$dst/node_modules.stale.$$" 2>/dev/null || true
+      fi
+      mkdir -p "$dst/node_modules/@librechat"
+      for entry in "$src/node_modules"/* "$src/node_modules"/.bin; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        local name
+        name=$(basename "$entry")
+        case "$name" in
+          @librechat | librechat-data-provider) continue ;;
+        esac
+        ln -sfn "$entry" "$dst/node_modules/$name"
+      done
+      for sub in "$src/node_modules/@librechat"/*; do
+        [ -e "$sub" ] || [ -L "$sub" ] || continue
+        local subname
+        subname=$(basename "$sub")
+        case "$subname" in
+          api | client | data-schemas | backend | frontend) continue ;;
+        esac
+        ln -sfn "$sub" "$dst/node_modules/@librechat/$subname"
+      done
+      ln -sfn "$dst/packages/api" "$dst/node_modules/@librechat/api"
+      ln -sfn "$dst/packages/client" "$dst/node_modules/@librechat/client"
+      ln -sfn "$dst/packages/data-schemas" "$dst/node_modules/@librechat/data-schemas"
+      ln -sfn "$dst/api" "$dst/node_modules/@librechat/backend"
+      ln -sfn "$dst/client" "$dst/node_modules/@librechat/frontend"
+      ln -sfn "$dst/packages/data-provider" "$dst/node_modules/librechat-data-provider"
+      continue
+    fi
     # `rm -rf` can leave a native-binary directory behind on this network volume
     # (@img, @napi-rs); a rename always works, and `ln -sfn` replaces rather than
     # nesting a second node_modules inside the one that survived.
