@@ -39,6 +39,9 @@ export interface ISharedLink {
   shareId?: string;
   targetMessageId?: string;
   expiredAt?: Date;
+  viewCount?: number;
+  lastViewedAt?: Date;
+  passwordHash?: string;
   createdAt?: Date;
   updatedAt?: Date;
   /** Owning tenant for multi-tenant deployments (read by the shared-link access middleware). */
@@ -104,6 +107,11 @@ export interface SharedLinksResult {
     title: string;
     createdAt: Date;
     conversationId: string;
+    /** Views of the shared page. */
+    viewCount?: number;
+    lastViewedAt?: Date;
+    expiredAt?: Date;
+    passwordProtected?: boolean;
   }>;
   nextCursor?: Date | string;
   hasNextPage: boolean;
@@ -144,6 +152,10 @@ export interface GetShareLinkResult {
   shareId: string | null;
   targetMessageId?: string;
   snapshotFiles?: boolean;
+  expiredAt?: Date;
+  passwordProtected?: boolean;
+  viewCount?: number;
+  lastViewedAt?: Date;
   success: boolean;
 }
 

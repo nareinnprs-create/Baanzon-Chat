@@ -290,12 +290,24 @@ const syncSharedLinkQueries = (
 export const useCreateSharedLinkMutation = (
   options?: t.MutationOptions<
     t.TCreateShareLinkRequest,
-    { conversationId: string; targetMessageId?: string; snapshotFiles?: boolean }
+    {
+      conversationId: string;
+      targetMessageId?: string;
+      snapshotFiles?: boolean;
+      expiresInHours?: number | null;
+      password?: string | null;
+    }
   >,
 ): UseMutationResult<
   t.TSharedLinkResponse,
   unknown,
-  { conversationId: string; targetMessageId?: string; snapshotFiles?: boolean },
+  {
+    conversationId: string;
+    targetMessageId?: string;
+    snapshotFiles?: boolean;
+    expiresInHours?: number | null;
+    password?: string | null;
+  },
   unknown
 > => {
   const queryClient = useQueryClient();
@@ -306,16 +318,23 @@ export const useCreateSharedLinkMutation = (
       conversationId,
       targetMessageId,
       snapshotFiles,
+      expiresInHours,
+      password,
     }: {
       conversationId: string;
       targetMessageId?: string;
       snapshotFiles?: boolean;
+      expiresInHours?: number | null;
+      password?: string | null;
     }) => {
       if (!conversationId) {
         throw new Error('Conversation ID is required');
       }
 
-      return dataService.createSharedLink(conversationId, targetMessageId, snapshotFiles);
+      return dataService.createSharedLink(conversationId, targetMessageId, snapshotFiles, {
+        expiresInHours,
+        password,
+      });
     },
     {
       onSuccess: (_data: t.TSharedLinkResponse, vars, context) => {
@@ -331,23 +350,34 @@ export const useCreateSharedLinkMutation = (
 export const useUpdateSharedLinkMutation = (
   options?: t.MutationOptions<
     t.TUpdateShareLinkRequest,
-    t.TUpdateShareLinkRequest & { snapshotFiles?: boolean }
+    t.TUpdateShareLinkRequest & {
+      snapshotFiles?: boolean;
+      expiresInHours?: number | null;
+      password?: string | null;
+    }
   >,
 ): UseMutationResult<
   t.TSharedLinkResponse,
   unknown,
-  t.TUpdateShareLinkRequest & { snapshotFiles?: boolean },
+  t.TUpdateShareLinkRequest & {
+    snapshotFiles?: boolean;
+    expiresInHours?: number | null;
+    password?: string | null;
+  },
   unknown
 > => {
   const queryClient = useQueryClient();
 
   const { onSuccess, ..._options } = options || {};
   return useMutation(
-    ({ shareId, targetMessageId, snapshotFiles }) => {
+    ({ shareId, targetMessageId, snapshotFiles, expiresInHours, password }) => {
       if (!shareId) {
         throw new Error('Share ID is required');
       }
-      return dataService.updateSharedLink(shareId, targetMessageId, snapshotFiles);
+      return dataService.updateSharedLink(shareId, targetMessageId, snapshotFiles, {
+        expiresInHours,
+        password,
+      });
     },
     {
       onSuccess: (_data: t.TSharedLinkResponse, vars, context) => {

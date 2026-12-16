@@ -25,6 +25,7 @@ const {
   recordShareLinkRejection,
   traceIdForMessage,
   resolveDownloadPath,
+  hashSharePassword,
 } = require('@librechat/api');
 const {
   logger,
@@ -39,6 +40,7 @@ const {
   getSharedMessages,
   createSharedLink,
   updateSharedLink,
+  incrementShareViews,
   getSharedLinks,
   getSharedLink,
   getSharedLinkFile,
@@ -59,6 +61,43 @@ const configMiddleware = require('~/server/middleware/config/app');
 const { getAppConfig } = require('~/server/services/Config/app');
 const router = express.Router();
 const sharedLinkConfigMiddleware = createSharedLinkConfigMiddleware({ getAppConfig });
+
+/** A shared link may expire at most a year after it is created. */
+const MAX_SHARE_EXPIRY_HOURS = 24 * 365;
+
+/**
+ * Per-link options from a create or update body: an expiry in hours and an
+ * optional password. Returns `{ error }` on invalid input, otherwise the parsed
+ * fields; a field that was not sent is absent from the result.
+ */
+function parseShareLinkOptions(body) {
+  const { expiresInHours, password } = body ?? {};
+  const options = {};
+  if (expiresInHours !== undefined) {
+    if (expiresInHours === null) {
+      options.expiredAt = null;
+    } else if (
+      typeof expiresInHours !== 'number' ||
+      !Number.isFinite(expiresInHours) ||
+      expiresInHours <= 0 ||
+      expiresInHours > MAX_SHARE_EXPIRY_HOURS
+    ) {
+      return { error: `expiresInHours must be between 0 and ${MAX_SHARE_EXPIRY_HOURS}` };
+    } else {
+      options.expiredAt = new Date(Date.now() + expiresInHours * 3600 * 1000);
+    }
+  }
+  if (password !== undefined) {
+    if (password === null || password === '') {
+      options.passwordHash = null;
+    } else if (typeof password !== 'string' || password.length < 4 || password.length > 128) {
+      return { error: 'password must be between 4 and 128 characters' };
+    } else {
+      options.passwordHash = hashSharePassword(password);
+    }
+  }
+  return options;
+}
 
 const getSharedLangfuseSessionUrl = createSharedLangfuseSessionResolver({
   getHeldCapabilities,
@@ -391,6 +430,8 @@ if (allowSharedLinks) {
           langfuseSessionPromise,
         ]);
         if (share) {
+          /** A view is best-effort and never delays the response. */
+          void incrementShareViews(req.params.shareId).catch(() => undefined);
           res.set('Cache-Control', 'private, no-store');
           res
             .status(200)
@@ -646,6 +687,13 @@ router.post(
         return res.status(404).end();
       }
 
+      const linkOptions = parseShareLinkOptions(req.body);
+      if (linkOptions.error) {
+        return res.status(400).json({ message: linkOptions.error });
+      }
+      const effectiveExpiredAt =
+        linkOptions.expiredAt === undefined ? expiredAt : (linkOptions.expiredAt ?? undefined);
+
       const role = await getRoleByName(req.user.role);
       const sharedLinksPerms = role?.permissions?.[PermissionTypes.SHARED_LINKS] || {};
       const grantPublic = sharedLinksPerms[Permissions.SHARE_PUBLIC] === true;
@@ -661,16 +709,22 @@ router.post(
         legacyPii: req.config?.messageFilter?.pii,
       });
 
-      const created = await createSharedLink(
+      const createArgs = [
         req.user.id,
         req.params.conversationId,
         targetMessageId,
-        expiredAt,
+        effectiveExpiredAt,
         snapshotFiles,
-        ...(contentPreflight == null ? [] : [contentPreflight]),
-      );
+      ];
+      if (contentPreflight != null || linkOptions.passwordHash) {
+        createArgs.push(contentPreflight);
+      }
+      if (linkOptions.passwordHash) {
+        createArgs.push({ passwordHash: linkOptions.passwordHash });
+      }
+      const created = await createSharedLink(...createArgs);
       if (created) {
-        await grantCreationPermissions(created._id, req.user.id, grantPublic, expiredAt);
+        await grantCreationPermissions(created._id, req.user.id, grantPublic, effectiveExpiredAt);
         res.status(200).json(created);
       } else {
         res.status(404).end();
@@ -714,7 +768,13 @@ router.patch(
         { shareId: req.params.shareId, user: req.user.id },
         'conversationId',
       ).lean();
-      if (existing?.conversationId) {
+      const linkOptions = parseShareLinkOptions(req.body);
+      if (linkOptions.error) {
+        return res.status(400).json({ message: linkOptions.error });
+      }
+      if (linkOptions.expiredAt !== undefined) {
+        expiredAt = linkOptions.expiredAt;
+      } else if (existing?.conversationId) {
         expiredAt = await resolveSharedLinkExpiration(req, existing.conversationId);
       }
       if (expiredAt != null && !isActiveExpirationDate(expiredAt)) {
@@ -734,7 +794,7 @@ router.patch(
         existing?._id && expiredAt !== undefined
           ? () => updateSharedLinkPermissionsExpiration(existing._id, expiredAt)
           : undefined;
-      const updatedShare = await updateSharedLink(
+      const updateArgs = [
         req.user.id,
         req.params.shareId,
         targetMessageId,
@@ -742,7 +802,11 @@ router.patch(
         snapshotFiles,
         contentPreflight,
         beforePublish,
-      );
+      ];
+      if (linkOptions.passwordHash !== undefined) {
+        updateArgs.push({ passwordHash: linkOptions.passwordHash });
+      }
+      const updatedShare = await updateSharedLink(...updateArgs);
       if (!updatedShare) {
         return res.status(404).end();
       }

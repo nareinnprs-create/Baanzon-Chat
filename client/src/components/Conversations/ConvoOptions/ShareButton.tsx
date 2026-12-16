@@ -50,6 +50,9 @@ export default function ShareButton({
   const [showQR, setShowQR] = useState(true);
   const [sharedLink, setSharedLink] = useState('');
   const [snapshotFiles, setSnapshotFiles] = useState(true);
+  const [expiresInHours, setExpiresInHours] = useState<number | null>(null);
+  const [password, setPassword] = useState('');
+  const [removePassword, setRemovePassword] = useState(false);
   const shareFilesSwitchRef = React.useRef<HTMLButtonElement>(null);
   const activeConversationId = useRecoilValue(store.conversationIdByIndex(0));
   const activeLatestMessageId = useLatestMessageId(0);
@@ -102,6 +105,16 @@ export default function ShareButton({
     );
   }, [conversationId, share?.success, share?.snapshotFiles]);
 
+  const linkOptions = {
+    expiresInHours,
+    password: (() => {
+      if (removePassword) {
+        return null;
+      }
+      return password.trim() === '' ? undefined : password;
+    })(),
+  };
+
   const button =
     isLoading === true ? null : (
       <SharedLinkButton
@@ -114,6 +127,7 @@ export default function ShareButton({
         sharedLink={sharedLink}
         setSharedLink={setSharedLink}
         snapshotFiles={canSnapshotFiles ? snapshotFiles : undefined}
+        linkOptions={linkOptions}
       />
     );
 
@@ -200,6 +214,62 @@ export default function ShareButton({
                 </div>
               </div>
             )}
+
+            <div className="space-y-2">
+              <Label
+                htmlFor="share-expiry-select"
+                className="text-sm font-medium text-text-primary"
+              >
+                {localize('com_ui_share_expiry')}
+              </Label>
+              <select
+                id="share-expiry-select"
+                value={expiresInHours === null ? 'never' : String(expiresInHours)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setExpiresInHours(value === 'never' ? null : Number(value));
+                }}
+                className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              >
+                <option value="never">{localize('com_ui_share_expiry_never')}</option>
+                <option value="24">{localize('com_ui_share_expiry_24h')}</option>
+                <option value="168">{localize('com_ui_share_expiry_7d')}</option>
+                <option value="720">{localize('com_ui_share_expiry_30d')}</option>
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label
+                htmlFor="share-password-input"
+                className="text-sm font-medium text-text-primary"
+              >
+                {localize('com_ui_share_password')}
+              </Label>
+              <input
+                id="share-password-input"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                disabled={removePassword}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder={
+                  share?.passwordProtected === true
+                    ? localize('com_ui_share_password_keep')
+                    : localize('com_ui_share_password_placeholder')
+                }
+                className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary disabled:opacity-50"
+              />
+              {share?.passwordProtected === true && (
+                <label className="flex items-center gap-2 text-xs text-text-secondary">
+                  <input
+                    type="checkbox"
+                    checked={removePassword}
+                    onChange={(event) => setRemovePassword(event.target.checked)}
+                  />
+                  {localize('com_ui_share_password_remove')}
+                </label>
+              )}
+            </div>
 
             {shareId && <SharedLinkCopyButton sharedLink={sharedLink} />}
 

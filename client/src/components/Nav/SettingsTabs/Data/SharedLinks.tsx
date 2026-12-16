@@ -2,7 +2,7 @@ import { useCallback, useState, useMemo, useRef } from 'react';
 import { Trans } from 'react-i18next';
 import { useRecoilValue } from 'recoil';
 import { Link } from 'react-router-dom';
-import { TrashIcon, ExternalLink, MessageSquare } from 'lucide-react';
+import { TrashIcon, ExternalLink, MessageSquare, Lock } from 'lucide-react';
 import {
   Label,
   Button,
@@ -208,12 +208,28 @@ export default function SharedLinks() {
           return (
             <div className="flex items-center gap-2">
               {title ? <TooltipAnchor description={title} render={link} /> : link}
+              {row.original.passwordProtected === true && (
+                <Lock
+                  className="size-3.5 flex-shrink-0 text-text-tertiary"
+                  aria-label={localize('com_ui_share_password')}
+                />
+              )}
             </div>
           );
         },
         meta: {
           width: 55,
           isRowHeader: true,
+        },
+      },
+      {
+        accessorKey: 'viewCount',
+        header: localize('com_ui_share_views'),
+        enableSorting: false,
+        cell: ({ row }) => <span className="tabular-nums">{row.original.viewCount ?? 0}</span>,
+        meta: {
+          width: 12,
+          desktopOnly: true,
         },
       },
       {

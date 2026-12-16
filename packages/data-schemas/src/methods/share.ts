@@ -787,6 +787,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     expiredAt?: Date,
     snapshotFiles?: boolean,
     preflight?: SharedLinkContentPreflight,
+    options?: { passwordHash?: string },
   ) => Promise<t.CreateShareResult>;
   updateSharedLink: (
     user: string,
@@ -796,7 +797,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     snapshotFiles?: boolean,
     preflight?: SharedLinkContentPreflight,
     beforePublish?: () => void | Promise<void>,
+    options?: { passwordHash?: string | null },
   ) => Promise<t.UpdateShareResult>;
+  incrementShareViews: (shareId: string) => Promise<void>;
   deleteSharedLink: (user: string, shareId: string) => Promise<t.DeleteShareResult | null>;
   getSharedMessages: (
     shareId: string,
@@ -1021,6 +1024,10 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
           title: link?.title || 'Untitled',
           createdAt: link.createdAt || new Date(),
           conversationId: link.conversationId,
+          viewCount: link.viewCount ?? 0,
+          lastViewedAt: link.lastViewedAt,
+          expiredAt: link.expiredAt,
+          passwordProtected: Boolean(link.passwordHash),
         })),
         nextCursor,
         hasNextPage,
@@ -1100,6 +1107,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     expiredAt?: Date,
     snapshotFiles: boolean = true,
     preflight?: SharedLinkContentPreflight,
+    options?: { passwordHash?: string },
   ): Promise<t.CreateShareResult> {
     if (!user || !conversationId) {
       throw new ShareServiceError('Missing required parameters', 'INVALID_PARAMS');
@@ -1181,6 +1189,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         snapshotFiles,
         ...(targetMessageId && { targetMessageId }),
         ...(expiredAt && { expiredAt }),
+        ...(options?.passwordHash && { passwordHash: options.passwordHash }),
         ...(snapshotFiles && { fileSnapshots }),
       });
 
@@ -1235,12 +1244,18 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         user,
         ...activeExpirationFilter<t.ISharedLink>(),
       })
-        .select('shareId targetMessageId snapshotFiles _id')
+        .select(
+          'shareId targetMessageId snapshotFiles expiredAt passwordHash viewCount lastViewedAt _id',
+        )
         .sort({ updatedAt: -1 })
         .lean()) as {
         shareId?: string;
         targetMessageId?: string;
         snapshotFiles?: boolean;
+        expiredAt?: Date;
+        passwordHash?: string;
+        viewCount?: number;
+        lastViewedAt?: Date;
         _id?: import('mongoose').Types.ObjectId;
       } | null;
 
@@ -1253,6 +1268,10 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         shareId: share.shareId || null,
         targetMessageId: share.targetMessageId,
         snapshotFiles: share.snapshotFiles,
+        expiredAt: share.expiredAt,
+        passwordProtected: Boolean(share.passwordHash),
+        viewCount: share.viewCount ?? 0,
+        lastViewedAt: share.lastViewedAt,
         success: true,
       };
     } catch (error) {
@@ -1276,6 +1295,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     snapshotFiles: boolean = true,
     preflight?: SharedLinkContentPreflight,
     beforePublish?: () => void | Promise<void>,
+    options?: { passwordHash?: string | null },
   ): Promise<t.UpdateShareResult> {
     if (!user || !shareId) {
       throw new ShareServiceError('Missing required parameters', 'INVALID_PARAMS');
@@ -1338,6 +1358,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       const unset = {
         ...(expiredAt === null ? { expiredAt: 1 } : {}),
         ...(snapshotFiles ? {} : { fileSnapshots: 1 }),
+        ...(options?.passwordHash === null ? { passwordHash: 1 } : {}),
       };
       const update = {
         $set: {
@@ -1347,6 +1368,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
           ...(resolvedTargetMessageId && { targetMessageId: resolvedTargetMessageId }),
           ...(hasNewExpiration && { expiredAt }),
           ...(snapshotFiles && { fileSnapshots }),
+          ...(typeof options?.passwordHash === 'string' && {
+            passwordHash: options.passwordHash,
+          }),
         },
         ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
       };
@@ -1499,11 +1523,33 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
   }
 
   // Return all methods
+  /**
+   * Count one view of a shared page. Best-effort: a view is not worth failing a
+   * read over, and the caller does not await it.
+   */
+  async function incrementShareViews(shareId: string): Promise<void> {
+    if (!shareId) {
+      return;
+    }
+    try {
+      const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+      await SharedLink.updateOne(
+        { shareId },
+        { $inc: { viewCount: 1 }, $set: { lastViewedAt: new Date() } },
+      );
+    } catch (error) {
+      logger.warn('[incrementShareViews] failed to count a view', {
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+  }
+
   return {
     getSharedLink,
     getSharedLinks,
     createSharedLink,
     updateSharedLink,
+    incrementShareViews,
     deleteSharedLink,
     getSharedMessages,
     getSharedLinkFile,

@@ -523,6 +523,11 @@ export type TSharedLinkGetResponse = Omit<TSharedLinkResponse, 'shareId'> & {
   success: boolean;
   /** Per-link "share files" choice; absent on legacy links (treated as enabled). */
   snapshotFiles?: boolean;
+  /** Per-link expiry, password and view count. */
+  expiredAt?: string;
+  passwordProtected?: boolean;
+  viewCount?: number;
+  lastViewedAt?: string;
 };
 
 // type for getting conversation tags

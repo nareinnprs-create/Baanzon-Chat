@@ -108,6 +108,10 @@ export type SharedLinkItem = {
   title: string;
   createdAt: string;
   conversationId: string;
+  viewCount?: number;
+  lastViewedAt?: string;
+  expiredAt?: string;
+  passwordProtected?: boolean;
 };
 
 export interface SharedLinksResponse {

@@ -14,6 +14,11 @@ export interface ISharedLink extends Document {
   tenantId?: string;
   snapshotFiles?: boolean;
   fileSnapshots?: SharedFileSnapshot[];
+  /** Views of the shared page; incremented on each successful read. */
+  viewCount?: number;
+  lastViewedAt?: Date;
+  /** bcrypt hash of an optional link password; never returned to clients. */
+  passwordHash?: string;
 }
 
 /**
@@ -71,6 +76,16 @@ const shareSchema: Schema<ISharedLink> = new Schema(
     },
     expiredAt: {
       type: Date,
+    },
+    viewCount: {
+      type: Number,
+      default: 0,
+    },
+    lastViewedAt: {
+      type: Date,
+    },
+    passwordHash: {
+      type: String,
     },
     snapshotFiles: {
       type: Boolean,

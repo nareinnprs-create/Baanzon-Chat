@@ -175,8 +175,13 @@ export function updateSkillStates(
   return request.post(endpoints.skillStates(), { skillStates });
 }
 
-export function getSharedMessages(shareId: string): Promise<t.TSharedMessagesResponse> {
-  return request.get(endpoints.shareMessages(shareId));
+export function getSharedMessages(
+  shareId: string,
+  password?: string,
+): Promise<t.TSharedMessagesResponse> {
+  return request.get(endpoints.shareMessages(shareId), {
+    headers: password ? { 'x-share-password': password } : undefined,
+  });
 }
 
 export function getSharedStartupConfig(shareId: string): Promise<config.TSharedLinkStartupConfig> {
@@ -199,10 +204,12 @@ export function createSharedLink(
   conversationId: string,
   targetMessageId?: string,
   snapshotFiles?: boolean,
+  options?: { expiresInHours?: number | null; password?: string | null },
 ): Promise<t.TSharedLinkResponse> {
   return request.post(endpoints.createSharedLink(conversationId), {
     targetMessageId,
     snapshotFiles,
+    ...(options ?? {}),
   });
 }
 
@@ -210,10 +217,12 @@ export function updateSharedLink(
   shareId: string,
   targetMessageId?: string,
   snapshotFiles?: boolean,
+  options?: { expiresInHours?: number | null; password?: string | null },
 ): Promise<t.TSharedLinkResponse> {
   return request.patch(endpoints.updateSharedLink(shareId), {
     targetMessageId,
     snapshotFiles,
+    ...(options ?? {}),
   });
 }
 

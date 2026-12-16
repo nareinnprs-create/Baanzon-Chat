@@ -82,6 +82,7 @@ export default function SharedLinkButton({
   sharedLink,
   setSharedLink,
   snapshotFiles,
+  linkOptions,
 }: {
   share: TSharedLinkGetResponse | undefined;
   conversationId: string;
@@ -92,6 +93,8 @@ export default function SharedLinkButton({
   sharedLink: string;
   setSharedLink: (sharedLink: string) => void;
   snapshotFiles?: boolean;
+  /** Per-link expiry and password, sent with create and update. */
+  linkOptions?: { expiresInHours?: number | null; password?: string | null };
 }) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -163,7 +166,12 @@ export default function SharedLinkButton({
     setIsPublishing(true);
     try {
       const updateShare = await publishWithTailRetry(resolvePublicationTarget, (resolvedTargetId) =>
-        mutateAsync({ shareId, targetMessageId: resolvedTargetId, snapshotFiles }),
+        mutateAsync({
+          shareId,
+          targetMessageId: resolvedTargetId,
+          snapshotFiles,
+          ...linkOptions,
+        }),
       );
       setRefreshAnimationId((animationId) => animationId + 1);
       setSharedLink(generateShareLink(updateShare.shareId));
@@ -184,7 +192,12 @@ export default function SharedLinkButton({
     setIsPublishing(true);
     try {
       const share = await publishWithTailRetry(resolvePublicationTarget, (resolvedTargetId) =>
-        mutate({ conversationId, targetMessageId: resolvedTargetId, snapshotFiles }),
+        mutate({
+          conversationId,
+          targetMessageId: resolvedTargetId,
+          snapshotFiles,
+          ...linkOptions,
+        }),
       );
       setSharedLink(generateShareLink(share.shareId));
     } catch (error) {

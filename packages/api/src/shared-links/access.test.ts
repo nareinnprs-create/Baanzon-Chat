@@ -555,4 +555,72 @@ describe('canAccessSharedLink', () => {
       expect((res._json as Record<string, string>).message).toContain('migration');
     });
   });
+
+  describe('password-protected links', () => {
+    test('asks for the password before anything else', async () => {
+      const link = await createTestLink({ passwordHash: 'scrypt$salt$hash' });
+      await grantPublicViewer(link._id);
+
+      const req = createReq({ params: { shareId: link.shareId } });
+      const res = createRes();
+      const next = jest.fn();
+      await canAccessSharedLink(req, res, next as unknown as NextFunction);
+
+      expect(res._status).toBe(403);
+      expect(res._json).toEqual(expect.objectContaining({ passwordRequired: true }));
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('rejects a wrong password with the incorrect flag', async () => {
+      const { hashSharePassword } = await import('./password');
+      const link = await createTestLink({ passwordHash: hashSharePassword('right-pass') });
+      await grantPublicViewer(link._id);
+
+      const req = createReq({
+        params: { shareId: link.shareId },
+        headers: { 'x-share-password': 'wrong-pass' },
+      });
+      const res = createRes();
+      const next = jest.fn();
+      await canAccessSharedLink(req, res, next as unknown as NextFunction);
+
+      expect(res._status).toBe(403);
+      expect(res._json).toEqual(
+        expect.objectContaining({ passwordRequired: true, incorrectPassword: true }),
+      );
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    test('lets a correct password through to the normal access check', async () => {
+      const { hashSharePassword } = await import('./password');
+      const link = await createTestLink({ passwordHash: hashSharePassword('right-pass') });
+      await grantPublicViewer(link._id);
+
+      const req = createReq({
+        params: { shareId: link.shareId },
+        headers: { 'x-share-password': 'right-pass' },
+      });
+      const res = createRes();
+      const next = jest.fn();
+      await canAccessSharedLink(req, res, next as unknown as NextFunction);
+
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    test('accepts the password from the query string too', async () => {
+      const { hashSharePassword } = await import('./password');
+      const link = await createTestLink({ passwordHash: hashSharePassword('right-pass') });
+      await grantPublicViewer(link._id);
+
+      const req = createReq({
+        params: { shareId: link.shareId },
+        query: { p: 'right-pass' },
+      });
+      const res = createRes();
+      const next = jest.fn();
+      await canAccessSharedLink(req, res, next as unknown as NextFunction);
+
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+  });
 });

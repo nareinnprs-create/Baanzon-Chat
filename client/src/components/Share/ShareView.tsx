@@ -47,9 +47,24 @@ function SharedView() {
   const { shareId } = useParams();
   const jotaiStore = useStore();
   const { data: config } = useGetSharedStartupConfig(shareId, { enabled: isAuthReady });
-  const { data, isLoading, isFetching, refetch } = useGetSharedMessages(shareId ?? '', {
-    enabled: isAuthReady,
-  });
+  const [sharePassword, setSharePassword] = useState<string | undefined>(undefined);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const { data, isLoading, isFetching, refetch, error } = useGetSharedMessages(
+    shareId ?? '',
+    {
+      enabled: isAuthReady,
+      retry: false,
+    },
+    sharePassword,
+  );
+  const errorData = (
+    error as {
+      response?: { data?: { passwordRequired?: boolean; incorrectPassword?: boolean } };
+    } | null
+  )?.response?.data;
+  const passwordRequired = errorData?.passwordRequired === true;
+  const incorrectPassword = errorData?.incorrectPassword === true;
   const dataTree = data && buildTree({ messages: data.messages });
   const messagesTree = dataTree?.length === 0 ? null : (dataTree ?? null);
 
@@ -176,6 +191,47 @@ function SharedView() {
       <div className="flex h-[100dvh] items-center justify-center">
         <Spinner className="" />
       </div>
+    );
+  } else if (passwordRequired && !data) {
+    content = (
+      <form
+        className="mx-auto flex h-[100dvh] w-full max-w-sm flex-col items-center justify-center gap-3 px-4 text-center"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (passwordInput.trim() === '') {
+            setPasswordError(localize('com_ui_share_password_required'));
+            return;
+          }
+          setPasswordError(null);
+          setSharePassword(passwordInput);
+        }}
+      >
+        <h1 className="text-lg font-medium text-text-primary">
+          {localize('com_ui_share_password_title')}
+        </h1>
+        <p className="text-sm text-text-secondary">
+          {incorrectPassword
+            ? localize('com_ui_share_password_incorrect')
+            : localize('com_ui_share_password_required')}
+        </p>
+        <input
+          type="password"
+          autoComplete="off"
+          value={passwordInput}
+          onChange={(event) => setPasswordInput(event.target.value)}
+          aria-label={localize('com_ui_share_password')}
+          data-testid="share-password-input"
+          className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+        />
+        {passwordError != null && (
+          <p role="alert" className="text-xs text-text-destructive">
+            {passwordError}
+          </p>
+        )}
+        <Button type="submit" disabled={isFetching} data-testid="share-password-submit">
+          {isFetching ? <Spinner className="size-4" /> : localize('com_ui_share_password_submit')}
+        </Button>
+      </form>
     );
   } else if (data && messagesTree && messagesTree.length !== 0) {
     content = (

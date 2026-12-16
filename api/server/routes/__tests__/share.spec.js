@@ -79,6 +79,7 @@ const mockCreateShareContentPreflight = jest.fn((filters, options = {}) => {
 
 jest.mock('@librechat/api', () => ({
   resolveDownloadPath: (file) => file.storageKey || file.filepath,
+  hashSharePassword: (password) => `scrypt$salt$${password}`,
   assertModelBoundContent: (...args) => mockAssertModelBoundContent(...args),
   assertSharedFileMetadataAllowed: (...args) => mockAssertSharedFileMetadataAllowed(...args),
   createShareContentPreflight: (...args) => mockCreateShareContentPreflight(...args),
@@ -167,6 +168,7 @@ jest.mock('~/models', () => ({
   getSharedMessages: jest.fn(),
   createSharedLink: jest.fn(),
   updateSharedLink: jest.fn(),
+  incrementShareViews: jest.fn().mockResolvedValue(undefined),
   deleteSharedLink: jest.fn(),
   getSharedLinks: jest.fn(),
   getSharedLink: jest.fn(),

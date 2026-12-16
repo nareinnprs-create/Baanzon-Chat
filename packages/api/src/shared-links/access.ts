@@ -10,6 +10,7 @@ import type { IUser } from '@librechat/data-schemas';
 import type { Types, Model } from 'mongoose';
 import { AccessControlService } from '~/acl/accessControlService';
 import { autoMigrateLegacyLink } from './service';
+import { verifySharePassword } from './password';
 import { isEnabled } from '~/utils';
 
 interface RawSharedLink {
@@ -21,6 +22,7 @@ interface RawSharedLink {
   tenantId?: string;
   isPublic?: boolean;
   expiredAt?: Date;
+  passwordHash?: string;
 }
 
 interface SharedLinkAccessRequest extends Request {
@@ -84,6 +86,30 @@ export function createSharedLinkAccessMiddleware(deps: SharedLinkAccessDeps) {
     if (!rawShare) {
       res.status(404).json({ message: 'Shared link not found' });
       return;
+    }
+
+    /**
+     * A password-protected link answers 403 (not 401: the request interceptor
+     * treats 401 as an expired login and starts auth recovery) until the viewer
+     * supplies the right password. `passwordRequired` is what the share page
+     * reads to show the prompt.
+     */
+    if (rawShare.passwordHash) {
+      const headerPassword = req.headers?.['x-share-password'];
+      const queryPassword = (req.query as { p?: unknown } | undefined)?.p;
+      const supplied =
+        (typeof headerPassword === 'string' ? headerPassword : undefined) ??
+        (typeof queryPassword === 'string' ? queryPassword : undefined);
+      if (!supplied) {
+        res.status(403).json({ message: 'Password required', passwordRequired: true });
+        return;
+      }
+      if (!verifySharePassword(supplied, rawShare.passwordHash)) {
+        res
+          .status(403)
+          .json({ message: 'Incorrect password', passwordRequired: true, incorrectPassword: true });
+        return;
+      }
     }
 
     const resourceId = rawShare._id?.toString();

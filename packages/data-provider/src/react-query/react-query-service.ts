@@ -22,10 +22,11 @@ export { hasPermissions } from '../accessPermissions';
 export const useGetSharedMessages = (
   shareId: string,
   config?: UseQueryOptions<t.TSharedMessagesResponse>,
+  password?: string,
 ): QueryObserverResult<t.TSharedMessagesResponse> => {
   return useQuery<t.TSharedMessagesResponse>(
-    [QueryKeys.sharedMessages, shareId],
-    () => dataService.getSharedMessages(shareId),
+    [QueryKeys.sharedMessages, shareId, password ?? null],
+    () => dataService.getSharedMessages(shareId, password),
     {
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
