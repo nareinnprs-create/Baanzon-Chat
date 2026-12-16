@@ -81,15 +81,13 @@ describe('loading canvas', () => {
    *  reads only the colour scheme: a contrast request has nothing left to choose
    *  between, and a palette that later gives the contrast canvas its own value
    *  has to bring the prefers-contrast and forced-colors queries back with it. */
-  /** The standard dark and high-contrast dark palettes disagree today: the
-   *  contrast map still carries the pre-brand canvas (#0b0b0f), and migrating it
-   *  is the outstanding high-contrast item in modules-upgrade-plan.md (B0 audit).
-   *  The bootstrap must therefore paint each palette's own canvas rather than one
-   *  shared value. This tripwire fails once that palette is migrated, which is
-   *  when the shared-canvas reasoning can come back. */
-  it('keeps the high-contrast dark canvas distinct until its palette migrates', () => {
-    expect(HIGH_CONTRAST_DARK).not.toBe(DARK);
-    expect(canvasFor('high-contrast-dark', [])).toBe(HIGH_CONTRAST_DARK);
+  /** The standard and high-contrast dark palettes now share the brand canvas,
+   *  so the bootstrap's single colour-scheme read is enough for both. A palette
+   *  that later gives the contrast canvas its own value has to bring the
+   *  prefers-contrast and forced-colors queries back with it. */
+  it('shares one dark canvas between the standard and high-contrast palettes', () => {
+    expect(HIGH_CONTRAST_DARK).toBe(DARK);
+    expect(canvasFor('high-contrast-dark', [])).toBe(DARK);
   });
 
   it('follows the OS colour scheme under system', () => {

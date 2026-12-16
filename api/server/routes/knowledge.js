@@ -1,8 +1,11 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const {
   createRagRoutes,
   createRagIntegration,
   InMemoryVectorStore,
+  MongoVectorStore,
+  DEFAULT_MONGO_VECTOR_COLLECTION,
   RAG_DEFAULTS,
 } = require('@librechat/api');
 const {
@@ -25,14 +28,23 @@ const { knowledgeIpLimiter, knowledgeUserLimiter } = createKnowledgeLimiters();
 const knowledgeMethods = require('~/models');
 
 /**
- * The index is process-scoped, so it is built once here rather than per request
- * — a per-request store would give every user a private copy of the vectors.
- * Limits from `req.config.rag` are applied to it as config resolves.
+ * The index is built once here rather than per request — a per-request store
+ * would give every user a private copy of the vectors. It is MongoDB-backed so
+ * a restart does not drop the vectors a collection's ledger still counts; the
+ * connection is resolved lazily because it is not open at module load.
+ * `RAG_VECTOR_STORE=memory` falls back to the process-scoped store.
  */
-const vectorStore = new InMemoryVectorStore({
-  maxCollections: RAG_DEFAULTS.inMemoryMaxCollections,
-  maxChunks: RAG_DEFAULTS.inMemoryMaxChunks,
-});
+const useMemoryStore = (process.env.RAG_VECTOR_STORE || '').toLowerCase() === 'memory';
+const vectorStore = useMemoryStore
+  ? new InMemoryVectorStore({
+      maxCollections: RAG_DEFAULTS.inMemoryMaxCollections,
+      maxChunks: RAG_DEFAULTS.inMemoryMaxChunks,
+    })
+  : new MongoVectorStore({
+      collection: () => mongoose.connection.db.collection(DEFAULT_MONGO_VECTOR_COLLECTION),
+      maxCollections: RAG_DEFAULTS.inMemoryMaxCollections,
+      maxChunks: RAG_DEFAULTS.inMemoryMaxChunks,
+    });
 
 /**
  * The semantic half is a boot-time integration, resolved from the environment

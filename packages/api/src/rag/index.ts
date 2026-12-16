@@ -30,6 +30,12 @@ export type { InMemoryVectorStoreOptions } from './vectorStores';
 
 export { createPgVectorStore } from './pgVectorStore';
 export type { PgVectorStoreOptions, PgQueryExecutor } from './pgVectorStore';
+export { MongoVectorStore, DEFAULT_MONGO_VECTOR_COLLECTION } from './mongoVectorStore';
+export type {
+  MongoVectorStoreOptions,
+  MongoChunkCollection,
+  MongoChunkDoc,
+} from './mongoVectorStore';
 
 export { createSemanticSearchService, cosineSimilarity } from './semanticSearch';
 export type {
