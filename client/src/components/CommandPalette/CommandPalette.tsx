@@ -442,7 +442,11 @@ export default function CommandPalette({
               </>
             )}
             {searchActive && (
-              <div className="flex items-center gap-1" role="group" aria-label={localize('com_ui_command_palette_filter')}>
+              <div
+                className="flex items-center gap-1"
+                role="group"
+                aria-label={localize('com_ui_command_palette_filter')}
+              >
                 {(
                   [
                     ['all', 'com_ui_command_palette_filter_all'],
