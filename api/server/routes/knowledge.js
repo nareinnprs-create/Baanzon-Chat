@@ -35,16 +35,32 @@ const knowledgeMethods = require('~/models');
  * `RAG_VECTOR_STORE=memory` falls back to the process-scoped store.
  */
 const useMemoryStore = (process.env.RAG_VECTOR_STORE || '').toLowerCase() === 'memory';
-const vectorStore = useMemoryStore
-  ? new InMemoryVectorStore({
-      maxCollections: RAG_DEFAULTS.inMemoryMaxCollections,
-      maxChunks: RAG_DEFAULTS.inMemoryMaxChunks,
-    })
+const memoryStore = new InMemoryVectorStore({
+  maxCollections: RAG_DEFAULTS.inMemoryMaxCollections,
+  maxChunks: RAG_DEFAULTS.inMemoryMaxChunks,
+});
+const mongoStore = useMemoryStore
+  ? null
   : new MongoVectorStore({
       collection: () => mongoose.connection.db.collection(DEFAULT_MONGO_VECTOR_COLLECTION),
       maxCollections: RAG_DEFAULTS.inMemoryMaxCollections,
       maxChunks: RAG_DEFAULTS.inMemoryMaxChunks,
     });
+
+/** MongoDB when a connection is open; the process-scoped store otherwise (tests, early boot). */
+const activeStore = () => (mongoStore != null && mongoose.connection?.db != null ? mongoStore : memoryStore);
+
+const vectorStore = {
+  upsertChunk: (collectionId, chunk) => activeStore().upsertChunk(collectionId, chunk),
+  upsertChunks: (collectionId, chunks) => activeStore().upsertChunks(collectionId, chunks),
+  semanticSearch: (collectionId, query, limit) =>
+    activeStore().semanticSearch(collectionId, query, limit),
+  deleteDocument: (collectionId, documentId) =>
+    activeStore().deleteDocument(collectionId, documentId),
+  deleteCollection: (collectionId) => activeStore().deleteCollection(collectionId),
+  countChunks: (collectionId) => activeStore().countChunks(collectionId),
+  applyLimits: (options) => activeStore().applyLimits?.(options),
+};
 
 /**
  * The semantic half is a boot-time integration, resolved from the environment
