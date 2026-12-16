@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useAuthToken } from '~/hooks/AuthContext';
 
 /**
  * Registers this browser as one of the user's devices and keeps its heartbeat
@@ -73,7 +74,7 @@ function fingerprint(): { platform: 'web'; os?: string; browser?: string } {
   return { platform: 'web', os, browser };
 }
 
-async function register() {
+async function register(token: string) {
   const rowId = read(ROW_KEY);
   const last = Number(read('baanzon.devicePingAt') ?? 0);
   if (rowId && Date.now() - last < HEARTBEAT_MS) {
@@ -87,7 +88,8 @@ async function register() {
     lastSeenAt: new Date().toISOString(),
   };
 
-  const headers = { 'Content-Type': 'application/json' };
+  /** The API authenticates by Bearer token, not by the refresh cookie. */
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   if (rowId) {
     const patched = await fetch(`/api/devices/${rowId}`, {
       method: 'PATCH',
@@ -118,11 +120,12 @@ async function register() {
 }
 
 export default function useDeviceRegistration(isAuthenticated: boolean) {
+  const token = useAuthToken();
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || !token) {
       return;
     }
     /** Registration must never delay first paint or surface an error to the user. */
-    void register().catch(() => undefined);
-  }, [isAuthenticated]);
+    void register(token).catch(() => undefined);
+  }, [isAuthenticated, token]);
 }
