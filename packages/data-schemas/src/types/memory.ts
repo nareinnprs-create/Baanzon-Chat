@@ -24,6 +24,8 @@ export interface IMemoryEntry extends Document {
   agentId?: string;
   tokenCount?: number;
   updated_at?: Date;
+  /** Absent = never expires; past = hidden and swept by the TTL index. */
+  expiresAt?: Date;
   tenantId?: string;
   /** Durable vector-store pointer; absent until the memory has been embedded. */
   embedding?: MemoryEmbedding;
@@ -37,6 +39,8 @@ export interface IMemoryEntryLean {
   agentId?: string;
   tokenCount?: number;
   updated_at?: Date;
+  /** Absent = never expires; past = hidden and swept by the TTL index. */
+  expiresAt?: Date;
   __v?: number;
   embedding?: MemoryEmbedding;
 }
@@ -49,6 +53,8 @@ export interface SetMemoryParams {
   tokenCount?: number;
   /** Agent partition; omit for the shared personal pool */
   agentId?: string;
+  /** Future date = expires then; null = clear an existing expiry; absent = unchanged. */
+  expiresAt?: Date | null;
 }
 
 export interface DeleteMemoryParams {

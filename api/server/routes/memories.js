@@ -70,6 +70,31 @@ const opaqueMemoryHandlers = createMemoryManagementHandlers({
 
 router.use(requireJwtAuth);
 
+/** Ten years is long enough to mean "keep it" without allowing a typo to overflow the date. */
+const MAX_MEMORY_EXPIRY_DAYS = 3650;
+
+/**
+ * Parses `expiresInDays` from a request body into a Date (future), null (clear)
+ * or undefined (not sent).
+ */
+function parseMemoryExpiry(value) {
+  if (value === undefined) {
+    return { valid: true, expiresAt: undefined };
+  }
+  if (value === null) {
+    return { valid: true, expiresAt: null };
+  }
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value <= 0 ||
+    value > MAX_MEMORY_EXPIRY_DAYS
+  ) {
+    return { valid: false };
+  }
+  return { valid: true, expiresAt: new Date(Date.now() + value * 86400000) };
+}
+
 const agentPartitionDependencies = {
   getAgent,
   getRoleByName,
@@ -206,6 +231,11 @@ router.get('/export', checkMemoryRead, async (req, res) => {
 router.post('/', createMemoryMiddleware, async (req, res) => {
   const { key, value } = req.body;
   const agentId = getMemoryAgentIdParam(req.body.agentId);
+  const expiry = parseMemoryExpiry(req.body.expiresInDays);
+  if (!expiry.valid) {
+    return res.status(400).json({ error: 'expiresInDays must be a positive number of days.' });
+  }
+  const expiresAt = expiry.expiresAt ?? undefined;
 
   if (typeof key !== 'string' || key.trim() === '') {
     return res.status(400).json({ error: 'Key is required and must be a non-empty string.' });
@@ -269,6 +299,7 @@ router.post('/', createMemoryMiddleware, async (req, res) => {
       value: value.trim(),
       tokenCount,
       agentId,
+      expiresAt,
     });
 
     if (!result.ok) {
@@ -343,6 +374,10 @@ router.patch('/:key', updateMemoryMiddleware, async (req, res) => {
   const { key: urlKey } = req.params;
   const { key: bodyKey, value } = req.body || {};
   const agentId = getMemoryAgentIdParam(req.query.agentId);
+  const expiry = parseMemoryExpiry(req.body?.expiresInDays);
+  if (!expiry.valid) {
+    return res.status(400).json({ error: 'expiresInDays must be a positive number of days.' });
+  }
 
   if (typeof value !== 'string' || value.trim() === '') {
     return res.status(400).json({ error: 'Value is required and must be a non-empty string.' });
@@ -419,6 +454,7 @@ router.patch('/:key', updateMemoryMiddleware, async (req, res) => {
         value,
         tokenCount,
         agentId,
+        expiresAt: expiry.expiresAt,
       });
 
       if (!result.ok) {

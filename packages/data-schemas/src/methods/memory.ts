@@ -13,6 +13,11 @@ const formatDate = (date: Date): string => {
  *  so pre-partition entries remain part of the shared personal pool. */
 const partitionFilter = (agentId?: string) => ({ agentId: agentId ?? null });
 
+/** A memory is live while it has no expiry or its expiry is still in the future. */
+const activeMemoryFilter = () => ({
+  $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+});
+
 // Factory function that takes mongoose instance and returns the methods
 export function createMemoryMethods(mongoose: typeof import('mongoose')): {
   setMemory: ({
@@ -51,6 +56,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     value,
     tokenCount = 0,
     agentId,
+    expiresAt,
   }: t.SetMemoryParams): Promise<t.MemoryResult> {
     try {
       if (key?.toLowerCase() === 'nothing') {
@@ -73,6 +79,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
         value,
         tokenCount,
         ...(agentId ? { agentId } : {}),
+        ...(expiresAt ? { expiresAt } : {}),
         updated_at: new Date(),
       });
 
@@ -93,6 +100,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     value,
     tokenCount = 0,
     agentId,
+    expiresAt,
   }: t.SetMemoryParams): Promise<t.MemoryResult> {
     try {
       if (key?.toLowerCase() === 'nothing') {
@@ -107,10 +115,11 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
             value,
             tokenCount,
             ...(agentId ? { agentId } : {}),
+            ...(expiresAt instanceof Date ? { expiresAt } : {}),
             updated_at: new Date(),
           },
-          /** A changed value invalidates the stored vector. */
-          $unset: { embedding: '' },
+          /** A changed value invalidates the stored vector; null clears an expiry. */
+          $unset: { embedding: '', ...(expiresAt === null ? { expiresAt: '' } : {}) },
         },
         {
           upsert: true,
@@ -280,7 +289,10 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
   ): Promise<t.IMemoryEntryLean[]> {
     try {
       const MemoryEntry = mongoose.models.MemoryEntry;
-      return (await MemoryEntry.find({ userId }).lean()) as t.IMemoryEntryLean[];
+      return (await MemoryEntry.find({
+        userId,
+        ...activeMemoryFilter(),
+      }).lean()) as t.IMemoryEntryLean[];
     } catch (error) {
       throw new Error(
         `Failed to get all memories: ${error instanceof Error ? error.message : 'Unknown error'}`,
@@ -301,6 +313,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
       return (await MemoryEntry.find({
         userId,
         ...partitionFilter(agentId),
+        ...activeMemoryFilter(),
       }).lean()) as t.IMemoryEntryLean[];
     } catch (error) {
       throw new Error(

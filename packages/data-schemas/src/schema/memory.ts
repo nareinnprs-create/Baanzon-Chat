@@ -59,6 +59,11 @@ const MemoryEntrySchema: Schema<IMemoryEntry> = new Schema({
     type: Date,
     default: Date.now,
   },
+  /** When the memory stops being used; absent = it never expires. */
+  expiresAt: {
+    type: Date,
+    default: undefined,
+  },
   tenantId: {
     type: String,
     index: true,
@@ -71,5 +76,7 @@ const MemoryEntrySchema: Schema<IMemoryEntry> = new Schema({
 });
 
 MemoryEntrySchema.index({ userId: 1, agentId: 1, key: 1 });
+/** Expired memories are removed by MongoDB itself (TTL sweep runs every ~60s). */
+MemoryEntrySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export default MemoryEntrySchema;
