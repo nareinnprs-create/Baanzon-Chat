@@ -1,9 +1,12 @@
+import { useRecoilState } from 'recoil';
 import { ThemeSelector } from '@librechat/client';
 import { TStartupConfig } from 'librechat-data-provider';
+import LanguageFirst, { LANGUAGE_PICKED_KEY } from '~/components/Chat/LanguageFirst';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import { TranslationKeys, useLocalize } from '~/hooks';
 import Wordmark from '~/components/Brand/Wordmark';
 import { BlinkAnimation } from './BlinkAnimation';
+import languageStore from '~/store/language';
 import { Banner } from '../Banners';
 import Footer from './Footer';
 
@@ -24,6 +27,15 @@ function AuthLayout({
   error: TranslationKeys | null;
 }) {
   const localize = useLocalize();
+  const [lang, setLang] = useRecoilState(languageStore.lang);
+  const chooseLanguage = (code: string) => {
+    setLang(code);
+    try {
+      window.localStorage.setItem(LANGUAGE_PICKED_KEY, code);
+    } catch {
+      /** Nothing to remember without storage; the switch still happens. */
+    }
+  };
 
   const hasStartupConfigError = startupConfigError !== null && startupConfigError !== undefined;
   const DisplayError = () => {
@@ -97,6 +109,7 @@ function AuthLayout({
             </div>
           </BlinkAnimation>
           <DisplayError />
+          <LanguageFirst lang={lang} onChoose={chooseLanguage} />
           <div className="absolute bottom-0 left-0 md:m-4">
             <ThemeSelector />
           </div>

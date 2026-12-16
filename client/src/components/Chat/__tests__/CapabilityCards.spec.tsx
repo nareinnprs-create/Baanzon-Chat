@@ -15,16 +15,21 @@ jest.mock('~/hooks', () => ({
 describe('CapabilityCards', () => {
   beforeEach(() => mockNavigate.mockClear());
 
-  it('renders one card per real surface', () => {
+  it('shows two primary cards first and reveals the rest on demand', async () => {
     render(<CapabilityCards />);
     expect(screen.getByTestId('capability-card-ask')).toBeInTheDocument();
     expect(screen.getByTestId('capability-card-create')).toBeInTheDocument();
+    expect(screen.queryByTestId('capability-card-research')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('capability-cards-more'));
+
     expect(screen.getByTestId('capability-card-research')).toBeInTheDocument();
     expect(screen.getByTestId('capability-card-talk')).toBeInTheDocument();
   });
 
   it('navigates to the surface each card names', async () => {
     render(<CapabilityCards />);
+    await userEvent.click(screen.getByTestId('capability-cards-more'));
     await userEvent.click(screen.getByTestId('capability-card-research'));
     expect(mockNavigate).toHaveBeenCalledWith('/deep-research');
     await userEvent.click(screen.getByTestId('capability-card-talk'));

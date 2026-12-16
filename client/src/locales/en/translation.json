@@ -3124,6 +3124,8 @@
   "com_ui_command_palette_filter_all": "All",
   "com_ui_command_palette_filter_chats": "Chats",
   "com_ui_command_palette_filter_projects": "Projects",
+  "com_ui_cap_more": "More ways to use Baanzon",
+  "com_ui_cap_less": "Show fewer",
   "com_ui_share_delete_error": "There was an error deleting the shared link",
   "com_ui_share_error": "There was an error sharing the chat link",
   "com_ui_share_everyone": "Share with everyone",
