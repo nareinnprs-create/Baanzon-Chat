@@ -1167,3 +1167,20 @@ export type TAdminProviderTestResponse = {
 export type TLangfuseSessionLinkResponse = {
   url: string | null;
 };
+
+/** A saved Data Lab view, as the dashboards endpoints exchange it. */
+export interface DataLabDashboardSummary {
+  id: string;
+  name: string;
+  createdAt: string;
+  rowCount: number;
+  columnCount: number;
+}
+
+export interface DataLabDashboardPayload {
+  name: string;
+  table: { columns: unknown[]; rows: unknown[] };
+  filters?: unknown[];
+  derived?: unknown[];
+  chartKind?: string;
+}

@@ -536,6 +536,7 @@ const startServer = async () => {
   app.use('/api/notifications', routes.notifications);
   app.use('/api/push', routes.push);
   app.use('/api/devices', routes.devices);
+  app.use('/api/datalab', routes.datalab);
   app.use('/api/usage-records', routes.usageRecords);
   app.use('/api/usage', routes.usage);
   app.use('/api/feedback', routes.feedback);

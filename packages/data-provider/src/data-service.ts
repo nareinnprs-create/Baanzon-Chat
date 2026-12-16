@@ -13,6 +13,7 @@ import type {
   TAdminUsersSearchResponse,
 } from './types/admin-users';
 import type { TInsightsAccessResponse, TInsightsParams, TInsightsResponse } from './types/insights';
+import type { DataLabDashboardPayload, DataLabDashboardSummary } from './types';
 import type { TUsageSummary } from './types/usage-summary';
 import type { TUsageMeters } from './types/usage-meters';
 import type { TFileConfig } from './file-config';
@@ -1118,6 +1119,24 @@ export interface BillingInvoice {
 /** The caller's own receipts, newest first. */
 export function getBillingInvoices(): Promise<{ invoices: BillingInvoice[] }> {
   return request.get(endpoints.billingInvoices());
+}
+
+export function listDataLabDashboards(): Promise<{ dashboards: DataLabDashboardSummary[] }> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/datalab/dashboards`);
+}
+
+export function saveDataLabDashboard(
+  payload: DataLabDashboardPayload,
+): Promise<{ dashboard: DataLabDashboardSummary }> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/datalab/dashboards`, payload);
+}
+
+export function getDataLabDashboard(id: string): Promise<DataLabDashboardPayload & { id: string }> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/datalab/dashboards/${id}`);
+}
+
+export function deleteDataLabDashboard(id: string): Promise<{ deleted: boolean }> {
+  return request.delete(`${endpoints.apiBaseUrl()}/api/datalab/dashboards/${id}`);
 }
 
 /** The caller's student verification state. */

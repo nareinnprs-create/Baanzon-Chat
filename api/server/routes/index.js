@@ -44,6 +44,7 @@ const evals = require('./evals');
 const trust = require('./trust');
 const searchAll = require('./search-all');
 const devices = require('./devices');
+const datalab = require('./datalab');
 const organizations = require('./organizations');
 const workspaces = require('./workspaces');
 const prompts = require('./prompts');
@@ -139,6 +140,7 @@ module.exports = {
   notifications,
   push,
   devices,
+  datalab,
   usageRecords,
   usage,
   feedback,

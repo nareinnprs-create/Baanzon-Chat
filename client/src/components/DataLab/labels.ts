@@ -61,6 +61,13 @@ export const DATA_LAB_LABELS = {
   typeNumber: 'com_ui_data_lab_type_number',
   typeDate: 'com_ui_data_lab_type_date',
   typeString: 'com_ui_data_lab_type_string',
+  exportXlsx: 'com_ui_data_lab_export_xlsx',
+  saveView: 'com_ui_data_lab_save_view',
+  savedViews: 'com_ui_data_lab_saved_views',
+  saveViewName: 'com_ui_data_lab_save_view_name',
+  save: 'com_ui_data_lab_save',
+  deleteView: 'com_ui_data_lab_delete_view',
+  noSavedViews: 'com_ui_data_lab_no_saved_views',
 } as const;
 
 export type DataLabLabelKey = keyof typeof DATA_LAB_LABELS;

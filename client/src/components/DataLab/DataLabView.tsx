@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
-import { ChartBar, ChartLine, ChartPie, Table2 } from 'lucide-react';
+import { dataService } from 'librechat-data-provider';
 import { Alert, Button, EmptyState, Spinner } from '@librechat/client';
+import { ChartBar, ChartLine, ChartPie, Download, Save, Table2 } from 'lucide-react';
+import type { DataLabDashboardPayload, DataLabDashboardSummary } from 'librechat-data-provider';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ChartKind, DataColumnType, DataRow, DataTable } from './types';
+import type { ChartKind, DataColumnType, DataRow, DataTable, DerivedSeries } from './types';
 import {
   aggregateByCategory,
   applyFilters,
@@ -24,6 +26,7 @@ import {
 import { DATA_LAB_LABELS, type DataLabLabelKey } from './labels';
 import AnalysisActions from './AnalysisActions';
 import { coerceNumber, toText } from './parse';
+import { downloadXlsx } from './exportXlsx';
 import LineChart from './charts/LineChart';
 import DataLabTable from './DataLabTable';
 import BarChart from './charts/BarChart';
@@ -106,6 +109,17 @@ export default function DataLabView({
   const [filters, setFilters] = useAtom(dataLabFiltersAtom);
   const [derived, setDerived] = useAtom(dataLabDerivedSeriesAtom);
   const [describeActive, setDescribeActive] = useState(false);
+  const [savedTable, setSavedTable] = useState<DataTable | null>(null);
+  const [savedView, setSavedView] = useState<{
+    filters: DataLabDashboardPayload['filters'];
+    derived: DerivedSeries[];
+    chartKind: ChartKind;
+  } | null>(null);
+  const [dashboards, setDashboards] = useState<DataLabDashboardSummary[]>([]);
+  const [saveName, setSaveName] = useState('');
+  const [showSave, setShowSave] = useState(false);
+  const [showDashboards, setShowDashboards] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     loadRef.current = loadData;
@@ -143,7 +157,8 @@ export default function DataLabView({
     }
   }, [usingRemote, load]);
 
-  const table = dataset ?? (usingRemote && remote.status === 'success' ? remote.data : null);
+  const table =
+    savedTable ?? dataset ?? (usingRemote && remote.status === 'success' ? remote.data : null);
   const loading = isLoading ?? (usingRemote && remote.status === 'loading');
   const failure = error ?? (usingRemote && remote.status === 'error' ? remote.error : null);
 
@@ -155,6 +170,76 @@ export default function DataLabView({
       setDescribeActive(false);
     }
   }, [table, setSort, setFilters, setDerived]);
+
+  /** A loaded saved view re-applies its filters and chart after the reset above. */
+  useEffect(() => {
+    if (savedView == null) {
+      return;
+    }
+    setFilters((savedView.filters ?? []) as typeof filters);
+    setDerived(savedView.derived ?? []);
+    setChartKind(savedView.chartKind);
+  }, [savedView, setFilters, setDerived, setChartKind]);
+
+  const loadDashboards = useCallback(async () => {
+    try {
+      const result = await dataService.listDataLabDashboards();
+      setDashboards(result.dashboards ?? []);
+    } catch {
+      setDashboards([]);
+    }
+  }, []);
+
+  const openDashboard = useCallback(
+    async (id: string) => {
+      try {
+        const dashboard = await dataService.getDataLabDashboard(id);
+        setSavedTable(dashboard.table as unknown as DataTable);
+        setSavedView({
+          filters: dashboard.filters,
+          derived: (dashboard.derived ?? []) as DerivedSeries[],
+          chartKind: (dashboard.chartKind as ChartKind) ?? 'line',
+        });
+        setShowDashboards(false);
+      } catch {
+        setSaveError(localize(DATA_LAB_LABELS.failureDescription));
+      }
+    },
+    [localize],
+  );
+
+  const removeDashboard = useCallback(
+    async (id: string) => {
+      try {
+        await dataService.deleteDataLabDashboard(id);
+        await loadDashboards();
+      } catch {
+        /** Leave the list as it was; the next open refreshes it. */
+      }
+    },
+    [loadDashboards],
+  );
+
+  const saveDashboard = useCallback(async () => {
+    if (!table || saveName.trim() === '') {
+      return;
+    }
+    try {
+      setSaveError('');
+      await dataService.saveDataLabDashboard({
+        name: saveName.trim(),
+        table: table as unknown as { columns: unknown[]; rows: unknown[] },
+        filters: filters as unknown[],
+        derived: derived as unknown[],
+        chartKind,
+      });
+      setSaveName('');
+      setShowSave(false);
+      await loadDashboards();
+    } catch {
+      setSaveError(localize(DATA_LAB_LABELS.failureDescription));
+    }
+  }, [chartKind, derived, filters, loadDashboards, localize, saveName, table]);
 
   const xColumn = useMemo(() => (table ? pickXColumn(table) : undefined), [table]);
   const numericColumns = useMemo(() => (table ? getNumericColumns(table) : []), [table]);
@@ -207,6 +292,21 @@ export default function DataLabView({
     () => (describeActive && table ? describeTable({ columns: table.columns, rows }) : []),
     [describeActive, table, rows],
   );
+
+  const exportXlsx = useCallback(() => {
+    if (!table) {
+      return;
+    }
+    const header = [
+      ...table.columns.map((column) => column.label),
+      ...derived.map((item) => item.label),
+    ];
+    const body = rows.map((row, index) => [
+      ...table.columns.map((column) => row[column.key] ?? ''),
+      ...derived.map((item) => derivedValues.get(item.key)?.[index] ?? ''),
+    ]);
+    downloadXlsx(title || 'data-lab', header, body);
+  }, [derived, derivedValues, rows, table, title]);
 
   const handleRetry = useCallback(() => {
     if (onRetry) {
@@ -300,6 +400,104 @@ export default function DataLabView({
   } else {
     body = (
       <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={exportXlsx}
+            data-testid="datalab-export-xlsx"
+          >
+            <Download className="size-4" aria-hidden="true" />
+            {localize(DATA_LAB_LABELS.exportXlsx)}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setShowSave((open) => !open);
+              setSaveError('');
+            }}
+            data-testid="datalab-save-view"
+          >
+            <Save className="size-4" aria-hidden="true" />
+            {localize(DATA_LAB_LABELS.saveView)}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setShowDashboards((open) => !open);
+              void loadDashboards();
+            }}
+            data-testid="datalab-saved-views"
+          >
+            {localize(DATA_LAB_LABELS.savedViews)}
+            {dashboards.length > 0 ? ` (${dashboards.length})` : ''}
+          </Button>
+          {showSave && (
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                value={saveName}
+                onChange={(event) => setSaveName(event.target.value)}
+                placeholder={localize(DATA_LAB_LABELS.saveViewName)}
+                aria-label={localize(DATA_LAB_LABELS.saveViewName)}
+                maxLength={80}
+                className="rounded-md border border-border-light bg-surface-primary px-2 py-1 text-sm text-text-primary"
+              />
+              <Button
+                type="button"
+                variant="submit"
+                size="sm"
+                onClick={() => void saveDashboard()}
+                disabled={saveName.trim() === ''}
+                data-testid="datalab-save-view-confirm"
+              >
+                {localize(DATA_LAB_LABELS.save)}
+              </Button>
+            </div>
+          )}
+          {saveError !== '' && (
+            <span role="alert" className="text-xs text-text-destructive">
+              {saveError}
+            </span>
+          )}
+        </div>
+        {showDashboards && (
+          <ul
+            className="flex flex-col gap-1 rounded-lg border border-border-light p-2 text-sm"
+            data-testid="datalab-dashboard-list"
+          >
+            {dashboards.length === 0 ? (
+              <li className="px-1 py-1 text-text-secondary">
+                {localize(DATA_LAB_LABELS.noSavedViews)}
+              </li>
+            ) : (
+              dashboards.map((item) => (
+                <li key={item.id} className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void openDashboard(item.id)}
+                    className="truncate text-left text-text-primary hover:underline"
+                  >
+                    {item.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void removeDashboard(item.id)}
+                    aria-label={`${localize(DATA_LAB_LABELS.deleteView)}: ${item.name}`}
+                    className="shrink-0 text-xs text-text-secondary hover:text-text-destructive"
+                  >
+                    {localize(DATA_LAB_LABELS.deleteView)}
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        )}
         <AnalysisActions
           columns={table.columns}
           filters={filters}
