@@ -13,6 +13,7 @@ import {
 import { useUsageMetersQuery } from '~/data-provider/Usage/Usage';
 import { useDocumentTitle, useLocalize } from '~/hooks';
 import { redirectTo } from '~/utils/fullPageRedirect';
+import SubscriptionManage from './SubscriptionManage';
 import { isAndroidApp } from '~/utils/androidApp';
 import Skeleton from '~/components/ui/Skeleton';
 import StudentVerify from './StudentVerify';
@@ -376,6 +377,8 @@ export function PricingView() {
           )}
 
           <StudentVerify open={studentOpen} onOpenChange={setStudentOpen} />
+
+          <SubscriptionManage />
 
           <h2 className="mt-8 text-sm font-medium text-text-secondary">
             {localize('com_ui_pricing_packs')}

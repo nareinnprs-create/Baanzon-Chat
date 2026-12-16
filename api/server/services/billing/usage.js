@@ -27,6 +27,8 @@ async function getUserSlim(userId) {
         subscriptionTier: 1,
         subscriptionStatus: 1,
         subscriptionProduct: 1,
+        subscriptionCancelAtPeriodEnd: 1,
+        subscriptionCurrentPeriodEnd: 1,
         packCredits: 1,
         packExpiresAt: 1,
         studentStatus: 1,
@@ -43,6 +45,8 @@ async function getUserSlim(userId) {
     tier: (user?.subscriptionTier || 'free').toLowerCase(),
     status: user?.subscriptionStatus || 'active',
     product: user?.subscriptionProduct || null,
+    cancelAtPeriodEnd: user?.subscriptionCancelAtPeriodEnd === true,
+    currentPeriodEnd: user?.subscriptionCurrentPeriodEnd || null,
     packCredits: expired ? 0 : user?.packCredits || 0,
     student: studentActive,
     studentVerifiedUntil: studentActive ? user.studentVerifiedUntil : null,
@@ -106,8 +110,16 @@ const enforce = () => async (req, res, next) => {
 /** Subscription summary for the caller. Own-usage numbers (remaining today)
  *  are exposed for the near-wall composer counter; never for other users. */
 const summary = () => async (userId) => {
-  const { tier, status, product, packCredits, student, studentVerifiedUntil } =
-    await getUserSlim(userId);
+  const {
+    tier,
+    status,
+    product,
+    cancelAtPeriodEnd,
+    currentPeriodEnd,
+    packCredits,
+    student,
+    studentVerifiedUntil,
+  } = await getUserSlim(userId);
   const effectiveTier = status === 'canceled' || status === 'expired' ? 'free' : tier;
   const counter = await getCounter(userId);
   const limit = TIER_LIMITS[effectiveTier] ?? TIER_LIMITS.free;
@@ -117,6 +129,8 @@ const summary = () => async (userId) => {
     tier: effectiveTier,
     status,
     product,
+    cancelAtPeriodEnd,
+    currentPeriodEnd,
     student,
     studentVerifiedUntil,
     packsRemaining: Math.max(0, packCredits),
@@ -153,6 +167,29 @@ async function setSubscriptionId(userId, subscriptionId) {
   );
 }
 
+/** Marks a paid plan as cancelling at the end of its current period (or resumes it). */
+async function setCancelAtPeriodEnd(userId, value) {
+  const set = { subscriptionCancelAtPeriodEnd: value === true };
+  if (value === true) {
+    set.subscriptionCanceledAt = new Date();
+  }
+  await users().updateOne(
+    { _id: new mongoose.Types.ObjectId(String(userId)) },
+    value === true ? { $set: set } : { $set: set, $unset: { subscriptionCanceledAt: '' } },
+  );
+}
+
+/** Records the period end the provider reported, so the UI can say "until <date>". */
+async function setCurrentPeriodEnd(userId, date) {
+  if (!date) return;
+  const parsed = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(parsed.getTime())) return;
+  await users().updateOne(
+    { _id: new mongoose.Types.ObjectId(String(userId)) },
+    { $set: { subscriptionCurrentPeriodEnd: parsed } },
+  );
+}
+
 module.exports = {
   TIER_LIMITS,
   enforce,
@@ -160,5 +197,7 @@ module.exports = {
   grantPack,
   setSubscription,
   setSubscriptionId,
+  setCancelAtPeriodEnd,
+  setCurrentPeriodEnd,
   today,
 };

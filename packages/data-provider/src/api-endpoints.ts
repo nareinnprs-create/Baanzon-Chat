@@ -208,6 +208,11 @@ const billingCheckoutRoot = `${BASE_URL}/api/billing/checkout`;
 
 export const billingCheckout = () => billingCheckoutRoot;
 
+export const billingCancel = () => `${BASE_URL}/api/billing/cancel`;
+export const billingResume = () => `${BASE_URL}/api/billing/resume`;
+export const billingChangePlan = () => `${BASE_URL}/api/billing/change-plan`;
+export const billingInvoices = () => `${BASE_URL}/api/billing/invoices`;
+
 const billingStudentRoot = `${BASE_URL}/api/billing/student`;
 
 export const billingStudentStatus = () => `${billingStudentRoot}/status`;

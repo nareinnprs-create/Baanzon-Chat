@@ -336,6 +336,147 @@ router.get('/subscription', authed, async (req, res) => {
   }
 });
 
+const PLAN_RANK = { free: 0, lite: 1, pro: 2, enterprise: 3 };
+
+/** PATCH the provider subscription so it stops renewing (or resumes renewing). */
+async function setProviderCancel(subscriptionId, cancel) {
+  const key = process.env.DODO_API_KEY || '';
+  if (!key || !subscriptionId) {
+    return { ok: true, skipped: true };
+  }
+  const response = await fetch(`${DODO_BASE}/subscriptions/${subscriptionId}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      cancel_at_next_billing_date: cancel,
+      ...(cancel ? { cancel_reason: 'cancelled_by_customer' } : {}),
+    }),
+  });
+  return { ok: response.ok, status: response.status };
+}
+
+/* cancel at period end: the plan stays until the period ends, then the webhook ends it */
+router.post('/cancel', authed, async (req, res) => {
+  try {
+    const summary = await usage.summary()(req.user.id);
+    if (!summary.tier || summary.tier === 'free') {
+      return res.status(400).json({ message: 'There is no paid plan to cancel.' });
+    }
+    const mongoose = require('mongoose');
+    const user = await mongoose.connection.db
+      .collection('users')
+      .findOne(
+        { _id: new mongoose.Types.ObjectId(String(req.user.id)) },
+        { projection: { dodoSubscriptionId: 1 } },
+      );
+    if (!isMock() && user?.dodoSubscriptionId) {
+      const provider = await setProviderCancel(user.dodoSubscriptionId, true);
+      if (!provider.ok) {
+        return res.status(502).json({ message: 'The payment provider rejected the cancellation.' });
+      }
+    }
+    await usage.setCancelAtPeriodEnd(req.user.id, true);
+    return res.json({ ok: true, cancelAtPeriodEnd: true });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+/* undo a pending cancellation before the period ends */
+router.post('/resume', authed, async (req, res) => {
+  try {
+    const mongoose = require('mongoose');
+    const user = await mongoose.connection.db
+      .collection('users')
+      .findOne(
+        { _id: new mongoose.Types.ObjectId(String(req.user.id)) },
+        { projection: { dodoSubscriptionId: 1 } },
+      );
+    if (!isMock() && user?.dodoSubscriptionId) {
+      const provider = await setProviderCancel(user.dodoSubscriptionId, false);
+      if (!provider.ok) {
+        return res.status(502).json({ message: 'The payment provider rejected the change.' });
+      }
+    }
+    await usage.setCancelAtPeriodEnd(req.user.id, false);
+    return res.json({ ok: true, cancelAtPeriodEnd: false });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+/**
+ * In-place plan change. Upgrading goes through checkout so the higher price is
+ * actually collected; downgrading applies immediately and stops the current
+ * subscription from renewing so the customer is not billed twice.
+ */
+router.post('/change-plan', authed, async (req, res) => {
+  try {
+    const productKey = String(req.body?.tier || '').toLowerCase();
+    const product = PRODUCTS[productKey];
+    if (!product) {
+      return res.status(400).json({ message: 'Unknown plan' });
+    }
+    const summary = await usage.summary()(req.user.id);
+    const current = summary.tier || 'free';
+    if (product.tier === current) {
+      return res.status(400).json({ message: 'You are already on this plan.' });
+    }
+    if (product.student) {
+      const verification = await studentService.status(req.user.id);
+      if (verification.status !== 'verified') {
+        return res.status(403).json({ code: 'student_verification_required' });
+      }
+    }
+    const upgrading = (PLAN_RANK[product.tier] ?? 0) > (PLAN_RANK[current] ?? 0);
+    if (upgrading && !isMock()) {
+      return res.json({ requiresCheckout: true, tier: productKey });
+    }
+    const mongoose = require('mongoose');
+    const user = await mongoose.connection.db
+      .collection('users')
+      .findOne(
+        { _id: new mongoose.Types.ObjectId(String(req.user.id)) },
+        { projection: { dodoSubscriptionId: 1 } },
+      );
+    if (!isMock() && user?.dodoSubscriptionId) {
+      await setProviderCancel(user.dodoSubscriptionId, true);
+    }
+    await usage.setSubscription(req.user.id, product.tier, 'active', productKey);
+    await usage.setCancelAtPeriodEnd(req.user.id, false);
+    return res.json({ ok: true, tier: product.tier });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+/* the caller's own receipts, newest first */
+router.get('/invoices', authed, async (req, res) => {
+  try {
+    const rows = await BillingPayment.find({ userId: req.user.id })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    return res.json({
+      invoices: rows.map((row) => ({
+        id: String(row._id),
+        date: row.createdAt,
+        source: row.source,
+        product: row.product || row.productId || null,
+        tier: row.tier || null,
+        pack: row.pack || null,
+        kind: row.kind,
+        amount: row.amount,
+        currency: row.currency || 'INR',
+        status: row.status || 'paid',
+        externalId: row.externalId,
+      })),
+    });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
 /* mock purchase (mock mode only, authed) */
 router.post('/mock/purchase', authed, async (req, res) => {
   if (!isMock()) return res.status(403).json({ message: 'mock only' });

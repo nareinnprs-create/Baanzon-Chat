@@ -149,6 +149,9 @@ export type TBillingSubscriptionResponse = {
   status: string;
   /** Active catalog product (`pro`, `pro_student`, ...). */
   product?: string | null;
+  /** True while the paid plan is set to end at the close of its period. */
+  cancelAtPeriodEnd?: boolean;
+  currentPeriodEnd?: string | null;
   /** True while a verified student record is active. */
   student?: boolean;
   studentVerifiedUntil?: string | null;

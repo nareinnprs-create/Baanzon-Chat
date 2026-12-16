@@ -1082,6 +1082,44 @@ export function getBillingSubscription(): Promise<bl.TBillingSubscriptionRespons
   return request.get(endpoints.billingSubscription());
 }
 
+/** Stop a paid plan from renewing at the end of its period. */
+export function cancelBillingSubscription(): Promise<{ ok: boolean; cancelAtPeriodEnd: boolean }> {
+  return request.post(endpoints.billingCancel(), {});
+}
+
+/** Undo a pending cancellation before the period ends. */
+export function resumeBillingSubscription(): Promise<{ ok: boolean; cancelAtPeriodEnd: boolean }> {
+  return request.post(endpoints.billingResume(), {});
+}
+
+/** Change plan in place (downgrade applies now; upgrade answers requiresCheckout). */
+export function changeBillingPlan(tier: string): Promise<{
+  ok?: boolean;
+  tier?: string;
+  requiresCheckout?: boolean;
+}> {
+  return request.post(endpoints.billingChangePlan(), { tier });
+}
+
+export interface BillingInvoice {
+  id: string;
+  date: string;
+  source: string;
+  product: string | null;
+  tier: string | null;
+  pack: string | null;
+  kind: 'subscription' | 'pack';
+  amount: number;
+  currency: string;
+  status: string;
+  externalId: string;
+}
+
+/** The caller's own receipts, newest first. */
+export function getBillingInvoices(): Promise<{ invoices: BillingInvoice[] }> {
+  return request.get(endpoints.billingInvoices());
+}
+
 /** The caller's student verification state. */
 export function getStudentStatus(): Promise<bl.TStudentStatusResponse> {
   return request.get(endpoints.billingStudentStatus());
