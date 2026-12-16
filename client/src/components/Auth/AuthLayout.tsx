@@ -109,7 +109,9 @@ function AuthLayout({
             </div>
           </BlinkAnimation>
           <DisplayError />
-          <LanguageFirst lang={lang} onChoose={chooseLanguage} />
+          <div className="mb-6 w-full">
+            <LanguageFirst lang={lang} onChoose={chooseLanguage} />
+          </div>
           <div className="absolute bottom-0 left-0 md:m-4">
             <ThemeSelector />
           </div>
