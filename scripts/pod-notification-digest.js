@@ -14,6 +14,18 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+/** The supervisor wrapper sets NODE_PATH to the active slot; its .env is the source of EMAIL_*. */
+function loadEnv() {
+  try {
+    const port = fs.readFileSync('/workspace/data/active-port', 'utf8').trim();
+    const slot = port === '3091' ? '/workspace/baanzon-next' : '/workspace/baanzon';
+    require('dotenv').config({ path: path.join(slot, '.env') });
+  } catch {
+    /** No active-port file (tests): fall back to the inherited environment. */
+  }
+}
+loadEnv();
+
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/LibreChat';
 const MAX_ITEMS = 10;
 
@@ -45,16 +57,15 @@ async function main() {
 
   const mongoose = require('mongoose');
   const handlebars = require('handlebars');
-  const { createModels } = require('@librechat/data-schemas');
   const { isDigestDue } = require('@librechat/api');
 
   const templateSource = fs.readFileSync(path.join(__dirname, 'notificationDigest.hbs'), 'utf8');
   const render = handlebars.compile(templateSource);
 
   await mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 10000 });
-  createModels(mongoose);
-  const User = mongoose.models.User;
-  const Notification = mongoose.models.Notification;
+  /** Raw collections: the models would start building every index on a short-lived job. */
+  const users = mongoose.connection.db.collection('users');
+  const notifications = mongoose.connection.db.collection('notifications');
 
   const now = new Date();
   const baseUrl = (process.env.DOMAIN_CLIENT || 'https://chat.opraiz.com').replace(/\/$/, '');
@@ -62,26 +73,28 @@ async function main() {
     ? `"${process.env.EMAIL_FROM_NAME}" <${process.env.EMAIL_FROM}>`
     : process.env.EMAIL_FROM;
 
-  const users = await User.find({ 'notificationPrefs.digest': 'daily' })
-    .select('name email notificationPrefs')
-    .lean();
+  const candidates = await users
+    .find({ 'notificationPrefs.digest': 'daily' })
+    .project({ name: 1, email: 1, notificationPrefs: 1 })
+    .toArray();
 
   const { transporter } = mailer();
-  const result = { candidates: users.length, sent: 0, empty: 0, failed: 0 };
+  const result = { candidates: candidates.length, sent: 0, empty: 0, failed: 0 };
 
-  for (const user of users) {
+  for (const user of candidates) {
     if (!isDigestDue(user.notificationPrefs, now)) {
       continue;
     }
     const userId = user._id;
     try {
-      const count = await Notification.countDocuments({ userId, read: false });
+      const count = await notifications.countDocuments({ userId, read: false });
       if (count > 0 && user.email) {
-        const items = await Notification.find({ userId, read: false })
+        const items = await notifications
+          .find({ userId, read: false })
           .sort({ createdAt: -1 })
           .limit(MAX_ITEMS)
-          .select('title body')
-          .lean();
+          .project({ title: 1, body: 1 })
+          .toArray();
         await transporter.sendMail({
           from,
           to: user.email,
@@ -100,7 +113,7 @@ async function main() {
         result.empty += 1;
       }
       /** Marked even when empty, so the check runs once per local day. */
-      await User.updateOne(
+      await users.updateOne(
         { _id: userId },
         { $set: { 'notificationPrefs.digestLastSentAt': now } },
       );
