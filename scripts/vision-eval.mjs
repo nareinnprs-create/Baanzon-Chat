@@ -11,7 +11,11 @@
  * Usage: CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/vision-eval.mjs
  */
 import sharp from 'sharp';
-import { SCRIPT_QUESTION, isUnsupportedScript } from '@librechat/api';
+import { createRequire } from 'node:module';
+
+/** `@librechat/api` publishes CJS only, so an ESM script loads it through require. */
+const require = createRequire(import.meta.url);
+const { SCRIPT_QUESTION, isUnsupportedScript } = require('@librechat/api');
 
 const ACCOUNT = process.env.CF_ACCOUNT_ID;
 const TOKEN = process.env.CF_API_TOKEN;
