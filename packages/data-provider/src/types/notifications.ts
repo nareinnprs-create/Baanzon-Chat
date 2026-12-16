@@ -66,3 +66,11 @@ export type TNotificationCreateRequest = {
   link?: string;
   data?: Record<string, unknown>;
 };
+
+/** Per-user notification delivery rules, as the preferences endpoints exchange them. */
+export type TNotificationPreferences = {
+  mutedTypes?: TNotificationType[];
+  quietHours?: { start: number; end: number } | null;
+  timezoneOffset?: number;
+  digest?: 'off' | 'daily';
+};

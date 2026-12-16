@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+  <body style="font-family: Arial, sans-serif; color: #111;">
+    <p>Hi {{name}},</p>
+    <p>You have {{count}} unread notification{{plural}} on {{appTitle}}:</p>
+    <ul>
+      {{#each items}}
+      <li><strong>{{this.title}}</strong>{{#if this.body}} — {{this.body}}{{/if}}</li>
+      {{/each}}
+    </ul>
+    <p><a href="{{baseUrl}}/notifications">Open Baanzon Chat</a></p>
+    <p>You can turn this daily summary off in Settings → Notifications.</p>
+    <p>— Baanzon Chat</p>
+  </body>
+</html>

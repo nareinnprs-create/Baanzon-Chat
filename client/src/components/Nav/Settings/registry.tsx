@@ -46,6 +46,7 @@ import FeedbackDialog from '~/components/Feedback/FeedbackDialog';
 import UsersManagement from '~/components/Admin/UsersManagement';
 import { ForkSettings } from '../SettingsTabs/Chat/ForkSettings';
 import PushNotificationsToggle from './PushNotificationsToggle';
+import NotificationPreferences from './NotificationPreferences';
 import ChatDirection from '../SettingsTabs/Chat/ChatDirection';
 import { DeleteCache } from '../SettingsTabs/Data/DeleteCache';
 import { ManageFiles } from '../SettingsTabs/Data/ManageFiles';
@@ -212,6 +213,14 @@ export const registry: SettingEntry[] = [
     }),
   },
   // General · Notifications
+  {
+    id: 'notificationPreferences',
+    tab: GENERAL,
+    section: 'notifications',
+    labelKey: 'com_ui_notification_preferences',
+    keywords: ['notifications', 'mute', 'quiet hours', 'digest', 'email'],
+    Component: NotificationPreferences,
+  },
   {
     id: 'pushNotifications',
     tab: GENERAL,

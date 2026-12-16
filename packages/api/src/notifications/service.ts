@@ -1,6 +1,7 @@
 import { logger } from '@librechat/data-schemas';
 import type { TNotification, TNotificationCreateRequest } from 'librechat-data-provider';
 import type { NotificationDataSource, NotificationRecord } from './types';
+import { shouldDeliverNotification, type NotificationPrefs } from './preferences';
 
 /** Default page size when the caller does not ask for one. */
 export const NOTIFICATIONS_DEFAULT_PAGE_SIZE = 20;
@@ -22,6 +23,8 @@ export interface NotificationsPage {
 export interface NotificationsService {
   list(userId: string, params?: ListNotificationsParams): Promise<NotificationsPage>;
   create(userId: string, input: TNotificationCreateRequest): Promise<TNotification>;
+  /** False when the user muted this type or is inside quiet hours. */
+  shouldDeliver?: (userId: string, type: string) => Promise<boolean>;
   markRead(userId: string, id: string): Promise<TNotification | null>;
   markAllRead(userId: string): Promise<number>;
   remove(userId: string, id: string): Promise<boolean>;
@@ -36,6 +39,10 @@ export interface CreateNotificationsServiceDeps {
    * errors: `create` never awaits or surfaces a rejection from it.
    */
   onCreated?: (userId: string, notification: TNotification) => void;
+  /** Per-user delivery rules; absent means every notification is delivered. */
+  getPreferences?: (userId: string) => Promise<NotificationPrefs | null>;
+  /** Injectable clock for quiet-hours checks. */
+  now?: () => Date;
 }
 
 function toIsoString(value: Date | string | null | undefined): string | null {
@@ -126,11 +133,24 @@ export function createNotificationsService(
     return serialized;
   }
 
+  async function shouldDeliver(userId: string, type: string): Promise<boolean> {
+    if (!deps.getPreferences) {
+      return true;
+    }
+    try {
+      const prefs = await deps.getPreferences(userId);
+      return shouldDeliverNotification(prefs, type, deps.now?.() ?? new Date());
+    } catch (err) {
+      /** A preference read failure must not silence notifications. */
+      logger.error('[notifications] preference read failed:', err);
+      return true;
+    }
+  }
+
   async function markRead(userId: string, id: string): Promise<TNotification | null> {
     const updated = await notifications.markNotificationRead(userId, id);
     return updated == null ? null : serializeNotification(updated);
   }
-
   async function markAllRead(userId: string): Promise<number> {
     return await notifications.markAllNotificationsRead(userId);
   }
@@ -143,5 +163,5 @@ export function createNotificationsService(
     return await notifications.countUnreadNotifications(userId);
   }
 
-  return { list, create, markRead, markAllRead, remove, unreadCount };
+  return { list, create, shouldDeliver, markRead, markAllRead, remove, unreadCount };
 }

@@ -76,6 +76,8 @@ export interface IUser extends Document {
     memories?: boolean;
     statefulCodeEnvironment?: StatefulCodeEnvironment;
   };
+  /** Notification delivery rules: muted types, quiet hours, digest switch. */
+  notificationPrefs?: import('./notification').NotificationPrefs;
   favorites?: TUserFavorite[];
   /** Per-skill active/inactive overrides. Key = skillId, value = active state. */
   skillStates?: Record<string, boolean>;

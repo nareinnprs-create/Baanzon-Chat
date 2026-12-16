@@ -96,6 +96,9 @@ export function createNotificationProducer(deps: NotificationProducerDeps): Noti
     userId: string,
     request: TNotificationCreateRequest,
   ): Promise<void> {
+    if (notifications.shouldDeliver && !(await notifications.shouldDeliver(userId, request.type))) {
+      return;
+    }
     const notification = await notifications.create(userId, request);
     const unreadCount = await notifications.unreadCount(userId);
     hub.publish(userId, notification, unreadCount);

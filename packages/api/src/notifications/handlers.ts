@@ -179,6 +179,9 @@ export function createNotificationsHandlers(
       if (!parsed.success) {
         return res.status(400).json({ error: 'Invalid notification payload' });
       }
+      if (service.shouldDeliver && !(await service.shouldDeliver(userId, parsed.data.type))) {
+        return res.status(202).json({ suppressed: true });
+      }
       const notification = await service.create(userId, parsed.data);
       const unreadCount = await service.unreadCount(userId);
       hub.publish(userId, notification, unreadCount);

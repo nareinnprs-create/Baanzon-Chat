@@ -11,6 +11,7 @@ const {
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification,
+  getUserNotificationPrefs,
 } = require('~/models');
 const {
   dispatcher: pushDispatcher,
@@ -32,6 +33,7 @@ const service = createNotificationsService({
     markAllNotificationsRead,
     deleteNotification,
   },
+  getPreferences: getUserNotificationPrefs,
   // Fire-and-forget web push for every notification (REST + producer seam).
   onCreated:
     pushConfigured && pushDispatcher

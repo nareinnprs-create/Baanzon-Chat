@@ -43,6 +43,19 @@ export interface CreateNotificationInput {
   data?: Record<string, unknown>;
 }
 
+/** Per-user notification delivery rules stored on the user document. */
+export interface NotificationPrefs {
+  /** Event types the user does not want to be notified about. */
+  mutedTypes?: string[];
+  /** Local wall-clock hours (0-23); `start === end` or absent means no quiet window. */
+  quietHours?: { start?: number; end?: number };
+  /** Viewer's offset from UTC in minutes (east positive). */
+  timezoneOffset?: number;
+  /** Daily email summary of unread notifications. */
+  digest?: 'off' | 'daily';
+  digestLastSentAt?: Date | string | null;
+}
+
 export interface ListNotificationsOptions {
   unreadOnly?: boolean;
   limit?: number;

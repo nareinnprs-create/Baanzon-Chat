@@ -1981,6 +1981,18 @@ export function getNotificationsUnreadCount(): Promise<nt.TNotificationsUnreadCo
   return request.get(`${endpoints.apiBaseUrl()}/api/notifications/unread-count`);
 }
 
+export function getNotificationPreferences(): Promise<{
+  preferences: nt.TNotificationPreferences;
+}> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/notifications/preferences`);
+}
+
+export function updateNotificationPreferences(
+  preferences: nt.TNotificationPreferences,
+): Promise<{ preferences: nt.TNotificationPreferences }> {
+  return request.put(`${endpoints.apiBaseUrl()}/api/notifications/preferences`, preferences);
+}
+
 export function markNotificationRead(id: string): Promise<nt.TNotificationResponse> {
   return request.post(`${endpoints.apiBaseUrl()}/api/notifications/${id}/read`, {});
 }

@@ -6,6 +6,7 @@ import {
   type StatefulCodeEnvironment,
 } from 'librechat-data-provider';
 import type { IUser, BalanceConfig, CreateUserRequest, UserDeleteResult } from '~/types';
+import type { NotificationPrefs } from '~/types/notification';
 import type { CacheStore } from '~/types';
 import { escapeRegExp } from '~/utils/string';
 import { signPayload } from '~/crypto';
@@ -155,6 +156,12 @@ export function createUserMethods(
     userId: string,
     environment: StatefulCodeEnvironment,
   ) => Promise<IUser | null>;
+  /** The user's notification delivery rules; `{}` when never set. */
+  getUserNotificationPrefs: (userId: string) => Promise<NotificationPrefs | null>;
+  setUserNotificationPrefs: (
+    userId: string,
+    prefs: NotificationPrefs,
+  ) => Promise<NotificationPrefs | null>;
 } {
   /**
    * Normalizes email fields in search criteria to lowercase and trimmed.
@@ -701,6 +708,54 @@ export function createUserMethods(
     return updated;
   }
 
+  /** The user's notification delivery rules; `{}` when the field was never set. */
+  async function getUserNotificationPrefs(userId: string): Promise<NotificationPrefs | null> {
+    const User = mongoose.models.User;
+    const user = await User.findById(userId)
+      .select('notificationPrefs')
+      .lean<{ notificationPrefs?: NotificationPrefs }>();
+    if (!user) {
+      return null;
+    }
+    return user.notificationPrefs ?? {};
+  }
+
+  /**
+   * Replace the user's notification delivery rules. Only the keys the caller
+   * sends are written, so the settings form can save one section at a time.
+   */
+  async function setUserNotificationPrefs(
+    userId: string,
+    prefs: NotificationPrefs,
+  ): Promise<NotificationPrefs | null> {
+    const User = mongoose.models.User;
+    const update: Record<string, unknown> = {};
+    if (prefs.mutedTypes !== undefined) {
+      update['notificationPrefs.mutedTypes'] = prefs.mutedTypes;
+    }
+    if (prefs.quietHours !== undefined) {
+      update['notificationPrefs.quietHours'] = prefs.quietHours;
+    }
+    if (prefs.timezoneOffset !== undefined) {
+      update['notificationPrefs.timezoneOffset'] = prefs.timezoneOffset;
+    }
+    if (prefs.digest !== undefined) {
+      update['notificationPrefs.digest'] = prefs.digest;
+    }
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      { $set: update },
+      { new: true, runValidators: true },
+    )
+      .select('notificationPrefs')
+      .lean<{ notificationPrefs?: NotificationPrefs }>();
+    if (!updated) {
+      return null;
+    }
+    await invalidateAuthUserDocCache(userId);
+    return updated.notificationPrefs ?? {};
+  }
+
   async function updateUserStatefulCodeEnvironment(
     userId: string,
     environment: StatefulCodeEnvironment,
@@ -911,6 +966,8 @@ export function createUserMethods(
     updateUserPlugins,
     toggleUserMemories,
     updateUserStatefulCodeEnvironment,
+    getUserNotificationPrefs,
+    setUserNotificationPrefs,
   };
 }
 

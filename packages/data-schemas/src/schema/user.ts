@@ -185,6 +185,29 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       },
       default: {},
     },
+    /**
+     * Per-user notification delivery rules. Absent means "deliver everything":
+     * a new user has no muted types and no quiet hours.
+     */
+    notificationPrefs: {
+      type: {
+        mutedTypes: {
+          type: [String],
+          default: [],
+        },
+        /** Local hours, 0-23; `start === end` or absent means no quiet window. */
+        quietHours: {
+          start: { type: Number, min: 0, max: 23 },
+          end: { type: Number, min: 0, max: 23 },
+        },
+        /** Viewer's offset from UTC in minutes (east positive). */
+        timezoneOffset: { type: Number, min: -840, max: 840 },
+        /** Daily email summary of unread notifications. */
+        digest: { type: String, enum: ['off', 'daily'], default: 'off' },
+        digestLastSentAt: { type: Date },
+      },
+      default: {},
+    },
     favorites: {
       type: [
         {

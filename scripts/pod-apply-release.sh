@@ -449,6 +449,8 @@ fi
 # pointed at a stopped tree.
 if [ "$MODE" = cut ]; then
   cp "$STAGE_DIR/scripts/pod-telemetry-retention.js" /workspace/telemetry-retention.js 2>/dev/null || true
+  cp "$STAGE_DIR/scripts/pod-notification-digest.js" /workspace/notification-digest.js 2>/dev/null || true
+  cp "$STAGE_DIR/api/server/utils/emails/notificationDigest.hbs" /workspace/notificationDigest.hbs 2>/dev/null || true
   if ! grep -q "baanzon-telemetry-retention" "$SUPERVISOR_CONF" 2>/dev/null; then
     echo "[apply] installing telemetry retention service"
     cat >> "$SUPERVISOR_CONF" <<'EOF'
@@ -460,6 +462,22 @@ autostart=true
 autorestart=true
 stopasgroup=true
 stdout_logfile=/workspace/baanzon/logs/supervisor-retention.log
+redirect_stderr=true
+EOF
+    supervisorctl reread >/dev/null 2>&1 || true
+    supervisorctl update >/dev/null 2>&1 || true
+  fi
+  if ! grep -q "baanzon-notification-digest" "$SUPERVISOR_CONF" 2>/dev/null; then
+    echo "[apply] installing notification digest service"
+    cat >> "$SUPERVISOR_CONF" <<'EOF'
+
+[program:baanzon-notification-digest]
+command=/bin/bash -lc 'while true; do sleep 3600; PORT=$(cat /workspace/data/active-port 2>/dev/null); if [ "$PORT" = "3090" ]; then DIR=/workspace/baanzon; else DIR=/workspace/baanzon-next; fi; NODE_PATH="$DIR/node_modules" node /workspace/notification-digest.js >> /workspace/data/notification-digest.log 2>&1; done'
+directory=/workspace
+autostart=true
+autorestart=true
+stopasgroup=true
+stdout_logfile=/workspace/baanzon/logs/supervisor-digest.log
 redirect_stderr=true
 EOF
     supervisorctl reread >/dev/null 2>&1 || true
