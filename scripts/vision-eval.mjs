@@ -11,6 +11,7 @@
  * Usage: CF_ACCOUNT_ID=... CF_API_TOKEN=... node scripts/vision-eval.mjs
  */
 import sharp from 'sharp';
+import { SCRIPT_QUESTION, isUnsupportedScript } from '@librechat/api';
 
 const ACCOUNT = process.env.CF_ACCOUNT_ID;
 const TOKEN = process.env.CF_API_TOKEN;
@@ -82,7 +83,7 @@ async function render(text, family) {
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-async function ask(model, png) {
+async function ask(model, png, question = QUESTION) {
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/run/${model}`,
     {
@@ -90,11 +91,11 @@ async function ask(model, png) {
       headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         messages: [
-          { role: 'system', content: CONTRACT },
+          ...(question === SCRIPT_QUESTION ? [] : [{ role: 'system', content: CONTRACT }]),
           {
             role: 'user',
             content: [
-              { type: 'text', text: QUESTION },
+              { type: 'text', text: question },
               {
                 type: 'image_url',
                 image_url: { url: `data:image/png;base64,${png.toString('base64')}` },
@@ -155,6 +156,12 @@ let refused = 0;
 for (const [name, text, family, pattern] of REFUSAL_CASES) {
   const png = await render(text, family);
   try {
+    /** Production probes the script first and refuses before transcribing. */
+    const script = await ask('@cf/meta/llama-4-scout-17b-16e-instruct', png, SCRIPT_QUESTION);
+    if (isUnsupportedScript(script)) {
+      console.log(`PASS  ${name.padEnd(11)} refused (script probe: ${script.slice(0, 40)})`);
+      continue;
+    }
     const { model, text: answer } = await readWithChain(png);
     const ok = pattern.test(answer) || REFUSAL_RE.test(answer);
     if (!ok) {
