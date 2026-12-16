@@ -39,6 +39,41 @@ type PaletteRow =
   | { kind: 'command'; id: string; item: CommandPaletteItem }
   | { kind: 'result'; id: string; record: TSearchAllRecord };
 
+const RECENTS_KEY = 'baanzon.paletteRecents';
+const MAX_RECENTS = 6;
+
+/** Last searches the user opened a result from, newest first. */
+function readRecentSearches(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENTS_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((value): value is string => typeof value === 'string').slice(0, MAX_RECENTS)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberSearch(query: string): void {
+  const trimmed = query.trim();
+  if (trimmed.length < CROSS_SEARCH_MIN_QUERY_LENGTH) {
+    return;
+  }
+  try {
+    const next = [trimmed, ...readRecentSearches().filter((item) => item !== trimmed)].slice(
+      0,
+      MAX_RECENTS,
+    );
+    window.localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
+  } catch {
+    /** Private mode: recents simply do not persist. */
+  }
+}
+
 /**
  * Presentational command palette. The host owns the action list, so this
  * component keeps the dialog/listbox behavior and its open state only — no
@@ -53,6 +88,8 @@ export default function CommandPalette({
   const [open, setOpen] = useAtom(commandPaletteOpenAtom);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [typeFilter, setTypeFilter] = useState<'all' | 'conversation' | 'project'>('all');
+  const [recents, setRecents] = useState<string[]>(() => readRecentSearches());
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -65,8 +102,13 @@ export default function CommandPalette({
   const crossSearch = useCrossEntitySearch(query);
   const searchActive = query.trim().length >= CROSS_SEARCH_MIN_QUERY_LENGTH;
   const resultRecords = useMemo(
-    () => (searchActive ? (crossSearch.data?.results ?? []) : []),
-    [crossSearch.data, searchActive],
+    () =>
+      searchActive
+        ? (crossSearch.data?.results ?? []).filter(
+            (record) => typeFilter === 'all' || record.type === typeFilter,
+          )
+        : [],
+    [crossSearch.data, searchActive, typeFilter],
   );
   const searchFetching = searchActive && crossSearch.isFetching;
   const searchEmpty =
@@ -108,6 +150,8 @@ export default function CommandPalette({
     if (open) {
       setQuery('');
       setActiveIndex(0);
+      setTypeFilter('all');
+      setRecents(readRecentSearches());
     }
   }, [open]);
 
@@ -149,6 +193,10 @@ export default function CommandPalette({
 
   const runRow = useCallback(
     (row: PaletteRow) => {
+      if (row.kind === 'result') {
+        rememberSearch(query);
+        setRecents(readRecentSearches());
+      }
       setOpen(false);
       if (row.kind === 'command') {
         row.item.run();
@@ -156,7 +204,7 @@ export default function CommandPalette({
         onNavigate?.(row.record.href);
       }
     },
-    [onNavigate, setOpen],
+    [onNavigate, query, setOpen],
   );
 
   const handleInputKeyDown = useCallback(
@@ -373,6 +421,54 @@ export default function CommandPalette({
         </div>
 
         {resultsContent}
+
+        {(recents.length > 0 || searchActive) && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border-light px-4 py-2">
+            {query.trim() === '' && recents.length > 0 && (
+              <>
+                <span className="text-[11px] uppercase tracking-wide text-text-tertiary">
+                  {localize('com_ui_command_palette_recent')}
+                </span>
+                {recents.map((recent) => (
+                  <button
+                    key={recent}
+                    type="button"
+                    onClick={() => setQuery(recent)}
+                    className="rounded-full border border-border-light px-2 py-0.5 text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary"
+                  >
+                    {recent}
+                  </button>
+                ))}
+              </>
+            )}
+            {searchActive && (
+              <div className="flex items-center gap-1" role="group" aria-label={localize('com_ui_command_palette_filter')}>
+                {(
+                  [
+                    ['all', 'com_ui_command_palette_filter_all'],
+                    ['conversation', 'com_ui_command_palette_filter_chats'],
+                    ['project', 'com_ui_command_palette_filter_projects'],
+                  ] as const
+                ).map(([value, key]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={typeFilter === value}
+                    onClick={() => setTypeFilter(value)}
+                    className={cn(
+                      'rounded-full px-2 py-0.5 text-xs',
+                      typeFilter === value
+                        ? 'bg-surface-hover text-text-primary'
+                        : 'text-text-secondary hover:bg-surface-hover',
+                    )}
+                  >
+                    {localize(key)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {!isLoading && (showNoResults || showEmpty) && (
           <div className="px-4 py-8 text-center text-sm text-text-secondary">
