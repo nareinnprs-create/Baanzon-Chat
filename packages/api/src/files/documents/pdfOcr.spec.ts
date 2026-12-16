@@ -1,4 +1,4 @@
-import { PDF_OCR_PROMPT, createPdfOcr } from './pdfOcr';
+import { PDF_OCR_PROMPT, PdfScriptUnsupportedError, createPdfOcr } from './pdfOcr';
 
 const pages = [
   { page: 1, image: Buffer.from('page-1') },
@@ -89,5 +89,28 @@ describe('createPdfOcr', () => {
 
     expect(text.map((entry) => entry.page)).toEqual([1, 2]);
     expect(recognize).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a document in a script no model reads before transcribing it', async () => {
+    const recognize = jest.fn().mockResolvedValue('invented text');
+    const ocr = createPdfOcr({
+      recognize,
+      detectScript: async () => 'Ol Chiki',
+      render: async () => [{ page: 1, image: Buffer.from('page-1') }],
+    });
+
+    await expect(ocr(Buffer.from('pdf'))).rejects.toBeInstanceOf(PdfScriptUnsupportedError);
+    expect(recognize).not.toHaveBeenCalled();
+  });
+
+  it('transcribes normally when the script probe cannot answer', async () => {
+    const recognize = jest.fn().mockResolvedValue('Tamil text');
+    const ocr = createPdfOcr({
+      recognize,
+      detectScript: async () => null,
+      render: async () => [{ page: 1, image: Buffer.from('page-1') }],
+    });
+
+    await expect(ocr(Buffer.from('pdf'))).resolves.toEqual([{ page: 1, text: 'Tamil text' }]);
   });
 });

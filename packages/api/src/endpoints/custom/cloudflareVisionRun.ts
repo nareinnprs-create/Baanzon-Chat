@@ -1,4 +1,5 @@
 import { logger } from '@librechat/data-schemas';
+import { SCRIPT_QUESTION, isTranscriptionRequest, isUnsupportedScript } from './visionScript';
 
 /**
  * Cloudflare Workers AI vision compat shim.
@@ -187,6 +188,87 @@ function stripImageParts(requestBody: string): string | null {
  * The last user message's text. Used to decide whether the fallback model can
  * be trusted with the request at all.
  */
+/** First inline image (a data URL) in the request, or null when there is none. */
+function extractImageUrl(requestBody: string): string | null {
+  const parsed = parseBody(requestBody);
+  if (!parsed || !Array.isArray(parsed.messages)) {
+    return null;
+  }
+  for (const message of parsed.messages as Array<{ content?: unknown }>) {
+    if (!Array.isArray(message?.content)) {
+      continue;
+    }
+    for (const part of message.content as Array<Record<string, unknown>>) {
+      const type = part?.type;
+      if (typeof type !== 'string' || !IMAGE_PART_TYPES.has(type)) {
+        continue;
+      }
+      const holder = part.image_url;
+      let url: unknown;
+      if (typeof holder === 'string') {
+        url = holder;
+      } else if (holder != null && typeof holder === 'object') {
+        url = (holder as { url?: unknown }).url;
+      } else {
+        url = part.image;
+      }
+      if (typeof url === 'string' && url.startsWith('data:')) {
+        return url;
+      }
+    }
+  }
+  return null;
+}
+
+/** The model that names a script reliably; the transcription models do not. */
+const SCRIPT_PROBE_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
+
+/**
+ * Names the script in an image, or null when the probe could not answer.
+ * Null means "unknown, do not block": a probe failure must never turn a
+ * readable document into a refusal.
+ */
+async function probeScript(
+  imageUrl: string,
+  runUrl: string,
+  init: RequestInit,
+): Promise<string | null> {
+  const probeUrl = runUrl.replace(/\/ai\/run\/[^/]+$/, `/ai/run/${SCRIPT_PROBE_MODEL}`);
+  try {
+    const response = await fetch(probeUrl, {
+      method: 'POST',
+      headers: init.headers,
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: SCRIPT_QUESTION },
+              { type: 'image_url', image_url: { url: imageUrl } },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const payload = (await response.json()) as {
+      result?: { choices?: Array<{ message?: { content?: unknown } }>; response?: unknown };
+    };
+    const result = payload?.result ?? {};
+    const content =
+      result.choices?.[0]?.message?.content ??
+      (typeof result.response === 'string' ? result.response : '');
+    const text = String(content ?? '').trim();
+    return text === '' ? null : text;
+  } catch (error) {
+    logger.warn(`[cloudflareVision] script probe failed: ${(error as Error).message}`);
+    return null;
+  }
+}
+
 function extractQuestionText(requestBody: string): string {
   const parsed = parseBody(requestBody);
   if (!parsed || !Array.isArray(parsed.messages)) {
@@ -282,6 +364,23 @@ const cloudflareVisionRunFetch = async (
     return fetch(input, init);
   }
   const isMoondream = model === MOONDREAM;
+  const question = extractQuestionText(requestBody);
+  if (!isMoondream && isTranscriptionRequest(question)) {
+    const imageUrl = extractImageUrl(requestBody);
+    if (imageUrl != null) {
+      const script = await probeScript(imageUrl, runUrl, init ?? {});
+      if (script != null && isUnsupportedScript(script)) {
+        logger.warn(`[cloudflareVision] refused a transcription in ${script.slice(0, 40)}`);
+        return new Response(
+          JSON.stringify({
+            error:
+              'This image appears to be in a script this model cannot read (Santali/Ol Chiki or Meitei Mayek). Rather than guess, no transcription was produced.',
+          }),
+          { status: 422, headers: { 'content-type': 'application/json' } },
+        );
+      }
+    }
+  }
   if (isMoondream) {
     /**
      * Moondream returned replacement characters for Hindi and Tamil in the

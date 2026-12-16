@@ -4,6 +4,7 @@ import { logger } from '@librechat/data-schemas';
 import { megabyte, excelMimeTypes, FileSources } from 'librechat-data-provider';
 import type { TextItem } from 'pdfjs-dist/types/src/display/api';
 import type { MistralOCRUploadResult } from '~/types';
+import { PdfScriptUnsupportedError } from './pdfOcr';
 import { assertSafeZipSize } from './zipSafety';
 
 type FileParseFn = (file: Express.Multer.File) => Promise<string>;
@@ -113,6 +114,11 @@ async function parsePdf(
       })
       .join('\n');
   } catch (error) {
+    // A document in an unreadable script is a refusal, not a rescue: telling the
+    // user why is the whole point of the probe.
+    if (error instanceof PdfScriptUnsupportedError) {
+      throw error;
+    }
     // OCR is a rescue path: a failure leaves the text layer as parsed and the
     // normal "no text found" error below still applies to an empty document.
     logger.warn(

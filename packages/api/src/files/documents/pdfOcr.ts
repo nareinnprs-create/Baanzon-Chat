@@ -1,4 +1,5 @@
 import { logger } from '@librechat/data-schemas';
+import { isUnsupportedScript } from '~/endpoints/custom/visionScript';
 
 /**
  * OCR for PDF pages that have no text layer - scans, phone exports, photographed
@@ -17,6 +18,12 @@ export interface PdfOcrDeps {
     pages: number[] | undefined,
     maxPages: number,
   ) => Promise<RenderedPage[]>;
+  /**
+   * Names the script of the first page, or null when it cannot tell. A document
+   * written in a script no model reads is refused as a whole rather than
+   * transcribed into invented text.
+   */
+  detectScript?: (imageBase64: string) => Promise<string | null>;
   /** Pages read per document; a long scan is truncated rather than unbounded. */
   maxPages?: number;
   /** Pages read at once. Each page is one vision call, so this bounds burst load. */
@@ -31,6 +38,16 @@ export interface RenderedPage {
 export interface PdfOcrPage {
   page: number;
   text: string;
+}
+
+/** A document written in a script no available model reads. Never transcribed. */
+export class PdfScriptUnsupportedError extends Error {
+  constructor(script: string) {
+    super(
+      `This document is written in ${script}, a script the reader cannot transcribe reliably. No text was extracted.`,
+    );
+    this.name = 'PdfScriptUnsupportedError';
+  }
 }
 
 /** The prompt every OCR page is read with; kept here so it cannot drift per caller. */
@@ -132,6 +149,13 @@ export function createPdfOcr(
     const selected = pages?.slice(0, budget);
 
     const rendered = await render(buffer, selected, budget);
+    if (deps.detectScript != null && rendered.length > 0) {
+      const script = await deps.detectScript(rendered[0].image.toString('base64'));
+      if (script != null && isUnsupportedScript(script)) {
+        logger.warn(`[pdfOcr] refused a document written in ${script.slice(0, 40)}`);
+        throw new PdfScriptUnsupportedError(script.slice(0, 60));
+      }
+    }
     const read = await mapWithLimit(rendered, concurrency, async (page) => {
       try {
         const text = await deps.recognize(page.image.toString('base64'), PDF_OCR_PROMPT);

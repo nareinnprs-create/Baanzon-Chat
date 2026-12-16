@@ -6,7 +6,8 @@
  * chat uses, strongest first, so a page reads the way an attached photo does -
  * including Indic scripts, which the vision contract keeps in their own script.
  */
-const { createPdfOcr } = require('@librechat/api');
+const { createPdfOcr, SCRIPT_QUESTION } = require('@librechat/api');
+const { logger } = require('@librechat/data-schemas');
 
 const VISION_MODELS = [
   '@cf/meta/llama-4-scout-17b-16e-instruct',
@@ -63,8 +64,36 @@ async function recognize(imageBase64, prompt) {
   throw lastError ?? new Error('OCR failed');
 }
 
+/**
+ * Names the script of the first page. The transcription models answer a
+ * transcription request for an unreadable script with invented text; the
+ * strongest reader names the script correctly, which is what turns that into a
+ * refusal. A probe failure returns null and the document is read normally.
+ */
+async function detectScript(imageBase64) {
+  const account = process.env.CF_ACCOUNT_ID;
+  const token = process.env.CF_API_TOKEN;
+  if (!account || !token) {
+    return null;
+  }
+  try {
+    const answer = await readPage(
+      '@cf/meta/llama-4-scout-17b-16e-instruct',
+      imageBase64,
+      SCRIPT_QUESTION,
+      account,
+      token,
+    );
+    return answer.trim() === '' ? null : answer.trim();
+  } catch (error) {
+    logger.warn(`[pdfOcr] script probe failed: ${error.message}`);
+    return null;
+  }
+}
+
 module.exports = createPdfOcr({
   recognize,
+  detectScript,
   /** A per-deploy page budget; unset keeps the module default. */
   maxPages: Number(process.env.PDF_OCR_MAX_PAGES) || undefined,
 });
