@@ -120,6 +120,9 @@ export default function DataLabView({
   const [showSave, setShowSave] = useState(false);
   const [showDashboards, setShowDashboards] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [askText, setAskText] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [askExplanation, setAskExplanation] = useState('');
 
   useEffect(() => {
     loadRef.current = loadData;
@@ -240,6 +243,36 @@ export default function DataLabView({
       setSaveError(localize(DATA_LAB_LABELS.failureDescription));
     }
   }, [chartKind, derived, filters, loadDashboards, localize, saveName, table]);
+
+  /** Natural-language view change: validated spec comes back from the server. */
+  const askData = useCallback(async () => {
+    const question = askText.trim();
+    if (!table || question === '' || asking) {
+      return;
+    }
+    setAsking(true);
+    setSaveError('');
+    try {
+      const result = await dataService.queryDataLab({
+        query: question,
+        columns: table.columns,
+        sampleRows: table.rows.slice(0, 20),
+      });
+      setFilters(result.filters as unknown as typeof filters);
+      setDerived((result.derived ?? []) as DerivedSeries[]);
+      setSort(result.sort ?? null);
+      if (result.chartKind != null) {
+        setChartKind(result.chartKind);
+      }
+      setAskExplanation(result.explanation ?? '');
+      setAskText('');
+    } catch {
+      setAskExplanation('');
+      setSaveError(localize(DATA_LAB_LABELS.askFailed));
+    } finally {
+      setAsking(false);
+    }
+  }, [askText, asking, localize, setChartKind, setDerived, setFilters, setSort, table]);
 
   const xColumn = useMemo(() => (table ? pickXColumn(table) : undefined), [table]);
   const numericColumns = useMemo(() => (table ? getNumericColumns(table) : []), [table]);
@@ -463,6 +496,38 @@ export default function DataLabView({
           {saveError !== '' && (
             <span role="alert" className="text-xs text-text-destructive">
               {saveError}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={askText}
+            onChange={(event) => setAskText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                void askData();
+              }
+            }}
+            placeholder={localize(DATA_LAB_LABELS.askData)}
+            aria-label={localize(DATA_LAB_LABELS.askData)}
+            data-testid="datalab-ask-input"
+            className="min-w-0 flex-1 rounded-md border border-border-light bg-surface-primary px-2 py-1 text-sm text-text-primary"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={asking || askText.trim() === ''}
+            onClick={() => void askData()}
+            data-testid="datalab-ask-apply"
+          >
+            {localize(DATA_LAB_LABELS.askApply)}
+          </Button>
+          {askExplanation !== '' && (
+            <span className="text-xs text-text-secondary" data-testid="datalab-ask-explanation">
+              {askExplanation}
             </span>
           )}
         </div>

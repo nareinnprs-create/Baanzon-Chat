@@ -40,6 +40,8 @@ export default function AgentEvals() {
   const { showToast } = useToastContext();
   const queryClient = useQueryClient();
   const [agentId, setAgentId] = useState('');
+  const [target, setTarget] = useState<'agent' | 'workflow'>('agent');
+  const [workflowId, setWorkflowId] = useState('');
   const [datasetName, setDatasetName] = useState('Default');
   const [casesText, setCasesText] = useState('');
   const [lastRun, setLastRun] = useState<TEvalRun | null>(null);
@@ -48,12 +50,22 @@ export default function AgentEvals() {
     queryKey: ['evals-agents'],
     queryFn: () => dataService.listAgents({ requiredPermission: PermissionBits.EDIT }),
   });
-  const runs = useEvalRuns(agentId ? { agentId } : undefined);
+  const workflows = useQuery({
+    queryKey: ['eval-workflows'],
+    queryFn: () => dataService.listWorkflows(),
+  });
+  const historyParams = (() => {
+    if (target === 'agent') {
+      return agentId ? { agentId } : undefined;
+    }
+    return workflowId ? { workflowId } : undefined;
+  })();
+  const runs = useEvalRuns(historyParams);
 
   const createRun = useMutation({
     mutationFn: () =>
       dataService.createEvalRun({
-        agentId,
+        ...(target === 'agent' ? { agentId } : { workflowId }),
         datasetName: datasetName.trim() || 'Default',
         dataset: { name: datasetName.trim() || 'Default', cases: parseCases(casesText) ?? [] },
       }),
@@ -66,6 +78,7 @@ export default function AgentEvals() {
   });
 
   const agentOptions = useMemo(() => agents.data?.data ?? [], [agents.data]);
+  const workflowOptions = useMemo(() => workflows.data?.workflows ?? [], [workflows.data]);
 
   const renderHistory = () => {
     if (runs.isLoading) {
@@ -79,7 +92,8 @@ export default function AgentEvals() {
   };
 
   const submit = () => {
-    if (agentId === '' || parseCases(casesText) == null) {
+    const targetChosen = target === 'agent' ? agentId !== '' : workflowId !== '';
+    if (!targetChosen || parseCases(casesText) == null) {
       showToast({ message: localize('com_ui_eval_invalid_input'), status: 'warning' });
       return;
     }
@@ -116,22 +130,63 @@ export default function AgentEvals() {
 
   return (
     <div className="flex flex-col gap-3 text-sm">
-      <label className="flex flex-col gap-1">
-        <span className="font-medium text-text-primary">{localize('com_ui_eval_agent')}</span>
-        <select
-          value={agentId}
-          onChange={(event) => setAgentId(event.target.value)}
-          data-testid="eval-agent-select"
-          className="w-fit rounded-md border border-border-light bg-surface-primary px-2 py-1 text-text-primary"
-        >
-          <option value="">{localize('com_ui_eval_agent_placeholder')}</option>
-          {agentOptions.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {agent.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div
+        className="flex items-center gap-2"
+        role="group"
+        aria-label={localize('com_ui_eval_target')}
+      >
+        {(['agent', 'workflow'] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={target === value}
+            onClick={() => setTarget(value)}
+            className={
+              target === value
+                ? 'rounded-md border border-border-heavy bg-surface-hover px-3 py-1 text-text-primary'
+                : 'rounded-md border border-border-light px-3 py-1 text-text-secondary'
+            }
+          >
+            {localize(value === 'agent' ? 'com_ui_eval_agent' : 'com_ui_eval_workflow')}
+          </button>
+        ))}
+      </div>
+
+      {target === 'agent' ? (
+        <label className="flex flex-col gap-1">
+          <span className="font-medium text-text-primary">{localize('com_ui_eval_agent')}</span>
+          <select
+            value={agentId}
+            onChange={(event) => setAgentId(event.target.value)}
+            data-testid="eval-agent-select"
+            className="w-fit rounded-md border border-border-light bg-surface-primary px-2 py-1 text-text-primary"
+          >
+            <option value="">{localize('com_ui_eval_agent_placeholder')}</option>
+            {agentOptions.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <label className="flex flex-col gap-1">
+          <span className="font-medium text-text-primary">{localize('com_ui_eval_workflow')}</span>
+          <select
+            value={workflowId}
+            onChange={(event) => setWorkflowId(event.target.value)}
+            data-testid="eval-workflow-select"
+            className="w-fit rounded-md border border-border-light bg-surface-primary px-2 py-1 text-text-primary"
+          >
+            <option value="">{localize('com_ui_eval_workflow_placeholder')}</option>
+            {workflowOptions.map((workflow) => (
+              <option key={workflow._id} value={workflow._id}>
+                {workflow.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <label className="flex flex-col gap-1">
         <span className="font-medium text-text-primary">

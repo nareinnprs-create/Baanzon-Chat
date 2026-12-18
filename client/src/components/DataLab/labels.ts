@@ -68,6 +68,9 @@ export const DATA_LAB_LABELS = {
   save: 'com_ui_data_lab_save',
   deleteView: 'com_ui_data_lab_delete_view',
   noSavedViews: 'com_ui_data_lab_no_saved_views',
+  askData: 'com_ui_data_lab_ask_data',
+  askApply: 'com_ui_data_lab_ask_apply',
+  askFailed: 'com_ui_data_lab_ask_failed',
 } as const;
 
 export type DataLabLabelKey = keyof typeof DATA_LAB_LABELS;

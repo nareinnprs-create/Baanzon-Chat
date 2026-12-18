@@ -1,19 +1,21 @@
 import type { AxiosResponse } from 'axios';
 import type {
-  TCreateFeedbackReport,
-  TFeedbackReport,
-  TFeedbackReportListParams,
-  TFeedbackReportsResponse,
-  TUpdateFeedbackReport,
-} from './types/feedback-reports';
-import type {
   DataLabDashboardPayload,
   DataLabDashboardSummary,
   AgentRatingSummary,
   SkillTestResult,
   SkillVersionSummary,
   ProjectMembersResponse,
+  DataLabQueryResult,
+  WorkflowSummary,
 } from './types';
+import type {
+  TCreateFeedbackReport,
+  TFeedbackReport,
+  TFeedbackReportListParams,
+  TFeedbackReportsResponse,
+  TUpdateFeedbackReport,
+} from './types/feedback-reports';
 import type {
   TAdminUsersListParams,
   TAdminUsersResponse,
@@ -1144,6 +1146,20 @@ export function getDataLabDashboard(id: string): Promise<DataLabDashboardPayload
 
 export function deleteDataLabDashboard(id: string): Promise<{ deleted: boolean }> {
   return request.delete(`${endpoints.apiBaseUrl()}/api/datalab/dashboards/${id}`);
+}
+
+/** Turns a plain-language question into a validated view change for the table. */
+export function queryDataLab(payload: {
+  query: string;
+  columns: unknown[];
+  sampleRows: unknown[];
+}): Promise<DataLabQueryResult> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/datalab/query`, payload);
+}
+
+/** Workflows available to run in evals. */
+export function listWorkflows(): Promise<{ workflows: WorkflowSummary[] }> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/workflows`);
 }
 
 /** Thumbs up/down summary for one agent. */

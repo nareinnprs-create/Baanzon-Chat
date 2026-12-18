@@ -255,13 +255,10 @@ function createCursorFilter(
   return { $or: branches } as FilterQuery<IChatProjectDocument>;
 }
 
-function visibleProjectConversationFilter(
-  user: string,
-  projectId: string,
-): FilterQuery<IConversation> {
+function visibleProjectConversationFilter(projectId: string): FilterQuery<IConversation> {
   return {
     $and: [
-      { user, chatProjectId: projectId },
+      { chatProjectId: projectId },
       { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
       buildRetentionVisibilityFilter<IConversation>(),
     ],
@@ -348,8 +345,9 @@ export async function refreshChatProjectStatsForUser(
 
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
   const Conversation = mongoose.models.Conversation as Model<IConversation>;
-  const projectFilter = { _id: new mongoose.Types.ObjectId(projectId), user };
-  const conversationFilter = visibleProjectConversationFilter(user, projectId);
+  /** Project-wide: a shared project counts every member's assigned conversations. */
+  const projectFilter = { _id: new mongoose.Types.ObjectId(projectId) };
+  const conversationFilter = visibleProjectConversationFilter(projectId);
 
   for (let attempt = 0; attempt < PROJECT_STATS_REFRESH_MAX_ATTEMPTS; attempt++) {
     const snapshot = await ChatProject.findOne(projectFilter)
@@ -408,7 +406,8 @@ export async function updateChatProjectLastConversationForUser(
     lastConversationId: conversation.conversationId,
   };
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-  const projectFilter = { _id: new mongoose.Types.ObjectId(projectId), user };
+  /** Project-wide so a member's conversation updates the shared project too. */
+  const projectFilter = { _id: new mongoose.Types.ObjectId(projectId) };
 
   if (!incrementCount) {
     await ChatProject.updateOne(projectFilter, { $set: lastConversationFields });
@@ -440,7 +439,7 @@ export async function updateChatProjectLastConversationForUser(
    */
   const Conversation = mongoose.models.Conversation as Model<IConversation>;
   const stillVisible = await Conversation.exists({
-    ...visibleProjectConversationFilter(user, projectId),
+    ...visibleProjectConversationFilter(projectId),
     conversationId: conversation.conversationId,
   });
   if (!stillVisible) {
@@ -670,10 +669,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
 
     const [conversationResult, deleteResult] = await Promise.all([
-      Conversation.updateMany(
-        { user, chatProjectId: projectId },
-        { $unset: { chatProjectId: '' } },
-      ),
+      Conversation.updateMany({ chatProjectId: projectId }, { $unset: { chatProjectId: '' } }),
       ChatProject.deleteOne(projectFilter),
     ]);
 
@@ -700,10 +696,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       if (!isValidObjectIdString(normalizedProjectId)) {
         throw new Error('Project not found');
       }
-      const project = await ChatProject.findOne({
-        _id: new mongoose.Types.ObjectId(normalizedProjectId),
-        user,
-      })
+      const project = await ChatProject.findOne(editorFilter(user, normalizedProjectId))
         .select('_id')
         .lean<IChatProject>();
       if (!project) {
@@ -769,8 +762,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
       const searchRegex = { $regex: escapeRegExp(trimmed), $options: 'i' };
       return await ChatProject.find({
-        user,
-        $or: [{ name: searchRegex }, { description: searchRegex }],
+        $and: [
+          { $or: [{ user }, { 'members.userId': user }] },
+          { $or: [{ name: searchRegex }, { description: searchRegex }] },
+        ],
       })
         .select('name lastConversationAt updatedAt')
         .sort({ updatedAt: -1, _id: -1 })

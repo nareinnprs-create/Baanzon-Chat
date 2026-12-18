@@ -1225,3 +1225,29 @@ export interface ProjectMembersResponse {
   owner: string | null;
   members: ProjectMember[];
 }
+
+/** A validated natural-language view change from `POST /api/datalab/query`. */
+export interface DataLabQueryResult {
+  filters: Array<{
+    column: string;
+    operator: 'contains' | 'equals' | 'greaterThan' | 'lessThan';
+    value: string;
+  }>;
+  derived: Array<{
+    key: string;
+    label: string;
+    column: string;
+    mode: 'cumulative' | 'percent';
+  }>;
+  sort: { key: string; direction: 'asc' | 'desc' } | null;
+  chartKind: 'line' | 'bar' | 'pie' | null;
+  explanation: string;
+}
+
+export interface WorkflowSummary {
+  _id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  enabled?: boolean;
+}
