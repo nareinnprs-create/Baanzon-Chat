@@ -54,6 +54,8 @@ export interface NotificationPrefs {
   /** Daily email summary of unread notifications. */
   digest?: 'off' | 'daily';
   digestLastSentAt?: Date | string | null;
+  /** UI language the user last used, so the digest can be written in it. */
+  locale?: string;
 }
 
 export interface ListNotificationsOptions {

@@ -2,6 +2,9 @@
 <html>
   <body style="font-family: Arial, sans-serif; color: #111;">
     <p>Hi {{name}},</p>
+    {{#if brief}}
+    <p style="background:#f4f4f5;padding:12px 14px;border-radius:8px;">{{brief}}</p>
+    {{/if}}
     <p>You have {{count}} unread notification{{plural}} on {{appTitle}}:</p>
     <ul>
       {{#each items}}

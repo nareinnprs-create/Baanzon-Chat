@@ -28,6 +28,93 @@ loadEnv();
 
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/LibreChat';
 const MAX_ITEMS = 10;
+const BRIEF_MODEL = process.env.DIGEST_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+/** Locale prefix → English language name for the brief prompt. */
+const LANGUAGE_NAMES = {
+  en: 'English',
+  hi: 'Hindi',
+  ta: 'Tamil',
+  te: 'Telugu',
+  bn: 'Bengali',
+  mr: 'Marathi',
+  kn: 'Kannada',
+  ml: 'Malayalam',
+  gu: 'Gujarati',
+  pa: 'Punjabi',
+  or: 'Odia',
+  as: 'Assamese',
+  ur: 'Urdu',
+  mai: 'Maithili',
+  ne: 'Nepali',
+  sa: 'Sanskrit',
+  ks: 'Kashmiri',
+  sd: 'Sindhi',
+  kok: 'Konkani',
+  doi: 'Dogri',
+  brx: 'Bodo',
+  sat: 'Santali',
+  mni: 'Meitei',
+};
+
+function languageName(locale) {
+  const base = String(locale || 'en')
+    .toLowerCase()
+    .split(/[-_]/)[0];
+  return LANGUAGE_NAMES[base] || 'English';
+}
+
+/**
+ * Writes a short daily brief from the user's unread notifications and recent
+ * chat titles, in the user's language. Returns null on any failure so the
+ * digest still sends the plain list.
+ */
+async function generateBrief({ name, language, items, conversations }) {
+  const account = process.env.CF_ACCOUNT_ID;
+  const token = process.env.CF_API_TOKEN;
+  if (!account || !token) {
+    return null;
+  }
+  const lines = [
+    ...items.map((item) => `- Notification: ${item.title}${item.body ? ` — ${item.body}` : ''}`),
+    ...conversations.map((convo) => `- Recent chat: ${convo.title || 'Untitled'}`),
+  ];
+  if (lines.length === 0) {
+    return null;
+  }
+  try {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1/chat/completions`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(20000),
+        body: JSON.stringify({
+          model: BRIEF_MODEL,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You write a short daily brief for a chat app user. Use at most 3 bullet points, under 60 words total, plain text, no heading. Write in the requested language. Only mention items from the list; never invent anything.',
+            },
+            {
+              role: 'user',
+              content: `Write the daily brief for ${name || 'the user'} in ${language}.\n${lines.join('\n')}`,
+            },
+          ],
+        }),
+      },
+    );
+    if (!response.ok) {
+      return null;
+    }
+    const payload = await response.json();
+    const text = payload?.choices?.[0]?.message?.content;
+    return typeof text === 'string' && text.trim() !== '' ? text.trim() : null;
+  } catch {
+    return null;
+  }
+}
 
 function mailer() {
   const nodemailer = require('nodemailer');
@@ -66,6 +153,7 @@ async function main() {
   /** Raw collections: the models would start building every index on a short-lived job. */
   const users = mongoose.connection.db.collection('users');
   const notifications = mongoose.connection.db.collection('notifications');
+  const conversations = mongoose.connection.db.collection('conversations');
 
   const now = new Date();
   const baseUrl = (process.env.DOMAIN_CLIENT || 'https://chat.opraiz.com').replace(/\/$/, '');
@@ -79,7 +167,8 @@ async function main() {
     .toArray();
 
   const { transporter } = mailer();
-  const result = { candidates: candidates.length, sent: 0, empty: 0, failed: 0 };
+  const result = { candidates: candidates.length, sent: 0, briefs: 0, empty: 0, failed: 0 };
+  const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
   for (const user of candidates) {
     if (!isDigestDue(user.notificationPrefs, now)) {
@@ -95,12 +184,39 @@ async function main() {
           .limit(MAX_ITEMS)
           .project({ title: 1, body: 1 })
           .toArray();
+        const recent = await conversations
+          .find({ user: { $in: [userId, String(userId)] }, updatedAt: { $gte: since } })
+          .sort({ updatedAt: -1 })
+          .limit(5)
+          .project({ title: 1 })
+          .toArray();
+        const brief = await generateBrief({
+          name: user.name,
+          language: languageName(user.notificationPrefs?.locale),
+          items,
+          conversations: recent,
+        });
+        if (brief) {
+          result.briefs += 1;
+          await notifications.insertOne({
+            userId,
+            type: 'system',
+            title: 'Your daily brief',
+            body: brief,
+            link: '/c/new',
+            read: false,
+            readAt: null,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
         await transporter.sendMail({
           from,
           to: user.email,
           subject: `You have ${count} unread notification${count === 1 ? '' : 's'} on Baanzon Chat`,
           html: render({
             name: user.name || 'there',
+            brief: brief || undefined,
             count,
             plural: count === 1 ? '' : 's',
             appTitle: process.env.APP_TITLE || 'Baanzon Chat',

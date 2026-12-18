@@ -205,6 +205,8 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
         /** Daily email summary of unread notifications. */
         digest: { type: String, enum: ['off', 'daily'], default: 'off' },
         digestLastSentAt: { type: Date },
+        /** UI language the user last used, so the digest can be written in it. */
+        locale: { type: String, maxlength: 16 },
       },
       default: {},
     },

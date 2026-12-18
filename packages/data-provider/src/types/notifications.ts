@@ -73,4 +73,5 @@ export type TNotificationPreferences = {
   quietHours?: { start: number; end: number } | null;
   timezoneOffset?: number;
   digest?: 'off' | 'daily';
+  locale?: string;
 };

@@ -108,6 +108,14 @@ function AuthLayout({
               <Wordmark />
             </div>
           </BlinkAnimation>
+          <div className="mb-4 max-w-sm text-center lg:hidden">
+            <p className="text-sm text-text-secondary">{localize('com_auth_brand_subline')}</p>
+            <ul className="mt-2 space-y-1 text-xs text-text-tertiary">
+              <li>{localize('com_auth_brand_point_1')}</li>
+              <li>{localize('com_auth_brand_point_2')}</li>
+              <li>{localize('com_auth_brand_point_3')}</li>
+            </ul>
+          </div>
           <DisplayError />
           <div className="mb-6 w-full">
             <LanguageFirst lang={lang} onChoose={chooseLanguage} />

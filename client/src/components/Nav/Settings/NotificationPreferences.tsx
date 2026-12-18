@@ -4,6 +4,7 @@ import { Button, Label, Switch, useToastContext } from '@librechat/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TNotificationPreferences, TNotificationType } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
+import i18n from '~/locales/i18n';
 
 const TYPES: readonly TNotificationType[] = [
   'system',
@@ -70,6 +71,7 @@ export default function NotificationPreferences() {
       quietHours: quietEnabled ? { start: quietStart, end: quietEnd } : null,
       timezoneOffset: new Date().getTimezoneOffset() * -1,
       digest,
+      locale: i18n.language || 'en',
     });
   };
 

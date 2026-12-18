@@ -742,6 +742,9 @@ export function createUserMethods(
     if (prefs.digest !== undefined) {
       update['notificationPrefs.digest'] = prefs.digest;
     }
+    if (prefs.locale !== undefined) {
+      update['notificationPrefs.locale'] = prefs.locale;
+    }
     const updated = await User.findByIdAndUpdate(
       userId,
       { $set: update },

@@ -24,6 +24,7 @@ const notificationPrefsSchema = z
       .optional(),
     timezoneOffset: z.number().int().min(-840).max(840).optional(),
     digest: z.enum(['off', 'daily']).optional(),
+    locale: z.string().trim().max(16).optional(),
   })
   .strict();
 
