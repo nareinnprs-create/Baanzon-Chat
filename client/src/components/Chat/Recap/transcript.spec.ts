@@ -85,7 +85,11 @@ describe('buildRecapTranscript', () => {
 
   it('caps the transcript at the route limit', () => {
     const messages = [
-      msg({ messageId: 'U1', isCreatedByUser: true, text: 'a'.repeat(RECAP_MAX_TRANSCRIPT_LENGTH) }),
+      msg({
+        messageId: 'U1',
+        isCreatedByUser: true,
+        text: 'a'.repeat(RECAP_MAX_TRANSCRIPT_LENGTH),
+      }),
     ];
     expect(buildRecapTranscript(messages, 'convo-1')).toHaveLength(RECAP_MAX_TRANSCRIPT_LENGTH);
   });
