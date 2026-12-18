@@ -13,6 +13,7 @@
  * overlap); the semantic service re-scores candidates by cosine against the
  * query embedding, which is where real vector ranking happens.
  */
+import { buildIndexWithRetry } from '@librechat/data-schemas';
 import type { VectorChunk, VectorStore } from './types';
 import { capacityExceeded } from './errors';
 
@@ -95,15 +96,22 @@ export class MongoVectorStore implements VectorStore {
     this.maxChunks = ceiling(options.maxChunks);
   }
 
-  private ensureIndexes(): Promise<unknown> {
+  private ensureChunkIndexes(): Promise<unknown> {
     if (this.indexes == null) {
       const collection = this.getCollection();
       this.indexes = Promise.all([
-        collection.createIndex(
-          { collectionId: 1, documentId: 1, chunkIndex: 1 },
-          { unique: true, name: 'rag_chunk_identity' },
+        buildIndexWithRetry(
+          () =>
+            collection.createIndex(
+              { collectionId: 1, documentId: 1, chunkIndex: 1 },
+              { unique: true, name: 'rag_chunk_identity' },
+            ),
+          'rag_chunk_identity',
         ),
-        collection.createIndex({ collectionId: 1 }, { name: 'rag_chunk_collection' }),
+        buildIndexWithRetry(
+          () => collection.createIndex({ collectionId: 1 }, { name: 'rag_chunk_collection' }),
+          'rag_chunk_collection',
+        ),
       ]).catch((error) => {
         this.indexes = null;
         throw error;
@@ -121,7 +129,7 @@ export class MongoVectorStore implements VectorStore {
     if (chunks.length === 0) {
       return;
     }
-    await this.ensureIndexes();
+    await this.ensureChunkIndexes();
     const collection = this.getCollection();
     if (this.maxCollections > 0) {
       const existing = await collection.countDocuments({ collectionId });
