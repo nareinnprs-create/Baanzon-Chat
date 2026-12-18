@@ -355,6 +355,110 @@ export function createProjectHandlers(deps: ProjectDataSource): ProjectHandlers 
     }
   }
 
+  /** Attach a display name/email to each member when the caller wired a lookup. */
+  async function serializeMembers(
+    project: ChatProjectRecord,
+  ): Promise<
+    Array<{ userId: string; role: string; addedAt?: Date | string; name?: string; email?: string }>
+  > {
+    const members = project.members ?? [];
+    if (typeof deps.findUserById !== 'function') {
+      return members;
+    }
+    return await Promise.all(
+      members.map(async (member) => {
+        try {
+          const user = await deps.findUserById?.(member.userId);
+          return { ...member, name: user?.name, email: user?.email };
+        } catch {
+          return member;
+        }
+      }),
+    );
+  }
+
+  async function listMembers(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId } = req.params;
+    if (!isValidObjectIdString(projectId)) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+    try {
+      const project = await deps.getChatProject(getUserId(req), projectId);
+      if (!project) {
+        return res.status(404).json({ error: PROJECT_NOT_FOUND });
+      }
+      return res.status(200).json({
+        owner: project.user ?? null,
+        members: await serializeMembers(project),
+      });
+    } catch (error) {
+      logger.error('[projects] Error listing members', error);
+      return res.status(500).json({ error: 'Error listing members' });
+    }
+  }
+
+  async function addMember(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId } = req.params;
+    const owner = getUserId(req);
+    if (!isValidObjectIdString(projectId)) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+    if (
+      typeof deps.addChatProjectMember !== 'function' ||
+      typeof deps.findUserByEmailOrUsername !== 'function'
+    ) {
+      return res.status(501).json({ error: 'Project sharing is not configured' });
+    }
+    const query = normalizeString(req.body?.user ?? req.body?.email ?? req.body?.username);
+    const role = req.body?.role === 'editor' ? 'editor' : 'viewer';
+    if (!query) {
+      return res.status(400).json({ error: 'user (email or username) is required' });
+    }
+    try {
+      const target = await deps.findUserByEmailOrUsername(query);
+      if (!target) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      if (String(target.id) === owner) {
+        return res.status(400).json({ error: 'The owner is already on the project' });
+      }
+      const project = await deps.addChatProjectMember(owner, projectId, String(target.id), role);
+      if (!project) {
+        return res.status(404).json({ error: PROJECT_NOT_FOUND });
+      }
+      return res.status(201).json({
+        owner: project.user ?? null,
+        members: await serializeMembers(project),
+      });
+    } catch (error) {
+      logger.error('[projects] Error adding member', error);
+      return res.status(500).json({ error: 'Error adding member' });
+    }
+  }
+
+  async function removeMember(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId, userId } = req.params;
+    if (!isValidObjectIdString(projectId) || !userId) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+    if (typeof deps.removeChatProjectMember !== 'function') {
+      return res.status(501).json({ error: 'Project sharing is not configured' });
+    }
+    try {
+      const project = await deps.removeChatProjectMember(getUserId(req), projectId, userId);
+      if (!project) {
+        return res.status(404).json({ error: PROJECT_NOT_FOUND });
+      }
+      return res.status(200).json({
+        owner: project.user ?? null,
+        members: await serializeMembers(project),
+      });
+    } catch (error) {
+      logger.error('[projects] Error removing member', error);
+      return res.status(500).json({ error: 'Error removing member' });
+    }
+  }
+
   return {
     listProjects,
     createProject,
@@ -363,6 +467,9 @@ export function createProjectHandlers(deps: ProjectDataSource): ProjectHandlers 
     updateProject,
     addDecision,
     removeDecision,
+    listMembers,
+    addMember,
+    removeMember,
     deleteProject,
   };
 }

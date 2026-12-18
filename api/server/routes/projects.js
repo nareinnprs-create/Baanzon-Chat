@@ -14,6 +14,27 @@ const handlers = createProjectHandlers({
   assignConversationToProject: db.assignConversationToProject,
   addProjectDecision: db.addProjectDecision,
   removeProjectDecision: db.removeProjectDecision,
+  addChatProjectMember: db.addChatProjectMember,
+  removeChatProjectMember: db.removeChatProjectMember,
+  findUserByEmailOrUsername: async (query) => {
+    const user = await db.findUser({
+      $or: [{ email: query.toLowerCase() }, { username: query }],
+    });
+    if (!user) {
+      return null;
+    }
+    return { id: String(user._id ?? user.id), name: user.name, email: user.email };
+  },
+  findUserById: async (userId) => {
+    if (!/^[a-f0-9]{24}$/i.test(String(userId))) {
+      return null;
+    }
+    const user = await db.getUserById(String(userId));
+    if (!user) {
+      return null;
+    }
+    return { id: String(user._id ?? user.id), name: user.name, email: user.email };
+  },
   assertWorkspaceAccess: createWorkspaceAccessAssert({
     getWorkspace: db.getWorkspace,
     getOrganization: db.getOrganization,
@@ -29,6 +50,9 @@ router.post('/', handlers.createProject);
 router.put('/conversations/:conversationId', handlers.assignConversationToProject);
 router.get('/:projectId', handlers.getProject);
 router.patch('/:projectId', handlers.updateProject);
+router.get('/:projectId/members', handlers.listMembers);
+router.post('/:projectId/members', handlers.addMember);
+router.delete('/:projectId/members/:userId', handlers.removeMember);
 router.post('/:projectId/decisions', handlers.addDecision);
 router.delete('/:projectId/decisions/:decisionId', handlers.removeDecision);
 router.delete('/:projectId', handlers.deleteProject);

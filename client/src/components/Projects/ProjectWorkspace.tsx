@@ -9,13 +9,14 @@ import { Button, Spinner, DropdownPopup, TooltipAnchor, useMediaQuery } from '@l
 import type { ConversationListResponse } from 'librechat-data-provider';
 import type { MenuItemProps, RenderProp } from '~/common';
 import { useConversationsInfiniteQuery, useProjectQuery } from '~/data-provider';
+import { useLocalize, useNewConvo, useAuthContext } from '~/hooks';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
-import { useLocalize, useNewConvo } from '~/hooks';
 import ProjectDecisions from './ProjectDecisions';
 import { cn, clearMessagesCache } from '~/utils';
 import ProjectChatList from './ProjectChatList';
+import ProjectMembers from './ProjectMembers';
 import store from '~/store';
 
 type ChatSortField = 'updatedAt' | 'createdAt';
@@ -37,6 +38,7 @@ function renderSortMenuItem(label: string, isSelected: boolean): RenderProp {
 
 export default function ProjectWorkspace() {
   const localize = useLocalize();
+  const { user } = useAuthContext();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { projectId = '' } = useParams();
@@ -233,6 +235,11 @@ export default function ProjectWorkspace() {
         </button>
 
         <ProjectDecisions projectId={project._id} decisions={project.decisions} />
+
+        <ProjectMembers
+          projectId={project._id}
+          isOwner={project.user != null && project.user === user?.id}
+        />
 
         <section className="mt-8 flex min-h-0 flex-1 flex-col">
           <div className="mb-3 flex items-center justify-between gap-3">

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@librechat/client';
+import { dataService } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 
 export type ProjectDecision = { _id?: string; text: string; decidedAt?: string };
@@ -35,16 +36,8 @@ export default function ProjectDecisions({
     }
     setBusy(true);
     try {
-      const res = await fetch(`/api/projects/${projectId}/decisions`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: trimmed }),
-      });
-      if (!res.ok) {
-        throw new Error(String(res.status));
-      }
-      const data = (await res.json()) as { project: { decisions?: ProjectDecision[] } };
+      /** axios, not fetch: the API authenticates by Bearer header, not the cookie. */
+      const data = await dataService.addProjectDecision(projectId, trimmed);
       apply(data.project);
       setText('');
     } catch {
@@ -60,14 +53,7 @@ export default function ProjectDecisions({
     }
     setBusy(true);
     try {
-      const res = await fetch(`/api/projects/${projectId}/decisions/${decisionId}`, {
-        method: 'DELETE',
-        credentials: 'include',
-      });
-      if (!res.ok) {
-        throw new Error(String(res.status));
-      }
-      const data = (await res.json()) as { project: { decisions?: ProjectDecision[] } };
+      const data = await dataService.removeProjectDecision(projectId, decisionId);
       apply(data.project);
     } catch {
       setFailed(true);

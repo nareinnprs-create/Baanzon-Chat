@@ -23,6 +23,8 @@ export interface ChatProjectRecord {
   /** Workspace the project belongs to; absent on projects created before scoping. */
   workspaceId?: string;
   tenantId?: string;
+  /** Users the owner shared the project with; `user` stays the owner. */
+  members?: Array<{ userId: string; role: 'viewer' | 'editor'; addedAt?: Date | string }>;
 }
 
 /**
@@ -120,6 +122,25 @@ export interface ProjectDataSource {
    * caller's membership, so no wired guard must fail closed.
    */
   assertWorkspaceAccess?: WorkspaceAccessGuard;
+  /** Owner only: add or update a member (re-adding changes the role). */
+  addChatProjectMember?(
+    owner: string,
+    projectId: string,
+    memberId: string,
+    role?: 'viewer' | 'editor',
+  ): Promise<ChatProjectRecord | null>;
+  /** Owner only: revoke a member's access. */
+  removeChatProjectMember?(
+    owner: string,
+    projectId: string,
+    memberId: string,
+  ): Promise<ChatProjectRecord | null>;
+  /** Resolve a member by email or username. */
+  findUserByEmailOrUsername?(
+    query: string,
+  ): Promise<{ id: string; name?: string; email?: string } | null>;
+  /** Resolve a member's display name for the members list. */
+  findUserById?(userId: string): Promise<{ id: string; name?: string; email?: string } | null>;
 }
 
 export interface ProjectRequestUser {
@@ -141,5 +162,8 @@ export interface ProjectHandlers {
   updateProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   addDecision: (req: ProjectRequest, res: Response) => Promise<Response>;
   removeDecision: (req: ProjectRequest, res: Response) => Promise<Response>;
+  listMembers: (req: ProjectRequest, res: Response) => Promise<Response>;
+  addMember: (req: ProjectRequest, res: Response) => Promise<Response>;
+  removeMember: (req: ProjectRequest, res: Response) => Promise<Response>;
   deleteProject: (req: ProjectRequest, res: Response) => Promise<Response>;
 }

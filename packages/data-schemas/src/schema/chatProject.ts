@@ -64,6 +64,24 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       ],
       default: [],
     },
+    /**
+     * Other users the owner shared this project with. `user` stays the owner;
+     * a member reads the project and its decisions, and an editor may also edit
+     * the project and its decisions. Only the owner manages the list or deletes.
+     */
+    members: {
+      type: [
+        new Schema(
+          {
+            userId: { type: String, required: true },
+            role: { type: String, enum: ['viewer', 'editor'], default: 'viewer' },
+            addedAt: { type: Date, default: Date.now },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     /** Filed away rather than deleted: an archived project keeps its chats. */
     isArchived: {
       type: Boolean,

@@ -16,6 +16,8 @@ export interface IChatProject {
   lastConversationId?: string | null;
   /** Decisions the project has settled, newest last. */
   decisions?: Array<{ _id?: Types.ObjectId; text: string; decidedAt?: Date }>;
+  /** Users the owner shared the project with; `user` stays the owner. */
+  members?: Array<{ userId: string; role: 'viewer' | 'editor'; addedAt?: Date }>;
   /** Filed away rather than deleted; an archived project keeps its chats. */
   isArchived?: boolean;
   archivedAt?: Date | null;

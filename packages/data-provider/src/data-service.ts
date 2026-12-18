@@ -7,18 +7,19 @@ import type {
   TUpdateFeedbackReport,
 } from './types/feedback-reports';
 import type {
-  TAdminUsersListParams,
-  TAdminUsersResponse,
-  TAdminUsersSearchParams,
-  TAdminUsersSearchResponse,
-} from './types/admin-users';
-import type {
   DataLabDashboardPayload,
   DataLabDashboardSummary,
   AgentRatingSummary,
   SkillTestResult,
   SkillVersionSummary,
+  ProjectMembersResponse,
 } from './types';
+import type {
+  TAdminUsersListParams,
+  TAdminUsersResponse,
+  TAdminUsersSearchParams,
+  TAdminUsersSearchResponse,
+} from './types/admin-users';
 import type { TInsightsAccessResponse, TInsightsParams, TInsightsResponse } from './types/insights';
 import type { TUsageSummary } from './types/usage-summary';
 import type { TUsageMeters } from './types/usage-meters';
@@ -1173,6 +1174,46 @@ export function restoreSkillVersion(
   return request.post(
     `${endpoints.apiBaseUrl()}/api/skills/${skillId}/versions/${version}/restore`,
     {},
+  );
+}
+
+export function listProjectMembers(projectId: string): Promise<ProjectMembersResponse> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/projects/${projectId}/members`);
+}
+
+export function addProjectMember(
+  projectId: string,
+  user: string,
+  role: 'viewer' | 'editor',
+): Promise<ProjectMembersResponse> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/projects/${projectId}/members`, {
+    user,
+    role,
+  });
+}
+
+export function removeProjectMember(
+  projectId: string,
+  userId: string,
+): Promise<ProjectMembersResponse> {
+  return request.delete(
+    `${endpoints.apiBaseUrl()}/api/projects/${projectId}/members/${encodeURIComponent(userId)}`,
+  );
+}
+
+export function addProjectDecision(
+  projectId: string,
+  text: string,
+): Promise<{ project: { decisions?: Array<{ _id?: string; text: string; decidedAt?: string }> } }> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/projects/${projectId}/decisions`, { text });
+}
+
+export function removeProjectDecision(
+  projectId: string,
+  decisionId: string,
+): Promise<{ project: { decisions?: Array<{ _id?: string; text: string; decidedAt?: string }> } }> {
+  return request.delete(
+    `${endpoints.apiBaseUrl()}/api/projects/${projectId}/decisions/${encodeURIComponent(decisionId)}`,
   );
 }
 

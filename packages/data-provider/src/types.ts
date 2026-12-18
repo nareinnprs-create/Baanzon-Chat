@@ -1212,3 +1212,16 @@ export interface SkillVersionSummary {
   name: string | null;
   displayTitle: string | null;
 }
+
+export interface ProjectMember {
+  userId: string;
+  role: 'viewer' | 'editor';
+  addedAt?: string;
+  name?: string;
+  email?: string;
+}
+
+export interface ProjectMembersResponse {
+  owner: string | null;
+  members: ProjectMember[];
+}

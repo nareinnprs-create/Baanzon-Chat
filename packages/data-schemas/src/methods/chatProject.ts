@@ -99,6 +99,19 @@ export interface ChatProjectMethods {
     projectId: string,
     decisionId: string,
   ): Promise<IChatProject | null>;
+  /** Owner only: share the project with another user (re-adding updates the role). */
+  addChatProjectMember(
+    owner: string,
+    projectId: string,
+    memberId: string,
+    role?: 'viewer' | 'editor',
+  ): Promise<IChatProject | null>;
+  /** Owner only: revoke a member's access. */
+  removeChatProjectMember(
+    owner: string,
+    projectId: string,
+    memberId: string,
+  ): Promise<IChatProject | null>;
 }
 
 type ProjectCursor = {
@@ -462,24 +475,36 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
 
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    /** The owner and shared members can read; editors are the only members who can write. */
     return await ChatProject.findOne({
       _id: new mongoose.Types.ObjectId(projectId),
-      user,
+      $or: [{ user }, { 'members.userId': user }],
     }).lean<IChatProject>();
   }
+
+  /** The write-side twin of the read filter above: owner or editor member. */
+  const editorFilter = (user: string, projectId: string): FilterQuery<IChatProjectDocument> => ({
+    _id: new mongoose.Types.ObjectId(projectId),
+    $or: [{ user }, { members: { $elemMatch: { userId: user, role: 'editor' } } }],
+  });
 
   async function listChatProjects(
     user: string,
     options: ListChatProjectsOptions = {},
   ): Promise<ListChatProjectsResult> {
+    const visible = { $or: [{ user }, { 'members.userId': user }] };
     if (options.workspaceId != null && options.workspaceId !== '') {
       /** A malformed filter narrows to nothing rather than throwing, matching `listUsageRecords`. */
       if (!isValidObjectIdString(options.workspaceId)) {
         return { projects: [], nextCursor: null };
       }
-      return await queryProjects(mongoose, { user, workspaceId: options.workspaceId }, options);
+      return await queryProjects(
+        mongoose,
+        { $and: [visible, { workspaceId: options.workspaceId }] },
+        options,
+      );
     }
-    return await queryProjects(mongoose, { user }, options);
+    return await queryProjects(mongoose, visible, options);
   }
 
   async function listWorkspaceChatProjects(
@@ -536,11 +561,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       ? ({ $set: update, $unset: unset } as UpdateQuery<IChatProjectDocument>)
       : ({ $set: update } as UpdateQuery<IChatProjectDocument>);
 
-    return await ChatProject.findOneAndUpdate(
-      { _id: new mongoose.Types.ObjectId(projectId), user },
-      mutation,
-      { new: true, runValidators: true },
-    ).lean<IChatProject>();
+    return await ChatProject.findOneAndUpdate(editorFilter(user, projectId), mutation, {
+      new: true,
+      runValidators: true,
+    }).lean<IChatProject>();
   }
 
   /**
@@ -561,7 +585,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     return await ChatProject.findOneAndUpdate(
-      { _id: new mongoose.Types.ObjectId(projectId), user },
+      editorFilter(user, projectId),
       { $push: { decisions: { text: trimmed.slice(0, 500), decidedAt: new Date() } } },
       { new: true, runValidators: true },
     ).lean<IChatProject>();
@@ -577,8 +601,54 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     return await ChatProject.findOneAndUpdate(
-      { _id: new mongoose.Types.ObjectId(projectId), user },
+      editorFilter(user, projectId),
       { $pull: { decisions: { _id: new mongoose.Types.ObjectId(decisionId) } } },
+      { new: true },
+    ).lean<IChatProject>();
+  }
+
+  async function addChatProjectMember(
+    owner: string,
+    projectId: string,
+    memberId: string,
+    role: 'viewer' | 'editor' = 'viewer',
+  ): Promise<IChatProject | null> {
+    if (!isValidObjectIdString(projectId) || typeof memberId !== 'string' || memberId === '') {
+      return null;
+    }
+    if (memberId === owner) {
+      return null;
+    }
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    const projectFilter = { _id: new mongoose.Types.ObjectId(projectId), user: owner };
+    /** Remove any existing entry first so re-adding a member updates the role. */
+    const existing = await ChatProject.findOneAndUpdate(
+      projectFilter,
+      { $pull: { members: { userId: memberId } } },
+      { new: true },
+    ).lean<IChatProject>();
+    if (!existing) {
+      return null;
+    }
+    return await ChatProject.findOneAndUpdate(
+      projectFilter,
+      { $push: { members: { userId: memberId, role, addedAt: new Date() } } },
+      { new: true, runValidators: true },
+    ).lean<IChatProject>();
+  }
+
+  async function removeChatProjectMember(
+    owner: string,
+    projectId: string,
+    memberId: string,
+  ): Promise<IChatProject | null> {
+    if (!isValidObjectIdString(projectId) || typeof memberId !== 'string' || memberId === '') {
+      return null;
+    }
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    return await ChatProject.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(projectId), user: owner },
+      { $pull: { members: { userId: memberId } } },
       { new: true },
     ).lean<IChatProject>();
   }
@@ -731,5 +801,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     refreshChatProjectStats,
     addProjectDecision,
     removeProjectDecision,
+    addChatProjectMember,
+    removeChatProjectMember,
   };
 }
