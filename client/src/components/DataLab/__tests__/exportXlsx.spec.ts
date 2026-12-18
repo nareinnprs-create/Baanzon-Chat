@@ -8,7 +8,13 @@ function zipText(bytes: Uint8Array): string {
 
 describe('Data Lab xlsx export', () => {
   it('writes a stored zip with the five OOXML parts', () => {
-    const bytes = buildXlsx(['Name', 'Amount'], [['Asha', 1250], ['Ravi', 300]]);
+    const bytes = buildXlsx(
+      ['Name', 'Amount'],
+      [
+        ['Asha', 1250],
+        ['Ravi', 300],
+      ],
+    );
     expect(bytes[0]).toBe(0x50);
     expect(bytes[1]).toBe(0x4b);
     const text = zipText(bytes);
