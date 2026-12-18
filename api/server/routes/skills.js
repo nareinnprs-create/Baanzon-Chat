@@ -2,6 +2,7 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 const express = require('express');
+const mongoose = require('mongoose');
 const {
   createImportHandler,
   blockFilteredSkillFile,
@@ -17,10 +18,15 @@ const {
   Permissions,
   FileContext,
   mergeFileConfig,
+  SKILL_NAME_MAX_LENGTH,
+  SKILL_DESCRIPTION_MAX_LENGTH,
+  SKILL_BODY_MAX_LENGTH,
+  SKILL_NAME_PATTERN,
 } = require('librechat-data-provider');
 const {
   createSkill,
   getSkillById,
+  updateSkill,
   deleteSkill,
   upsertSkillFile,
   getSkillFileByPath,
@@ -102,6 +108,57 @@ router.use(checkSkillAccess);
 const { getSkillsHandlers } = require('~/server/services/Skills/handlers');
 const { getSkillTreeHandlers } = require('~/server/services/Skills/treeHandlers');
 const handlers = getSkillsHandlers();
+
+/**
+ * Skill version history. Each PATCH snapshots the pre-update state under its
+ * version number; a restore snapshots the current state and re-applies an older
+ * snapshot through the normal update path (so validation and the version bump
+ * still happen).
+ */
+const SKILL_SNAPSHOT_FIELDS = [
+  'name',
+  'displayTitle',
+  'description',
+  'body',
+  'frontmatter',
+  'disableModelInvocation',
+  'userInvocable',
+  'allowedTools',
+  'category',
+  'alwaysApply',
+  'author',
+  'authorName',
+];
+
+const skillVersions = () => mongoose.connection.db.collection('skillversions');
+
+async function snapshotSkillVersion(skillId) {
+  const skill = await getSkillById(skillId);
+  if (!skill) {
+    return;
+  }
+  const version = typeof skill.version === 'number' ? skill.version : 1;
+  const snapshot = { skillId: String(skill._id), version, createdAt: new Date() };
+  for (const field of SKILL_SNAPSHOT_FIELDS) {
+    if (skill[field] !== undefined) {
+      snapshot[field] = skill[field];
+    }
+  }
+  await skillVersions().updateOne(
+    { skillId: snapshot.skillId, version },
+    { $setOnInsert: snapshot },
+    { upsert: true },
+  );
+}
+
+const snapshotBeforeUpdate = async (req, _res, next) => {
+  try {
+    await snapshotSkillVersion(req.params.id);
+  } catch (error) {
+    logger.warn(`[skills] version snapshot failed: ${error?.message}`);
+  }
+  next();
+};
 
 /**
  * The skill-tree handlers are built once and share this router's auth/config
@@ -298,7 +355,160 @@ router.patch(
   '/:id',
   checkSkillCreate,
   canAccessSkillResource({ requiredPermission: PermissionBits.EDIT }),
+  snapshotBeforeUpdate,
   handlers.patch,
+);
+
+router.get(
+  '/:id/versions',
+  canAccessSkillResource({ requiredPermission: PermissionBits.VIEW }),
+  async (req, res) => {
+    try {
+      const skill = await getSkillById(req.params.id);
+      if (!skill) {
+        return res.status(404).json({ error: 'Skill not found' });
+      }
+      const versions = await skillVersions()
+        .find({ skillId: String(skill._id) })
+        .sort({ version: -1 })
+        .limit(100)
+        .project({ version: 1, createdAt: 1, name: 1, displayTitle: 1 })
+        .toArray();
+      return res.json({
+        currentVersion: typeof skill.version === 'number' ? skill.version : 1,
+        versions: versions.map((entry) => ({
+          version: entry.version,
+          createdAt: entry.createdAt,
+          name: entry.name ?? null,
+          displayTitle: entry.displayTitle ?? null,
+        })),
+      });
+    } catch (error) {
+      logger.error('[skills] failed to list versions', error);
+      return res.status(500).json({ error: 'Failed to list versions' });
+    }
+  },
+);
+
+router.post(
+  '/:id/versions/:version/restore',
+  checkSkillCreate,
+  canAccessSkillResource({ requiredPermission: PermissionBits.EDIT }),
+  async (req, res) => {
+    try {
+      const skill = await getSkillById(req.params.id);
+      if (!skill) {
+        return res.status(404).json({ error: 'Skill not found' });
+      }
+      const version = Number(req.params.version);
+      const snapshot = await skillVersions().findOne({
+        skillId: String(skill._id),
+        version,
+      });
+      if (!snapshot) {
+        return res.status(404).json({ error: 'Version not found' });
+      }
+      await snapshotSkillVersion(req.params.id);
+      const update = {};
+      for (const field of SKILL_SNAPSHOT_FIELDS) {
+        if (snapshot[field] !== undefined) {
+          update[field] = snapshot[field];
+        }
+      }
+      const result = await updateSkill({
+        id: req.params.id,
+        expectedVersion: typeof skill.version === 'number' ? skill.version : 1,
+        update,
+      });
+      if (result.status === 'conflict') {
+        return res
+          .status(409)
+          .json({ error: 'Skill changed since it was loaded; reload and retry' });
+      }
+      if (result.status === 'not_found') {
+        return res.status(404).json({ error: 'Skill not found' });
+      }
+      return res.json({
+        status: 'restored',
+        version,
+        skill: result.skill,
+        warnings: result.warnings,
+      });
+    } catch (error) {
+      logger.error('[skills] failed to restore version', error);
+      return res.status(500).json({ error: 'Failed to restore version' });
+    }
+  },
+);
+
+router.post(
+  '/:id/test',
+  canAccessSkillResource({ requiredPermission: PermissionBits.VIEW }),
+  async (req, res) => {
+    try {
+      const skill = await getSkillById(req.params.id);
+      if (!skill) {
+        return res.status(404).json({ error: 'Skill not found' });
+      }
+      const files = await mongoose.connection.db
+        .collection('skillfiles')
+        .find({ skillId: skill._id })
+        .project({ relativePath: 1 })
+        .toArray();
+      const name = String(skill.name ?? '');
+      const description = String(skill.description ?? '');
+      const body = String(skill.body ?? '');
+      const checks = [
+        {
+          id: 'name',
+          ok:
+            name.length > 0 &&
+            name.length <= SKILL_NAME_MAX_LENGTH &&
+            SKILL_NAME_PATTERN.test(name),
+          message: `name must match ${SKILL_NAME_PATTERN} and be at most ${SKILL_NAME_MAX_LENGTH} characters`,
+        },
+        {
+          id: 'description',
+          ok: description.trim().length > 0 && description.length <= SKILL_DESCRIPTION_MAX_LENGTH,
+          message: `description is required and at most ${SKILL_DESCRIPTION_MAX_LENGTH} characters`,
+        },
+        {
+          id: 'body',
+          ok: body.trim().length > 0 && body.length <= SKILL_BODY_MAX_LENGTH,
+          message: `body is required and at most ${SKILL_BODY_MAX_LENGTH} characters`,
+        },
+        {
+          id: 'frontmatter',
+          ok:
+            skill.frontmatter == null ||
+            (typeof skill.frontmatter === 'object' && !Array.isArray(skill.frontmatter)),
+          message: 'frontmatter must be an object when present',
+        },
+        {
+          id: 'allowedTools',
+          ok:
+            skill.allowedTools == null ||
+            (Array.isArray(skill.allowedTools) &&
+              skill.allowedTools.every((tool) => typeof tool === 'string')),
+          message: 'allowedTools must be a list of tool names',
+        },
+        {
+          id: 'files',
+          ok: files.every(
+            (file) =>
+              typeof file.relativePath === 'string' &&
+              !file.relativePath.startsWith('/') &&
+              !file.relativePath.split('/').includes('..'),
+          ),
+          message: 'every file path must be relative and stay inside the skill',
+        },
+      ];
+      return res.json({ ok: checks.every((check) => check.ok), checks, fileCount: files.length });
+    } catch (error) {
+      logger.error('[skills] failed to test skill', error);
+      return res.status(500).json({ error: 'Skill test failed' });
+    }
+  },
 );
 
 router.delete(

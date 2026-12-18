@@ -1193,3 +1193,22 @@ export interface AgentRatingSummary {
   average: number;
   mine: number;
 }
+
+export interface SkillTestCheck {
+  id: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface SkillTestResult {
+  ok: boolean;
+  checks: SkillTestCheck[];
+  fileCount: number;
+}
+
+export interface SkillVersionSummary {
+  version: number;
+  createdAt: string;
+  name: string | null;
+  displayTitle: string | null;
+}

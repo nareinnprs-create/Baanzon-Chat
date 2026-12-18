@@ -12,8 +12,14 @@ import type {
   TAdminUsersSearchParams,
   TAdminUsersSearchResponse,
 } from './types/admin-users';
+import type {
+  DataLabDashboardPayload,
+  DataLabDashboardSummary,
+  AgentRatingSummary,
+  SkillTestResult,
+  SkillVersionSummary,
+} from './types';
 import type { TInsightsAccessResponse, TInsightsParams, TInsightsResponse } from './types/insights';
-import type { DataLabDashboardPayload, DataLabDashboardSummary, AgentRatingSummary } from './types';
 import type { TUsageSummary } from './types/usage-summary';
 import type { TUsageMeters } from './types/usage-meters';
 import type { TFileConfig } from './file-config';
@@ -1147,6 +1153,27 @@ export function getAgentRating(agentId: string): Promise<AgentRatingSummary> {
 /** Rate an agent: 1 up, -1 down, 0 removes the caller's rating. */
 export function rateAgent(agentId: string, rating: 1 | -1 | 0): Promise<AgentRatingSummary> {
   return request.post(`${endpoints.apiBaseUrl()}/api/agent-ratings`, { agentId, rating });
+}
+
+/** Static validation checks for one skill. */
+export function testSkill(skillId: string): Promise<SkillTestResult> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/skills/${skillId}/test`, {});
+}
+
+export function listSkillVersions(
+  skillId: string,
+): Promise<{ currentVersion: number; versions: SkillVersionSummary[] }> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/skills/${skillId}/versions`);
+}
+
+export function restoreSkillVersion(
+  skillId: string,
+  version: number,
+): Promise<{ status: string; version: number }> {
+  return request.post(
+    `${endpoints.apiBaseUrl()}/api/skills/${skillId}/versions/${version}/restore`,
+    {},
+  );
 }
 
 /** The caller's student verification state. */
