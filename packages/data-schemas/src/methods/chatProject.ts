@@ -255,14 +255,19 @@ function createCursorFilter(
   return { $or: branches } as FilterQuery<IChatProjectDocument>;
 }
 
-function visibleProjectConversationFilter(projectId: string): FilterQuery<IConversation> {
-  return {
-    $and: [
-      { chatProjectId: projectId },
-      { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
-      buildRetentionVisibilityFilter<IConversation>(),
-    ],
-  } as FilterQuery<IConversation>;
+function visibleProjectConversationFilter(
+  projectId: string,
+  userIds?: string[],
+): FilterQuery<IConversation> {
+  const clauses: FilterQuery<IConversation>[] = [
+    { chatProjectId: projectId },
+    { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
+    buildRetentionVisibilityFilter<IConversation>(),
+  ];
+  if (userIds != null) {
+    clauses.push({ user: { $in: userIds } });
+  }
+  return { $and: clauses } as FilterQuery<IConversation>;
 }
 
 function projectStatsSnapshotFilter(
@@ -345,18 +350,22 @@ export async function refreshChatProjectStatsForUser(
 
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
   const Conversation = mongoose.models.Conversation as Model<IConversation>;
-  /** Project-wide: a shared project counts every member's assigned conversations. */
+  /** Shared projects count the owner's and members' assigned conversations only. */
   const projectFilter = { _id: new mongoose.Types.ObjectId(projectId) };
-  const conversationFilter = visibleProjectConversationFilter(projectId);
 
   for (let attempt = 0; attempt < PROJECT_STATS_REFRESH_MAX_ATTEMPTS; attempt++) {
-    const snapshot = await ChatProject.findOne(projectFilter)
-      .select('conversationCount lastConversationAt lastConversationId')
-      .lean<ProjectStatsSnapshot>();
-    if (!snapshot) {
+    const project = await ChatProject.findOne(projectFilter)
+      .select('user members.userId conversationCount lastConversationAt lastConversationId')
+      .lean<ProjectStatsSnapshot & Pick<IChatProject, 'user' | 'members'>>();
+    if (!project) {
       return null;
     }
 
+    const memberIds = [
+      project.user,
+      ...(project.members ?? []).map((member) => member.userId),
+    ].filter((id): id is string => typeof id === 'string' && id !== '');
+    const conversationFilter = visibleProjectConversationFilter(projectId, memberIds);
     const [conversationCount, latestConversation] = await Promise.all([
       Conversation.countDocuments(conversationFilter),
       Conversation.findOne(conversationFilter)
@@ -366,7 +375,14 @@ export async function refreshChatProjectStatsForUser(
     ]);
 
     const updatedProject = await ChatProject.findOneAndUpdate(
-      { ...projectFilter, ...projectStatsSnapshotFilter(snapshot) },
+      {
+        ...projectFilter,
+        ...projectStatsSnapshotFilter({
+          conversationCount: project.conversationCount,
+          lastConversationAt: project.lastConversationAt,
+          lastConversationId: project.lastConversationId,
+        }),
+      },
       {
         $set: {
           conversationCount,
