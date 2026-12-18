@@ -36,16 +36,11 @@ export function createEvalRunMethods(mongoose: typeof import('mongoose')): EvalR
   const EvalRun = (): Model<IEvalRunDocument> => mongoose.models.EvalRun as Model<IEvalRunDocument>;
 
   function validateTarget(input: CreateEvalRunInput): void {
-    const hasAgent = typeof input.agentId === 'string' && input.agentId.length > 0;
-    const hasWorkflow = typeof input.workflowId === 'string' && input.workflowId.length > 0;
+    /** Agent ids are opaque strings (`agent_...`) in this app, not ObjectIds. */
+    const hasAgent = typeof input.agentId === 'string' && input.agentId.trim().length > 0;
+    const hasWorkflow = typeof input.workflowId === 'string' && input.workflowId.trim().length > 0;
     if (hasAgent === hasWorkflow) {
       throw new Error('An eval run needs exactly one target: agentId or workflowId');
-    }
-    if (hasAgent && !isValidObjectIdString(input.agentId as string)) {
-      throw new Error('An eval run agentId must be a valid id');
-    }
-    if (hasWorkflow && !isValidObjectIdString(input.workflowId as string)) {
-      throw new Error('An eval run workflowId must be a valid id');
     }
     if (typeof input.datasetName !== 'string' || input.datasetName.trim().length === 0) {
       throw new Error('An eval run requires a non-empty datasetName');

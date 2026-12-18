@@ -84,11 +84,11 @@ describe('EvalRun methods', () => {
       'exactly one target',
     );
     await expect(
-      methods.createEvalRun({ agentId: 'not-an-id', datasetName: 'bad-id' }),
-    ).rejects.toThrow('valid id');
+      methods.createEvalRun({ agentId: '   ', datasetName: 'blank-id' }),
+    ).rejects.toThrow('exactly one target');
     await expect(
-      methods.createEvalRun({ workflowId: 'not-an-id', datasetName: 'bad-id' }),
-    ).rejects.toThrow('valid id');
+      methods.createEvalRun({ agentId: 'agent_WCAi2J-xl4aIbfZd_ULnM', datasetName: 'opaque' }),
+    ).resolves.toMatchObject({ agentId: 'agent_WCAi2J-xl4aIbfZd_ULnM' });
     await expect(methods.createEvalRun({ agentId, datasetName: '   ' })).rejects.toThrow(
       'non-empty datasetName',
     );
