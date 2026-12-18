@@ -1,7 +1,7 @@
-import React from 'react';
-import { Link } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pin, PinOff } from 'lucide';
 import { useQueryClient } from '@tanstack/react-query';
+import { Link, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
   Button,
   MorphIcon,
@@ -16,7 +16,9 @@ import {
   PermissionBits,
   LocalStorageKeys,
   AgentListResponse,
+  dataService,
 } from 'librechat-data-provider';
+import type { AgentRatingSummary } from 'librechat-data-provider';
 import type t from 'librechat-data-provider';
 import { renderAgentAvatar, clearMessagesCache, specDisplayFieldReset } from '~/utils';
 import { useLocalize, useDefaultConvo, useFavorites } from '~/hooks';
@@ -38,6 +40,42 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({ agent }) => {
   const getDefaultConversation = useDefaultConvo();
   const { conversation, newConversation } = useChatContext();
   const { isFavoriteAgent, toggleFavoriteAgent } = useFavorites();
+  const [rating, setRating] = useState<AgentRatingSummary | null>(null);
+  const agentId = agent?.id;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!agentId || typeof dataService?.getAgentRating !== 'function') {
+      setRating(null);
+      return;
+    }
+    dataService
+      .getAgentRating(agentId)
+      .then((summary) => {
+        if (!cancelled) {
+          setRating(summary);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId]);
+
+  const handleRate = useCallback(
+    async (value: 1 | -1) => {
+      if (!agentId) {
+        return;
+      }
+      const next = rating?.mine === value ? 0 : value;
+      try {
+        setRating(await dataService.rateAgent(agentId, next));
+      } catch {
+        /** A failed rating is silent; the buttons stay usable. */
+      }
+    },
+    [agentId, rating?.mine],
+  );
   const isFavorite = isFavoriteAgent(agent?.id);
 
   const handleFavoriteClick = () => {
@@ -124,6 +162,50 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({ agent }) => {
       <div className="mt-4 whitespace-pre-wrap px-6 text-center text-base text-text-primary">
         {agent?.description}
       </div>
+
+      {agentId != null && (
+        <div
+          className="mt-3 flex items-center justify-center gap-2 text-xs text-text-secondary"
+          data-testid="agent-rating"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label={localize('com_ui_agent_rate_up')}
+            aria-pressed={rating?.mine === 1}
+            onClick={() => void handleRate(1)}
+            data-testid="agent-rate-up"
+          >
+            <ThumbsUp
+              className={rating?.mine === 1 ? 'size-3.5 text-text-primary' : 'size-3.5'}
+              aria-hidden="true"
+            />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label={localize('com_ui_agent_rate_down')}
+            aria-pressed={rating?.mine === -1}
+            onClick={() => void handleRate(-1)}
+            data-testid="agent-rate-down"
+          >
+            <ThumbsDown
+              className={rating?.mine === -1 ? 'size-3.5 text-text-primary' : 'size-3.5'}
+              aria-hidden="true"
+            />
+          </Button>
+          {rating != null && rating.up + rating.down > 0 && (
+            <span>
+              {localize('com_ui_agent_helpful', {
+                0: Math.round(rating.average * 100),
+                1: rating.up + rating.down,
+              })}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Action button */}
       <div className="mb-4 mt-6 flex justify-center gap-2">

@@ -41,6 +41,7 @@ import { resolveCapabilityTools } from './Tools/items/capabilities';
 import AgentPanelSkeleton from './AgentPanelSkeleton';
 import AdvancedPanel from './Advanced/AdvancedPanel';
 import { Panel, isEphemeralAgent } from '~/common';
+import { AGENT_TEMPLATES } from './templates';
 import AgentConfig from './AgentConfig';
 import AgentSelect from './AgentSelect';
 import AgentFooter from './AgentFooter';
@@ -713,6 +714,35 @@ export default function AgentPanel() {
                 defaultStatefulCodeEnvironment={defaultStatefulCodeEnvironment}
               />
             </div>
+            {!agent_id && (
+              <div className="w-full">
+                <label className="sr-only" htmlFor="agent-template-select">
+                  {localize('com_ui_agent_template')}
+                </label>
+                <select
+                  id="agent-template-select"
+                  defaultValue=""
+                  data-testid="agent-template-select"
+                  onChange={(event) => {
+                    const template = AGENT_TEMPLATES.find((item) => item.id === event.target.value);
+                    if (!template) {
+                      return;
+                    }
+                    setValue('name', template.name, { shouldDirty: true });
+                    setValue('description', template.description, { shouldDirty: true });
+                    setValue('instructions', template.instructions, { shouldDirty: true });
+                  }}
+                  className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                >
+                  <option value="">{localize('com_ui_agent_template')}</option>
+                  {AGENT_TEMPLATES.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} — {template.description}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             {agent_id && (
               <div className="flex w-full gap-2">
                 <Button

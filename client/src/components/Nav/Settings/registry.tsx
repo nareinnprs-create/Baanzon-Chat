@@ -67,6 +67,7 @@ import About from '../SettingsTabs/About/About';
 import ApiKeys from '../SettingsTabs/ApiKeys';
 import MemoryToggle from './MemoryToggle';
 import { TTSEndpoints } from '~/common';
+import AgentEvals from './AgentEvals';
 import store from '~/store';
 
 const { GENERAL, CHAT, SPEECH, DATA, ACCOUNT, ABOUT } = SettingsTabValues;
@@ -213,6 +214,14 @@ export const registry: SettingEntry[] = [
     }),
   },
   // General · Notifications
+  {
+    id: 'agentEvals',
+    tab: GENERAL,
+    section: 'agents',
+    labelKey: 'com_ui_agent_evals',
+    keywords: ['evals', 'agents', 'test', 'dataset', 'assertions'],
+    Component: AgentEvals,
+  },
   {
     id: 'notificationPreferences',
     tab: GENERAL,

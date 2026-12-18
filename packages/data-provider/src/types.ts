@@ -1184,3 +1184,12 @@ export interface DataLabDashboardPayload {
   derived?: unknown[];
   chartKind?: string;
 }
+
+/** Thumbs up/down summary for one agent. */
+export interface AgentRatingSummary {
+  agentId: string;
+  up: number;
+  down: number;
+  average: number;
+  mine: number;
+}

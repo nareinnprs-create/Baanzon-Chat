@@ -45,6 +45,7 @@ const trust = require('./trust');
 const searchAll = require('./search-all');
 const devices = require('./devices');
 const datalab = require('./datalab');
+const agentRatings = require('./agentRatings');
 const organizations = require('./organizations');
 const workspaces = require('./workspaces');
 const prompts = require('./prompts');
@@ -141,6 +142,7 @@ module.exports = {
   push,
   devices,
   datalab,
+  agentRatings,
   usageRecords,
   usage,
   feedback,

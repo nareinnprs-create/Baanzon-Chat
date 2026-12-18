@@ -19,6 +19,7 @@ export type SectionId =
   | 'layout'
   | 'accessibility'
   | 'notifications'
+  | 'agents'
   | 'feedback'
   | 'providers'
   | 'admin'
@@ -106,6 +107,7 @@ export const TABS: TabMeta[] = [
       { id: 'layout', labelKey: 'com_ui_settings_section_layout' },
       { id: 'accessibility', labelKey: 'com_ui_settings_section_accessibility' },
       { id: 'notifications', labelKey: 'com_ui_settings_section_notifications' },
+      { id: 'agents', labelKey: 'com_ui_settings_section_agents' },
       { id: 'feedback', labelKey: 'com_ui_settings_section_feedback' },
       { id: 'providers', labelKey: 'com_ui_settings_section_providers' },
       { id: 'admin', labelKey: 'com_ui_settings_section_admin' },

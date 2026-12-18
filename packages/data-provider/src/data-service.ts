@@ -13,7 +13,7 @@ import type {
   TAdminUsersSearchResponse,
 } from './types/admin-users';
 import type { TInsightsAccessResponse, TInsightsParams, TInsightsResponse } from './types/insights';
-import type { DataLabDashboardPayload, DataLabDashboardSummary } from './types';
+import type { DataLabDashboardPayload, DataLabDashboardSummary, AgentRatingSummary } from './types';
 import type { TUsageSummary } from './types/usage-summary';
 import type { TUsageMeters } from './types/usage-meters';
 import type { TFileConfig } from './file-config';
@@ -1137,6 +1137,16 @@ export function getDataLabDashboard(id: string): Promise<DataLabDashboardPayload
 
 export function deleteDataLabDashboard(id: string): Promise<{ deleted: boolean }> {
   return request.delete(`${endpoints.apiBaseUrl()}/api/datalab/dashboards/${id}`);
+}
+
+/** Thumbs up/down summary for one agent. */
+export function getAgentRating(agentId: string): Promise<AgentRatingSummary> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/agent-ratings/${encodeURIComponent(agentId)}`);
+}
+
+/** Rate an agent: 1 up, -1 down, 0 removes the caller's rating. */
+export function rateAgent(agentId: string, rating: 1 | -1 | 0): Promise<AgentRatingSummary> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/agent-ratings`, { agentId, rating });
 }
 
 /** The caller's student verification state. */
