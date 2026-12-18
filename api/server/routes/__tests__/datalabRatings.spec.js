@@ -166,4 +166,97 @@ describe('data lab dashboards and agent ratings routes', () => {
     const invalid = await request(app).post('/api/agent-ratings').send({ agentId: '', rating: 5 });
     expect(invalid.status).toBe(400);
   });
+
+  describe('data lab natural-language query', () => {
+    const columns = [
+      { key: 'name', label: 'Name', type: 'string' },
+      { key: 'amount', label: 'Amount', type: 'number' },
+    ];
+    const originalFetch = global.fetch;
+    const originalAccount = process.env.CF_ACCOUNT_ID;
+    const originalToken = process.env.CF_API_TOKEN;
+
+    function mockModel(content) {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ choices: [{ message: { content } }] }),
+      });
+    }
+
+    beforeEach(() => {
+      process.env.CF_ACCOUNT_ID = 'acct';
+      process.env.CF_API_TOKEN = 'token';
+    });
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+      process.env.CF_ACCOUNT_ID = originalAccount;
+      process.env.CF_API_TOKEN = originalToken;
+    });
+
+    it('validates the request and configuration', async () => {
+      const app = buildApp();
+      expect((await request(app).post('/api/datalab/query').send({ columns })).status).toBe(400);
+      expect((await request(app).post('/api/datalab/query').send({ query: 'x' })).status).toBe(400);
+      delete process.env.CF_ACCOUNT_ID;
+      expect(
+        (await request(app).post('/api/datalab/query').send({ query: 'x', columns })).status,
+      ).toBe(503);
+    });
+
+    it('sanitizes the model spec against the real columns', async () => {
+      const app = buildApp();
+      mockModel(
+        JSON.stringify({
+          filters: [
+            { column: 'amount', operator: 'greaterThan', value: '1000' },
+            { column: 'nope', operator: 'equals', value: 'x' },
+            { column: 'name', operator: 'bogus', value: 'x' },
+          ],
+          derived: [
+            { column: 'amount', mode: 'cumulative' },
+            { column: 'name', mode: 'percent' },
+          ],
+          sort: { column: 'amount', direction: 'desc' },
+          chartKind: 'bar',
+          explanation: 'Rows over 1000.',
+        }),
+      );
+      const res = await request(app)
+        .post('/api/datalab/query')
+        .send({ query: 'rows over 1000', columns, sampleRows: [{ name: 'A', amount: 5 }] });
+      expect(res.status).toBe(200);
+      expect(res.body.filters).toEqual([
+        { column: 'amount', operator: 'greaterThan', value: '1000' },
+      ]);
+      expect(res.body.derived).toHaveLength(1);
+      expect(res.body.derived[0]).toMatchObject({ column: 'amount', mode: 'cumulative' });
+      expect(res.body.sort).toEqual({ key: 'amount', direction: 'desc' });
+      expect(res.body.chartKind).toBe('bar');
+      expect(res.body.explanation).toBe('Rows over 1000.');
+    });
+
+    it('rejects a model answer without a JSON object and handles provider failures', async () => {
+      const app = buildApp();
+      mockModel('sorry, I cannot help');
+      expect(
+        (await request(app).post('/api/datalab/query').send({ query: 'x', columns })).status,
+      ).toBe(422);
+
+      mockModel('{not json}');
+      expect(
+        (await request(app).post('/api/datalab/query').send({ query: 'x', columns })).status,
+      ).toBe(422);
+
+      global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 500 });
+      expect(
+        (await request(app).post('/api/datalab/query').send({ query: 'x', columns })).status,
+      ).toBe(502);
+
+      global.fetch = jest.fn().mockRejectedValue(new Error('network'));
+      expect(
+        (await request(app).post('/api/datalab/query').send({ query: 'x', columns })).status,
+      ).toBe(502);
+    });
+  });
 });
