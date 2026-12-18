@@ -1686,6 +1686,8 @@
   "com_ui_data_lab_ask_data": "Ask about this data (e.g. rows where amount is over 1000)",
   "com_ui_data_lab_ask_apply": "Apply",
   "com_ui_data_lab_ask_failed": "That question could not be applied. Try rephrasing it.",
+  "com_ui_data_lab_import": "Open CSV or JSON file",
+  "com_ui_data_lab_import_failed": "Could not read that file. Use CSV or JSON with a header row.",
   "com_ui_data_lab_chart_aria": "{{0}} chart",
   "com_ui_data_lab_chart_bar": "Bar",
   "com_ui_data_lab_chart_description": "{{0}} across {{1}} rows",

@@ -2,11 +2,12 @@ const express = require('express');
 const { runRewrite } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { rewriteLimiter } = require('~/server/middleware/limiters/rewriteLimiter');
+const configMiddleware = require('~/server/middleware/config/app');
 const db = require('~/models');
 
 const router = express.Router();
 
-router.post('/', requireJwtAuth, rewriteLimiter, async (req, res) => {
+router.post('/', requireJwtAuth, configMiddleware, rewriteLimiter, async (req, res) => {
   const { status, body } = await runRewrite({
     req,
     db: {

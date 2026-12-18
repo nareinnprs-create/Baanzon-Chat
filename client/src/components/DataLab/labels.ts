@@ -71,6 +71,8 @@ export const DATA_LAB_LABELS = {
   askData: 'com_ui_data_lab_ask_data',
   askApply: 'com_ui_data_lab_ask_apply',
   askFailed: 'com_ui_data_lab_ask_failed',
+  importFile: 'com_ui_data_lab_import',
+  importFailed: 'com_ui_data_lab_import_failed',
 } as const;
 
 export type DataLabLabelKey = keyof typeof DATA_LAB_LABELS;
