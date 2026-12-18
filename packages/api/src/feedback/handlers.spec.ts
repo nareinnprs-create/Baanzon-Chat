@@ -223,6 +223,126 @@ describe('createFeedbackHandlers', () => {
     expect(createFeedback).not.toHaveBeenCalled();
   });
 
+  it('creates a content report and serializes its target fields', async () => {
+    const contentReport = record({
+      type: 'content_report',
+      subject: 'Reported message: offensive',
+      message: 'Hateful reply',
+      targetType: 'message',
+      targetId: 'assistant-1',
+      conversationId: 'convo-1',
+      reason: 'offensive',
+      contentSnapshot: 'Hateful reply',
+    });
+    const createFeedback = jest.fn().mockResolvedValue(contentReport);
+    const local = createFeedbackHandlers({ ...dataSource(), createFeedback });
+    const response = mockResponse();
+
+    await local.create(
+      request({
+        body: {
+          type: 'content_report',
+          subject: 'Reported message: offensive',
+          message: 'Hateful reply',
+          targetType: 'message',
+          targetId: 'assistant-1',
+          conversationId: 'convo-1',
+          reason: 'offensive',
+          contentSnapshot: 'Hateful reply',
+        },
+      }),
+      response.res,
+    );
+
+    expect(createFeedback).toHaveBeenCalledWith({
+      userId: 'user-1',
+      type: 'content_report',
+      subject: 'Reported message: offensive',
+      message: 'Hateful reply',
+      targetType: 'message',
+      targetId: 'assistant-1',
+      conversationId: 'convo-1',
+      reason: 'offensive',
+      contentSnapshot: 'Hateful reply',
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.body).toEqual({
+      id: FEEDBACK_ID,
+      userId: 'user-1',
+      type: 'content_report',
+      subject: 'Reported message: offensive',
+      message: 'Hateful reply',
+      submittedAt: SUBMITTED_AT.toISOString(),
+      status: 'open',
+      targetType: 'message',
+      targetId: 'assistant-1',
+      conversationId: 'convo-1',
+      reason: 'offensive',
+      contentSnapshot: 'Hateful reply',
+    });
+  });
+
+  it('requires a reason for content reports', async () => {
+    const createFeedback = jest.fn();
+    const local = createFeedbackHandlers({ ...dataSource(), createFeedback });
+    const response = mockResponse();
+
+    await local.create(
+      request({
+        body: {
+          type: 'content_report',
+          subject: 'Reported message',
+          message: 'Something wrong',
+          targetType: 'message',
+          targetId: 'assistant-1',
+        },
+      }),
+      response.res,
+    );
+
+    expect(response.statusCode).toBe(400);
+    expect(createFeedback).not.toHaveBeenCalled();
+  });
+
+  it('accepts the content_report type filter on list and adminList', async () => {
+    const contentReport = record({
+      type: 'content_report',
+      subject: 'Reported agent: spam',
+      message: 'spam',
+      targetType: 'agent',
+      targetId: 'agent-1',
+      reason: 'spam',
+      contentSnapshot: 'Agent description',
+    });
+    const listFeedback = jest.fn().mockResolvedValue([contentReport]);
+    const local = createFeedbackHandlers({ ...dataSource(), listFeedback });
+    const list = mockResponse();
+    await local.list(request({ query: { type: 'content_report' } }), list.res);
+    expect(listFeedback).toHaveBeenCalledWith({ userId: 'user-1', type: 'content_report' });
+    expect(list.statusCode).toBe(200);
+
+    const admin = mockResponse();
+    await local.adminList(request({ query: { type: 'content_report' } }), admin.res);
+    expect(admin.statusCode).toBe(200);
+    expect(admin.body).toEqual({
+      feedback: [
+        {
+          id: FEEDBACK_ID,
+          userId: 'user-1',
+          type: 'content_report',
+          subject: 'Reported agent: spam',
+          message: 'spam',
+          submittedAt: SUBMITTED_AT.toISOString(),
+          status: 'open',
+          targetType: 'agent',
+          targetId: 'agent-1',
+          reason: 'spam',
+          contentSnapshot: 'Agent description',
+        },
+      ],
+    });
+  });
+
   it('updates owned feedback with the validated patch only', async () => {
     const getFeedback = jest.fn().mockResolvedValue(record());
     const updateFeedback = jest.fn().mockResolvedValue(record({ status: 'resolved' }));
@@ -441,5 +561,44 @@ describe('createFeedbackHandlers', () => {
 
     expect(response.statusCode).toBe(400);
     expect(updateFeedback).not.toHaveBeenCalled();
+  });
+
+  it('adminUpdate returns content report target fields after triage', async () => {
+    const adminId = '507f1f77bcf86cd799439012';
+    const updateFeedback = jest.fn().mockResolvedValue(
+      record({
+        type: 'content_report',
+        status: 'resolved',
+        processedBy: adminId,
+        targetType: 'message',
+        targetId: 'assistant-1',
+        conversationId: 'convo-1',
+        reason: 'violent',
+        contentSnapshot: 'Snapshot text',
+      }),
+    );
+    const local = createFeedbackHandlers({ ...dataSource(), updateFeedback });
+    const response = mockResponse();
+
+    await local.adminUpdate(
+      request({
+        user: { id: adminId, _id: adminId, tenantId: 'tenant-a' },
+        params: { id: FEEDBACK_ID },
+        body: { status: 'resolved' },
+      }),
+      response.res,
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toMatchObject({
+      type: 'content_report',
+      status: 'resolved',
+      processedBy: adminId,
+      targetType: 'message',
+      targetId: 'assistant-1',
+      conversationId: 'convo-1',
+      reason: 'violent',
+      contentSnapshot: 'Snapshot text',
+    });
   });
 });

@@ -7,21 +7,37 @@ import type { ServerRequest } from '~/types';
 import { resolveRequestTenantId } from '~/middleware/tenant';
 import { queryString } from '~/utils/query';
 
-const TYPES = ['bug', 'feature', 'improvement', 'general'] as const;
+const TYPES = ['bug', 'feature', 'improvement', 'general', 'content_report'] as const;
 const STATUSES = ['open', 'in_progress', 'resolved', 'closed'] as const;
+const TARGET_TYPES = ['message', 'agent', 'recap', 'image', 'research', 'other'] as const;
 
 function isOneOf<T extends string>(values: readonly T[], value: string): value is T {
   return (values as readonly string[]).includes(value);
 }
 
-const createFeedbackSchema = z.object({
-  email: z.string().trim().email().max(200).optional(),
-  type: z.enum(['bug', 'feature', 'improvement', 'general']),
-  subject: z.string().trim().min(1).max(300),
-  message: z.string().trim().min(1).max(4000),
-  rating: z.number().int().min(0).max(5).optional(),
-  submittedAt: z.coerce.date().optional(),
-});
+const createFeedbackSchema = z
+  .object({
+    email: z.string().trim().email().max(200).optional(),
+    type: z.enum(TYPES),
+    subject: z.string().trim().min(1).max(300),
+    message: z.string().trim().min(1).max(4000),
+    rating: z.number().int().min(0).max(5).optional(),
+    submittedAt: z.coerce.date().optional(),
+    targetType: z.enum(TARGET_TYPES).optional(),
+    targetId: z.string().trim().max(200).optional(),
+    conversationId: z.string().trim().max(200).optional(),
+    reason: z.string().trim().min(1).max(200).optional(),
+    contentSnapshot: z.string().max(8000).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === 'content_report' && !data.reason) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['reason'],
+        message: 'Reason is required for content reports',
+      });
+    }
+  });
 
 const updateFeedbackSchema = z.object({
   status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
@@ -62,6 +78,11 @@ function serializeFeedback(record: FeedbackRecord): FeedbackDTO {
     submittedAt: toIso(record.submittedAt),
     status: record.status ?? 'open',
     processedBy: record.processedBy == null ? undefined : String(record.processedBy),
+    targetType: record.targetType,
+    targetId: record.targetId,
+    conversationId: record.conversationId,
+    reason: record.reason,
+    contentSnapshot: record.contentSnapshot,
     tenantId: record.tenantId,
     createdAt: toIso(record.createdAt),
     updatedAt: toIso(record.updatedAt),

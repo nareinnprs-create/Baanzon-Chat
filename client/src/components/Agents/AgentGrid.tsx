@@ -14,6 +14,7 @@ interface AgentGridProps {
   searchQuery: string;
   onSelectAgent: (agent: t.Agent) => void;
   scrollElementRef?: React.RefObject<HTMLElement>;
+  blockedAgentIds?: string[];
 }
 
 /**
@@ -24,6 +25,7 @@ const AgentGrid: React.FC<AgentGridProps> = ({
   searchQuery,
   onSelectAgent,
   scrollElementRef,
+  blockedAgentIds,
 }) => {
   const localize = useLocalize();
 
@@ -75,11 +77,13 @@ const AgentGrid: React.FC<AgentGridProps> = ({
     isFetchingNextPage,
   } = useMarketplaceAgentsInfiniteQuery(queryParams);
 
-  // Flatten all pages into a single array of agents
+  // Flatten all pages into a single array of agents, hiding blocked agents
+  const blockedSet = useMemo(() => new Set(blockedAgentIds), [blockedAgentIds]);
   const currentAgents = useMemo(() => {
     if (!data?.pages) return [];
-    return data.pages.flatMap((page) => page.data || []);
-  }, [data?.pages]);
+    const agents = data.pages.flatMap((page) => page.data || []);
+    return blockedSet.size === 0 ? agents : agents.filter((agent) => !blockedSet.has(agent.id));
+  }, [data?.pages, blockedSet]);
 
   // Check if we have meaningful data to prevent unnecessary loading states
   const hasData = useHasData(data?.pages?.[0]);

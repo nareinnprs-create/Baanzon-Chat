@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pin, PinOff } from 'lucide';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Ban, Flag, Link, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
   Button,
   MorphIcon,
@@ -20,7 +20,9 @@ import {
 } from 'librechat-data-provider';
 import type { AgentRatingSummary } from 'librechat-data-provider';
 import type t from 'librechat-data-provider';
+import type { TranslationKeys } from '~/hooks';
 import { renderAgentAvatar, clearMessagesCache, specDisplayFieldReset } from '~/utils';
+import { ReportContentDialog } from '~/components/Feedback/ReportContentDialog';
 import { useLocalize, useDefaultConvo, useFavorites } from '~/hooks';
 import { useChatContext } from '~/Providers';
 import AgentContact from './AgentContact';
@@ -41,6 +43,9 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({ agent }) => {
   const { conversation, newConversation } = useChatContext();
   const { isFavoriteAgent, toggleFavoriteAgent } = useFavorites();
   const [rating, setRating] = useState<AgentRatingSummary | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [blockLoading, setBlockLoading] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const agentId = agent?.id;
 
   useEffect(() => {
@@ -61,6 +66,54 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({ agent }) => {
       cancelled = true;
     };
   }, [agentId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!agentId || typeof dataService?.getBlockedAgents !== 'function') {
+      setBlocked(false);
+      return;
+    }
+    dataService
+      .getBlockedAgents()
+      .then(({ agentIds }) => {
+        if (!cancelled) {
+          setBlocked(Array.isArray(agentIds) && agentIds.includes(agentId));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [agentId]);
+
+  const handleToggleBlock = useCallback(async () => {
+    if (!agentId || blockLoading || typeof dataService?.blockAgent !== 'function') {
+      return;
+    }
+    setBlockLoading(true);
+    try {
+      const result = await dataService.blockAgent(agentId, !blocked);
+      setBlocked(result.blocked);
+      if (QueryKeys.marketplaceAgents != null) {
+        queryClient.invalidateQueries([QueryKeys.marketplaceAgents]);
+      }
+      showToast({
+        message: localize(
+          (result.blocked
+            ? 'com_ui_report_agent_block_success'
+            : 'com_ui_report_agent_unblock_success') as TranslationKeys,
+        ),
+        status: 'success',
+      });
+    } catch {
+      showToast({
+        message: localize('com_ui_report_agent_block_error' as TranslationKeys),
+        status: 'error',
+      });
+    } finally {
+      setBlockLoading(false);
+    }
+  }, [agentId, blocked, blockLoading, localize, queryClient, showToast]);
 
   const handleRate = useCallback(
     async (value: 1 | -1) => {
@@ -207,6 +260,53 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({ agent }) => {
         </div>
       )}
 
+      {/* Report and block actions */}
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setReportOpen(true)}
+          aria-label={localize('com_ui_report_content' as TranslationKeys)}
+          data-testid="agent-report-button"
+        >
+          <Flag className="size-3.5" aria-hidden="true" />
+          {localize('com_ui_report_content' as TranslationKeys)}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void handleToggleBlock()}
+          disabled={!agentId || blockLoading}
+          aria-pressed={blocked}
+          data-testid="agent-block-button"
+        >
+          <Ban className="size-3.5" aria-hidden="true" />
+          {blocked
+            ? localize('com_ui_report_agent_unblock' as TranslationKeys)
+            : localize('com_ui_report_agent_block' as TranslationKeys)}
+        </Button>
+      </div>
+      {blocked && (
+        <p
+          className="mt-2 text-center text-xs text-text-secondary"
+          data-testid="agent-blocked-notice"
+          role="status"
+        >
+          {localize('com_ui_report_agent_blocked' as TranslationKeys)}
+        </p>
+      )}
+      {reportOpen && (
+        <ReportContentDialog
+          open={reportOpen}
+          onOpenChange={setReportOpen}
+          targetType="agent"
+          targetId={agentId}
+          contentSnapshot={[agent?.name, agent?.description].filter(Boolean).join('\n')}
+        />
+      )}
+
       {/* Action button */}
       <div className="mb-4 mt-6 flex justify-center gap-2">
         <TooltipAnchor
@@ -239,7 +339,7 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({ agent }) => {
           variant="submit"
           className="w-full max-w-xs"
           onClick={handleStartChat}
-          disabled={!agent}
+          disabled={!agent || blocked}
         >
           {localize('com_agents_start_chat')}
         </Button>

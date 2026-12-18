@@ -75,6 +75,50 @@ function FeedbackRow({ report }: { report: TFeedbackReport }) {
       <p className="mt-1 whitespace-pre-line break-words text-sm text-text-primary">
         {report.message}
       </p>
+      {report.type === 'content_report' && (
+        <div
+          className="mt-2 space-y-1 text-xs text-text-secondary"
+          data-testid="content-report-details"
+        >
+          {report.reason && (
+            <p>
+              <span className="font-medium">
+                {localize('com_ui_feedback_reason' as TranslationKeys)}:
+              </span>{' '}
+              {report.reason}
+            </p>
+          )}
+          {(report.targetType || report.targetId) && (
+            <p className="break-all">
+              <span className="font-medium">
+                {localize('com_ui_feedback_target' as TranslationKeys)}:
+              </span>{' '}
+              {[report.targetType, report.targetId].filter(Boolean).join(' · ')}
+            </p>
+          )}
+          {report.conversationId && (
+            <p className="break-all">
+              <span className="font-medium">
+                {localize('com_ui_feedback_conversation' as TranslationKeys)}:
+              </span>{' '}
+              {report.conversationId}
+            </p>
+          )}
+          {report.contentSnapshot && (
+            <div>
+              <p className="font-medium">
+                {localize('com_ui_feedback_snapshot' as TranslationKeys)}
+              </p>
+              <pre
+                className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-light bg-surface-primary p-2 text-xs text-text-primary"
+                data-testid="content-report-snapshot"
+              >
+                {report.contentSnapshot}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
       <p className="mt-1 truncate text-xs text-text-secondary">
         {`${report.email ?? report.userId ?? ''} · ${formatDate(report.submittedAt)}`}
       </p>

@@ -112,8 +112,20 @@ before every upload.
 
 ## 6. Version policy
 
-- `versionCode`: +1 on every uploaded build (simple, monotonic). Currently **5**.
-- `versionName`: mirror the web app semver at release time. Currently **1.0.1**.
+- `versionCode`: +1 on every uploaded build (simple, monotonic). Currently **7**.
+- `versionName`: mirror the web app semver at release time. Currently **1.1.1**.
+
+### 6.1 Resubmission after Play removal (2026-12-18)
+
+Play removed `com.opraiz.baanzonchat` versionCode 6 under the AI-Generated Content
+policy (missing in-app content reporting). Web-side reporting fix ships separately;
+the TWA shell itself does not change, so vc7 is a version bump + rebuild only.
+
+- Signed bundle: `release/baanzon-chat-1.1.1-vc7.aab` (versionCode 7, versionName 1.1.1)
+- Signed with `baanzon-upload-2.jks` alias `baanzon-upload`
+  (SHA-256 `EA:98:46:0E:FE:CD:7F:FD:2D:AA:7F:C4:F9:6E:9A:69:B1:B9:99:0E:A4:03:23:1E:AC:4B:D0:80:C5:42:E5:AB`)
+- Upload as a new release in Play Console only after the web reporting fix is live
+  on `baanzonchat.opraiz.com` (TWA loads the live site).
 - `app/build.gradle` is what the build uses; `twa-manifest.json` carries the same
   values for `bubblewrap update`. Change both together and commit them.
 

@@ -16,7 +16,7 @@ const feedbackSchema: Schema<IFeedbackDocument> = new Schema<IFeedbackDocument>(
     },
     type: {
       type: String,
-      enum: ['bug', 'feature', 'improvement', 'general'],
+      enum: ['bug', 'feature', 'improvement', 'general', 'content_report'],
       required: true,
     },
     subject: {
@@ -51,6 +51,29 @@ const feedbackSchema: Schema<IFeedbackDocument> = new Schema<IFeedbackDocument>(
       type: Schema.Types.ObjectId,
       ref: 'User',
       index: true,
+    },
+    targetType: {
+      type: String,
+      enum: ['message', 'agent', 'recap', 'image', 'research', 'other'],
+    },
+    targetId: {
+      type: String,
+      trim: true,
+      maxlength: 200,
+    },
+    conversationId: {
+      type: String,
+      trim: true,
+      maxlength: 200,
+    },
+    reason: {
+      type: String,
+      trim: true,
+      maxlength: 200,
+    },
+    contentSnapshot: {
+      type: String,
+      maxlength: 8000,
     },
     tenantId: {
       type: String,

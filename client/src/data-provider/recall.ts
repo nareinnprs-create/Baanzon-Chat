@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
+import { dataService } from 'librechat-data-provider';
+import type { TRecallHit, TRecallResponse } from 'librechat-data-provider';
 import type { UseQueryResult } from '@tanstack/react-query';
-import type { TRecallHit } from '~/common';
 
-/** X8 cross-chat recall — GET /api/recall?q= (user-scoped Meili hits). */
-export interface TRecallResponse {
-  hits: TRecallHit[];
-}
+/** X8 cross-chat recall — GET /api/recall?q= (signed-in, user-scoped Meili hits). */
+export type { TRecallResponse };
 
 export const useRecallQuery = (
   q: string,
@@ -14,11 +13,8 @@ export const useRecallQuery = (
   useQuery<TRecallResponse, Error>(
     ['recall', q],
     async () => {
-      const response = await fetch(`/api/recall?q=${encodeURIComponent(q)}`);
-      if (!response.ok) {
-        throw new Error(`Recall failed with status ${response.status}`);
-      }
-      return (await response.json()) as TRecallResponse;
+      const response = await dataService.recallSearch(q);
+      return { hits: (response.hits ?? []) as TRecallHit[] };
     },
     {
       enabled: (options?.enabled ?? true) && q.trim().length >= 2,

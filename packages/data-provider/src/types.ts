@@ -1251,3 +1251,37 @@ export interface WorkflowSummary {
   description?: string;
   enabled?: boolean;
 }
+
+/** POST /api/rewrite body: one-shot prompt rewrite or conversation recap. */
+export interface TRewriteRequest {
+  text: string;
+  mode: 'prompt' | 'recap';
+  instruction?: string;
+  endpoint?: string;
+  model?: string;
+}
+
+export interface TRewriteResponse {
+  text: string;
+}
+
+/** GET /api/recall hit (X8 cross-chat lexical recall). */
+export interface TRecallHit {
+  conversationId: string;
+  title: string;
+  snippet: string;
+  updatedAt?: string | null;
+}
+
+export interface TRecallResponse {
+  hits: TRecallHit[];
+}
+
+export interface TAgentBlockResponse {
+  agentId: string;
+  blocked: boolean;
+}
+
+export interface TAgentBlocksResponse {
+  agentIds: string[];
+}

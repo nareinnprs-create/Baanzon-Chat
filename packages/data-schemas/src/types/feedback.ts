@@ -1,7 +1,10 @@
 import type { Document, Types } from 'mongoose';
 
 /** The kind of report a piece of feedback represents. */
-export type FeedbackType = 'bug' | 'feature' | 'improvement' | 'general';
+export type FeedbackType = 'bug' | 'feature' | 'improvement' | 'general' | 'content_report';
+
+/** The kind of AI-generated content a content report targets. */
+export type FeedbackTargetType = 'message' | 'agent' | 'recap' | 'image' | 'research' | 'other';
 
 /** Triage state for a feedback item. */
 export type FeedbackStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
@@ -23,6 +26,11 @@ export interface IFeedback {
   submittedAt: Date;
   status?: FeedbackStatus;
   processedBy?: Types.ObjectId;
+  targetType?: FeedbackTargetType;
+  targetId?: string;
+  conversationId?: string;
+  reason?: string;
+  contentSnapshot?: string;
   tenantId?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -39,6 +47,11 @@ export interface CreateFeedbackInput {
   rating?: number;
   submittedAt?: Date;
   status?: FeedbackStatus;
+  targetType?: FeedbackTargetType;
+  targetId?: string;
+  conversationId?: string;
+  reason?: string;
+  contentSnapshot?: string;
   tenantId?: string;
 }
 

@@ -3174,6 +3174,37 @@ describe('Agent Controllers - Mass Assignment Protection', () => {
       expect(response.data[0].name).toBe('Agent A1');
     });
 
+    test('should exclude agents blocked by the requesting user', async () => {
+      const blocks = mongoose.connection.db.collection('agent_blocks');
+      await blocks.insertOne({
+        userId: userB.toString(),
+        agentId: agentA2.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      try {
+        mockReq.user.id = userB.toString();
+        findAccessibleResources.mockResolvedValue([agentA1._id, agentA2._id]);
+        findPubliclyAccessibleResources.mockResolvedValue([]);
+
+        await getListAgentsHandler(mockReq, mockRes);
+
+        let response = mockRes.json.mock.calls[0][0];
+        expect(response.data.map((a) => a.id)).toEqual([agentA1.id]);
+
+        mockRes.json.mockClear();
+        mockReq.user.id = userA.toString();
+        await getListAgentsHandler(mockReq, mockRes);
+
+        response = mockRes.json.mock.calls[0][0];
+        expect(response.data.map((a) => a.id)).toEqual(
+          expect.arrayContaining([agentA1.id, agentA2.id]),
+        );
+      } finally {
+        await blocks.deleteMany({ userId: userB.toString() });
+      }
+    });
+
     test('should return owner_contact for list agents missing support_contact', async () => {
       const owner = await createOwner({
         _id: userA,

@@ -1,38 +1,81 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
-import { ScrollText } from 'lucide-react';
 import { useParams } from 'react-router-dom';
-import { TooltipAnchor } from '@librechat/client';
 import { QueryKeys } from 'librechat-data-provider';
-import { useQueryClient } from '@tanstack/react-query';
+import { Button, TooltipAnchor } from '@librechat/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Copy, Flag, Loader, ScrollText } from 'lucide-react';
 import type { TMessage } from 'librechat-data-provider';
+import { ReportContentDialog } from '~/components/Feedback/ReportContentDialog';
+import { useSiblingIndexes } from '~/components/Chat/Messages/Thread/state';
+import { buildRecapTranscript, getRecapBranchKeys } from './transcript';
+import { useCopyToClipboard, useLocalize } from '~/hooks';
 import { useRewriteMutation } from '~/data-provider';
-import { useLocalize } from '~/hooks';
 
 /** X7 Session recap: one-shot summarize of the active-branch transcript. */
 export default function RecapButton() {
   const localize = useLocalize();
   const { conversationId: routeId } = useParams();
   const queryClient = useQueryClient();
-  const messages = queryClient.getQueryData<TMessage[]>([QueryKeys.messages, routeId ?? '']);
-  const [open, setOpen] = useState(false);
-  const rewrite = useRewriteMutation();
-  const popover = Ariakit.usePopoverStore({ placement: 'bottom-end', open, setOpen });
+  const rootKey = routeId ?? '';
+  const queryKey = useMemo(() => [QueryKeys.messages, rootKey], [rootKey]);
+
+  const { data: messages } = useQuery<TMessage[]>(
+    queryKey,
+    async () => queryClient.getQueryData<TMessage[]>(queryKey) ?? [],
+    { enabled: false },
+  );
+  const branchKeys = useMemo(() => getRecapBranchKeys(messages, rootKey), [messages, rootKey]);
+  const siblingIndexes = useSiblingIndexes(branchKeys);
 
   /** Active-branch transcript, oldest first, capped under the route's 32k. */
-  const transcript = (messages ?? [])
-    .map((message) => `${message.isCreatedByUser ? 'User' : 'Assistant'}: ${message.text ?? ''}`)
-    .join('\n')
-    .slice(-30000);
+  const transcript = useMemo(
+    () => buildRecapTranscript(messages, rootKey, (key) => siblingIndexes[key] ?? 0),
+    [messages, rootKey, siblingIndexes],
+  );
+  const signature = `${rootKey}\u0000${transcript}`;
+  const signatureRef = useRef(signature);
+  const stale = signatureRef.current !== signature;
 
-  const disabled = (messages ?? []).length === 0;
+  const [open, setOpen] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
+  const rewrite = useRewriteMutation();
+  const { reset } = rewrite;
+  const copyToClipboard = useCopyToClipboard({ text: stale ? '' : (rewrite.data?.text ?? '') });
+
+  useEffect(() => {
+    if (signatureRef.current === signature) {
+      return;
+    }
+    signatureRef.current = signature;
+    reset();
+    setIsCopied(false);
+    setOpen(false);
+  }, [signature, reset]);
+
+  const popover = Ariakit.usePopoverStore({ placement: 'bottom-end', open, setOpen });
+  const disabled = transcript.length === 0;
+  const isPending = !stale && rewrite.isPending;
+  const isError = !stale && rewrite.isError;
+  const data = stale ? undefined : rewrite.data;
+
+  const requestRecap = () => {
+    if (disabled || isPending) {
+      return;
+    }
+    rewrite.mutate({ text: transcript, mode: 'recap' });
+  };
 
   const toggle = () => {
     const next = !open;
-    if (next && !rewrite.data && !disabled && !rewrite.isPending) {
-      rewrite.mutate({ text: transcript, mode: 'recap' });
+    if (next && !data && !isError && !disabled && !isPending) {
+      requestRecap();
     }
     setOpen(next);
+  };
+
+  const handleCopy = () => {
+    copyToClipboard(setIsCopied);
   };
 
   return (
@@ -55,21 +98,68 @@ export default function RecapButton() {
       <Ariakit.Popover
         store={popover}
         gutter={8}
-        className="z-50 max-h-[60vh] w-96 overflow-y-auto rounded-xl border border-border-medium bg-surface-primary p-4 shadow-lg"
+        className="z-50 max-h-[60vh] w-[min(24rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-border-medium bg-surface-primary p-4 shadow-lg"
         aria-label={localize('com_ui_recap')}
       >
-        {rewrite.isPending && (
-          <p role="status" aria-live="polite" className="text-sm text-text-secondary">
-            {localize('com_ui_recap')}…
-          </p>
+        {isPending && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-2 text-sm text-text-secondary"
+          >
+            <Loader className="size-3.5 animate-spin" aria-hidden="true" />
+            <span>{localize('com_ui_recap_loading')}</span>
+          </div>
         )}
-        {rewrite.isError && (
-          <p role="alert" className="text-status-destructive text-sm">
-            {localize('com_ui_error')}
-          </p>
+        {isError && (
+          <div className="space-y-2">
+            <p role="alert" className="text-status-destructive text-sm">
+              {localize('com_ui_recap_error')}
+            </p>
+            <Button type="button" size="sm" variant="subtle" onClick={requestRecap}>
+              {localize('com_ui_retry')}
+            </Button>
+          </div>
         )}
-        {rewrite.data && (
-          <div className="whitespace-pre-wrap text-sm text-text-primary">{rewrite.data.text}</div>
+        {data && (
+          <div className="space-y-3">
+            <div className="whitespace-pre-wrap break-words text-sm text-text-primary">
+              {data.text}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <ReportContentDialog
+                targetType="recap"
+                targetId={routeId}
+                conversationId={routeId}
+                contentSnapshot={data.text}
+                trigger={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="subtle"
+                    aria-label={localize('com_ui_report_content')}
+                  >
+                    <Flag className="size-3.5" aria-hidden="true" />
+                    {localize('com_ui_report_content')}
+                  </Button>
+                }
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="subtle"
+                onClick={handleCopy}
+                aria-label={localize('com_ui_copy_summary')}
+              >
+                {isCopied ? (
+                  <Check className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <Copy className="size-3.5" aria-hidden="true" />
+                )}
+                {localize(isCopied ? 'com_ui_copied' : 'com_ui_copy')}
+              </Button>
+            </div>
+          </div>
         )}
       </Ariakit.Popover>
     </>

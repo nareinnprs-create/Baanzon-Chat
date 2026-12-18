@@ -1,4 +1,5 @@
 import React, { useState, useMemo, memo } from 'react';
+import { Flag } from 'lucide-react';
 import { Copy, Check } from 'lucide';
 import { useRecoilState } from 'recoil';
 import {
@@ -10,7 +11,8 @@ import {
   RegenerateIcon,
 } from '@librechat/client';
 import type { TConversation, TMessage, TFeedback } from 'librechat-data-provider';
-import { useGenerationsByLatest, useLocalize } from '~/hooks';
+import { ReportContentDialog } from '~/components/Feedback/ReportContentDialog';
+import { useGenerationsByLatest, useLocalize, TranslationKeys } from '~/hooks';
 import { Fork } from '~/components/Conversations';
 import { hoverButtonClasses } from './styles';
 import MessageAudio from './MessageAudio';
@@ -134,6 +136,7 @@ const HoverButtons = ({
 }: THoverButtons) => {
   const localize = useLocalize();
   const [isCopied, setIsCopied] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [TextToSpeech] = useRecoilState<boolean>(store.textToSpeech);
 
   const endpoint = useMemo(() => {
@@ -254,6 +257,30 @@ const HoverButtons = ({
       {/* Feedback Buttons */}
       {!error && !isActiveStreamingMessage && !isCreatedByUser && handleFeedback != null && (
         <Feedback handleFeedback={handleFeedback} feedback={message.feedback} isLast={isLast} />
+      )}
+
+      {/* Report Button */}
+      {!error && !isActiveStreamingMessage && !isCreatedByUser && (
+        <>
+          <HoverButton
+            onClick={() => setReportOpen(true)}
+            title={localize('com_ui_report_content' as TranslationKeys)}
+            icon={<Flag size={19} />}
+            isActive={reportOpen}
+            isLast={isLast}
+            dataTestId="report-response-button"
+          />
+          {reportOpen && (
+            <ReportContentDialog
+              open={reportOpen}
+              onOpenChange={setReportOpen}
+              targetType="message"
+              targetId={message.messageId}
+              conversationId={conversation.conversationId ?? undefined}
+              contentSnapshot={extractMessageContent(message)}
+            />
+          )}
+        </>
       )}
 
       {/* Regenerate Button */}

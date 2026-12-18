@@ -40,7 +40,14 @@ export type ValidateRewriteInputResult =
 export type GetRecentConversations = (
   userId: string,
   options: { limit: number },
-) => Promise<{ conversations: Array<{ endpoint?: string; model?: string }> }>;
+) => Promise<{
+  conversations: Array<{ endpoint?: string; model?: string; agent_id?: string }>;
+}>;
+
+/** The slice of `db.getAgent` needed to resolve an `agents` conversation's model. */
+export type GetAgent = (searchParameter: {
+  id: string;
+}) => Promise<{ provider?: string; model?: string } | null>;
 
 export function isRewriteMode(value: unknown): value is RewriteMode {
   return value === 'prompt' || value === 'recap';
@@ -120,23 +127,35 @@ export function validateRewriteInput(body: unknown): ValidateRewriteInputResult 
 
 /**
  * Picks the user's most recently used concrete endpoint+model from recent
- * conversations. `agents` conversations are skipped — their model lives on
- * the agent record, not the conversation — so the fallback lands on the most
- * recent conversation this route can actually run against.
+ * conversations. `agents` conversations resolve through their agent record
+ * (`provider`/`model`); missing or unknown agents skip to the next conversation.
  */
 export async function resolveLatestEndpointModel(
   getRecentConversations: GetRecentConversations,
   userId: string,
+  getAgent?: GetAgent,
 ): Promise<{ endpoint: string; model: string } | null> {
   const { conversations } = await getRecentConversations(userId, { limit: 10 });
   for (const convo of conversations) {
-    if (
-      typeof convo?.endpoint === 'string' &&
-      convo.endpoint.length > 0 &&
-      convo.endpoint !== EModelEndpoint.agents &&
-      typeof convo.model === 'string' &&
-      convo.model.length > 0
-    ) {
+    if (typeof convo?.endpoint !== 'string' || convo.endpoint.length === 0) {
+      continue;
+    }
+    if (convo.endpoint === EModelEndpoint.agents) {
+      if (getAgent == null || typeof convo.agent_id !== 'string' || convo.agent_id.length === 0) {
+        continue;
+      }
+      const agent = await getAgent({ id: convo.agent_id });
+      if (
+        typeof agent?.provider === 'string' &&
+        agent.provider.length > 0 &&
+        typeof agent?.model === 'string' &&
+        agent.model.length > 0
+      ) {
+        return { endpoint: agent.provider, model: agent.model };
+      }
+      continue;
+    }
+    if (typeof convo.model === 'string' && convo.model.length > 0) {
       return { endpoint: convo.endpoint, model: convo.model };
     }
   }
@@ -232,7 +251,10 @@ async function buildRewriteModel(params: {
  */
 export async function runRewrite(params: {
   req: ServerRequest;
-  db: EndpointDbMethods & { getRecentConversations: GetRecentConversations };
+  db: EndpointDbMethods & {
+    getRecentConversations: GetRecentConversations;
+    getAgent?: GetAgent;
+  };
 }): Promise<RewriteHttpResponse> {
   const startedAt = Date.now();
   const validation = validateRewriteInput(params.req.body);
@@ -250,7 +272,11 @@ export async function runRewrite(params: {
   let model = validation.value.model;
   if (endpoint == null || model == null) {
     try {
-      const latest = await resolveLatestEndpointModel(params.db.getRecentConversations, userId);
+      const latest = await resolveLatestEndpointModel(
+        params.db.getRecentConversations,
+        userId,
+        params.db.getAgent,
+      );
       endpoint = endpoint ?? latest?.endpoint;
       model = model ?? latest?.model;
     } catch (error) {

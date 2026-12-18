@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const { load } = require('js-yaml');
+const mongoose = require('mongoose');
 const fs = require('fs').promises;
 const { nanoid } = require('nanoid');
 const { logger } = require('@librechat/data-schemas');
@@ -93,6 +94,23 @@ const systemTools = {
 
 const MAX_SEARCH_LEN = 100;
 const escapeRegex = (str = '') => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const getBlockedAgentIds = async (userId) => {
+  const collection = mongoose.connection?.db?.collection('agent_blocks');
+  if (!collection) {
+    return new Set();
+  }
+  try {
+    const rows = await collection.find({ userId }, { projection: { agentId: 1 } }).toArray();
+    return new Set(
+      rows
+        .map((row) => row.agentId)
+        .filter((agentId) => typeof agentId === 'string' && agentId.length > 0),
+    );
+  } catch (error) {
+    logger.warn('[/Agents] Error reading blocked agents: %o', error);
+    return new Set();
+  }
+};
 const getSafeModelParameters = (modelParameters) => {
   const { useResponsesApi } = modelParameters ?? {};
   return typeof useResponsesApi === 'boolean' ? { useResponsesApi } : {};
@@ -1758,6 +1776,7 @@ const getListAgentsHandler = async (req, res) => {
       cachedRefreshEntry,
       accessibleSkillIds,
       editableIds,
+      blockedAgentIds,
     ] = await Promise.all([
       findAccessibleResources({
         userId,
@@ -1789,7 +1808,10 @@ const getListAgentsHandler = async (req, res) => {
             requiredPermissions: PermissionBits.EDIT,
           })
         : null,
+      getBlockedAgentIds(userId),
     ]);
+
+    const blockedFilter = blockedAgentIds.size > 0 ? { id: { $nin: [...blockedAgentIds] } } : {};
 
     const isValidCachedRefresh =
       cachedRefreshEntry != null &&
@@ -1825,7 +1847,7 @@ const getListAgentsHandler = async (req, res) => {
       try {
         const fullList = await db.getListAgentsByAccess({
           accessibleIds,
-          otherParams: { 'avatar.source': FileSources.s3 },
+          otherParams: { 'avatar.source': FileSources.s3, ...blockedFilter },
           limit: MAX_AVATAR_REFRESH_AGENTS,
           after: null,
         });
@@ -1849,7 +1871,7 @@ const getListAgentsHandler = async (req, res) => {
     // Use the new ACL-aware function
     const data = await db.getListAgentsByAccess({
       accessibleIds,
-      otherParams: filter,
+      otherParams: { ...filter, ...blockedFilter },
       limit,
       after: cursor,
       includeSkillConfig: true,

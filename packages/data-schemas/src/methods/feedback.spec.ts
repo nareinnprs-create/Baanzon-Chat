@@ -97,6 +97,31 @@ describe('createFeedback', () => {
 
     expect(feedback.tenantId).toBe(TENANT_A);
   });
+
+  it('stores content report target fields', async () => {
+    const feedback = await runAs(TENANT_A, () =>
+      methods.createFeedback({
+        userId: user,
+        type: 'content_report',
+        subject: 'Reported message: offensive',
+        message: 'Hateful reply',
+        targetType: 'message',
+        targetId: 'assistant-1',
+        conversationId: 'convo-1',
+        reason: 'offensive',
+        contentSnapshot: 'Hateful reply',
+      }),
+    );
+
+    expect(feedback).toMatchObject({
+      type: 'content_report',
+      targetType: 'message',
+      targetId: 'assistant-1',
+      conversationId: 'convo-1',
+      reason: 'offensive',
+      contentSnapshot: 'Hateful reply',
+    });
+  });
 });
 
 describe('getFeedback', () => {

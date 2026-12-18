@@ -16,10 +16,12 @@ describe('validateRecallQuery', () => {
     });
   });
 
-  it('rejects missing, blank, and non-string queries', () => {
+  it('rejects missing, blank, short, and non-string queries', () => {
     expect(validateRecallQuery(undefined).ok).toBe(false);
     expect(validateRecallQuery('').ok).toBe(false);
     expect(validateRecallQuery('   ').ok).toBe(false);
+    expect(validateRecallQuery('a').ok).toBe(false);
+    expect(validateRecallQuery(' a ').ok).toBe(false);
     expect(validateRecallQuery(42).ok).toBe(false);
   });
 
@@ -80,8 +82,34 @@ describe('mergeRecallHits', () => {
     );
     expect(merged.map((h) => h.conversationId)).toEqual(['a', 'b']);
     expect(merged[0].title).toBe('A');
-    expect(merged[0].snippet).toBe('A…');
+    expect(merged[0].snippet).toBe('a body');
     expect(merged[1].snippet).toBe('b…');
+  });
+
+  it('keeps the convo title but prefers the message snippet when both match', () => {
+    const merged = mergeRecallHits(
+      [{ conversationId: 'a', title: 'Deploy notes', _formatted: { title: 'Deploy notes' } }],
+      [
+        {
+          conversationId: 'a',
+          text: 'the ingress annotation is wrong',
+          _formatted: { text: '…ingress annotation…' },
+        },
+      ],
+      5,
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0].title).toBe('Deploy notes');
+    expect(merged[0].snippet).toBe('…ingress annotation…');
+  });
+
+  it('keeps the convo snippet when the message hit has no snippet', () => {
+    const merged = mergeRecallHits(
+      [{ conversationId: 'a', title: 'Deploy notes', _formatted: { title: 'Deploy…' } }],
+      [{ conversationId: 'a' }],
+      5,
+    );
+    expect(merged[0].snippet).toBe('Deploy…');
   });
 
   it('drops hits without a string conversationId', () => {
@@ -131,7 +159,7 @@ describe('runRecall', () => {
     expect(hits[0]).toEqual({
       conversationId: 'a',
       title: 'a title',
-      snippet: 'A…',
+      snippet: 'a body',
       updatedAt: '2026-01-02T03:04:05.000Z',
     });
     expect(hits[1].title).toBe('b title');
@@ -139,16 +167,19 @@ describe('runRecall', () => {
 
   it('returns 401 without a user, 400 for a bad query, 503 without a client', async () => {
     const base = { search, getConvoMap };
-    expect((await runRecall({ ...base, query: 'x', userId: undefined })).status).toBe(401);
+    expect((await runRecall({ ...base, query: 'xy', userId: undefined })).status).toBe(401);
     expect((await runRecall({ ...base, query: ' ', userId: 'u1' })).status).toBe(400);
-    expect((await runRecall({ ...base, query: 'x', userId: 'u1', search: null })).status).toBe(503);
+    expect((await runRecall({ ...base, query: 'x', userId: 'u1' })).status).toBe(400);
+    expect((await runRecall({ ...base, query: 'xy', userId: 'u1', search: null })).status).toBe(
+      503,
+    );
   });
 
   it('returns 502 when both indexes fail and still serves title hits when only messages fail', async () => {
     const failing = jest.fn(async () => {
       throw new Error('down');
     });
-    const both = await runRecall({ query: 'x', userId: 'u1', search: failing, getConvoMap });
+    const both = await runRecall({ query: 'xy', userId: 'u1', search: failing, getConvoMap });
     expect(both.status).toBe(502);
 
     const convoOnly = jest.fn(async (index: string) => {
@@ -157,14 +188,14 @@ describe('runRecall', () => {
       }
       return { hits: [{ conversationId: 'a', title: 'A' }] };
     });
-    const partial = await runRecall({ query: 'x', userId: 'u1', search: convoOnly, getConvoMap });
+    const partial = await runRecall({ query: 'xy', userId: 'u1', search: convoOnly, getConvoMap });
     expect(partial.status).toBe(200);
     expect((partial.body as { hits: unknown[] }).hits).toHaveLength(1);
   });
 
   it('tolerates a metadata lookup failure', async () => {
     const { status, body } = await runRecall({
-      query: 'x',
+      query: 'xy',
       userId: 'u1',
       search: jest.fn(async () => ({ hits: [{ conversationId: 'a', title: 'A' }] })),
       getConvoMap: jest.fn(async () => {
@@ -178,5 +209,26 @@ describe('runRecall', () => {
       snippet: 'A',
       updatedAt: null,
     });
+  });
+
+  it('drops hits whose conversation is absent from the visible convoMap', async () => {
+    const { status, body } = await runRecall({
+      query: 'xy',
+      userId: 'u1',
+      search: jest.fn(async () => ({
+        hits: [
+          { conversationId: 'visible', title: 'Visible' },
+          { conversationId: 'deleted', title: 'Deleted' },
+          { conversationId: 'hidden', title: 'Hidden' },
+        ],
+      })),
+      getConvoMap: jest.fn(async () => ({
+        visible: { title: 'Visible title', updatedAt: new Date('2026-01-02T03:04:05Z') },
+      })),
+    });
+    expect(status).toBe(200);
+    const hits = (body as { hits: Array<{ conversationId: string; title: string }> }).hits;
+    expect(hits.map((hit) => hit.conversationId)).toEqual(['visible']);
+    expect(hits[0].title).toBe('Visible title');
   });
 });

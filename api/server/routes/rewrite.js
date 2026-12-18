@@ -13,6 +13,7 @@ router.post('/', requireJwtAuth, rewriteLimiter, async (req, res) => {
       getUserKey: db.getUserKey,
       getUserKeyValues: db.getUserKeyValues,
       getRecentConversations: (userId, options) => db.getConvosByCursor(userId, options),
+      getAgent: db.getAgent,
     },
   });
   return res.status(status).json(body);

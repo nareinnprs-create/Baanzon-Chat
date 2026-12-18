@@ -46,6 +46,7 @@ const searchAll = require('./search-all');
 const devices = require('./devices');
 const datalab = require('./datalab');
 const agentRatings = require('./agentRatings');
+const agentBlocks = require('./agentBlocks');
 const organizations = require('./organizations');
 const workspaces = require('./workspaces');
 const prompts = require('./prompts');
@@ -143,6 +144,7 @@ module.exports = {
   devices,
   datalab,
   agentRatings,
+  agentBlocks,
   usageRecords,
   usage,
   feedback,

@@ -3,6 +3,7 @@ import {
   REWRITE_MAX_TEXT_LENGTH,
   buildRewriteInstruction,
   isRewriteMode,
+  resolveLatestEndpointModel,
   validateRewriteInput,
 } from './index';
 
@@ -120,5 +121,55 @@ describe('validateRewriteInput', () => {
     if (result.ok) {
       expect(result.value.endpoint).toBeUndefined();
     }
+  });
+});
+
+describe('resolveLatestEndpointModel', () => {
+  it('resolves an agents conversation through the agent provider/model', async () => {
+    const getRecentConversations = jest.fn(async () => ({
+      conversations: [{ endpoint: 'agents', agent_id: 'agent_1' }],
+    }));
+    const getAgent = jest.fn(async () => ({ provider: 'Opraiz', model: 'gpt-4o' }));
+
+    await expect(
+      resolveLatestEndpointModel(getRecentConversations, 'user-1', getAgent),
+    ).resolves.toEqual({ endpoint: 'Opraiz', model: 'gpt-4o' });
+    expect(getAgent).toHaveBeenCalledWith({ id: 'agent_1' });
+  });
+
+  it('skips agents conversations with missing or unknown agents', async () => {
+    const getRecentConversations = jest.fn(async () => ({
+      conversations: [
+        { endpoint: 'agents' },
+        { endpoint: 'agents', agent_id: 'missing_agent' },
+        { endpoint: 'openAI', model: 'gpt-4o' },
+      ],
+    }));
+    const getAgent = jest.fn(async () => null);
+
+    await expect(
+      resolveLatestEndpointModel(getRecentConversations, 'user-1', getAgent),
+    ).resolves.toEqual({ endpoint: 'openAI', model: 'gpt-4o' });
+    expect(getAgent).toHaveBeenCalledTimes(1);
+    expect(getAgent).toHaveBeenCalledWith({ id: 'missing_agent' });
+  });
+
+  it('returns null when no conversation resolves', async () => {
+    const getRecentConversations = jest.fn(async () => ({
+      conversations: [
+        { endpoint: 'agents', agent_id: 'unknown_agent' },
+        { endpoint: 'openAI', model: '' },
+      ],
+    }));
+    const getAgent = jest.fn(async () => null);
+
+    await expect(
+      resolveLatestEndpointModel(getRecentConversations, 'user-1', getAgent),
+    ).resolves.toBeNull();
+
+    getRecentConversations.mockResolvedValueOnce({ conversations: [] });
+    await expect(
+      resolveLatestEndpointModel(getRecentConversations, 'user-1', getAgent),
+    ).resolves.toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import type {
   CreateFeedbackInput,
   FeedbackStatus,
+  FeedbackTargetType,
   FeedbackType,
   ListFeedbackOptions,
   UpdateFeedbackInput,
@@ -24,6 +25,11 @@ export interface FeedbackRecord {
   submittedAt?: Date | string;
   status?: FeedbackStatus;
   processedBy?: unknown;
+  targetType?: FeedbackTargetType;
+  targetId?: string;
+  conversationId?: string;
+  reason?: string;
+  contentSnapshot?: string;
   tenantId?: string;
   createdAt?: Date | string;
   updatedAt?: Date | string;
@@ -41,6 +47,11 @@ export interface FeedbackDTO {
   submittedAt?: string;
   status: FeedbackStatus;
   processedBy?: string;
+  targetType?: FeedbackTargetType;
+  targetId?: string;
+  conversationId?: string;
+  reason?: string;
+  contentSnapshot?: string;
   tenantId?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -54,6 +65,11 @@ export interface FeedbackCreateRequest {
   message: string;
   rating?: number;
   submittedAt?: Date;
+  targetType?: FeedbackTargetType;
+  targetId?: string;
+  conversationId?: string;
+  reason?: string;
+  contentSnapshot?: string;
 }
 
 /** `PATCH /api/feedback/:id` body. Only triage fields are mutable. */

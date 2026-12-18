@@ -36,6 +36,11 @@ export function createFeedbackMethods(mongoose: typeof import('mongoose')): Feed
       rating: input.rating,
       submittedAt: input.submittedAt ?? new Date(),
       status: input.status ?? 'open',
+      ...(input.targetType ? { targetType: input.targetType } : {}),
+      ...(input.targetId ? { targetId: input.targetId } : {}),
+      ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+      ...(input.reason ? { reason: input.reason } : {}),
+      ...(input.contentSnapshot ? { contentSnapshot: input.contentSnapshot } : {}),
       ...(input.tenantId ? { tenantId: input.tenantId } : {}),
     });
     return created.toObject() as IFeedback;

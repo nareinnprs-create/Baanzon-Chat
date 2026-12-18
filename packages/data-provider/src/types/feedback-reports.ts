@@ -1,5 +1,13 @@
 /** In-app user feedback reports (distinct from per-message feedback tags). */
-export type TFeedbackReportType = 'bug' | 'feature' | 'improvement' | 'general';
+export type TFeedbackReportType = 'bug' | 'feature' | 'improvement' | 'general' | 'content_report';
+
+export type TContentReportTargetType =
+  | 'message'
+  | 'agent'
+  | 'recap'
+  | 'image'
+  | 'research'
+  | 'other';
 
 export type TFeedbackReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 
@@ -15,6 +23,11 @@ export interface TFeedbackReport {
   submittedAt?: string;
   status: TFeedbackReportStatus;
   processedBy?: string;
+  targetType?: TContentReportTargetType;
+  targetId?: string;
+  conversationId?: string;
+  reason?: string;
+  contentSnapshot?: string;
   tenantId?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -26,6 +39,11 @@ export interface TCreateFeedbackReport {
   subject: string;
   message: string;
   rating?: number;
+  targetType?: TContentReportTargetType;
+  targetId?: string;
+  conversationId?: string;
+  reason?: string;
+  contentSnapshot?: string;
 }
 
 /** `PATCH /api/feedback/admin/:id` body; only triage fields are mutable. */

@@ -8,6 +8,11 @@ import type {
   ProjectMembersResponse,
   DataLabQueryResult,
   WorkflowSummary,
+  TRewriteRequest,
+  TRewriteResponse,
+  TRecallResponse,
+  TAgentBlockResponse,
+  TAgentBlocksResponse,
 } from './types';
 import type {
   TCreateFeedbackReport,
@@ -1170,6 +1175,26 @@ export function getAgentRating(agentId: string): Promise<AgentRatingSummary> {
 /** Rate an agent: 1 up, -1 down, 0 removes the caller's rating. */
 export function rateAgent(agentId: string, rating: 1 | -1 | 0): Promise<AgentRatingSummary> {
   return request.post(`${endpoints.apiBaseUrl()}/api/agent-ratings`, { agentId, rating });
+}
+
+/** One-shot prompt rewrite or conversation recap through the signed-in user's model. */
+export function rewriteText(payload: TRewriteRequest): Promise<TRewriteResponse> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/rewrite`, payload);
+}
+
+/** Lexical cross-chat recall scoped to the signed-in user. */
+export function recallSearch(q: string): Promise<TRecallResponse> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/recall?q=${encodeURIComponent(q)}`);
+}
+
+/** Agent ids the signed-in user has blocked from the marketplace. */
+export function getBlockedAgents(): Promise<TAgentBlocksResponse> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/agent-blocks`);
+}
+
+/** Block or unblock one marketplace agent for the signed-in user. */
+export function blockAgent(agentId: string, blocked: boolean): Promise<TAgentBlockResponse> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/agent-blocks`, { agentId, blocked });
 }
 
 /** Static validation checks for one skill. */

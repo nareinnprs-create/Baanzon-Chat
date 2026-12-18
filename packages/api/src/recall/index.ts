@@ -7,6 +7,7 @@ import { logger } from '@librechat/data-schemas';
  * this same `RecallSearchFn` interface, so the route contract does not change.
  */
 
+export const RECALL_MIN_QUERY_LENGTH = 2;
 export const RECALL_MAX_QUERY_LENGTH = 512;
 export const RECALL_DEFAULT_LIMIT = 5;
 /** Safety cap on snippets that arrive uncropped (e.g. missing `_formatted`). */
@@ -66,6 +67,9 @@ export function validateRecallQuery(q: unknown): ValidateRecallQueryResult {
     return { ok: false, error: 'q is required' };
   }
   const value = q.trim();
+  if (value.length < RECALL_MIN_QUERY_LENGTH) {
+    return { ok: false, error: `q must be at least ${RECALL_MIN_QUERY_LENGTH} characters` };
+  }
   if (value.length > RECALL_MAX_QUERY_LENGTH) {
     return { ok: false, error: `q must be at most ${RECALL_MAX_QUERY_LENGTH} characters` };
   }
@@ -146,6 +150,20 @@ export function mergeRecallHits(
     push(hit, true);
   }
   for (const hit of messageHits) {
+    const conversationId = asString(hit.conversationId);
+    if (conversationId.length === 0) {
+      continue;
+    }
+    const existing = merged.find((item) => item.conversationId === conversationId);
+    if (existing) {
+      if (existing.isConvoHit) {
+        const snippet = pickRecallSnippet(hit);
+        if (snippet.length > 0) {
+          existing.snippet = snippet;
+        }
+      }
+      continue;
+    }
     push(hit, false);
   }
   return merged;
@@ -213,16 +231,21 @@ export async function runRecall(params: {
   }
 
   let convoMap: Record<string, RecallConvoMeta> = {};
+  let lookupFailed = false;
   try {
     convoMap = await params.getConvoMap(
       params.userId,
       merged.map((hit) => hit.conversationId),
     );
   } catch (error) {
+    lookupFailed = true;
     logger.warn('[recall] Conversation metadata lookup failed, using index fields only', error);
   }
 
-  const hits: RecallHit[] = merged.map((hit) => {
+  const visible = lookupFailed
+    ? merged
+    : merged.filter((hit) => convoMap[hit.conversationId] != null);
+  const hits: RecallHit[] = visible.map((hit) => {
     const meta = convoMap[hit.conversationId];
     return {
       conversationId: hit.conversationId,

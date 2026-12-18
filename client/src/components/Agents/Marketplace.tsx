@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useMediaQuery } from '@librechat/client';
-import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { useSearchParams, useParams, useNavigate } from 'react-router-dom';
+import { QueryKeys, dataService, PermissionTypes, Permissions } from 'librechat-data-provider';
 import type t from 'librechat-data-provider';
 import { useDocumentTitle, useHasAccess, useLocalize, TranslationKeys } from '~/hooks';
 import { useGetEndpointsQuery, useGetAgentCategoriesQuery } from '~/data-provider';
@@ -59,6 +60,17 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
     refetchOnReconnect: false,
     refetchOnMount: false,
   });
+
+  const { data: blockedAgentsData } = useQuery(
+    [QueryKeys.marketplaceAgents, 'blocked'],
+    () => dataService.getBlockedAgents(),
+    {
+      enabled: typeof dataService?.getBlockedAgents === 'function',
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+  );
+  const blockedAgentIds = useMemo(() => blockedAgentsData?.agentIds ?? [], [blockedAgentsData]);
 
   // Handle initial category when on /agents without a category
   useEffect(() => {
@@ -317,6 +329,7 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
                     searchQuery={searchQuery}
                     onSelectAgent={handleAgentSelect}
                     scrollElementRef={scrollContainerRef}
+                    blockedAgentIds={blockedAgentIds}
                   />
                 </div>
 
@@ -397,6 +410,7 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
                       searchQuery={searchQuery}
                       onSelectAgent={handleAgentSelect}
                       scrollElementRef={scrollContainerRef}
+                      blockedAgentIds={blockedAgentIds}
                     />
                   </div>
                 )}

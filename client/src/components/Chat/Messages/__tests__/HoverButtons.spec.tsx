@@ -249,4 +249,46 @@ describe('HoverButtons feedback affordance', () => {
     expect(screen.queryByTitle('Needs improvement')).toBeNull();
     expect(screen.getByTestId('copy-response-button')).toBeInTheDocument();
   });
+
+  it('offers report on a settled assistant response but not on user, streaming or error messages', () => {
+    const settled = renderHoverButtons({
+      isSubmitting: false,
+      message: assistantMessage,
+      isLast: true,
+      latestMessageId: 'assistant-2',
+    });
+    expect(settled.querySelector('[data-testid="report-response-button"]')).not.toBeNull();
+    settled.remove();
+
+    const user = renderHoverButtons({
+      isSubmitting: false,
+      message: userMessage,
+      isLast: true,
+      latestMessageId: userMessage.messageId,
+    });
+    expect(user.querySelector('[data-testid="report-response-button"]')).toBeNull();
+    user.remove();
+
+    const streaming = renderHoverButtons({
+      isSubmitting: true,
+      message: assistantMessage,
+      isLast: true,
+      latestMessageId: assistantMessage.messageId,
+    });
+    expect(streaming.querySelector('[data-testid="report-response-button"]')).toBeNull();
+    streaming.remove();
+
+    const errorMessage = {
+      ...assistantMessage,
+      messageId: 'assistant-error',
+      error: true,
+    } as TMessage;
+    const error = renderHoverButtons({
+      isSubmitting: false,
+      message: errorMessage,
+      isLast: true,
+      latestMessageId: errorMessage.messageId,
+    });
+    expect(error.querySelector('[data-testid="report-response-button"]')).toBeNull();
+  });
 });
