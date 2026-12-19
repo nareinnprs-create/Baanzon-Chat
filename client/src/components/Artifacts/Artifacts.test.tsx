@@ -17,6 +17,7 @@ jest.mock('@librechat/client', () => ({
 jest.mock('~/Providers', () => ({
   useMutationState: () => ({ isMutating: false }),
   useShareContext: () => ({ isSharedConvo: false }),
+  useArtifactsContext: () => ({ conversationId: 'convo-1' }),
 }));
 
 jest.mock('~/hooks', () => ({
