@@ -27,6 +27,8 @@ export interface WorkflowRunMethods {
   startWorkflowRun(input: StartWorkflowRunInput): Promise<IWorkflowRun>;
   getWorkflowRun(userId: string, runId: string): Promise<IWorkflowRun | null>;
   markWorkflowRunRunning(userId: string, runId: string): Promise<IWorkflowRun | null>;
+  /** Parks a live run at the next step boundary. */
+  markWorkflowRunPaused(userId: string, runId: string): Promise<IWorkflowRun | null>;
   /** Persists one concluded step result (engine checkpoint). */
   recordWorkflowRunStep(input: RecordWorkflowRunStepInput): Promise<IWorkflowRun | null>;
   /** Settles a run into a terminal state. */
@@ -95,9 +97,25 @@ export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): W
     }
     return await WorkflowRun()
       .findOneAndUpdate(
-        { runId, user: userId, status: { $in: ['pending', 'running'] } },
+        { runId, user: userId, status: { $in: ['pending', 'running', 'paused'] } },
         { $set: { status: 'running' } },
         { new: true },
+      )
+      .lean<IWorkflowRun>();
+  }
+
+  async function markWorkflowRunPaused(
+    userId: string,
+    runId: string,
+  ): Promise<IWorkflowRun | null> {
+    if (!isValidObjectIdString(userId)) {
+      return null;
+    }
+    return await WorkflowRun()
+      .findOneAndUpdate(
+        { runId, user: userId, status: { $in: ['pending', 'running', 'paused'] } },
+        { $set: { status: 'paused' } },
+        { new: true, runValidators: true },
       )
       .lean<IWorkflowRun>();
   }
@@ -197,6 +215,7 @@ export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): W
     startWorkflowRun,
     getWorkflowRun,
     markWorkflowRunRunning,
+    markWorkflowRunPaused,
     recordWorkflowRunStep,
     completeWorkflowRun,
     listWorkflowRunsForUser,

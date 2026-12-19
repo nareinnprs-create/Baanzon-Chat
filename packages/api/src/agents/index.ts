@@ -1,4 +1,5 @@
 export * from './avatars';
+export * from './blocked';
 export * from './attachments';
 export * from './chain';
 export * from './callerCapabilities';

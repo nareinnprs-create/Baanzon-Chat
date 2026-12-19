@@ -1,17 +1,38 @@
 import { useMemo, useState } from 'react';
 import { Button, useToastContext } from '@librechat/client';
-import { PermissionBits, dataService } from 'librechat-data-provider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { EVAL_ASSERTION_TYPES, PermissionBits, dataService } from 'librechat-data-provider';
 import type { TEvalAssertion, TEvalCase, TEvalRun } from 'librechat-data-provider';
 import { useEvalRuns } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 
+const ASSERTION_PREFIX = /^([a-z_]+)\s*:\s*([\s\S]*)$/;
+
+function parseAssertions(rawExpected: string): TEvalAssertion[] | null {
+  const match = rawExpected.match(ASSERTION_PREFIX);
+  if (match && (EVAL_ASSERTION_TYPES as readonly string[]).includes(match[1])) {
+    const type = match[1] as TEvalAssertion['type'];
+    const value = match[2].trim();
+    const valueOptional = type === 'json' || type === 'numeric';
+    if (!valueOptional && value === '') {
+      return null;
+    }
+    return [{ type, value }];
+  }
+  if (rawExpected === '') {
+    return null;
+  }
+  return [{ type: 'contains', value: rawExpected, caseSensitive: false }];
+}
+
 /**
  * Agent evals: pick an agent, describe cases as `input => expected` lines, and
- * run them against the deployment's text model. Each line becomes one case with
- * a case-insensitive `contains` assertion on the expected text.
+ * run them against the agent's configured model. Each line becomes one case:
+ * plain expected text uses a case-insensitive `contains` assertion, while
+ * `input => type: value` (type = exact, contains, not_contains, starts_with,
+ * ends_with, regex, json, numeric) uses the named assertion.
  */
-function parseCases(text: string): TEvalCase[] | null {
+export function parseCases(text: string): TEvalCase[] | null {
   const cases: TEvalCase[] = [];
   for (const raw of text.split('\n')) {
     const line = raw.trim();
@@ -27,9 +48,10 @@ function parseCases(text: string): TEvalCase[] | null {
     if (input === '' || expected === '') {
       return null;
     }
-    const assertions: TEvalAssertion[] = [
-      { type: 'contains', value: expected, caseSensitive: false },
-    ];
+    const assertions = parseAssertions(expected);
+    if (assertions == null) {
+      return null;
+    }
     cases.push({ name: `case ${cases.length + 1}`, input, expected, assertions });
   }
   return cases.length > 0 ? cases : null;
@@ -202,13 +224,15 @@ export default function AgentEvals() {
 
       <label className="flex flex-col gap-1">
         <span className="font-medium text-text-primary">{localize('com_ui_eval_cases')}</span>
-        <span className="text-xs text-text-secondary">{localize('com_ui_eval_cases_hint')}</span>
+        <span className="text-xs text-text-secondary">
+          {localize('com_ui_eval_cases_hint_assertions')}
+        </span>
         <textarea
           value={casesText}
           onChange={(event) => setCasesText(event.target.value)}
           rows={4}
           data-testid="eval-cases-input"
-          placeholder="What is 2+2? => 4"
+          placeholder="What is 2+2? => exact: 4"
           className="w-full rounded-md border border-border-light bg-surface-primary px-2 py-1 font-mono text-xs text-text-primary"
         />
       </label>

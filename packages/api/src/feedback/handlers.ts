@@ -10,6 +10,7 @@ import { queryString } from '~/utils/query';
 const TYPES = ['bug', 'feature', 'improvement', 'general', 'content_report'] as const;
 const STATUSES = ['open', 'in_progress', 'resolved', 'closed'] as const;
 const TARGET_TYPES = ['message', 'agent', 'recap', 'image', 'research', 'other'] as const;
+const MODERATION_ACTIONS = ['remove_content', 'dismiss', 'resolve'] as const;
 
 function isOneOf<T extends string>(values: readonly T[], value: string): value is T {
   return (values as readonly string[]).includes(value);
@@ -42,6 +43,11 @@ const createFeedbackSchema = z
 const updateFeedbackSchema = z.object({
   status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
   processedBy: z.string().trim().min(1).optional(),
+});
+
+const moderateFeedbackSchema = z.object({
+  action: z.enum(MODERATION_ACTIONS),
+  note: z.string().trim().max(2000).optional(),
 });
 
 interface Actor {
@@ -83,6 +89,10 @@ function serializeFeedback(record: FeedbackRecord): FeedbackDTO {
     conversationId: record.conversationId,
     reason: record.reason,
     contentSnapshot: record.contentSnapshot,
+    moderationAction: record.moderationAction,
+    moderatedBy: record.moderatedBy == null ? undefined : String(record.moderatedBy),
+    moderatedAt: toIso(record.moderatedAt),
+    moderationNote: record.moderationNote,
     tenantId: record.tenantId,
     createdAt: toIso(record.createdAt),
     updatedAt: toIso(record.updatedAt),
@@ -320,5 +330,88 @@ export function createFeedbackHandlers(deps: FeedbackDataSource): FeedbackHandle
     }
   }
 
-  return { list, get, create, update, delete: remove, adminList, adminUpdate };
+  /** Admin: removes reported message content or dismisses/resolves a report. */
+  async function adminModerate(req: ServerRequest, res: Response): Promise<Response> {
+    const actor = resolveActor(req, res);
+    if (!actor) {
+      return res;
+    }
+    const id = resolveId(req, res);
+    if (!id) {
+      return res;
+    }
+    const parsed = moderateFeedbackSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: describeIssue(parsed.error) });
+    }
+    const { action, note } = parsed.data;
+    try {
+      const existing = await deps.getFeedback(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Feedback not found' });
+      }
+
+      const now = new Date();
+      const basePatch: UpdateFeedbackInput = {
+        moderatedBy: actor.userId,
+        moderatedAt: now,
+        processedBy: actor.userId,
+        ...(note !== undefined ? { moderationNote: note } : {}),
+      };
+      let patch: UpdateFeedbackInput;
+
+      if (action === 'remove_content') {
+        if (existing.type !== 'content_report') {
+          return res.status(400).json({
+            error: 'Content removal is only supported for content reports',
+          });
+        }
+        if (existing.targetType !== 'message') {
+          // Agents and other targets cannot be deleted from here; dismiss the report instead.
+          patch = {
+            ...basePatch,
+            status: 'closed',
+            moderationAction: 'dismiss',
+            moderationNote:
+              note ?? 'Content removal is not supported for this target type; report dismissed.',
+          };
+        } else {
+          if (!existing.targetId || !existing.conversationId) {
+            return res.status(400).json({
+              error: 'Report is missing the target message or conversation id',
+            });
+          }
+          const ownerId = existing.userId == null ? undefined : String(existing.userId);
+          const result = await deps.deleteMessages({
+            messageId: existing.targetId,
+            conversationId: existing.conversationId,
+            ...(ownerId ? { user: ownerId } : {}),
+          });
+          if ((result?.deletedCount ?? 0) === 0) {
+            return res.status(404).json({ error: 'Reported message not found' });
+          }
+          patch = {
+            ...basePatch,
+            status: 'resolved',
+            moderationAction: 'remove_content',
+          };
+        }
+      } else if (action === 'dismiss') {
+        patch = { ...basePatch, status: 'closed', moderationAction: 'dismiss' };
+      } else {
+        patch = { ...basePatch, status: 'resolved', moderationAction: 'resolve' };
+      }
+
+      const updated = await deps.updateFeedback(id, patch);
+      if (!updated) {
+        return res.status(404).json({ error: 'Feedback not found' });
+      }
+      return res.status(200).json(serializeFeedback(updated));
+    } catch (error) {
+      logger.error('[feedback] Error moderating feedback', error);
+      return res.status(500).json({ error: 'Error moderating feedback' });
+    }
+  }
+
+  return { list, get, create, update, delete: remove, adminList, adminUpdate, adminModerate };
 }

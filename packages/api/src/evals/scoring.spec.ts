@@ -48,6 +48,68 @@ describe('evaluateAssertion', () => {
     expect(verdict.message).toContain('invalid regex');
   });
 
+  it('supports not_contains with the case flag', () => {
+    expect(evaluateAssertion({ type: 'not_contains', value: 'error' }, 'all good').passed).toBe(
+      true,
+    );
+    expect(evaluateAssertion({ type: 'not_contains', value: 'error' }, 'Error here').passed).toBe(
+      true,
+    );
+    const miss = evaluateAssertion({ type: 'not_contains', value: 'error' }, 'An error happened');
+    expect(miss.passed).toBe(false);
+    expect(miss.message).toContain('not to contain');
+    expect(
+      evaluateAssertion(
+        { type: 'not_contains', value: 'error', caseSensitive: false },
+        'An ERROR happened',
+      ).passed,
+    ).toBe(false);
+  });
+
+  it('supports starts_with and ends_with with the case flag', () => {
+    expect(evaluateAssertion({ type: 'starts_with', value: 'Hello' }, 'Hello world').passed).toBe(
+      true,
+    );
+    expect(evaluateAssertion({ type: 'starts_with', value: 'hello' }, 'Hello world').passed).toBe(
+      false,
+    );
+    expect(
+      evaluateAssertion(
+        { type: 'starts_with', value: 'hello', caseSensitive: false },
+        'Hello world',
+      ).passed,
+    ).toBe(true);
+    expect(evaluateAssertion({ type: 'ends_with', value: 'world' }, 'Hello world').passed).toBe(
+      true,
+    );
+    expect(evaluateAssertion({ type: 'ends_with', value: 'WORLD' }, 'Hello world').passed).toBe(
+      false,
+    );
+    expect(
+      evaluateAssertion({ type: 'ends_with', value: 'WORLD', caseSensitive: false }, 'Hello world')
+        .passed,
+    ).toBe(true);
+  });
+
+  it('validates JSON output and deep-equals an expected JSON value', () => {
+    expect(evaluateAssertion({ type: 'json', value: '' }, '{"ok":true}').passed).toBe(true);
+    expect(evaluateAssertion({ type: 'json', value: '' }, 'not json').passed).toBe(false);
+    expect(
+      evaluateAssertion({ type: 'json', value: '{"a":1,"b":[2,3]}' }, '{"b":[2,3],"a":1}').passed,
+    ).toBe(true);
+    expect(evaluateAssertion({ type: 'json', value: '{"a":1}' }, '{"a":2}').passed).toBe(false);
+    expect(evaluateAssertion({ type: 'json', value: '{bad' }, '{"a":1}').passed).toBe(false);
+  });
+
+  it('validates numeric output and treats a value as a minimum threshold', () => {
+    expect(evaluateAssertion({ type: 'numeric', value: '' }, '42').passed).toBe(true);
+    expect(evaluateAssertion({ type: 'numeric', value: '' }, '3.14').passed).toBe(true);
+    expect(evaluateAssertion({ type: 'numeric', value: '' }, 'forty-two').passed).toBe(false);
+    expect(evaluateAssertion({ type: 'numeric', value: '10' }, '10').passed).toBe(true);
+    expect(evaluateAssertion({ type: 'numeric', value: '10' }, '9.99').passed).toBe(false);
+    expect(evaluateAssertion({ type: 'numeric', value: 'nope' }, '10').passed).toBe(false);
+  });
+
   it('fails unknown assertion kinds and non-string values', () => {
     expect(evaluateAssertion({ type: 'semantic' as never, value: 'Hello' }, 'Hello').passed).toBe(
       false,

@@ -10,18 +10,38 @@ import type {
 } from 'librechat-data-provider';
 import type { DeepResearchExecutor, ResearchStepResult, StepProgressCallback } from './api';
 import type { ResearchPlan, ResearchReport, ResearchScope, ResearchStep } from './types';
+import { RESEARCH_ERROR_UNAVAILABLE } from './state';
 import { createInMemoryExecutor } from './api';
 
 /**
  * A `DeepResearchExecutor` that runs against the backend `/api/deep-research`
  * endpoints (POST /plan, GET /run over SSE, POST /report). When the backend is
  * not serving — the `deepResearch.enabled` lever is off, the route answers the
- * wire's unavailable code, or the server itself is unreachable — the flow falls
- * back to the in-memory executor from `./api`, so the feature always has a
- * working executor no matter what the deployment carries.
+ * wire's unavailable code, or the server itself is unreachable — the flow
+ * rejects with an unavailable error so the view shows a retryable failure.
+ * The in-memory demo executor is used only when explicitly enabled for
+ * development, tests, or via `VITE_DEEP_RESEARCH_DEMO=true`.
  */
 
 const UNAVAILABLE_STATUS_CODES = new Set([404, 501, 503]);
+
+/** Demo fallback is opt-in in production; dev/test keep it for local flows. */
+export function isDeepResearchDemoFallbackEnabled(): boolean {
+  const flag = import.meta.env.VITE_DEEP_RESEARCH_DEMO;
+  if (flag === 'true') {
+    return true;
+  }
+  if (flag === 'false') {
+    return false;
+  }
+  return import.meta.env.DEV === true || import.meta.env.MODE === 'test';
+}
+
+function unavailableError(): Error {
+  const error = new Error(RESEARCH_ERROR_UNAVAILABLE);
+  error.name = 'DeepResearchUnavailableError';
+  return error;
+}
 
 function unavailableStatus(error: unknown): number | null {
   const status = (
@@ -156,8 +176,16 @@ function runStepOverStream(
           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
           signal,
         });
-        if (!response.ok || !response.body) {
-          fail(`Deep research stream failed (${response.status})`);
+        if (!response.ok) {
+          fail(
+            UNAVAILABLE_STATUS_CODES.has(response.status)
+              ? RESEARCH_ERROR_UNAVAILABLE
+              : `Deep research stream failed (${response.status})`,
+          );
+          return;
+        }
+        if (!response.body) {
+          fail('Deep research stream failed');
           return;
         }
         const settle = (value: ResearchStepResult) => finish(resolve, value);
@@ -205,6 +233,8 @@ function runStepOverStream(
 export type BackendDeepResearchExecutorOptions = {
   /** The executor used when the backend cannot serve the flow. */
   fallback?: DeepResearchExecutor;
+  /** Overrides the build-time demo fallback gate (tests). */
+  demoFallback?: boolean;
   /** Supplies the current auth token for the run stream's Bearer header. */
   getToken?: () => string | undefined;
 };
@@ -212,7 +242,8 @@ export type BackendDeepResearchExecutorOptions = {
 export function createBackendDeepResearchExecutor(
   options: BackendDeepResearchExecutorOptions = {},
 ): DeepResearchExecutor {
-  const fallback = options.fallback ?? createInMemoryExecutor();
+  const demoFallback = options.demoFallback ?? isDeepResearchDemoFallbackEnabled();
+  const fallback = options.fallback ?? (demoFallback ? createInMemoryExecutor() : null);
   const { getToken } = options;
   /** Flipped off the first time the backend answers as unavailable; sticky for the flow. */
   let backendAvailable = true;
@@ -228,6 +259,9 @@ export function createBackendDeepResearchExecutor(
     ): Promise<ResearchPlan> {
       topic = nextTopic;
       if (!backendAvailable) {
+        if (!fallback) {
+          throw unavailableError();
+        }
         return fallback.createPlan(nextTopic, signal);
       }
       try {
@@ -239,8 +273,11 @@ export function createBackendDeepResearchExecutor(
         return toViewPlan(plan);
       } catch (error) {
         if (unavailableStatus(error) != null) {
-          backendAvailable = false;
-          return fallback.createPlan(nextTopic, signal);
+          if (fallback) {
+            backendAvailable = false;
+            return fallback.createPlan(nextTopic, signal);
+          }
+          throw unavailableError();
         }
         throw normalizeError(error);
       }
@@ -252,6 +289,9 @@ export function createBackendDeepResearchExecutor(
       onProgress?: StepProgressCallback,
     ): Promise<ResearchStepResult> {
       if (!backendAvailable) {
+        if (!fallback) {
+          throw unavailableError();
+        }
         return fallback.runStep(step, signal, onProgress);
       }
       return runStepOverStream(topic, step, signal, getToken?.(), onProgress);
@@ -259,6 +299,9 @@ export function createBackendDeepResearchExecutor(
 
     async buildReport(plan: ResearchPlan, signal: AbortSignal): Promise<ResearchReport> {
       if (!backendAvailable) {
+        if (!fallback) {
+          throw unavailableError();
+        }
         return fallback.buildReport(plan, signal);
       }
       try {
@@ -268,8 +311,11 @@ export function createBackendDeepResearchExecutor(
         return report;
       } catch (error) {
         if (unavailableStatus(error) != null) {
-          backendAvailable = false;
-          return fallback.buildReport(plan, signal);
+          if (fallback) {
+            backendAvailable = false;
+            return fallback.buildReport(plan, signal);
+          }
+          throw unavailableError();
         }
         throw normalizeError(error);
       }
@@ -281,6 +327,9 @@ export function createBackendDeepResearchExecutor(
       signal: AbortSignal,
     ): Promise<string> {
       if (!backendAvailable) {
+        if (!fallback) {
+          throw unavailableError();
+        }
         return fallback.askReport(report, question, signal);
       }
       try {
@@ -288,8 +337,11 @@ export function createBackendDeepResearchExecutor(
         return result.answer;
       } catch (error) {
         if (unavailableStatus(error) != null) {
-          backendAvailable = false;
-          return fallback.askReport(report, question, signal);
+          if (fallback) {
+            backendAvailable = false;
+            return fallback.askReport(report, question, signal);
+          }
+          throw unavailableError();
         }
         throw normalizeError(error);
       }

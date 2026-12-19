@@ -1,7 +1,20 @@
 # Baanzon Chat — Android v1.0.1 Release Plan
 
-Status: **DRAFT — awaiting approval** · Prepared: Nov 19, 2026
+Status: **v1.0.1 plan (historical); current build is vc7 / 1.1.1 — Play upload pending user** · Prepared: Nov 19, 2026 · Updated: Dec 19, 2026
 Playbook (asset specs, data-safety answers, listing copy): `RELEASE.md`
+
+> **Current status (2026-12-19).** Play removed vc6 under the AI-Generated Content
+> policy. vc7 (`release/baanzon-chat-1.1.1-vc7.aab`, versionCode 7 / versionName
+> 1.1.1) is built and signed with the upload key; `assetlinks.json` is verified
+> (upload-key SHA-256 matches; Play App Signing SHA-256 still to be added after the
+> first Play upload). The web-side policy fix shipped: Play content reporting +
+> moderation, report on assistant messages and recaps, marketplace agent
+> report/block and blocked-agent chat guard. The policy compliance response is
+> ready. **Manual Play Console upload of vc7 is pending the user** (after the web
+> fix is live). Still external: Play Console products (`B8`), pre-launch report
+> (`M1`), physical-device QA (`M2`/`V3`). The phases below describe the original
+> v1.0.1 / vc2 rollout and are kept for history; §"Explicitly not in this release"
+> is superseded — marketplace report/block, RTDN and Play reporting are now shipped.
 
 ## What ships
 

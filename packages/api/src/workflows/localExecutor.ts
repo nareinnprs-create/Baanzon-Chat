@@ -14,9 +14,11 @@ import type { StepResult, WorkflowExecutionContext, WorkflowExecutor } from './t
  * `http` input: `{ url, method?, headers?, body?, json? }` — non-2xx responses
  * fail the step; JSON responses are parsed into the step output.
  * `tool` input: `{ name: string, args?: unknown, input?: unknown }` — resolves
- * `name` in `tools`, passing `args ?? input ?? {}` to the handler.
+ * `name` in `tools`, passing `args ?? input ?? {}` to the handler. Built-ins:
+ * `calculator`, `http_request`, `json_extract`, `date_format` and `template`.
  * `custom` input: `{ handler: string, input?: unknown, args?: unknown }` —
  * resolves `handler` in `customHandlers`, passing `input ?? args ?? {}`.
+ * Built-in custom handler: `template`.
  */
 export type WorkflowStepHandler = (
   input: unknown,
@@ -26,9 +28,9 @@ export type WorkflowStepHandler = (
 export interface LocalWorkflowExecutorOptions {
   /** Injectable fetch for tests. */
   fetchImpl?: typeof fetch;
-  /** Named tool handlers; overrides the built-in `calculator`. */
+  /** Named tool handlers; overrides the built-in tools. */
   tools?: Record<string, WorkflowStepHandler>;
-  /** Named custom handlers; overrides the built-in `template`. */
+  /** Named custom handlers; overrides the built-in `template` handler. */
   customHandlers?: Record<string, WorkflowStepHandler>;
 }
 
@@ -99,34 +101,156 @@ function evaluateCalculator(expression: string): number {
   return result;
 }
 
-const defaultTools: Record<string, WorkflowStepHandler> = {
-  calculator: (input) => {
-    let expression: unknown = typeof input === 'string' ? input : undefined;
-    if (expression === undefined && typeof input === 'object' && input !== null) {
-      expression = (input as { expression?: unknown }).expression;
+function renderTemplate(input: unknown, context: WorkflowExecutionContext, label: string): string {
+  let template: unknown = typeof input === 'string' ? input : undefined;
+  if (template === undefined && typeof input === 'object' && input !== null) {
+    const record = input as { template?: unknown; input?: unknown };
+    template = record.template ?? record.input;
+  }
+  if (typeof template !== 'string') {
+    throw new Error(`${label} requires a "template" string`);
+  }
+  return template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
+    const value = context.variables[key];
+    return value === undefined || value === null ? '' : String(value);
+  });
+}
+
+function extractJsonPath(data: unknown, path: string): unknown {
+  const normalized = path.trim().replace(/^\$\.?/, '');
+  if (normalized === '') {
+    return data;
+  }
+  const segments = normalized.match(/[^.[\]]+/g) ?? [];
+  let current: unknown = data;
+  for (const rawSegment of segments) {
+    if (current == null) {
+      return undefined;
     }
-    if (typeof expression !== 'string' || expression.trim() === '') {
-      throw new Error('calculator requires an "expression" string');
+    if (Array.isArray(current)) {
+      const index = Number(rawSegment);
+      if (!Number.isInteger(index)) {
+        return undefined;
+      }
+      current = current[index];
+      continue;
     }
-    return evaluateCalculator(expression);
-  },
-};
+    if (typeof current === 'object') {
+      const key = rawSegment.replace(/^['"]|['"]$/g, '');
+      current = (current as Record<string, unknown>)[key];
+      continue;
+    }
+    return undefined;
+  }
+  return current;
+}
+
+function evaluateJsonExtract(input: unknown): unknown {
+  if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('json_extract requires an object input with "path"');
+  }
+  const record = input as { data?: unknown; text?: unknown; path?: unknown };
+  if (typeof record.path !== 'string' || record.path.trim() === '') {
+    throw new Error('json_extract requires a "path" string');
+  }
+  let data: unknown;
+  if (record.data !== undefined) {
+    data = record.data;
+  } else if (typeof record.text === 'string') {
+    try {
+      data = JSON.parse(record.text) as unknown;
+    } catch (error) {
+      throw new Error(
+        `json_extract could not parse JSON: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } else {
+    throw new Error('json_extract requires "data" or "text"');
+  }
+  return extractJsonPath(data, record.path);
+}
+
+function evaluateDateFormat(input: unknown): string {
+  let raw: unknown;
+  let format: unknown;
+  if (typeof input === 'string') {
+    raw = input;
+  } else if (input != null && typeof input === 'object' && !Array.isArray(input)) {
+    const record = input as { date?: unknown; format?: unknown };
+    raw = record.date;
+    format = record.format;
+  } else if (input !== undefined && input !== null) {
+    raw = input;
+  }
+  let date: Date;
+  if (raw === undefined || raw === null || raw === '') {
+    date = new Date();
+  } else if (raw instanceof Date) {
+    date = raw;
+  } else {
+    date = new Date(raw as string | number);
+  }
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`date_format: invalid date "${String(raw)}"`);
+  }
+  const fmt = typeof format === 'string' && format.trim() !== '' ? format.trim() : 'iso';
+  const lower = fmt.toLowerCase();
+  if (lower === 'iso') {
+    return date.toISOString();
+  }
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  const tokens: Record<string, string> = {
+    YYYY: String(date.getUTCFullYear()),
+    MM: pad(date.getUTCMonth() + 1),
+    DD: pad(date.getUTCDate()),
+    HH: pad(date.getUTCHours()),
+    mm: pad(date.getUTCMinutes()),
+    ss: pad(date.getUTCSeconds()),
+  };
+  if (lower === 'date') {
+    return `${tokens.YYYY}-${tokens.MM}-${tokens.DD}`;
+  }
+  if (lower === 'time') {
+    return `${tokens.HH}:${tokens.mm}:${tokens.ss}`;
+  }
+  return fmt.replace(/YYYY|MM|DD|HH|mm|ss/g, (token) => tokens[token] ?? token);
+}
+
+function createDefaultTools(fetchImpl: typeof fetch): Record<string, WorkflowStepHandler> {
+  return {
+    calculator: (input) => {
+      let expression: unknown = typeof input === 'string' ? input : undefined;
+      if (expression === undefined && typeof input === 'object' && input !== null) {
+        expression = (input as { expression?: unknown }).expression;
+      }
+      if (typeof expression !== 'string' || expression.trim() === '') {
+        throw new Error('calculator requires an "expression" string');
+      }
+      return evaluateCalculator(expression);
+    },
+    http_request: async (input, context) => {
+      if (input == null || typeof input !== 'object' || Array.isArray(input)) {
+        throw new Error('http_request requires an object input with a "url"');
+      }
+      const outcome = await performHttp(
+        input as HttpInput,
+        fetchImpl,
+        context.signal,
+        'http_request',
+      );
+      if (outcome.error != null) {
+        throw new Error(outcome.error);
+      }
+      return outcome.output;
+    },
+    json_extract: (input) => evaluateJsonExtract(input),
+    date_format: (input) => evaluateDateFormat(input),
+    template: (input, context) => renderTemplate(input, context, 'template'),
+  };
+}
 
 const defaultCustomHandlers: Record<string, WorkflowStepHandler> = {
-  template: (input, context) => {
-    let template: unknown = typeof input === 'string' ? input : undefined;
-    if (template === undefined && typeof input === 'object' && input !== null) {
-      const record = input as { template?: unknown; input?: unknown };
-      template = record.template ?? record.input;
-    }
-    if (typeof template !== 'string') {
-      throw new Error('template handler requires a "template" string');
-    }
-    return template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
-      const value = context.variables[key];
-      return value === undefined || value === null ? '' : String(value);
-    });
-  },
+  template: (input, context) => renderTemplate(input, context, 'template handler'),
 };
 
 function nowIso(): string {
@@ -149,23 +273,30 @@ function baseResult(ctx: WorkflowExecutionContext): StepResult {
   };
 }
 
-async function executeHttp(
-  ctx: WorkflowExecutionContext,
+interface HttpInput {
+  url?: unknown;
+  method?: unknown;
+  headers?: Record<string, string>;
+  body?: unknown;
+  json?: unknown;
+}
+
+interface HttpOutcome {
+  output: unknown;
+  error?: string;
+}
+
+async function performHttp(
+  input: HttpInput,
   fetchImpl: typeof fetch,
-): Promise<StepResult> {
-  const input = (ctx.step.input ?? {}) as {
-    url?: unknown;
-    method?: unknown;
-    headers?: Record<string, string>;
-    body?: unknown;
-    json?: unknown;
-  };
+  signal: AbortSignal | undefined,
+  label: string,
+): Promise<HttpOutcome> {
   const url = typeof input.url === 'string' ? input.url.trim() : '';
   if (!/^https?:\/\//i.test(url)) {
     return {
-      ...baseResult(ctx),
-      status: 'failed',
-      error: 'http step requires an absolute http(s) "url" in the step input',
+      output: undefined,
+      error: `${label} requires an absolute http(s) "url" in the step input`,
     };
   }
   const method = typeof input.method === 'string' ? input.method.toUpperCase() : 'GET';
@@ -185,16 +316,15 @@ async function executeHttp(
       method,
       headers: input.headers,
       body: method === 'GET' || method === 'HEAD' ? undefined : body,
-      signal: ctx.signal,
+      signal,
     });
   } catch (error) {
-    if (ctx.signal.aborted) {
+    if (signal?.aborted) {
       throw error;
     }
     return {
-      ...baseResult(ctx),
-      status: 'failed',
-      error: `http step request failed: ${error instanceof Error ? error.message : String(error)}`,
+      output: undefined,
+      error: `${label} request failed: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
 
@@ -211,13 +341,28 @@ async function executeHttp(
 
   if (!response.ok) {
     return {
-      ...baseResult(ctx),
-      status: 'failed',
-      error: `HTTP ${response.status} ${response.statusText}`,
       output,
+      error: `HTTP ${response.status} ${response.statusText}`,
     };
   }
-  return { ...baseResult(ctx), output };
+  return { output };
+}
+
+async function executeHttp(
+  ctx: WorkflowExecutionContext,
+  fetchImpl: typeof fetch,
+): Promise<StepResult> {
+  const input = (ctx.step.input ?? {}) as HttpInput;
+  const outcome = await performHttp(input, fetchImpl, ctx.signal, 'http step');
+  if (outcome.error != null) {
+    return {
+      ...baseResult(ctx),
+      status: 'failed',
+      error: outcome.error,
+      ...(outcome.output !== undefined ? { output: outcome.output } : {}),
+    };
+  }
+  return { ...baseResult(ctx), output: outcome.output };
 }
 
 function executeTransform(ctx: WorkflowExecutionContext): StepResult {
@@ -268,7 +413,7 @@ export function createLocalWorkflowExecutor(
   options: LocalWorkflowExecutorOptions = {},
 ): WorkflowExecutor {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const tools = { ...defaultTools, ...options.tools };
+  const tools = { ...createDefaultTools(fetchImpl), ...options.tools };
   const customHandlers = { ...defaultCustomHandlers, ...options.customHandlers };
   return {
     async execute(context: WorkflowExecutionContext): Promise<StepResult> {

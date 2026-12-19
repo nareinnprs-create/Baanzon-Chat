@@ -5,12 +5,12 @@ import { useAuthToken } from '~/hooks/AuthContext';
 
 /**
  * Route shell for Deep Research. `createBackendDeepResearchExecutor` talks to
- * the backend `/api/deep-research` endpoints and falls back to the feature's
- * in-memory executor when the backend is unavailable (`deepResearch.enabled`
- * off, the origins' server missing, or the stream lost), so the flow always
- * works. The run stream authenticates with the session's Bearer token because
- * `EventSource` cannot carry one. The per-mount Jotai store isolates the
- * flow's state from the rest of the app.
+ * the backend `/api/deep-research` endpoints. When the backend is unavailable
+ * it surfaces an error the view can retry; the in-memory demo executor is used
+ * only when explicitly enabled for development or tests. The run stream
+ * authenticates with the session's Bearer token because `EventSource` cannot
+ * carry one. The per-mount Jotai store isolates the flow's state from the rest
+ * of the app.
  */
 export default function DeepResearchRoute() {
   const token = useAuthToken();

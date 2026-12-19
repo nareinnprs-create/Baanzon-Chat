@@ -67,6 +67,7 @@ export const DEEP_RESEARCH_LABELS = {
   cancelledDescription: 'com_ui_deep_research_cancelled_description',
   noStepsError: 'com_ui_deep_research_no_steps_error',
   noPlanError: 'com_ui_deep_research_no_plan_error',
+  unavailableError: 'com_ui_deep_research_unavailable_error',
 } as const;
 
 export type DeepResearchLabelKey = keyof typeof DEEP_RESEARCH_LABELS;

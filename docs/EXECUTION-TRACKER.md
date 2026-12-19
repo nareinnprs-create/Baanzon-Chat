@@ -10,6 +10,56 @@ Context snapshot at approval time:
 
 ---
 
+## Current status — 2026-12-19 (branch `b1`, CI green at `29c2228d6`)
+
+New batch shipped since the 2026-10-28 waves (committed through `29c2228d6`;
+a further batch is pending commit — no source edits in this note):
+
+- **Shipped (committed):** Play content reporting + moderation (`content_report`
+  feedback type, admin triage, report on assistant messages/recaps —
+  `31bb698a7`); marketplace agent report/block with server-side list filtering
+  (`31bb698a7`); Recap/rewrite/Recall fixes and Android vc7
+  (`31bb698a7`); Data Lab file import (`29c2228d6`), NL query route
+  (`3f8969000`), xlsx export + saved views (`39cf6fb6d`); shared projects with
+  viewer/editor members, decisions auth fix, owner/member-only shared stats
+  (`bd29ae6fe`, `7741948a1`); workflow eval transport + NL query
+  (`3f8969000`); evals UI with real model invoker/templates/ratings
+  (`648af38e7`) and opaque agent ids (`d2f2a88eb`); skills version history +
+  restore (`81138fabd`); daily brief in-app + emailed (`220ed47f7`); billing
+  cancel-at-period-end/invoices (`7c292c3da`); notifications mutes/quiet
+  hours/digest (`b6562b6a5`); sharing link expiry/password/views
+  (`8f3d70489`); memory TTL (`cc4eb0968`); command palette recents/type filter
+  (`1c6c8162d`); durable Mongo vector store (`4a5a9b748`); digest slot `.env`
+  fix (`ce06b62e6`); marketing site live.
+- **Shipped (pending commit):** entitlements enforcement for media, voice and
+  agentCompute (`api/server/routes/{images-generate,voice}.js`,
+  `api/server/services/billing/usage.js`); blocked-agent chat guard
+  (`api/server/routes/agents/chat.js`); Recall AI answers
+  (`api/server/routes/recall.js`, `packages/api/src/recall/index.ts`); eval
+  assertions (`not_contains`/`starts_with`/`ends_with`/`json`/`numeric`) and
+  provider resolution; skills version diff + runtime sample; Deep Research demo
+  fallback gating (`VITE_DEEP_RESEARCH_DEMO`, dev/test only); workflow
+  pause/resume + tool/custom built-ins (`calculator`, `template`,
+  `http_request`, `json_extract`, `date_format`); digest dry-run + tests; Data
+  Lab saved-views empty state; Mermaid removed from first-load preload
+  (`client/vite.config.ts` dedicated lazy chunk + `preload-helper`; preload gzip
+  **2.68 MB → ~2.10 MB**); locale sync (57 non-English locales; 12 languages
+  natively translated for new strings).
+- **CI:** full Validate/Build/Typecheck/Lint/Security matrix green at
+  `29c2228d6`; the pending batch above has not yet been pushed/run.
+- **Remaining accepted risks / external:** Play Console products (`B8`), Play
+  upload + pre-launch report (`M1`; vc7 AAB built/signed, `assetlinks.json`
+  verified, policy compliance response ready — upload is manual for the user),
+  physical-device QA (`M2`, `V3`), native translation review (`I2`), physical
+  visual/a11y pass (`docs/UI-PASS-CHECKLIST.md`), accepted dependency risk
+  (`A5.7` register + staged majors React 19 / Tailwind 4 / zod 4 /
+  react-query 5 / i18next 25), native clients Expo/Tauri deferred (`A7.11`).
+- **Resolved since earlier entries:** tenant project→workspace link, skill-tree
+  client entry point, notification deep paging, i18n merges, full validation
+  matrix/coverage gate proven in CI, Mermaid preload edge.
+
+---
+
 ## A1 — Git hygiene & commits (DONE)
 
 | # | Item | Status | Evidence |

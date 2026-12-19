@@ -5,6 +5,7 @@ const {
   listFeedback,
   updateFeedback,
   deleteFeedback,
+  deleteMessages,
 } = require('~/models');
 
 const handlers = createFeedbackHandlers({
@@ -13,6 +14,7 @@ const handlers = createFeedbackHandlers({
   listFeedback,
   updateFeedback,
   deleteFeedback,
+  deleteMessages,
 });
 
 module.exports = { handlers };

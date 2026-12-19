@@ -1,6 +1,12 @@
 const { createWorkflow, getWorkflowRun, listWorkflows, getWorkflow } = require('~/models');
 const logger = require('@librechat/data-schemas').logger;
-const { startDetachedRun, cancelDetachedRun, newRunId } = require('./engine');
+const {
+  startDetachedRun,
+  pauseDetachedRun,
+  resumeDetachedRun,
+  cancelDetachedRun,
+  newRunId,
+} = require('./engine');
 
 function resolveUserId(req) {
   const user = req.user;
@@ -78,6 +84,32 @@ async function startRun(req, res) {
   return res.status(202).json({ runId });
 }
 
+/** Requests a cooperative pause; effective at the next step boundary. */
+async function pauseRun(req, res) {
+  const userId = resolveUserId(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  const paused = pauseDetachedRun(userId, req.params.runId);
+  if (!paused) {
+    return res.status(404).json({ error: 'No active run to pause' });
+  }
+  return res.status(200).json({ paused: true });
+}
+
+/** Resumes a paused detached run. */
+async function resumeRun(req, res) {
+  const userId = resolveUserId(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  const resumed = resumeDetachedRun(userId, req.params.runId);
+  if (!resumed) {
+    return res.status(404).json({ error: 'No active run to resume' });
+  }
+  return res.status(200).json({ resumed: true });
+}
+
 /** Cancels a detached run this user started; no-op for finished runs. */
 async function cancelRun(req, res) {
   const userId = resolveUserId(req);
@@ -91,4 +123,6 @@ async function cancelRun(req, res) {
   return res.status(200).json({ cancelled: true });
 }
 
-module.exports = { handlers: { list, create, getRun, startRun, cancelRun } };
+module.exports = {
+  handlers: { list, create, getRun, startRun, pauseRun, resumeRun, cancelRun },
+};

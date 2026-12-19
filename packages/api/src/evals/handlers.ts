@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { logger } from '@librechat/data-schemas';
+import { EVAL_ASSERTION_TYPES } from 'librechat-data-provider';
 import type { IEvalRun } from '@librechat/data-schemas';
 import type { TEvalRun } from 'librechat-data-provider';
 import type { Response } from 'express';
@@ -11,7 +12,7 @@ const INVALID_EVAL_PAYLOAD = 'Invalid eval run payload';
 const EVAL_RUN_NOT_FOUND = 'Eval run not found';
 
 const assertionSchema = z.object({
-  type: z.enum(['exact', 'contains', 'regex']),
+  type: z.enum(EVAL_ASSERTION_TYPES),
   value: z.string(),
   caseSensitive: z.boolean().optional(),
 });

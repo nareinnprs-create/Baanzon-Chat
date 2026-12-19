@@ -4,9 +4,9 @@ import type { ServerRequest } from '~/types';
 
 export interface ImageUsageDeps {
   /** Daily image cap for the caller's plan. */
-  tierCap: (userId: string) => Promise<number>;
+  tierCap: (userId: string, req?: ServerRequest) => Promise<number>;
   /** Images already generated in the current IST day. */
-  countToday: (userId: string) => Promise<number>;
+  countToday: (userId: string, req?: ServerRequest) => Promise<number>;
 }
 
 /**
@@ -22,7 +22,10 @@ export function createImageUsageHandler(deps: ImageUsageDeps): {
       return res.status(401).json({ message: 'Unauthorized' });
     }
     try {
-      const [cap, used] = await Promise.all([deps.tierCap(userId), deps.countToday(userId)]);
+      const [cap, used] = await Promise.all([
+        deps.tierCap(userId, req),
+        deps.countToday(userId, req),
+      ]);
       return res.status(200).json({ used, cap });
     } catch (error) {
       logger.error('[ImageUsage] Error reading image usage:', error);

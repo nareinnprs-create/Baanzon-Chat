@@ -6,6 +6,19 @@ export {
   EntitlementLimitError,
 } from './service';
 export { createEntitlementHandlers } from './handlers';
+export {
+  createEntitlementEnforcer,
+  normalizeEntitlementPlan,
+  resolveBillingLimitsConfig,
+} from './enforce';
+export type {
+  EntitlementCheckParams,
+  EntitlementCheckResult,
+  EntitlementEnforcer,
+  EntitlementEnforcerDeps,
+  EntitlementLimitParams,
+  EntitlementUsageRecord,
+} from './enforce';
 export type {
   EntitlementRow,
   EntitlementStore,

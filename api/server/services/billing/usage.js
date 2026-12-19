@@ -5,6 +5,7 @@
  * errors — never blocks chat because the counter tripped on our side.
  */
 const mongoose = require('mongoose');
+const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
 
 const TIER_LIMITS = { free: 30, lite: 50, pro: 150, enterprise: 300 };
 
@@ -78,7 +79,16 @@ const enforce = () => async (req, res, next) => {
     const counter = await getCounter(userId);
     const limit = TIER_LIMITS[effectiveTier] ?? TIER_LIMITS.free;
     const packsRemaining = packCredits; // already 0 when expired (getUserSlim)
-    const overCap = (counter?.count || 0) >= limit;
+    const usage = await enforcer.check({
+      userId,
+      plan: effectiveTier,
+      resource: 'agentCompute',
+      window: 'day',
+      config: configForRequest(req),
+      fallbackLimit: limit,
+      fallbackUsed: counter?.count || 0,
+    });
+    const overCap = !usage.allowed;
     if (overCap && packsRemaining <= 0) {
       return res.status(402).json({
         code: 'cap_reached',
@@ -99,6 +109,12 @@ const enforce = () => async (req, res, next) => {
       { $inc: inc },
       { upsert: true },
     );
+    await enforcer.record({
+      userId,
+      resource: 'agentCompute',
+      value: 1,
+      unit: 'message',
+    });
     req.tier = effectiveTier;
     req.fromPack = overCap;
     return next();

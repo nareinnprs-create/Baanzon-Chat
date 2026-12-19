@@ -8,11 +8,24 @@ import {
   Button,
   Label,
   Spinner,
+  useToastContext,
 } from '@librechat/client';
 import type { TFeedbackReport, TFeedbackReportStatus } from 'librechat-data-provider';
+import type { FeedbackModerationAction } from '~/data-provider';
 import type { TranslationKeys } from '~/hooks';
-import { useAllFeedbackReportsQuery, useUpdateFeedbackStatusMutation } from '~/data-provider';
+import {
+  useAllFeedbackReportsQuery,
+  useModerateFeedbackReportMutation,
+  useUpdateFeedbackStatusMutation,
+} from '~/data-provider';
 import { useLocalize } from '~/hooks';
+
+type ModeratedFeedbackReport = TFeedbackReport & {
+  moderationAction?: FeedbackModerationAction;
+  moderatedBy?: string;
+  moderatedAt?: string;
+  moderationNote?: string;
+};
 
 const STATUS_FILTERS: (TFeedbackReportStatus | 'all')[] = [
   'open',
@@ -38,9 +51,29 @@ function formatDate(iso?: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
 }
 
-function FeedbackRow({ report }: { report: TFeedbackReport }) {
+function FeedbackRow({ report }: { report: ModeratedFeedbackReport }) {
   const localize = useLocalize();
+  const { showToast } = useToastContext();
   const { mutate: updateStatus } = useUpdateFeedbackStatusMutation();
+  const { mutate: moderate, isLoading: moderating } = useModerateFeedbackReportMutation();
+
+  const handleModerate = (action: FeedbackModerationAction) => {
+    moderate(
+      { id: report.id, action },
+      {
+        onSuccess: () =>
+          showToast({
+            message: localize('com_ui_feedback_moderation_success' as TranslationKeys),
+            status: 'success',
+          }),
+        onError: () =>
+          showToast({
+            message: localize('com_ui_feedback_moderation_error' as TranslationKeys),
+            status: 'error',
+          }),
+      },
+    );
+  };
 
   return (
     <li className="rounded-lg border border-border-light bg-surface-secondary px-3 py-2">
@@ -119,6 +152,59 @@ function FeedbackRow({ report }: { report: TFeedbackReport }) {
           )}
         </div>
       )}
+      {report.type === 'content_report' && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={report.targetType !== 'message' || moderating}
+            onClick={() => handleModerate('remove_content')}
+          >
+            {localize('com_ui_feedback_remove_content' as TranslationKeys)}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={moderating}
+            onClick={() => handleModerate('dismiss')}
+          >
+            {localize('com_ui_feedback_dismiss' as TranslationKeys)}
+          </Button>
+        </div>
+      )}
+      {(report.moderationAction || report.moderatedAt || report.moderationNote) && (
+        <div
+          className="mt-2 space-y-1 text-xs text-text-secondary"
+          data-testid="moderation-details"
+        >
+          {report.moderationAction && (
+            <p>
+              <span className="font-medium">
+                {localize('com_ui_feedback_moderation_action' as TranslationKeys)}:
+              </span>{' '}
+              {localize(
+                `com_ui_feedback_moderation_action_${report.moderationAction}` as TranslationKeys,
+              )}
+            </p>
+          )}
+          {report.moderatedAt && (
+            <p>
+              <span className="font-medium">
+                {localize('com_ui_feedback_moderated_at' as TranslationKeys)}:
+              </span>{' '}
+              {formatDate(report.moderatedAt)}
+            </p>
+          )}
+          {report.moderationNote && (
+            <p className="break-words">
+              <span className="font-medium">
+                {localize('com_ui_feedback_moderation_note' as TranslationKeys)}:
+              </span>{' '}
+              {report.moderationNote}
+            </p>
+          )}
+        </div>
+      )}
       <p className="mt-1 truncate text-xs text-text-secondary">
         {`${report.email ?? report.userId ?? ''} · ${formatDate(report.submittedAt)}`}
       </p>
@@ -137,7 +223,7 @@ export default function FeedbackManagement() {
 
   const params = statusFilter === 'all' ? {} : { status: statusFilter };
   const { data, isLoading, error } = useAllFeedbackReportsQuery(params);
-  const reports = data?.feedback ?? [];
+  const reports = (data?.feedback ?? []) as ModeratedFeedbackReport[];
 
   let body: ReactNode;
   if (isLoading) {

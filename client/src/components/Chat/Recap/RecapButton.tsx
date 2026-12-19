@@ -39,9 +39,11 @@ export default function RecapButton() {
 
   const [open, setOpen] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [savedRecap, setSavedRecap] = useState<{ signature: string; text: string } | null>(null);
   const rewrite = useRewriteMutation();
   const { reset } = rewrite;
-  const copyToClipboard = useCopyToClipboard({ text: stale ? '' : (rewrite.data?.text ?? '') });
+  const savedText = !stale && savedRecap?.signature === signature ? savedRecap.text : undefined;
+  const copyToClipboard = useCopyToClipboard({ text: savedText ?? rewrite.data?.text ?? '' });
 
   useEffect(() => {
     if (signatureRef.current === signature) {
@@ -53,11 +55,45 @@ export default function RecapButton() {
     setOpen(false);
   }, [signature, reset]);
 
+  useEffect(() => {
+    if (rootKey === '') {
+      setSavedRecap(null);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`recap:${rootKey}`);
+      const parsed = raw ? (JSON.parse(raw) as { signature?: string; text?: string }) : null;
+      setSavedRecap(
+        parsed?.signature === signature && typeof parsed.text === 'string'
+          ? { signature, text: parsed.text }
+          : null,
+      );
+    } catch {
+      setSavedRecap(null);
+    }
+  }, [rootKey, signature]);
+
+  useEffect(() => {
+    const text = rewrite.data?.text;
+    if (!text || stale) {
+      return;
+    }
+    setSavedRecap({ signature, text });
+    try {
+      localStorage.setItem(`recap:${rootKey}`, JSON.stringify({ signature, text }));
+    } catch {
+      /** localStorage can be unavailable in private/embedded contexts. */
+    }
+  }, [rewrite.data?.text, rootKey, signature, stale]);
+
   const popover = Ariakit.usePopoverStore({ placement: 'bottom-end', open, setOpen });
   const disabled = transcript.length === 0;
   const isPending = !stale && rewrite.isPending;
   const isError = !stale && rewrite.isError;
-  const data = stale ? undefined : rewrite.data;
+  const data = stale
+    ? undefined
+    : (rewrite.data ??
+      (savedRecap?.signature === signature ? { text: savedRecap.text } : undefined));
 
   const requestRecap = () => {
     if (disabled || isPending) {

@@ -35,6 +35,39 @@ describe('WorkflowView', () => {
     expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeEnabled();
   });
 
+  it('offers built-in tool names and custom handlers in the step editor', () => {
+    render(<WorkflowView executor={createInMemoryExecutor()} />);
+    fireEvent.click(screen.getByRole('button', { name: L.addStep }));
+
+    const customHandler = screen.getByLabelText(L.stepCustomHandlerLabel);
+    expect(screen.getByText(L.stepCustomInputHint)).toBeInTheDocument();
+    const customOptions = Array.from(document.querySelectorAll('datalist option')).map((option) =>
+      option.getAttribute('value'),
+    );
+    expect(customOptions).toEqual(['template']);
+    fireEvent.change(customHandler, { target: { value: 'template' } });
+    expect(screen.getByLabelText(L.stepInputLabel)).toHaveValue(
+      JSON.stringify({ handler: 'template' }, null, 2),
+    );
+
+    fireEvent.change(screen.getByLabelText(L.stepTypeLabel), { target: { value: 'tool' } });
+    const toolName = screen.getByLabelText(L.stepToolNameLabel);
+    const toolOptions = Array.from(document.querySelectorAll('datalist option')).map((option) =>
+      option.getAttribute('value'),
+    );
+    expect(toolOptions).toEqual([
+      'calculator',
+      'http_request',
+      'json_extract',
+      'date_format',
+      'template',
+    ]);
+    fireEvent.change(toolName, { target: { value: 'http_request' } });
+    expect(screen.getByLabelText(L.stepInputLabel)).toHaveValue(
+      JSON.stringify({ handler: 'template', name: 'http_request' }, null, 2),
+    );
+  });
+
   it('saves the validated document and confirms', () => {
     const onSave = jest.fn();
     render(

@@ -986,6 +986,11 @@ const getAgentHandler = async (req, res, expandProperties = false) => {
       return res.status(404).json({ error: 'Agent not found' });
     }
 
+    const blockedAgentIds = await getBlockedAgentIds(author);
+    if (blockedAgentIds.has(agent.id)) {
+      return res.status(403).json({ error: 'This agent is blocked', code: 'AGENT_BLOCKED' });
+    }
+
     scrubAgentModel(agent);
 
     if (agent.avatar && agent.avatar?.source === FileSources.s3) {

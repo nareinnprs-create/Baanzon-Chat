@@ -1,3 +1,4 @@
+import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { StepResult, WorkflowStartInput, WorkflowStepResultStatus } from './types';
 import type { WorkflowExecutor, WorkflowRunCallbacks, WorkflowRunHandle } from './api';
 
@@ -5,9 +6,9 @@ import type { WorkflowExecutor, WorkflowRunCallbacks, WorkflowRunHandle } from '
  * Server-backed executor: persists the workflow (`POST /api/workflows`),
  * triggers a detached run (`POST /:id/runs`) and polls the run record
  * (`GET /runs/:runId`), replaying the polled snapshots into the same callbacks
- * the in-memory executor emits. Server-side pause/resume has no endpoint yet,
- * so `pause`/`resume` are honest no-ops and `cancel` both stops the polling
- * and asks the server to cancel the run.
+ * the in-memory executor emits. Pause/resume ask the server to pause or resume
+ * the detached run while polling continues; `cancel` stops the polling and asks
+ * the server to cancel the run.
  */
 
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
@@ -23,19 +24,6 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
     );
   });
 
-async function jfetch<T>(url: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
-    signal,
-  });
-  if (!response.ok) {
-    throw new Error(`${response.status} ${await response.text()}`);
-  }
-  return (await response.json()) as T;
-}
-
 interface WorkflowRecord {
   workflow?: { _id?: string; id?: string };
 }
@@ -43,7 +31,7 @@ interface WorkflowRecord {
 interface RunRecord {
   run: {
     runId: string;
-    status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    status: 'pending' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled';
     steps?: Record<
       string,
       {
@@ -66,6 +54,8 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
     startRun(workflow: WorkflowStartInput, callbacks: WorkflowRunCallbacks): WorkflowRunHandle {
       const controller = new AbortController();
       let serverRunId = '';
+      let pendingPause = false;
+      let serverPaused = false;
       const seen = new Set<string>();
 
       const emit = (stepId: string, raw: NonNullable<RunRecord['run']['steps']>[string]): void => {
@@ -93,27 +83,26 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
         }
       };
 
+      const runUrl = (suffix: string): string =>
+        `${base()}/runs/${encodeURIComponent(serverRunId)}/${suffix}`;
+
       void (async () => {
         try {
           // Persist the definition. Creation is keyed by slug; a repeated name
           // collides, so fall back to listing and matching by slug.
           let workflowId: string | undefined;
           try {
-            const created = await jfetch<WorkflowRecord>(`${base()}`, {
-              method: 'POST',
-              body: JSON.stringify({
-                name: workflow.name ?? workflow.id,
-                slug: workflow.id,
-                definition: workflow.definition,
-                enabled: true,
-              }),
-              signal: controller.signal,
-            });
+            const created = (await request.post(`${base()}`, {
+              name: workflow.name ?? workflow.id,
+              slug: workflow.id,
+              definition: workflow.definition,
+              enabled: true,
+            })) as WorkflowRecord;
             workflowId = created.workflow?._id ?? created.workflow?.id;
           } catch {
-            const list = await jfetch<{
+            const list = (await request.get(`${base()}`)) as {
               workflows: Array<{ _id?: string; id?: string; slug?: string }>;
-            }>(`${base()}`, { signal: controller.signal });
+            };
             workflowId =
               list.workflows?.find((w) => w.slug === workflow.id)?._id ?? list.workflows?.[0]?._id;
           }
@@ -121,21 +110,45 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
             throw new Error('Could not resolve the workflow id on the server');
           }
 
-          const started = await jfetch<{ runId: string }>(
+          const started = (await request.post(
             `${base()}/${encodeURIComponent(workflowId)}/runs`,
-            { method: 'POST', body: JSON.stringify({}) },
-            controller.signal,
-          );
+            {},
+          )) as { runId: string };
           serverRunId = started.runId;
+
+          if (pendingPause) {
+            pendingPause = false;
+            void request
+              .post(runUrl('pause'), {})
+              .then(() => {
+                if (!controller.signal.aborted) {
+                  callbacks.onRunPaused?.();
+                }
+              })
+              .catch(() => undefined);
+          }
 
           while (!controller.signal.aborted) {
             await sleep(pollIntervalMs, controller.signal);
-            const { run } = await jfetch<RunRecord>(
+            const { run } = (await request.get(
               `${base()}/runs/${encodeURIComponent(serverRunId)}`,
-              { signal: controller.signal },
-            );
+            )) as RunRecord;
+            if (controller.signal.aborted) {
+              return;
+            }
             for (const [stepId, raw] of Object.entries(run.steps ?? {})) {
               emit(stepId, raw);
+            }
+            if (run.status === 'paused') {
+              if (!serverPaused) {
+                serverPaused = true;
+                callbacks.onRunPaused?.();
+              }
+              continue;
+            }
+            if (serverPaused && (run.status === 'running' || run.status === 'pending')) {
+              serverPaused = false;
+              callbacks.onRunResumed?.();
             }
             if (run.status === 'succeeded') {
               callbacks.onRunCompleted?.();
@@ -160,16 +173,38 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
 
       return {
         pause(): void {
-          // No server-side pause endpoint yet: the run continues server-side.
+          if (serverRunId === '') {
+            pendingPause = true;
+            return;
+          }
+          void request
+            .post(runUrl('pause'), {})
+            .then(() => {
+              if (!controller.signal.aborted) {
+                callbacks.onRunPaused?.();
+              }
+            })
+            .catch(() => undefined);
         },
-        resume(): void {},
+        resume(): void {
+          if (serverRunId === '') {
+            return;
+          }
+          void request
+            .post(runUrl('resume'), {})
+            .then(() => {
+              if (!controller.signal.aborted) {
+                callbacks.onRunResumed?.();
+              }
+            })
+            .catch(() => undefined);
+        },
         cancel(reason?: string): void {
           controller.abort();
           if (serverRunId !== '') {
-            void jfetch(`${base()}/runs/${encodeURIComponent(serverRunId)}/cancel`, {
-              method: 'POST',
-              body: JSON.stringify({ reason: reason ?? 'Cancelled by user' }),
-            }).catch(() => undefined);
+            void request
+              .post(runUrl('cancel'), { reason: reason ?? 'Cancelled by user' })
+              .catch(() => undefined);
           }
         },
       };
@@ -178,5 +213,5 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
 }
 
 function base(): string {
-  return '/api/workflows';
+  return `${apiBaseUrl()}/api/workflows`;
 }

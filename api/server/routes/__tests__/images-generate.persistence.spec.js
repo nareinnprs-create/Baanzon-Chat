@@ -9,6 +9,8 @@ const request = require('supertest');
 
 const mockCreateFile = jest.fn(async (data) => ({ ...data, _id: 'f1' }));
 const mockGenerateImage = jest.fn();
+const mockEntitlementCheck = jest.fn();
+const mockEntitlementRecord = jest.fn();
 
 jest.mock('@librechat/api', () => ({
   normalizeImageRequest: () => ({ prompt: 'a cat', size: '1024x1024', style: 'vivid' }),
@@ -19,10 +21,21 @@ jest.mock('@librechat/api', () => ({
   createImageUsageHandler: () => ({
     getImageUsage: (_req, res) => res.status(200).json({ used: 0, cap: 5 }),
   }),
+  createEntitlementEnforcer: () => ({
+    resolveEffectiveLimit: async () => 5,
+    check: (...args) => mockEntitlementCheck(...args),
+    record: (...args) => mockEntitlementRecord(...args),
+  }),
+  resolveBillingLimitsConfig: () => ({}),
 }));
 
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {
   req.user = { id: '6b116c57a3e50f2b010cad8d' };
+  next();
+});
+
+jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
+  req.config = {};
   next();
 });
 
@@ -56,6 +69,15 @@ function app() {
 describe('POST /api/images/generate persistence', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockEntitlementCheck.mockResolvedValue({
+      allowed: true,
+      limit: 5,
+      used: 0,
+      remaining: 5,
+      window: 'day',
+      resetsAt: '',
+      configured: false,
+    });
     process.env.CF_ACCOUNT_ID = 'acct';
     process.env.CF_API_TOKEN = 'token';
   });
@@ -80,6 +102,32 @@ describe('POST /api/images/generate persistence', () => {
       context: 'image_generation',
       model: 'flux-1-schnell',
     });
+    expect(mockEntitlementRecord).toHaveBeenCalledWith({
+      userId: '6b116c57a3e50f2b010cad8d',
+      resource: 'media',
+      value: 1,
+      unit: 'image',
+    });
+  });
+
+  it('blocks image generation when the resolved plan limit denies it', async () => {
+    mockEntitlementCheck.mockResolvedValueOnce({
+      allowed: false,
+      limit: 5,
+      used: 5,
+      remaining: 0,
+      window: 'day',
+      resetsAt: '',
+      configured: true,
+    });
+
+    const res = await request(app())
+      .post('/api/images/generate')
+      .send({ prompt: 'a cat' })
+      .expect(402);
+
+    expect(res.body.message).toContain('5/day');
+    expect(mockGenerateImage).not.toHaveBeenCalled();
   });
 
   it('still returns the image when persistence fails', async () => {

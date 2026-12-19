@@ -230,6 +230,45 @@ describe('updateFeedback', () => {
       ),
     ).rejects.toThrow('A valid processedBy is required');
   });
+
+  it('records moderation fields and rejects an invalid moderator id', async () => {
+    const feedback = await runAs(TENANT_A, () =>
+      methods.createFeedback({
+        userId: user,
+        type: 'content_report',
+        subject: 'Reported message',
+        message: 'm',
+        targetType: 'message',
+        targetId: 'msg-1',
+        conversationId: 'convo-1',
+        reason: 'spam',
+      }),
+    );
+    const moderatedAt = new Date('2024-02-01T00:00:00.000Z');
+    const updated = await runAs(TENANT_A, () =>
+      methods.updateFeedback(feedback._id!.toString(), {
+        status: 'resolved',
+        moderationAction: 'remove_content',
+        moderatedBy: processor,
+        moderatedAt,
+        moderationNote: 'Removed',
+      }),
+    );
+
+    expect(updated).toMatchObject({
+      status: 'resolved',
+      moderationAction: 'remove_content',
+      moderationNote: 'Removed',
+    });
+    expect(updated!.moderatedBy!.toString()).toBe(processor);
+    expect(updated!.moderatedAt?.toISOString()).toBe(moderatedAt.toISOString());
+
+    await expect(
+      runAs(TENANT_A, () =>
+        methods.updateFeedback(feedback._id!.toString(), { moderatedBy: 'bad' }),
+      ),
+    ).rejects.toThrow('A valid moderatedBy is required');
+  });
 });
 
 describe('deleteFeedback', () => {

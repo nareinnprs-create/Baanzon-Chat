@@ -1,7 +1,26 @@
 export { createNoTransportEvalInvokers, createEvalService } from './service';
 export { createEvalHandlers, serializeEvalRun } from './handlers';
+export {
+  buildEvalModel,
+  callCloudflareEvalModel,
+  createEvalInvokers,
+  parseEvalTimeoutMs,
+  DEFAULT_EVAL_MODEL,
+  DEFAULT_EVAL_TIMEOUT_MS,
+  DEFAULT_WORKFLOW_EVAL_TIMEOUT_MS,
+} from './invoker';
 export { evaluateAssertion, scoreCase, scoreCaseResults } from './scoring';
 export type { EvalCaseResult, EvalDatasetVerdict } from './scoring';
+export type {
+  BuildEvalModelParams,
+  CloudflareEvalModelOptions,
+  EvalAgentRecord,
+  EvalInvokerDeps,
+  EvalModelDbMethods,
+  EvalModelRunner,
+  EvalWorkflowRecord,
+  EvalWorkflowRunRecord,
+} from './invoker';
 export type {
   EvalHandlers,
   EvalHandlersDeps,

@@ -1,11 +1,19 @@
-import { dataService, QueryKeys } from 'librechat-data-provider';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { apiBaseUrl, dataService, QueryKeys, request } from 'librechat-data-provider';
 import type {
   TCreateFeedbackReport,
   TFeedbackReportListParams,
   TFeedbackReportsResponse,
   TUpdateFeedbackReport,
 } from 'librechat-data-provider';
+
+export type FeedbackModerationAction = 'remove_content' | 'dismiss' | 'resolve';
+
+export interface ModerateFeedbackReportVariables {
+  id: string;
+  action: FeedbackModerationAction;
+  note?: string;
+}
 
 /** Admin triage queue across all users; disabled until filters are provided. */
 export function useAllFeedbackReportsQuery(params?: TFeedbackReportListParams) {
@@ -31,6 +39,21 @@ export function useUpdateFeedbackStatusMutation() {
   return useMutation(
     ({ id, patch }: { id: string; patch: TUpdateFeedbackReport }) =>
       dataService.updateFeedbackReportStatus(id, patch),
+    {
+      onSuccess: () => queryClient.invalidateQueries([QueryKeys.feedback]),
+    },
+  );
+}
+
+/** Moderates a report: removes reported message content, dismisses, or resolves it. */
+export function useModerateFeedbackReportMutation() {
+  const queryClient = useQueryClient();
+  return useMutation(
+    ({ id, action, note }: ModerateFeedbackReportVariables) =>
+      request.post(`${apiBaseUrl()}/api/feedback/admin/${encodeURIComponent(id)}/moderate`, {
+        action,
+        ...(note ? { note } : {}),
+      }),
     {
       onSuccess: () => queryClient.invalidateQueries([QueryKeys.feedback]),
     },

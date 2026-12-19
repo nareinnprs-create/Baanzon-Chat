@@ -10,6 +10,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const configMiddleware = require('~/server/middleware/config/app');
 const { imagesLimiter } = require('~/server/middleware/limiters');
 const {
   normalizeImageRequest,
@@ -19,6 +20,7 @@ const {
 } = require('@librechat/api');
 const db = require('~/models');
 const { persistGeneratedImage } = require('~/server/services/Images/persistGeneratedImage');
+const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
 
 /** Optional sharp import: the text overlay degrades to the plain image when
  *  the module or the system fonts are missing. */
@@ -159,22 +161,26 @@ async function countImagesToday(userId) {
 }
 
 const imageUsage = createImageUsageHandler({
-  tierCap: async (userId) => {
+  tierCap: async (userId, req) => {
     const tier = await userTier(userId);
-    return imageCapFor(tier);
+    return enforcer.resolveEffectiveLimit({
+      plan: tier,
+      resource: 'media',
+      config: configForRequest(req),
+      fallbackLimit: imageCapFor(tier),
+    });
   },
   countToday: countImagesToday,
 });
 
-router.get('/usage', requireJwtAuth, imageUsage.getImageUsage);
+router.get('/usage', requireJwtAuth, configMiddleware, imageUsage.getImageUsage);
 
-router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
+router.post('/', requireJwtAuth, configMiddleware, imagesLimiter, async (req, res) => {
   const request = normalizeImageRequest(req.body);
   if (!request.prompt) {
     return res.status(400).json({ message: 'prompt is required' });
   }
   const tier = await userTier(req.user.id);
-  const cap = imageCapFor(tier);
   if (limited(`${req.user.id}`, MAX_PER_WINDOW)) {
     return res.status(429).json({ message: 'Too many images this minute - try again shortly.' });
   }
@@ -182,10 +188,19 @@ router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
   const usedToday = await mongoose.connection.db
     .collection('usage_counters')
     .findOne({ key: `img:${req.user.id}:${today}` });
-  if ((usedToday?.count || 0) >= cap) {
-    return res
-      .status(402)
-      .json({ message: `Daily image limit reached (${cap}/day on your plan) - resets tonight.` });
+  const usage = await enforcer.check({
+    userId: req.user.id,
+    plan: tier,
+    resource: 'media',
+    window: 'day',
+    config: configForRequest(req),
+    fallbackLimit: imageCapFor(tier),
+    fallbackUsed: usedToday?.count || 0,
+  });
+  if (!usage.allowed) {
+    return res.status(402).json({
+      message: `Daily image limit reached (${usage.limit}/day on your plan) - resets tonight.`,
+    });
   }
   const account = process.env.CF_ACCOUNT_ID;
   const token = process.env.CF_API_TOKEN;
@@ -218,6 +233,12 @@ router.post('/', requireJwtAuth, imagesLimiter, async (req, res) => {
         { $setOnInsert: { userId: req.user.id, date: today, kind: 'image' }, $inc: { count: 1 } },
         { upsert: true },
       );
+    await enforcer.record({
+      userId: req.user.id,
+      resource: 'media',
+      value: 1,
+      unit: 'image',
+    });
     let rendered = result.buffer;
     const overlayTexts = extractOverlayText(request.prompt);
     if (overlayTexts.length > 0) {

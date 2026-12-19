@@ -244,8 +244,28 @@ export default defineConfig(({ command }) => ({
        */
       preserveEntrySignatures: false,
       output: {
+        /**
+         * Mermaid's group opts out of recursive dependency capture (see below);
+         * strictExecutionOrder keeps the resulting non-recursive chunks valid.
+         */
+        strictExecutionOrder: true,
         codeSplitting: {
           groups: [
+            {
+              /**
+               * Vite's preload helper is a virtual module imported by the entry
+               * and by every lazy chunk with a nested dynamic import. Left to a
+               * recursive group it lands inside whichever big chunk touches it
+               * first (mermaid, sandpack), and the entry then preloads that
+               * chunk on every route.
+               */
+              name: 'preload-helper',
+              priority: 100,
+              includeDependenciesRecursively: false,
+              test(id: string) {
+                return id.includes('vite/preload-helper');
+              },
+            },
             {
               /**
                * The node-polyfill shims (buffer, process, global) are virtual
@@ -257,6 +277,23 @@ export default defineConfig(({ command }) => ({
               test: /vite-plugin-node-polyfills/,
             },
             {
+              /**
+               * Mermaid and its own diagram deps share one chunk so their
+               * initialization order is preserved. Shared packages the app
+               * also imports (dompurify, uuid, dayjs, katex) are deliberately
+               * left out so this chunk stays behind the dynamic import.
+               */
+              name: 'mermaid',
+              priority: 20,
+              includeDependenciesRecursively: false,
+              test(id: string) {
+                const normalizedId = id.replace(/\\/g, '/');
+                return /node_modules[\\/](?:@mermaid-js|@chevrotain|@braintree[\\/]sanitize-url|@iconify|@upsetjs|@antfu|mermaid|dagre-d3-es|chevrotain|langium|cytoscape(?:-[^\\/]+)?|cose-base|layout-base|d3(?:-[a-z0-9-]+)?|internmap|delaunator|robust-predicates|es-toolkit|fastdom|strictdom|khroma|marked|roughjs|hachure-fill|path-data-parser|points-on-curve|points-on-path|stylis|ts-dedent|mlly)[\\/]/.test(
+                  normalizedId,
+                );
+              },
+            },
+            {
               name(id: string) {
                 const normalizedId = id.replace(/\\/g, '/');
                 if (normalizedId.includes('node_modules')) {
@@ -266,18 +303,6 @@ export default defineConfig(({ command }) => ({
 
                   if (normalizedId.includes('@hyperdx/')) {
                     return 'rum';
-                  }
-
-                  // Mermaid and its dependencies must share one chunk to keep
-                  // initialization order. lodash-es is excluded below so the
-                  // static helpers do not pull this chunk.
-                  if (
-                    normalizedId.includes('mermaid') ||
-                    normalizedId.includes('dagre-d3-es') ||
-                    normalizedId.includes('chevrotain') ||
-                    normalizedId.includes('langium')
-                  ) {
-                    return 'mermaid';
                   }
 
                   if (normalizedId.includes('lodash-es')) {

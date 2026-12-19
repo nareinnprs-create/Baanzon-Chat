@@ -21,6 +21,13 @@ jest.mock('@librechat/api', () => ({
     getJob: jest.fn(),
   },
   getSafeErrorMetadata: mockGetSafeErrorMetadata,
+  createBlockedAgentGuard: jest.fn(() => (_req, _res, next) => next()),
+  createEntitlementEnforcer: jest.fn(() => ({
+    resolveEffectiveLimit: jest.fn(),
+    check: jest.fn(),
+    record: jest.fn(),
+  })),
+  resolveBillingLimitsConfig: jest.fn(() => ({})),
 }));
 
 jest.mock('~/server/middleware', () => ({

@@ -1,7 +1,13 @@
 import type { Document, Types } from 'mongoose';
 
 /** Lifecycle of a single workflow execution. */
-export type WorkflowRunStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+export type WorkflowRunStatus =
+  | 'pending'
+  | 'running'
+  | 'paused'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled';
 
 /**
  * A single execution of a workflow (blueprint §45 `workflow_runs`).

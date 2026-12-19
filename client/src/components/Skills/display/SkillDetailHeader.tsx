@@ -87,7 +87,7 @@ const SkillDetailHeader = ({ skill, showActions = true }: SkillDetailHeaderProps
       </div>
       {showActions && (
         <div className="flex shrink-0 items-center gap-2">
-          <SkillTools skillId={skill._id} canRestore={isOwner} />
+          <SkillTools skillId={skill._id} skill={skill} canRestore={isOwner} />
           <ShareSkill skill={skill} />
           {isOwner && (
             <>

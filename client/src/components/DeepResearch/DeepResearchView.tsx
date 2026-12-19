@@ -4,8 +4,12 @@ import { Ban, Microscope, TriangleAlert } from 'lucide-react';
 import { Button, EmptyState, Input, Label, Spinner } from '@librechat/client';
 import type { DeepResearchExecutor } from './api';
 import type { ResearchScope } from './types';
+import {
+  RESEARCH_ERROR_NO_PLAN,
+  RESEARCH_ERROR_NO_STEPS,
+  RESEARCH_ERROR_UNAVAILABLE,
+} from './state';
 import { deepResearchStateAtom, dispatchDeepResearchAtom } from './atoms';
-import { RESEARCH_ERROR_NO_PLAN, RESEARCH_ERROR_NO_STEPS } from './state';
 import PlanEditor, { isPlanValid } from './PlanEditor';
 import ProgressTimeline from './ProgressTimeline';
 import { DEFAULT_RESEARCH_SCOPE } from './types';
@@ -44,6 +48,9 @@ function resolveErrorMessage(error: string, localize: Localize): string {
   }
   if (error === RESEARCH_ERROR_NO_PLAN) {
     return localize(DEEP_RESEARCH_LABELS.noPlanError);
+  }
+  if (error === RESEARCH_ERROR_UNAVAILABLE) {
+    return localize(DEEP_RESEARCH_LABELS.unavailableError);
   }
   return error;
 }

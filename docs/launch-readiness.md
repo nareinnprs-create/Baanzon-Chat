@@ -14,6 +14,24 @@ and launch-ready.
 | Harness                     | [`scripts/validate.mjs`](validation.md)                                           |
 | Local environment           | No Redis, no MongoDB, no `api/.env` (only an untracked local `api/.env.temp`)     |
 
+> **Update 2026-12-19 (branch `b1`).** The body below is the 2026-10-18
+> snapshot; several of its open items have since shipped. Current head at the
+> last verified CI run is `29c2228d6` (full Validate/Build/Typecheck/Lint/Security
+> matrix green), with one further batch pending commit (entitlements enforcement,
+> blocked-agent chat guard, Recall AI answers, eval assertions, skills version
+> diff/runtime sample, Deep Research demo fallback gate, digest dry-run/tests,
+> Data Lab saved-views empty state, Mermaid preload fix, locale sync).
+> Resolved since the snapshot: tenant project→workspace link; skill-tree client
+> entry point; notification deep paging; i18n merges (57 non-English locales
+> synced, 12 languages natively translated for new strings); full validation
+> matrix/coverage gate proven green in CI; Mermaid removed from first-load
+> preload (preload gzip **2.68 MB → ~2.10 MB**). Also shipped: Play content
+> reporting + moderation, message/recap reporting, marketplace agent
+> report/block + blocked-agent chat guard, Data Lab file import/NL query/saved
+> views, workflow pause/resume + tool/custom built-ins, shared project
+> visibility/stats, skills version history, evals UI/assertions, marketing site
+> live, Android vc7 AAB built/signed. See [What is still open](#what-is-still-open).
+
 ## How to read the percentages
 
 `NEXTROUND.md` §1 records a per-dimension **baseline** (audited 2026-10-15 at
@@ -210,24 +228,36 @@ not present for a full matrix run, and the enforcing run happens in the
 
 ## What is still open
 
+Current as of 2026-12-19 (`b1`, CI green at `29c2228d6`; latest batch pending
+commit). Items 2–7 of the 2026-10-18 list are resolved: CI and the full
+validation/coverage matrix are green at `29c2228d6`; the project→workspace link
+(`schema/chatProject.ts` `workspace` field + migration), skill-tree client entry
+point, i18n merges (57 non-English locales synced; 12 languages natively
+translated for new strings) and notification deep paging have shipped. The
+Mermaid preload edge is fixed (dedicated lazy chunk + `preload-helper` split;
+preload gzip 2.68 MB → ~2.10 MB).
+
 1. **Audited dependency majors still staged** (P3.5) — React 19, Tailwind 4,
-   zod 4, react-query 5, i18next 25. Verified this session: `client` still
-   declares React 18 / Tailwind 3 / zod 3 / react-query 4 / i18next 24.
-2. **CI not yet proven green on a real diff.** No run of `validate.yml` against
-   an actual pull request is recorded.
-3. **Tenant hierarchy: org → workspace → project.** `organization` and
-   `workspace` models exist and `workspace.organizationId` is required, but
-   `schema/chatProject.ts` has no `workspace` field, so the third link does not
-   exist. Handlers and routes landed in `eab9420f7`; the client Tenant feature in
-   `a8c20cbc7`.
-4. **The full validation matrix has no recorded end-to-end run**, and the gating
-   coverage step has never executed with suites behind it.
-5. **e2e / axe / Lighthouse proof** predates the P5 capability work; the
-   Lighthouse job is advisory.
-6. **A9 skill-tree client entry point**, and the i18n merges for skill-tree,
-   Data Lab and Deep Research.
-7. **Notifications list deep-paging** bounded by the 200-row `data-schemas` fetch
-   cap.
+   zod 4, react-query 5, i18next 25. `client` still declares React 18 /
+   Tailwind 3 / zod 3 / react-query 4 / i18next 24; the accepted-risk register
+   (`A5.7`: 18 high, dev-toolchain and pinned-major items) remains.
+2. **Human device / accessibility pass** — real-device, screen-reader
+   (VoiceOver/TalkBack) and `prefers-reduced-motion` checks in
+   [`UI-PASS-CHECKLIST.md`](UI-PASS-CHECKLIST.md) are still unchecked. Automated
+   browser/spec coverage exists for Data Lab, Workflow, Recap, Search, Report
+   content and Recall, but does not replace physical-device checks.
+3. **Native clients (Expo / Tauri)** — `A7.11` deferred pending user priority.
+4. **Physical-device QA** — Android + iPhone checklist (`M2`, `V3`): voice /
+   Bluetooth / ringer switch, push tray, live Play payment, keyboard, share
+   sheet. Play pre-launch report (`M1`) not run yet.
+5. **External Play actions** — Play Console products (`B8`) not created yet;
+   vc7 AAB (`release/baanzon-chat-1.1.1-vc7.aab`) is built and signed and
+   `assetlinks.json` is verified, but upload/release is a manual Play Console
+   step pending the user (policy compliance response ready: in-app reporting +
+   moderation and marketplace agent report/block shipped).
+6. **Native review of translations** (`I2`) — machine-translated locales still
+   need a native spot-check (12 languages have native translations for the new
+   strings; the 11 earlier locales remain unreviewed).
 
 ## What this report could not verify, and why
 

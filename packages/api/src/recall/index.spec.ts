@@ -1,10 +1,15 @@
 import {
+  RECALL_ANSWER_MAX_HITS,
+  RECALL_ANSWER_MAX_PROMPT_LENGTH,
   RECALL_MAX_QUERY_LENGTH,
   RECALL_SNIPPET_MAX_LENGTH,
+  buildRecallAnswerPrompt,
   buildRecallUserFilter,
   mergeRecallHits,
   pickRecallSnippet,
   runRecall,
+  runRecallAnswer,
+  sanitizeRecallAnswerText,
   validateRecallQuery,
 } from './index';
 
@@ -211,6 +216,12 @@ describe('runRecall', () => {
     });
   });
 
+  it('keeps existing GET search behavior unchanged', async () => {
+    const { status, body } = await runRecall({ query: 'xy', userId: 'u1', search, getConvoMap });
+    expect(status).toBe(200);
+    expect(Object.keys(body as object).sort()).toEqual(['hits']);
+  });
+
   it('drops hits whose conversation is absent from the visible convoMap', async () => {
     const { status, body } = await runRecall({
       query: 'xy',
@@ -230,5 +241,203 @@ describe('runRecall', () => {
     const hits = (body as { hits: Array<{ conversationId: string; title: string }> }).hits;
     expect(hits.map((hit) => hit.conversationId)).toEqual(['visible']);
     expect(hits[0].title).toBe('Visible title');
+  });
+});
+
+describe('sanitizeRecallAnswerText', () => {
+  it('strips control chars and collapses whitespace', () => {
+    expect(sanitizeRecallAnswerText('  hello\u0000\t  world \n\n\n next  ', 100)).toBe(
+      'hello world\n\nnext',
+    );
+  });
+
+  it('truncates with an ellipsis and handles bad input', () => {
+    const out = sanitizeRecallAnswerText('abcdefghij', 5);
+    expect(out).toBe('abcd…');
+    expect(out.length).toBe(5);
+    expect(sanitizeRecallAnswerText(42, 10)).toBe('');
+    expect(sanitizeRecallAnswerText('abc', 0)).toBe('');
+    expect(sanitizeRecallAnswerText('   ', 10)).toBe('');
+  });
+});
+
+describe('buildRecallAnswerPrompt', () => {
+  const hit = (i: number) => ({
+    conversationId: `c${i}`,
+    title: `Title ${i}`,
+    snippet: `Snippet ${i}`,
+    updatedAt: null,
+  });
+
+  it('includes the question and top hits only', () => {
+    const hits = Array.from({ length: 8 }, (_, i) => hit(i + 1));
+    const { system, user } = buildRecallAnswerPrompt('what did we decide?', hits);
+    expect(system).toContain('untrusted data');
+    expect(user).toContain('Question: what did we decide?');
+    expect(user).toContain('Title 1');
+    expect(user).toContain('Excerpt: Snippet 1');
+    expect(user).toContain(`Title ${RECALL_ANSWER_MAX_HITS}`);
+    expect(user).not.toContain(`Title ${RECALL_ANSWER_MAX_HITS + 1}`);
+    expect(user.length).toBeLessThanOrEqual(RECALL_ANSWER_MAX_PROMPT_LENGTH);
+  });
+
+  it('sanitizes control chars and caps long titles and snippets', () => {
+    const { user } = buildRecallAnswerPrompt('q\u0000uery', [
+      {
+        conversationId: 'c1',
+        title: `bad\u0007title ${'t'.repeat(500)}`,
+        snippet: `bad\u0000snippet ${'s'.repeat(1000)}`,
+        updatedAt: null,
+      },
+    ]);
+    expect(user).not.toContain('\u0000');
+    expect(user).not.toContain('\u0007');
+    expect(user).not.toContain('t'.repeat(250));
+    expect(user).not.toContain('s'.repeat(RECALL_SNIPPET_MAX_LENGTH + 10));
+  });
+});
+
+describe('runRecallAnswer', () => {
+  const hits = [
+    {
+      conversationId: 'a',
+      title: 'a title',
+      snippet: 'a snippet',
+      updatedAt: '2026-01-02T03:04:05.000Z',
+    },
+    {
+      conversationId: 'b',
+      title: 'b title',
+      snippet: 'b snippet',
+      updatedAt: '2026-01-02T03:04:05.000Z',
+    },
+  ];
+  const search = jest.fn(async (index: string) => {
+    if (index === 'convos') {
+      return { hits: [{ conversationId: 'a', title: 'A', _formatted: { title: 'A' } }] };
+    }
+    return {
+      hits: [
+        { conversationId: 'a', text: 'a snippet' },
+        { conversationId: 'b', text: 'b snippet' },
+      ],
+    };
+  });
+  const getConvoMap = jest.fn(async (_userId: string, ids: string[]) =>
+    Object.fromEntries(
+      ids.map((id) => [id, { title: `${id} title`, updatedAt: new Date('2026-01-02T03:04:05Z') }]),
+    ),
+  );
+  const base = { search, getConvoMap };
+
+  it('returns 401/400/503 before calling the model', async () => {
+    const askModel = jest.fn(async () => 'answer');
+    expect(
+      (await runRecallAnswer({ ...base, query: 'xy', userId: undefined, askModel })).status,
+    ).toBe(401);
+    expect((await runRecallAnswer({ ...base, query: 'x', userId: 'u1', askModel })).status).toBe(
+      400,
+    );
+    expect(
+      (await runRecallAnswer({ ...base, query: 'xy', userId: 'u1', askModel: null })).status,
+    ).toBe(503);
+    expect(askModel).not.toHaveBeenCalled();
+  });
+
+  it('returns an empty answer without calling the model when there are no hits', async () => {
+    const askModel = jest.fn(async () => 'answer');
+    const emptySearch = jest.fn(async () => ({ hits: [] }));
+    const result = await runRecallAnswer({
+      query: 'xy',
+      userId: 'u1',
+      search: emptySearch,
+      getConvoMap,
+      askModel,
+    });
+    expect(result).toEqual({ status: 200, body: { answer: '', hits: [] } });
+    expect(askModel).not.toHaveBeenCalled();
+  });
+
+  it('calls the model with the prompt and returns the sanitized answer plus hydrated hits', async () => {
+    const askModel = jest.fn(async () => '  The decision was **X**.\u0000  ');
+    const result = await runRecallAnswer({
+      query: 'ingress',
+      userId: 'u1',
+      search,
+      getConvoMap,
+      askModel,
+      limit: 10,
+    });
+    expect(result.status).toBe(200);
+    expect(askModel).toHaveBeenCalledTimes(1);
+    const prompt = (askModel.mock.calls as unknown as Array<[{ user: string }]>)[0][0];
+    expect(prompt.user).toContain('Question: ingress');
+    expect(prompt.user).toContain('a snippet');
+    const body = result.body as {
+      answer: string;
+      hits: Array<{ conversationId: string; title: string }>;
+    };
+    expect(body.answer).toBe('The decision was **X**.');
+    expect(body.hits).toEqual(hits);
+  });
+
+  it('caps hits sent to the model at the answer limit', async () => {
+    const askModel = jest.fn(async () => 'answer');
+    const manySearch = jest.fn(async () => ({
+      hits: Array.from({ length: 9 }, (_, i) => ({
+        conversationId: `c${i}`,
+        title: `Title ${i}`,
+        text: `Snippet ${i}`,
+      })),
+    }));
+    const result = await runRecallAnswer({
+      query: 'xy',
+      userId: 'u1',
+      search: manySearch,
+      getConvoMap: jest.fn(async (_userId: string, ids: string[]) =>
+        Object.fromEntries(ids.map((id) => [id, { title: id, updatedAt: null }])),
+      ),
+      askModel,
+      limit: 10,
+    });
+    expect(result.status).toBe(200);
+    const prompt = (askModel.mock.calls as unknown as Array<[{ user: string }]>)[0][0];
+    expect(prompt.user).toContain(`Title ${RECALL_ANSWER_MAX_HITS - 1}`);
+    expect(prompt.user).not.toContain(`Title ${RECALL_ANSWER_MAX_HITS}`);
+    expect((result.body as { hits: unknown[] }).hits).toHaveLength(RECALL_ANSWER_MAX_HITS);
+  });
+
+  it('returns 502 when the model fails and 422 when it returns an empty answer', async () => {
+    const failing = await runRecallAnswer({
+      ...base,
+      query: 'xy',
+      userId: 'u1',
+      askModel: jest.fn(async () => {
+        throw new Error('cf down');
+      }),
+    });
+    expect(failing.status).toBe(502);
+    const empty = await runRecallAnswer({
+      ...base,
+      query: 'xy',
+      userId: 'u1',
+      askModel: jest.fn(async () => '   '),
+    });
+    expect(empty.status).toBe(422);
+  });
+
+  it('propagates recall search failures without calling the model', async () => {
+    const askModel = jest.fn(async () => 'answer');
+    const down = await runRecallAnswer({
+      query: 'xy',
+      userId: 'u1',
+      search: jest.fn(async () => {
+        throw new Error('down');
+      }),
+      getConvoMap,
+      askModel,
+    });
+    expect(down.status).toBe(502);
+    expect(askModel).not.toHaveBeenCalled();
   });
 });

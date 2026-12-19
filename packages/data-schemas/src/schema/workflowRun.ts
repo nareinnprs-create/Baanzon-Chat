@@ -21,7 +21,7 @@ const workflowRunSchema: Schema<IWorkflowRunDocument> = new Schema<IWorkflowRunD
     },
     status: {
       type: String,
-      enum: ['pending', 'running', 'succeeded', 'failed', 'cancelled'],
+      enum: ['pending', 'running', 'paused', 'succeeded', 'failed', 'cancelled'],
       default: 'pending',
       required: true,
     },

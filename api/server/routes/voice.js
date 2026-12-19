@@ -29,6 +29,7 @@ const {
   VOICE_TIER_MINUTES,
 } = require('@librechat/api');
 const { cfRun, synthesize } = require('~/server/services/Voice/ttsLadder');
+const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
 
 const router = express.Router();
 
@@ -85,11 +86,21 @@ function voiceCounters() {
  * gateway, which the orb never touches, so `/config` reported a number that
  * never moved. Both audio routes charge here now.
  */
-async function voiceRemaining(userId, voiceConfig) {
+async function voiceRemaining(userId, voiceConfig, req) {
   const config = voiceConfig ?? buildVoiceConfig(null);
   const tier = normalizeTier(await userTier(userId));
   const counter = await voiceCounters().findOne({ key: `voice:${userId}:${voiceDay()}` });
-  return remainingSeconds(tier, counter?.count || 0, config.tierMinutes);
+  const fallbackSeconds = Math.round((config.tierMinutes?.[tier] ?? VOICE_TIER_MINUTES[tier]) * 60);
+  const usage = await enforcer.check({
+    userId,
+    plan: tier,
+    resource: 'voice',
+    window: 'day',
+    config: configForRequest(req),
+    fallbackLimit: fallbackSeconds,
+    fallbackUsed: counter?.count || 0,
+  });
+  return usage.allowed ? usage.remaining : 0;
 }
 
 /**
@@ -132,16 +143,24 @@ function chargeVoice(userId, seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     return;
   }
+  const rounded = Math.round(seconds);
   voiceCounters()
     .updateOne(
       { key: `voice:${userId}:${voiceDay()}` },
       {
         $setOnInsert: { userId, date: voiceDay(), kind: 'voice' },
-        $inc: { count: Math.round(seconds) },
+        $inc: { count: rounded },
       },
       { upsert: true },
     )
     .catch((error) => logger.warn(`[voice] metering write failed: ${error.message}`));
+  enforcer.record({
+    userId,
+    resource: 'voice',
+    value: rounded,
+    unit: 'seconds',
+    metadata: { kind: 'voice' },
+  });
 }
 
 /** Speech in is billed to one of two independent daily budgets. */
@@ -189,12 +208,7 @@ function chargeTts(userId, chars) {
 router.get('/config', requireJwtAuth, configMiddleware, async (req, res) => {
   try {
     const config = buildVoiceConfig(req?.config?.voice ?? null);
-    const tier = normalizeTier(await userTier(req.user.id));
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    const counter = await mongoose.connection.db
-      .collection('usage_counters')
-      .findOne({ key: `voice:${req.user.id}:${today}` });
-    const remaining = remainingSeconds(tier, counter?.count || 0, config.tierMinutes);
+    const remaining = await voiceRemaining(req.user.id, config, req);
     return res.json(voiceClientConfig(config, remaining));
   } catch {
     // Quota lookups fail open: a broken counter must not break voice setup.
@@ -227,7 +241,7 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
     const voiceConfig = buildVoiceConfig(req?.config?.voice ?? null);
     const remaining = isScribe
       ? await scribeRemaining(req.user.id, voiceConfig)
-      : await voiceRemaining(req.user.id, voiceConfig);
+      : await voiceRemaining(req.user.id, voiceConfig, req);
     if (remaining <= 0) {
       return res
         .status(429)

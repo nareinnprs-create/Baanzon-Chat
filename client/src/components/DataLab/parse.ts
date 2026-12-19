@@ -195,8 +195,8 @@ function recordsToTable(records: DataRow[]): DataTable {
   return withInferredTypes({ columns: makeColumns(keys), rows });
 }
 
-/** Split CSV text into a matrix, honoring quotes, escaped quotes and CRLF. */
-export function parseCsvMatrix(text: string): string[][] {
+/** Split delimited text into a matrix, honoring quotes, escaped quotes and CRLF. */
+export function parseCsvMatrix(text: string, delimiter = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -225,7 +225,7 @@ export function parseCsvMatrix(text: string): string[][] {
       index += 1;
       continue;
     }
-    if (char === ',') {
+    if (char === delimiter) {
       row.push(field);
       field = '';
       index += 1;
@@ -255,9 +255,9 @@ export function parseCsvMatrix(text: string): string[][] {
   return rows.filter((entry) => !(entry.length === 1 && entry[0] === ''));
 }
 
-/** Parse CSV text into a {@link DataTable}, inferring each column's type. */
-export function parseCsv(text: string): DataTable {
-  return matrixToTable(parseCsvMatrix(text));
+/** Parse CSV (or delimiter-separated) text into a {@link DataTable}, inferring each column's type. */
+export function parseCsv(text: string, delimiter = ','): DataTable {
+  return matrixToTable(parseCsvMatrix(text, delimiter));
 }
 
 function jsonToTable(value: unknown): DataTable {
@@ -314,5 +314,10 @@ export function detectFormat(text: string): DataFormat {
 /** Parse a dataset in the given (or detected) format. */
 export function parseTable(text: string, format?: DataFormat): DataTable {
   const resolved = format ?? detectFormat(text);
-  return resolved === 'json' ? parseJson(text) : parseCsv(text);
+  if (resolved === 'json') {
+    return parseJson(text);
+  }
+  const newline = text.indexOf('\n');
+  const header = newline === -1 ? text : text.slice(0, newline);
+  return parseCsv(text, header.includes('\t') && !header.includes(',') ? '\t' : ',');
 }

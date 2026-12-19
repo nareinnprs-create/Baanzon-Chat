@@ -15,6 +15,7 @@ router.use(configMiddleware);
 // Admin triage routes must be registered before /:id, which would otherwise match.
 router.get('/admin', requireAdminAccess, handlers.adminList);
 router.patch('/admin/:id', requireAdminAccess, handlers.adminUpdate);
+router.post('/admin/:id/moderate', requireAdminAccess, handlers.adminModerate);
 
 router.get('/', handlers.list);
 router.post('/', handlers.create);

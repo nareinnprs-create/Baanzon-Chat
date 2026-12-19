@@ -99,6 +99,20 @@ describe('getWorkflowRun / markWorkflowRunRunning / completeWorkflowRun', () => 
     expect(await methods.getWorkflowRun(otherUser, 'run-1')).toBeNull();
   });
 
+  it('pauses a live run and resumes it to running', async () => {
+    await methods.startWorkflowRun({ runId: 'run-1', workflowId, user });
+    await methods.markWorkflowRunRunning(user, 'run-1');
+
+    expect((await methods.markWorkflowRunPaused(user, 'run-1'))?.status).toBe('paused');
+    expect((await methods.markWorkflowRunPaused(user, 'run-1'))?.status).toBe('paused');
+    expect((await methods.markWorkflowRunRunning(user, 'run-1'))?.status).toBe('running');
+    expect(await methods.markWorkflowRunPaused(otherUser, 'run-1')).toBeNull();
+    expect(await methods.markWorkflowRunPaused(user, 'missing')).toBeNull();
+
+    await methods.completeWorkflowRun(user, 'run-1', { status: 'succeeded' });
+    expect(await methods.markWorkflowRunPaused(user, 'run-1')).toBeNull();
+  });
+
   it('records a failure reason and scopes settlement to the owner', async () => {
     await methods.startWorkflowRun({ runId: 'run-1', workflowId, user });
     const failed = await methods.completeWorkflowRun(user, 'run-1', {

@@ -11,8 +11,8 @@ import {
   workflowNameValidAtom,
   workflowReadyAtom,
 } from './atoms';
+import { parseInputText, toWorkflowDraft } from './state';
 import { WORKFLOW_LABELS as L } from './labels';
-import { toWorkflowDraft } from './state';
 import { cn } from '~/utils';
 
 /**
@@ -37,6 +37,16 @@ const STEP_TYPE_OPTIONS: ReadonlyArray<{ value: WorkflowStepType; label: string 
   { value: 'delay', label: L.stepTypeDelay },
   { value: 'custom', label: L.stepTypeCustom },
 ];
+
+const BUILT_IN_TOOLS = [
+  'calculator',
+  'http_request',
+  'json_extract',
+  'date_format',
+  'template',
+] as const;
+
+const BUILT_IN_CUSTOM_HANDLERS = ['template'] as const;
 
 const ISSUE_MESSAGES: Record<WorkflowStepIssue['code'], string> = {
   stepIdRequired: L.stepIdRequired,
@@ -150,6 +160,19 @@ function StepFields({ step, index, total, inputText, issues, dispatch }: StepFie
     });
   };
 
+  const parsedInput = parseInputText(inputText) ?? {};
+  const handlerField = step.type === 'tool' ? 'name' : 'handler';
+  const handlerValue =
+    typeof parsedInput[handlerField] === 'string' ? (parsedInput[handlerField] as string) : '';
+  const setHandler = (value: string) => {
+    const nextInput = { ...parsedInput, [handlerField]: value };
+    dispatch({
+      type: 'update_step_input_text',
+      stepId: step.id,
+      text: JSON.stringify(nextInput, null, 2),
+    });
+  };
+
   return (
     <fieldset
       data-testid="workflow-step"
@@ -235,6 +258,31 @@ function StepFields({ step, index, total, inputText, issues, dispatch }: StepFie
           onChange={(event) => patch({ name: event.target.value })}
         />
       </div>
+
+      {step.type === 'tool' || step.type === 'custom' ? (
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${idPrefix}-handler`}>
+            {step.type === 'tool' ? L.stepToolNameLabel : L.stepCustomHandlerLabel}
+          </Label>
+          <Input
+            id={`${idPrefix}-handler`}
+            list={`${idPrefix}-handler-options`}
+            value={handlerValue}
+            placeholder={
+              step.type === 'tool' ? L.stepToolNamePlaceholder : L.stepCustomHandlerPlaceholder
+            }
+            onChange={(event) => setHandler(event.target.value)}
+          />
+          <datalist id={`${idPrefix}-handler-options`}>
+            {(step.type === 'tool' ? BUILT_IN_TOOLS : BUILT_IN_CUSTOM_HANDLERS).map((option) => (
+              <option key={option} value={option} />
+            ))}
+          </datalist>
+          <p className="text-xs text-text-secondary">
+            {step.type === 'tool' ? L.stepToolInputHint : L.stepCustomInputHint}
+          </p>
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-1">
         <Label htmlFor={`${idPrefix}-input`}>{L.stepInputLabel}</Label>

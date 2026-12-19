@@ -50,6 +50,7 @@ function dataSource(): jest.Mocked<FeedbackDataSource> {
     listFeedback: jest.fn(),
     updateFeedback: jest.fn(),
     deleteFeedback: jest.fn(),
+    deleteMessages: jest.fn(),
   } as unknown as jest.Mocked<FeedbackDataSource>;
 }
 
@@ -101,6 +102,10 @@ describe('createFeedbackHandlers', () => {
     const adminUpdate = mockResponse();
     await local.adminUpdate(unauthenticated, adminUpdate.res);
     expect(adminUpdate.statusCode).toBe(401);
+
+    const adminModerate = mockResponse();
+    await local.adminModerate(unauthenticated, adminModerate.res);
+    expect(adminModerate.statusCode).toBe(401);
   });
 
   it('lists only the authenticated user feedback with filters applied', async () => {
@@ -599,6 +604,287 @@ describe('createFeedbackHandlers', () => {
       conversationId: 'convo-1',
       reason: 'violent',
       contentSnapshot: 'Snapshot text',
+    });
+  });
+
+  describe('adminModerate', () => {
+    const adminId = '507f1f77bcf86cd799439012';
+    const contentReport = (overrides: Partial<FeedbackRecord> = {}) =>
+      record({
+        userId: 'user-2',
+        type: 'content_report',
+        subject: 'Reported message: offensive',
+        message: 'Hateful reply',
+        targetType: 'message',
+        targetId: 'assistant-1',
+        conversationId: 'convo-1',
+        reason: 'offensive',
+        contentSnapshot: 'Hateful reply',
+        ...overrides,
+      });
+    const adminRequest = (body: Record<string, unknown>, id = FEEDBACK_ID) =>
+      request({
+        user: { id: adminId, _id: adminId, tenantId: 'tenant-a' },
+        params: { id },
+        body,
+      });
+
+    it('removes the reported message and records moderation fields', async () => {
+      const getFeedback = jest.fn().mockResolvedValue(contentReport());
+      const deleteMessages = jest.fn().mockResolvedValue({ acknowledged: true, deletedCount: 1 });
+      const updateFeedback = jest.fn().mockResolvedValue(
+        contentReport({
+          status: 'resolved',
+          processedBy: adminId,
+          moderationAction: 'remove_content',
+          moderatedBy: adminId,
+          moderatedAt: new Date('2024-03-01T00:00:00.000Z'),
+          moderationNote: 'Removed',
+        }),
+      );
+      const local = createFeedbackHandlers({
+        ...dataSource(),
+        getFeedback,
+        deleteMessages,
+        updateFeedback,
+      });
+      const response = mockResponse();
+
+      await local.adminModerate(
+        adminRequest({ action: 'remove_content', note: 'Removed' }),
+        response.res,
+      );
+
+      expect(deleteMessages).toHaveBeenCalledWith({
+        messageId: 'assistant-1',
+        conversationId: 'convo-1',
+        user: 'user-2',
+      });
+      expect(updateFeedback).toHaveBeenCalledWith(
+        FEEDBACK_ID,
+        expect.objectContaining({
+          status: 'resolved',
+          moderationAction: 'remove_content',
+          moderatedBy: adminId,
+          moderatedAt: expect.any(Date),
+          moderationNote: 'Removed',
+        }),
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toMatchObject({
+        id: FEEDBACK_ID,
+        status: 'resolved',
+        moderationAction: 'remove_content',
+        moderatedBy: adminId,
+        moderatedAt: '2024-03-01T00:00:00.000Z',
+        moderationNote: 'Removed',
+      });
+    });
+
+    it('returns 404 when the reported message no longer exists', async () => {
+      const getFeedback = jest.fn().mockResolvedValue(contentReport());
+      const deleteMessages = jest.fn().mockResolvedValue({ acknowledged: true, deletedCount: 0 });
+      const updateFeedback = jest.fn();
+      const local = createFeedbackHandlers({
+        ...dataSource(),
+        getFeedback,
+        deleteMessages,
+        updateFeedback,
+      });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'remove_content' }), response.res);
+
+      expect(response.statusCode).toBe(404);
+      expect(updateFeedback).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 when the report does not exist', async () => {
+      const getFeedback = jest.fn().mockResolvedValue(null);
+      const deleteMessages = jest.fn();
+      const updateFeedback = jest.fn();
+      const local = createFeedbackHandlers({
+        ...dataSource(),
+        getFeedback,
+        deleteMessages,
+        updateFeedback,
+      });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'remove_content' }), response.res);
+
+      expect(response.statusCode).toBe(404);
+      expect(deleteMessages).not.toHaveBeenCalled();
+      expect(updateFeedback).not.toHaveBeenCalled();
+    });
+
+    it('dismisses a report without deleting content', async () => {
+      const getFeedback = jest.fn().mockResolvedValue(contentReport());
+      const deleteMessages = jest.fn();
+      const updateFeedback = jest.fn().mockResolvedValue(
+        contentReport({
+          status: 'closed',
+          moderationAction: 'dismiss',
+          moderatedBy: adminId,
+        }),
+      );
+      const local = createFeedbackHandlers({
+        ...dataSource(),
+        getFeedback,
+        deleteMessages,
+        updateFeedback,
+      });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'dismiss' }), response.res);
+
+      expect(deleteMessages).not.toHaveBeenCalled();
+      expect(updateFeedback).toHaveBeenCalledWith(
+        FEEDBACK_ID,
+        expect.objectContaining({
+          status: 'closed',
+          moderationAction: 'dismiss',
+          moderatedBy: adminId,
+        }),
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toMatchObject({ status: 'closed', moderationAction: 'dismiss' });
+    });
+
+    it('resolves a report', async () => {
+      const getFeedback = jest.fn().mockResolvedValue(contentReport());
+      const deleteMessages = jest.fn();
+      const updateFeedback = jest
+        .fn()
+        .mockResolvedValue(contentReport({ status: 'resolved', moderationAction: 'resolve' }));
+      const local = createFeedbackHandlers({
+        ...dataSource(),
+        getFeedback,
+        deleteMessages,
+        updateFeedback,
+      });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'resolve' }), response.res);
+
+      expect(deleteMessages).not.toHaveBeenCalled();
+      expect(updateFeedback).toHaveBeenCalledWith(
+        FEEDBACK_ID,
+        expect.objectContaining({ status: 'resolved', moderationAction: 'resolve' }),
+      );
+      expect(response.statusCode).toBe(200);
+    });
+
+    it('treats remove_content on an agent report as dismiss and never deletes', async () => {
+      const getFeedback = jest.fn().mockResolvedValue(
+        contentReport({
+          targetType: 'agent',
+          targetId: 'agent-1',
+          conversationId: undefined,
+        }),
+      );
+      const deleteMessages = jest.fn();
+      const updateFeedback = jest.fn().mockResolvedValue(
+        contentReport({
+          targetType: 'agent',
+          status: 'closed',
+          moderationAction: 'dismiss',
+        }),
+      );
+      const local = createFeedbackHandlers({
+        ...dataSource(),
+        getFeedback,
+        deleteMessages,
+        updateFeedback,
+      });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'remove_content' }), response.res);
+
+      expect(deleteMessages).not.toHaveBeenCalled();
+      expect(updateFeedback).toHaveBeenCalledWith(
+        FEEDBACK_ID,
+        expect.objectContaining({
+          status: 'closed',
+          moderationAction: 'dismiss',
+        }),
+      );
+      expect(response.statusCode).toBe(200);
+    });
+
+    it('rejects remove_content for a message report missing target ids', async () => {
+      const getFeedback = jest
+        .fn()
+        .mockResolvedValue(contentReport({ targetId: undefined, conversationId: undefined }));
+      const deleteMessages = jest.fn();
+      const updateFeedback = jest.fn();
+      const local = createFeedbackHandlers({
+        ...dataSource(),
+        getFeedback,
+        deleteMessages,
+        updateFeedback,
+      });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'remove_content' }), response.res);
+
+      expect(response.statusCode).toBe(400);
+      expect(deleteMessages).not.toHaveBeenCalled();
+      expect(updateFeedback).not.toHaveBeenCalled();
+    });
+
+    it('rejects remove_content for a non-content report', async () => {
+      const getFeedback = jest.fn().mockResolvedValue(record());
+      const deleteMessages = jest.fn();
+      const updateFeedback = jest.fn();
+      const local = createFeedbackHandlers({
+        ...dataSource(),
+        getFeedback,
+        deleteMessages,
+        updateFeedback,
+      });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'remove_content' }), response.res);
+
+      expect(response.statusCode).toBe(400);
+      expect(deleteMessages).not.toHaveBeenCalled();
+      expect(updateFeedback).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid moderation action', async () => {
+      const getFeedback = jest.fn();
+      const updateFeedback = jest.fn();
+      const local = createFeedbackHandlers({ ...dataSource(), getFeedback, updateFeedback });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'delete_everything' }), response.res);
+
+      expect(response.statusCode).toBe(400);
+      expect(getFeedback).not.toHaveBeenCalled();
+      expect(updateFeedback).not.toHaveBeenCalled();
+    });
+
+    it('rejects a malformed feedback id', async () => {
+      const getFeedback = jest.fn();
+      const local = createFeedbackHandlers({ ...dataSource(), getFeedback });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'dismiss' }, 'not-an-id'), response.res);
+
+      expect(response.statusCode).toBe(400);
+      expect(getFeedback).not.toHaveBeenCalled();
+    });
+
+    it('surfaces a storage failure as a 500', async () => {
+      const getFeedback = jest.fn().mockResolvedValue(contentReport());
+      const deleteMessages = jest.fn().mockRejectedValue(new Error('boom'));
+      const local = createFeedbackHandlers({ ...dataSource(), getFeedback, deleteMessages });
+      const response = mockResponse();
+
+      await local.adminModerate(adminRequest({ action: 'remove_content' }), response.res);
+
+      expect(response.statusCode).toBe(500);
     });
   });
 });

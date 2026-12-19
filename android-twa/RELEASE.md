@@ -67,8 +67,10 @@ Collected (all transmitted securely, deletion supported):
 - No violence, sex, gambling, drugs, self-harm topics beyond general AI chat.
 - **User-generated content shared between users: YES** (agent marketplace
   publications). IARC will still land at Everyone/PEGI 3 for a productivity app, but
-  UGC obligations apply: in-app report + block for marketplace agents — **verify
-  these exist in the marketplace UI before submission** (add if missing).
+  UGC obligations apply: in-app report + block for marketplace agents — shipped
+  (`31bb698a7`: marketplace report/block + server-side list filtering, blocked-agent
+  chat guard, Play `content_report` moderation + message/recap reporting). Policy
+  compliance response is ready.
 - AI-generated content declaration: answer per the current form prompt ( declare chat
   assistant with content moderation).
 
@@ -121,11 +123,18 @@ Play removed `com.opraiz.baanzonchat` versionCode 6 under the AI-Generated Conte
 policy (missing in-app content reporting). Web-side reporting fix ships separately;
 the TWA shell itself does not change, so vc7 is a version bump + rebuild only.
 
-- Signed bundle: `release/baanzon-chat-1.1.1-vc7.aab` (versionCode 7, versionName 1.1.1)
+- Signed bundle: `release/baanzon-chat-1.1.1-vc7.aab` (versionCode 7, versionName 1.1.1) — **built and signed** (status 2026-12-19)
 - Signed with `baanzon-upload-2.jks` alias `baanzon-upload`
   (SHA-256 `EA:98:46:0E:FE:CD:7F:FD:2D:AA:7F:C4:F9:6E:9A:69:B1:B9:99:0E:A4:03:23:1E:AC:4B:D0:80:C5:42:E5:AB`)
-- Upload as a new release in Play Console only after the web reporting fix is live
-  on `baanzonchat.opraiz.com` (TWA loads the live site).
+- `assetlinks.json` verified (upload-key SHA-256 matches; add the Play App Signing
+  SHA-256 after the first Play upload per §4).
+- **Play upload is manual and pending the user**: upload vc7 as a new release in
+  Play Console (the web reporting/moderation fix — content reporting on messages and
+  recaps, marketplace agent report/block, blocked-agent chat guard — must be live
+  on `baanzonchat.opraiz.com` first, since the TWA loads the live site). The policy
+  compliance response is ready.
+- Play Console products (`B8`), pre-launch report (`M1`) and physical-device QA
+  (`M2`/`V3`) remain external/manual.
 - `app/build.gradle` is what the build uses; `twa-manifest.json` carries the same
   values for `bubblewrap update`. Change both together and commit them.
 

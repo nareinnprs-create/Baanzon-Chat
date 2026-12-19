@@ -75,6 +75,22 @@ const feedbackSchema: Schema<IFeedbackDocument> = new Schema<IFeedbackDocument>(
       type: String,
       maxlength: 8000,
     },
+    moderationAction: {
+      type: String,
+      enum: ['remove_content', 'dismiss', 'resolve'],
+    },
+    moderatedBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+    },
+    moderatedAt: {
+      type: Date,
+    },
+    moderationNote: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+    },
     tenantId: {
       type: String,
       index: true,

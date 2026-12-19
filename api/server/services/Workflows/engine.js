@@ -6,6 +6,7 @@ const {
   startWorkflowRun,
   getWorkflowRun,
   markWorkflowRunRunning,
+  markWorkflowRunPaused,
   completeWorkflowRun,
   recordWorkflowRunStep,
 } = require('~/models');
@@ -77,9 +78,7 @@ function buildEngine() {
             await markWorkflowRunRunning(input.userId, input.runId);
             break;
           case 'paused':
-            // No server-side resume surface yet: the run stays recorded as
-            // running while the engine holds at the next step boundary.
-            await markWorkflowRunRunning(input.userId, input.runId);
+            await markWorkflowRunPaused(input.userId, input.runId);
             break;
           case 'completed':
             await completeWorkflowRun(input.userId, input.runId, {
@@ -139,6 +138,7 @@ function controllerKey(userId, runId) {
 
 /** Starts a detached run and returns its handle for cancellation. */
 function startDetachedRun({ runId, workflowId, userId, variables, metadata }) {
+  const key = controllerKey(userId, runId);
   const handle = getEngine().start({
     runId,
     workflowId,
@@ -146,8 +146,32 @@ function startDetachedRun({ runId, workflowId, userId, variables, metadata }) {
     variables,
     metadata,
   });
-  controllers.set(controllerKey(userId, runId), handle.controller);
+  controllers.set(key, handle.controller);
+  const release = () => {
+    if (controllers.get(key) === handle.controller) {
+      controllers.delete(key);
+    }
+  };
+  handle.completion.then(release, release);
   return handle;
+}
+
+function pauseDetachedRun(userId, runId) {
+  const controller = controllers.get(controllerKey(userId, runId));
+  if (controller == null || controller.isCancelled()) {
+    return false;
+  }
+  controller.pause();
+  return true;
+}
+
+function resumeDetachedRun(userId, runId) {
+  const controller = controllers.get(controllerKey(userId, runId));
+  if (controller == null || controller.isCancelled()) {
+    return false;
+  }
+  controller.resume();
+  return true;
 }
 
 function cancelDetachedRun(userId, runId, reason) {
@@ -168,6 +192,8 @@ function newRunId(workflowId) {
 module.exports = {
   getEngine,
   startDetachedRun,
+  pauseDetachedRun,
+  resumeDetachedRun,
   cancelDetachedRun,
   newRunId,
   controllers,

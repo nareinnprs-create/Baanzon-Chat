@@ -1062,4 +1062,160 @@ describe('Skill routes', () => {
       expect(del.status).toBe(403);
     });
   });
+
+  describe('Skill version history', () => {
+    it('snapshots version 1 on create and serves the snapshot', async () => {
+      const created = await createSkillAsOwner();
+      expect(created.status).toBe(201);
+
+      const list = await request(app).get(`/api/skills/${created.body._id}/versions`);
+      expect(list.status).toBe(200);
+      expect(list.body.currentVersion).toBe(1);
+      expect(list.body.versions).toHaveLength(1);
+      expect(list.body.versions[0]).toMatchObject({ version: 1, name: 'demo-skill' });
+
+      const snapshot = await request(app).get(`/api/skills/${created.body._id}/versions/1`);
+      expect(snapshot.status).toBe(200);
+      expect(snapshot.body).toMatchObject({
+        version: 1,
+        name: 'demo-skill',
+        body: '# Demo',
+        description: 'A small demo skill used in routing integration tests.',
+        frontmatter: null,
+        allowedTools: null,
+      });
+    });
+
+    it('snapshots version 1 on import', async () => {
+      const markdown = [
+        '---',
+        'name: imported-versioned-skill',
+        'description: Imported skill with a version snapshot.',
+        '---',
+        '# Imported',
+      ].join('\n');
+      const imported = await request(app)
+        .post('/api/skills/import')
+        .attach('file', Buffer.from(markdown), {
+          filename: 'imported-versioned-skill.md',
+          contentType: 'text/markdown',
+        });
+      expect(imported.status).toBe(201);
+
+      const list = await request(app).get(`/api/skills/${imported.body._id}/versions`);
+      expect(list.status).toBe(200);
+      expect(list.body.currentVersion).toBe(imported.body.version);
+      expect(list.body.versions).toHaveLength(1);
+      expect(list.body.versions[0].version).toBe(imported.body.version);
+    });
+
+    it('returns 404 for an unknown version and 403 without access', async () => {
+      const created = await createSkillAsOwner();
+      const missing = await request(app).get(`/api/skills/${created.body._id}/versions/99`);
+      expect(missing.status).toBe(404);
+
+      const invalid = await request(app).get(`/api/skills/${created.body._id}/versions/abc`);
+      expect(invalid.status).toBe(400);
+
+      setTestUser(testUsers.noAccess);
+      const forbidden = await request(app).get(`/api/skills/${created.body._id}/versions/1`);
+      expect(forbidden.status).toBe(403);
+    });
+
+    it('restores a previous snapshot and snapshots the current state first', async () => {
+      const created = await createSkillAsOwner();
+      const patched = await request(app)
+        .patch(`/api/skills/${created.body._id}`)
+        .send({ expectedVersion: 1, description: 'Updated description' });
+      expect(patched.status).toBe(200);
+      expect(patched.body.version).toBe(2);
+
+      const restore = await request(app)
+        .post(`/api/skills/${created.body._id}/versions/1/restore`)
+        .send({});
+      expect(restore.status).toBe(200);
+      expect(restore.body.status).toBe('restored');
+      expect(restore.body.skill.version).toBe(3);
+      expect(restore.body.skill.description).toBe(
+        'A small demo skill used in routing integration tests.',
+      );
+
+      const versions = await request(app).get(`/api/skills/${created.body._id}/versions`);
+      expect(versions.body.currentVersion).toBe(3);
+      expect(versions.body.versions.map((entry) => entry.version)).toEqual([2, 1]);
+
+      const v2 = await request(app).get(`/api/skills/${created.body._id}/versions/2`);
+      expect(v2.body.description).toBe('Updated description');
+    });
+  });
+
+  describe('POST /api/skills/:id/test (sample run)', () => {
+    it('returns static checks when no sampleInput is sent', async () => {
+      const created = await createSkillAsOwner();
+      const res = await request(app).post(`/api/skills/${created.body._id}/test`).send({});
+      expect(res.status).toBe(200);
+      expect(res.body.ok).toBe(true);
+      expect(res.body.checks.length).toBeGreaterThan(0);
+      expect(res.body.output).toBeUndefined();
+    });
+
+    it('returns 400 for an empty sampleInput', async () => {
+      const created = await createSkillAsOwner();
+      const res = await request(app)
+        .post(`/api/skills/${created.body._id}/test`)
+        .send({ sampleInput: '   ' });
+      expect(res.status).toBe(400);
+    });
+
+    it('returns 503 when sampleInput is sent without Cloudflare credentials', async () => {
+      const created = await createSkillAsOwner();
+      const prevAccount = process.env.CF_ACCOUNT_ID;
+      const prevToken = process.env.CF_API_TOKEN;
+      delete process.env.CF_ACCOUNT_ID;
+      delete process.env.CF_API_TOKEN;
+      try {
+        const res = await request(app)
+          .post(`/api/skills/${created.body._id}/test`)
+          .send({ sampleInput: 'Say hi' });
+        expect(res.status).toBe(503);
+        expect(res.body.error).toMatch(/not configured/i);
+      } finally {
+        if (prevAccount === undefined) delete process.env.CF_ACCOUNT_ID;
+        else process.env.CF_ACCOUNT_ID = prevAccount;
+        if (prevToken === undefined) delete process.env.CF_API_TOKEN;
+        else process.env.CF_API_TOKEN = prevToken;
+      }
+    });
+
+    it('calls the Cloudflare model with the skill body and sample input', async () => {
+      const created = await createSkillAsOwner();
+      const prevAccount = process.env.CF_ACCOUNT_ID;
+      const prevToken = process.env.CF_API_TOKEN;
+      process.env.CF_ACCOUNT_ID = 'test-account';
+      process.env.CF_API_TOKEN = 'test-token';
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: 'sample answer' } }] }),
+      });
+      try {
+        const res = await request(app)
+          .post(`/api/skills/${created.body._id}/test`)
+          .send({ sampleInput: 'Say hi' });
+        expect(res.status).toBe(200);
+        expect(res.body.output).toBe('sample answer');
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        const body = JSON.parse(String(fetchSpy.mock.calls[0][1].body));
+        expect(body.messages).toEqual([
+          { role: 'system', content: expect.stringContaining('# Demo') },
+          { role: 'user', content: 'Say hi' },
+        ]);
+      } finally {
+        fetchSpy.mockRestore();
+        if (prevAccount === undefined) delete process.env.CF_ACCOUNT_ID;
+        else process.env.CF_ACCOUNT_ID = prevAccount;
+        if (prevToken === undefined) delete process.env.CF_API_TOKEN;
+        else process.env.CF_API_TOKEN = prevToken;
+      }
+    });
+  });
 });

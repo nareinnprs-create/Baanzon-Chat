@@ -67,6 +67,7 @@ export const DATA_LAB_LABELS = {
   saveViewName: 'com_ui_data_lab_save_view_name',
   save: 'com_ui_data_lab_save',
   deleteView: 'com_ui_data_lab_delete_view',
+  deleteViewFailed: 'com_ui_data_lab_delete_view_failed',
   noSavedViews: 'com_ui_data_lab_no_saved_views',
   askData: 'com_ui_data_lab_ask_data',
   askApply: 'com_ui_data_lab_ask_apply',

@@ -10,3 +10,5 @@ export * from './deployment';
 export * from './sync';
 export * from './management';
 export * from './tree';
+export * from './versions';
+export * from './runtimeTest';

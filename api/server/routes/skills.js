@@ -6,10 +6,16 @@ const mongoose = require('mongoose');
 const {
   createImportHandler,
   blockFilteredSkillFile,
+  buildSkillSnapshot,
   generateCheckAccess,
   getStorageMetadata,
   resolveRequestTenantId,
   restoreTenantContextFromReq,
+  runSkillSample,
+  serializeSkillVersionSnapshot,
+  snapshotToUpdate,
+  SkillSampleUnavailableError,
+  SKILL_SAMPLE_MAX_LENGTH,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const {
@@ -110,26 +116,11 @@ const { getSkillTreeHandlers } = require('~/server/services/Skills/treeHandlers'
 const handlers = getSkillsHandlers();
 
 /**
- * Skill version history. Each PATCH snapshots the pre-update state under its
- * version number; a restore snapshots the current state and re-applies an older
- * snapshot through the normal update path (so validation and the version bump
- * still happen).
+ * Skill version history. Creates/imports snapshot version 1, each PATCH
+ * snapshots the pre-update state under its version number, and a restore
+ * snapshots the current state and re-applies an older snapshot through the
+ * normal update path (so validation and the version bump still happen).
  */
-const SKILL_SNAPSHOT_FIELDS = [
-  'name',
-  'displayTitle',
-  'description',
-  'body',
-  'frontmatter',
-  'disableModelInvocation',
-  'userInvocable',
-  'allowedTools',
-  'category',
-  'alwaysApply',
-  'author',
-  'authorName',
-];
-
 const skillVersions = () => mongoose.connection.db.collection('skillversions');
 
 async function snapshotSkillVersion(skillId) {
@@ -137,15 +128,9 @@ async function snapshotSkillVersion(skillId) {
   if (!skill) {
     return;
   }
-  const version = typeof skill.version === 'number' ? skill.version : 1;
-  const snapshot = { skillId: String(skill._id), version, createdAt: new Date() };
-  for (const field of SKILL_SNAPSHOT_FIELDS) {
-    if (skill[field] !== undefined) {
-      snapshot[field] = skill[field];
-    }
-  }
+  const snapshot = buildSkillSnapshot(skill);
   await skillVersions().updateOne(
-    { skillId: snapshot.skillId, version },
+    { skillId: snapshot.skillId, version: snapshot.version },
     { $setOnInsert: snapshot },
     { upsert: true },
   );
@@ -158,6 +143,41 @@ const snapshotBeforeUpdate = async (req, _res, next) => {
     logger.warn(`[skills] version snapshot failed: ${error?.message}`);
   }
   next();
+};
+
+/**
+ * Wraps a 201 skill-creating handler so the newly created skill gets its
+ * initial version snapshot before the response is sent (best effort).
+ */
+const snapshotOnCreate = (handler) => async (req, res, next) => {
+  const originalJson = res.json.bind(res);
+  let pending = null;
+  let capturedBody;
+  res.json = (body) => {
+    const skillId =
+      res.statusCode === 201 && body && typeof body === 'object'
+        ? String(body._id ?? body.id ?? '')
+        : '';
+    if (!skillId) {
+      return originalJson(body);
+    }
+    capturedBody = body;
+    pending = snapshotSkillVersion(skillId).catch((error) => {
+      logger.warn(`[skills] initial version snapshot failed: ${error?.message}`);
+    });
+    return res;
+  };
+  try {
+    await handler(req, res, next);
+    if (pending) {
+      await pending;
+      if (!res.headersSent) {
+        originalJson(capturedBody);
+      }
+    }
+  } catch (error) {
+    next(error);
+  }
 };
 
 /**
@@ -339,11 +359,11 @@ router.post(
   fileUploadUserLimiter,
   skillUpload,
   restoreTenantContextFromReq,
-  importHandler,
+  snapshotOnCreate(importHandler),
 );
 
 router.get('/', maybeStartRequestSkillSync, handlers.list);
-router.post('/', checkSkillCreate, handlers.create);
+router.post('/', checkSkillCreate, snapshotOnCreate(handlers.create));
 
 router.get(
   '/:id',
@@ -390,6 +410,34 @@ router.get(
   },
 );
 
+router.get(
+  '/:id/versions/:version',
+  canAccessSkillResource({ requiredPermission: PermissionBits.VIEW }),
+  async (req, res) => {
+    try {
+      const skill = await getSkillById(req.params.id);
+      if (!skill) {
+        return res.status(404).json({ error: 'Skill not found' });
+      }
+      const version = Number(req.params.version);
+      if (!Number.isInteger(version) || version < 1) {
+        return res.status(400).json({ error: 'Invalid version' });
+      }
+      const snapshot = await skillVersions().findOne({
+        skillId: String(skill._id),
+        version,
+      });
+      if (!snapshot) {
+        return res.status(404).json({ error: 'Version not found' });
+      }
+      return res.json(serializeSkillVersionSnapshot(snapshot));
+    } catch (error) {
+      logger.error('[skills] failed to read version', error);
+      return res.status(500).json({ error: 'Failed to read version' });
+    }
+  },
+);
+
 router.post(
   '/:id/versions/:version/restore',
   checkSkillCreate,
@@ -409,12 +457,7 @@ router.post(
         return res.status(404).json({ error: 'Version not found' });
       }
       await snapshotSkillVersion(req.params.id);
-      const update = {};
-      for (const field of SKILL_SNAPSHOT_FIELDS) {
-        if (snapshot[field] !== undefined) {
-          update[field] = snapshot[field];
-        }
-      }
+      const update = snapshotToUpdate(snapshot);
       const result = await updateSkill({
         id: req.params.id,
         expectedVersion: typeof skill.version === 'number' ? skill.version : 1,
@@ -503,7 +546,28 @@ router.post(
           message: 'every file path must be relative and stay inside the skill',
         },
       ];
-      return res.json({ ok: checks.every((check) => check.ok), checks, fileCount: files.length });
+      const ok = checks.every((check) => check.ok);
+      const { sampleInput } = req.body ?? {};
+      if (sampleInput !== undefined) {
+        if (typeof sampleInput !== 'string' || sampleInput.trim() === '') {
+          return res.status(400).json({ error: 'sampleInput must be a non-empty string' });
+        }
+        if (sampleInput.length > SKILL_SAMPLE_MAX_LENGTH) {
+          return res
+            .status(400)
+            .json({ error: `sampleInput must be at most ${SKILL_SAMPLE_MAX_LENGTH} characters` });
+        }
+        try {
+          const output = await runSkillSample({ skill, sampleInput, env: process.env });
+          return res.json({ ok, checks, fileCount: files.length, output });
+        } catch (error) {
+          if (error instanceof SkillSampleUnavailableError) {
+            return res.status(503).json({ error: error.message });
+          }
+          throw error;
+        }
+      }
+      return res.json({ ok, checks, fileCount: files.length });
     } catch (error) {
       logger.error('[skills] failed to test skill', error);
       return res.status(500).json({ error: 'Skill test failed' });

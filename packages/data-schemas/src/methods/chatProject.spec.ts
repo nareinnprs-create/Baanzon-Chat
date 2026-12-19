@@ -23,7 +23,7 @@ let methods: ChatProjectMethods;
 let modelsToCleanup: string[] = [];
 
 beforeAll(async () => {
-  mongoServer = await MongoMemoryServer.create();
+  mongoServer = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
   const mongoUri = mongoServer.getUri();
 
   const models = createModels(mongoose);
@@ -489,6 +489,58 @@ describe('ChatProject methods', () => {
     expect(otherRead).toBeNull();
     expect(assignment).toBeNull();
     expect(deleteResult.deletedCount).toBe(0);
+  });
+
+  it('removes a member, unassigns their conversations, and refreshes project stats', async () => {
+    const project = await methods.createChatProject(user, { name: 'Shared removal' });
+    const projectId = project._id!.toString();
+    const member = 'user-3';
+    await methods.addChatProjectMember(user, projectId, member, 'editor');
+    await createConversation(user, 'owner-convo', 'Owner chat');
+    const memberConversation = await Conversation.create({
+      conversationId: 'member-convo',
+      title: 'Member chat',
+      user: member,
+      endpoint: 'openAI',
+      chatProjectId: projectId,
+    });
+    await methods.assignConversationToProject(user, 'owner-convo', projectId);
+    expect((await methods.getChatProject(user, projectId))?.conversationCount).toBe(2);
+
+    const removed = await methods.removeChatProjectMember(user, projectId, member);
+
+    expect(removed?.members).toHaveLength(0);
+    expect(removed?.conversationCount).toBe(1);
+    const unassigned = await Conversation.findById(memberConversation._id).lean<IConversation>();
+    expect(unassigned?.chatProjectId).toBeUndefined();
+    const ownerConversation = await Conversation.findOne({
+      user,
+      conversationId: 'owner-convo',
+    }).lean<IConversation>();
+    expect(ownerConversation?.chatProjectId).toBe(projectId);
+    const persisted = await ChatProject.findById(project._id).lean<IChatProject>();
+    expect(persisted?.conversationCount).toBe(1);
+  });
+
+  it('refreshes project stats when adding a member with already-assigned conversations', async () => {
+    const project = await methods.createChatProject(user, { name: 'Shared add' });
+    const projectId = project._id!.toString();
+    const member = 'user-3';
+    const memberConversation = await Conversation.create({
+      conversationId: 'member-convo',
+      title: 'Member chat',
+      user: member,
+      endpoint: 'openAI',
+      chatProjectId: projectId,
+    });
+
+    const added = await methods.addChatProjectMember(user, projectId, member, 'viewer');
+
+    expect(added?.members).toHaveLength(1);
+    expect(added?.conversationCount).toBe(1);
+    expect(added?.lastConversationId).toBe(memberConversation.conversationId);
+    const persisted = await ChatProject.findById(project._id).lean<IChatProject>();
+    expect(persisted?.conversationCount).toBe(1);
   });
 });
 

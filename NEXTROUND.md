@@ -4,6 +4,35 @@
 > Goal: take Baanzon Chat from the audited baseline to **100% production-ready and launch-ready**,
 > delivered phase by phase with multiple agents/subagents, tested, committed and pushed after each phase.
 
+> **Current status (2026-12-19).** The ledger below is the 2026-10-18 snapshot;
+> later work on `b1` (committed through `29c2228d6`, one batch pending commit)
+> resolved its remaining engineering gaps:
+> - **CI / validation matrix:** full Validate/Build/Typecheck/Lint/Security matrix
+>   green at `29c2228d6`; coverage gate enforced.
+> - **Tenant link:** project→workspace link shipped (`chatProject.ts` `workspace`
+>   field, boot migration, ProjectEditDialog link/unlink).
+> - **Skill tree UI:** client entry point wired (`f5bc4465d`); i18n merges done
+>   (57 non-English locales synced; 12 languages natively translated for new
+>   strings).
+> - **Notifications:** deep paging shipped (`c2cc20448`); per-event mutes, quiet
+>   hours and daily digest (`b6562b6a5`).
+> - **Bundle:** Mermaid removed from first-load preload via a dedicated lazy
+>   chunk + `preload-helper` split; preload gzip 2.68 MB → ~2.10 MB.
+> - Also shipped: Play content reporting/moderation, message/recap reporting,
+>   marketplace agent report/block + blocked-agent chat guard, Data Lab file
+>   import/NL query/saved views, workflow pause/resume + tool/custom built-ins,
+>   shared project visibility/stats, Recall AI answers, evals assertions/provider
+>   resolution, skills version diff/runtime sample, Deep Research demo fallback
+>   gating, entitlements enforcement (media/voice/agentCompute), digest dry-run +
+>   tests, marketing site live, Android vc7 AAB built/signed.
+>
+> Remaining accepted risks / external: dependency majors (React 19, Tailwind 4,
+> zod 4, react-query 5, i18next 25) and `A5.7` register; physical-device,
+> screen-reader and reduced-motion pass (`docs/UI-PASS-CHECKLIST.md`); native
+> clients Expo/Tauri deferred (`A7.11`); Play Console products (`B8`), manual vc7
+> upload + pre-launch report (`M1`), device QA (`M2`/`V3`), native translation
+> review (`I2`). Details: `docs/launch-readiness.md` §"What is still open".
+
 ---
 
 ## 0. Owner decisions (locked)

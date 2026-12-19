@@ -20,6 +20,9 @@ export const RESEARCH_ERROR_NO_STEPS = 'no_steps';
 /** Terminal failure raised when a run reaches the report stage with no plan. */
 export const RESEARCH_ERROR_NO_PLAN = 'no_plan';
 
+/** Terminal failure raised when the backend cannot serve the flow. */
+export const RESEARCH_ERROR_UNAVAILABLE = 'unavailable';
+
 export type MoveStepDirection = 'up' | 'down';
 
 export type DeepResearchAction =

@@ -1,19 +1,34 @@
 /**
  * Eval-run contracts (blueprint §60, B22). The dataset travels as JSON on the
- * run, and scoring is per-case assertion callbacks (`exact` / `contains` /
- * `regex`) resolved against the invoked output. Kept here - not in
- * `@librechat/data-schemas` - so the client carries no data-schemas dependency.
+ * run, and scoring is per-case assertion callbacks resolved against the invoked
+ * output. Kept here - not in `@librechat/data-schemas` - so the client carries
+ * no data-schemas dependency.
  */
 
 /** The assertion kinds the pure scorer understands. A new kind is a code change here. */
-export const EVAL_ASSERTION_TYPES = ['exact', 'contains', 'regex'] as const;
+export const EVAL_ASSERTION_TYPES = [
+  'exact',
+  'contains',
+  'not_contains',
+  'starts_with',
+  'ends_with',
+  'regex',
+  'json',
+  'numeric',
+] as const;
 
 export type TEvalAssertionType = (typeof EVAL_ASSERTION_TYPES)[number];
 
 /**
  * One per-case assertion. `caseSensitive` defaults to `true`; `false` relaxes
- * `exact`/`contains` to a case-insensitive compare and adds the `i` flag to
- * `regex`. An invalid `regex` source fails its case instead of throwing.
+ * `exact`/`contains`/`not_contains`/`starts_with`/`ends_with` to a
+ * case-insensitive compare and adds the `i` flag to `regex`. An invalid `regex`
+ * source fails its case instead of throwing.
+ *
+ * `json` requires output that parses as JSON; when `value` is non-empty it must
+ * also deep-equal the JSON parsed from `value`. `numeric` requires output that
+ * parses as a finite number; when `value` is non-empty it is a minimum
+ * threshold (`output >= Number(value)`).
  */
 export type TEvalAssertion = {
   type: TEvalAssertionType;

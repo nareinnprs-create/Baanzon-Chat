@@ -12,6 +12,8 @@ router.get('/', handlers.list);
 router.post('/', handlers.create);
 router.get('/runs/:id', handlers.getRun);
 router.post('/:id/runs', handlers.startRun);
+router.post('/runs/:runId/pause', handlers.pauseRun);
+router.post('/runs/:runId/resume', handlers.resumeRun);
 router.post('/runs/:runId/cancel', handlers.cancelRun);
 
 module.exports = router;

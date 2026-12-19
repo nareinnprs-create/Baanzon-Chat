@@ -47,7 +47,7 @@ const searchMessages = jest.fn().mockResolvedValue({ hits: [] });
 let methods: ConversationMethods;
 
 beforeAll(async () => {
-  mongoServer = await MongoMemoryServer.create();
+  mongoServer = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
   const mongoUri = mongoServer.getUri();
 
   const models = createModels(mongoose);
@@ -7041,6 +7041,109 @@ describe('Conversation Operations', () => {
       expect(result?.conversations.map((c) => c.conversationId)).toEqual([
         titleMatch.conversationId,
       ]);
+    });
+  });
+
+  describe('getConvosByCursor project visibility', () => {
+    const owner = 'project-owner';
+    const member = 'project-member';
+    const outsider = 'project-outsider';
+
+    it('shares project conversations between owner and members only', async () => {
+      const project = await ChatProject.create({
+        user: owner,
+        name: 'Shared project',
+        members: [{ userId: member, role: 'viewer' }],
+      });
+      const projectId = project._id!.toString();
+      const ownerConvo = await Conversation.create({
+        conversationId: uuidv4(),
+        user: owner,
+        title: 'Owner chat',
+        endpoint: EModelEndpoint.openAI,
+        chatProjectId: projectId,
+      });
+      const memberConvo = await Conversation.create({
+        conversationId: uuidv4(),
+        user: member,
+        title: 'Member chat',
+        endpoint: EModelEndpoint.openAI,
+        chatProjectId: projectId,
+      });
+      await Conversation.create({
+        conversationId: uuidv4(),
+        user: outsider,
+        title: 'Outsider chat',
+        endpoint: EModelEndpoint.openAI,
+        chatProjectId: projectId,
+      });
+
+      const ownerList = await getConvosByCursor(owner, { projectId });
+      const memberList = await getConvosByCursor(member, { projectId });
+      const outsiderList = await getConvosByCursor(outsider, { projectId });
+
+      const expectedIds = [ownerConvo.conversationId, memberConvo.conversationId].sort();
+      expect(ownerList.conversations.map((c) => c.conversationId).sort()).toEqual(expectedIds);
+      expect(memberList.conversations.map((c) => c.conversationId).sort()).toEqual(expectedIds);
+      expect(outsiderList).toEqual({ conversations: [], nextCursor: null });
+    });
+
+    it('keeps unassigned conversations scoped to the requesting user', async () => {
+      const project = await ChatProject.create({
+        user: owner,
+        name: 'Shared project',
+        members: [{ userId: member, role: 'viewer' }],
+      });
+      const ownerUnassigned = await Conversation.create({
+        conversationId: uuidv4(),
+        user: owner,
+        title: 'Owner unassigned',
+        endpoint: EModelEndpoint.openAI,
+      });
+      const memberUnassigned = await Conversation.create({
+        conversationId: uuidv4(),
+        user: member,
+        title: 'Member unassigned',
+        endpoint: EModelEndpoint.openAI,
+      });
+      await Conversation.create({
+        conversationId: uuidv4(),
+        user: member,
+        title: 'Member project chat',
+        endpoint: EModelEndpoint.openAI,
+        chatProjectId: project._id!.toString(),
+      });
+
+      const ownerUnassignedList = await getConvosByCursor(owner, { projectId: 'unassigned' });
+      const memberUnassignedList = await getConvosByCursor(member, { projectId: 'unassigned' });
+
+      expect(ownerUnassignedList.conversations.map((c) => c.conversationId)).toEqual([
+        ownerUnassigned.conversationId,
+      ]);
+      expect(memberUnassignedList.conversations.map((c) => c.conversationId)).toEqual([
+        memberUnassigned.conversationId,
+      ]);
+    });
+
+    it('does not resolve a project from another tenant', async () => {
+      const project = await tenantStorage.run({ tenantId: 'project-tenant-a' }, () =>
+        ChatProject.create({ user: owner, name: 'Tenant A project' }),
+      );
+      await tenantStorage.run({ tenantId: 'project-tenant-a' }, () =>
+        Conversation.create({
+          conversationId: uuidv4(),
+          user: owner,
+          title: 'Tenant A chat',
+          endpoint: EModelEndpoint.openAI,
+          chatProjectId: project._id!.toString(),
+        }),
+      );
+
+      const result = await tenantStorage.run({ tenantId: 'project-tenant-b' }, () =>
+        getConvosByCursor(owner, { projectId: project._id!.toString() }),
+      );
+
+      expect(result).toEqual({ conversations: [], nextCursor: null });
     });
   });
 });

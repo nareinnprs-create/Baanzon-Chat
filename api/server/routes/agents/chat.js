@@ -22,6 +22,7 @@ const guardSubagentThreadTurn = require('~/server/middleware/validate/subagentTh
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
+const rejectBlockedAgent = require('~/server/services/Agents/blockedAgentGuard');
 const { getFiles, getRoleByName } = require('~/models');
 
 const router = express.Router();
@@ -78,9 +79,10 @@ router.use(
   }),
 );
 router.use(moderateText);
-router.use(require('~/server/services/billing/usage').enforce());
 router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
+router.use(rejectBlockedAgent);
+router.use(require('~/server/services/billing/usage').enforce());
 router.use(validateConvoAccess);
 router.use(guardSubagentThreadTurn);
 router.use(buildEndpointOption);

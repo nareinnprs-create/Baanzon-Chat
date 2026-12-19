@@ -2771,7 +2771,34 @@ export function createConversationMethods(
     const pageSize = Number.isFinite(limit)
       ? Math.min(Math.max(Math.trunc(limit), 1), MAX_CONVO_PAGE_SIZE)
       : DEFAULT_CONVO_PAGE_SIZE;
-    const filters: FilterQuery<IConversation>[] = [{ user } as FilterQuery<IConversation>];
+    const filters: FilterQuery<IConversation>[] = [];
+    let allowedProjectUserIds: string[] | null = null;
+    if (projectId && projectId !== 'unassigned' && isValidObjectIdString(projectId)) {
+      const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument> | undefined;
+      const project = ChatProject
+        ? await ChatProject.findOne({
+            _id: new mongoose.Types.ObjectId(projectId),
+            $or: [{ user }, { 'members.userId': user }],
+          })
+            .select('user members.userId')
+            .lean<Pick<IChatProjectDocument, 'user' | 'members'>>()
+        : null;
+      if (!project) {
+        return { conversations: [], nextCursor: null };
+      }
+      allowedProjectUserIds = [
+        ...new Set(
+          [project.user, ...(project.members ?? []).map((member) => member.userId)].filter(
+            (id): id is string => typeof id === 'string' && id !== '',
+          ),
+        ),
+      ];
+      filters.push({
+        user: { $in: allowedProjectUserIds },
+      } as FilterQuery<IConversation>);
+    } else {
+      filters.push({ user } as FilterQuery<IConversation>);
+    }
     if (isArchived) {
       filters.push({ isArchived: true } as FilterQuery<IConversation>);
     } else {
@@ -2802,7 +2829,12 @@ export function createConversationMethods(
     if (search) {
       try {
         const searchParams: SearchParams = {
-          filter: `user = "${escapeMeiliFilterValue(user)}"`,
+          filter:
+            allowedProjectUserIds && allowedProjectUserIds.length > 1
+              ? `user IN [${allowedProjectUserIds
+                  .map((id) => `"${escapeMeiliFilterValue(id)}"`)
+                  .join(', ')}]`
+              : `user = "${escapeMeiliFilterValue(allowedProjectUserIds?.[0] ?? user)}"`,
           limit: MEILI_SEARCH_LIMIT,
           attributesToRetrieve: ['conversationId', 'originalConversationId'],
         };

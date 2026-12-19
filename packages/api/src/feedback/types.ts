@@ -1,5 +1,6 @@
 import type {
   CreateFeedbackInput,
+  FeedbackModerationAction,
   FeedbackStatus,
   FeedbackTargetType,
   FeedbackType,
@@ -30,6 +31,10 @@ export interface FeedbackRecord {
   conversationId?: string;
   reason?: string;
   contentSnapshot?: string;
+  moderationAction?: FeedbackModerationAction;
+  moderatedBy?: unknown;
+  moderatedAt?: Date | string;
+  moderationNote?: string;
   tenantId?: string;
   createdAt?: Date | string;
   updatedAt?: Date | string;
@@ -52,6 +57,10 @@ export interface FeedbackDTO {
   conversationId?: string;
   reason?: string;
   contentSnapshot?: string;
+  moderationAction?: FeedbackModerationAction;
+  moderatedBy?: string;
+  moderatedAt?: string;
+  moderationNote?: string;
   tenantId?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -84,6 +93,24 @@ export interface FeedbackListQuery {
   status?: FeedbackStatus;
 }
 
+/** `POST /api/feedback/admin/:id/moderate` body. */
+export interface FeedbackModerateRequest {
+  action: FeedbackModerationAction;
+  note?: string;
+}
+
+/** Plain message-deletion filter for the reported message; the tenant plugin scopes it. */
+export interface FeedbackMessageDeleteFilter {
+  messageId: string;
+  conversationId: string;
+  user?: string;
+}
+
+export interface FeedbackMessageDeleteResult {
+  acknowledged?: boolean;
+  deletedCount?: number;
+}
+
 /** The subset of `packages/data-schemas` feedback methods the handlers depend on. */
 export interface FeedbackDataSource {
   createFeedback(input: CreateFeedbackInput): Promise<FeedbackRecord>;
@@ -91,6 +118,7 @@ export interface FeedbackDataSource {
   listFeedback(options?: ListFeedbackOptions): Promise<FeedbackRecord[]>;
   updateFeedback(feedbackId: string, patch: UpdateFeedbackInput): Promise<FeedbackRecord | null>;
   deleteFeedback(feedbackId: string): Promise<boolean>;
+  deleteMessages(filter: FeedbackMessageDeleteFilter): Promise<FeedbackMessageDeleteResult>;
 }
 
 export interface FeedbackHandlers {
@@ -103,4 +131,6 @@ export interface FeedbackHandlers {
   adminList: (req: ServerRequest, res: Response) => Promise<Response>;
   /** Admin triage: moves any report's status and records the acting admin. */
   adminUpdate: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** Admin moderation: removes reported message content or dismisses/resolves a report. */
+  adminModerate: (req: ServerRequest, res: Response) => Promise<Response>;
 }

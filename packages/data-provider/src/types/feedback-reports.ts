@@ -11,6 +11,13 @@ export type TContentReportTargetType =
 
 export type TFeedbackReportStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 
+export type TFeedbackModerationAction = 'remove_content' | 'dismiss' | 'resolve';
+
+export interface TModerateFeedbackReport {
+  action: TFeedbackModerationAction;
+  note?: string;
+}
+
 /** Wire shape of `GET /api/feedback` rows; ids are strings, dates ISO-8601. */
 export interface TFeedbackReport {
   id: string;
@@ -28,6 +35,10 @@ export interface TFeedbackReport {
   conversationId?: string;
   reason?: string;
   contentSnapshot?: string;
+  moderationAction?: TFeedbackModerationAction;
+  moderatedBy?: string;
+  moderatedAt?: string;
+  moderationNote?: string;
   tenantId?: string;
   createdAt?: string;
   updatedAt?: string;

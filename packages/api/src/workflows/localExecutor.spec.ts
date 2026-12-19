@@ -123,6 +123,171 @@ describe('createLocalWorkflowExecutor', () => {
     }
   });
 
+  it('runs the built-in http_request tool with method, headers and JSON body', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: {
+          get: (k: string) => (k.toLowerCase() === 'content-type' ? 'application/json' : null),
+        },
+        text: async () => JSON.stringify({ ok: true }),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const executor = createLocalWorkflowExecutor({ fetchImpl });
+    const result = await executor.execute(
+      makeContext({
+        id: 'req',
+        type: 'tool',
+        input: {
+          name: 'http_request',
+          args: {
+            url: 'https://x.test/hook',
+            method: 'post',
+            headers: { 'x-test': '1' },
+            body: { hello: 'world' },
+          },
+        },
+      }),
+    );
+    expect(result.status).toBe('succeeded');
+    expect(result.output).toEqual({ ok: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://x.test/hook');
+    expect(calls[0].init?.method).toBe('POST');
+    expect(calls[0].init?.headers).toEqual({ 'x-test': '1' });
+    expect(calls[0].init?.body).toBe(JSON.stringify({ hello: 'world' }));
+  });
+
+  it('fails http_request tool on non-2xx responses and invalid urls', async () => {
+    const executor = createLocalWorkflowExecutor({
+      fetchImpl: okFetch('nope', 502, 'text/plain') as unknown as typeof fetch,
+    });
+    const failed = await executor.execute(
+      makeContext({
+        id: 'req',
+        type: 'tool',
+        input: { name: 'http_request', args: { url: 'https://x.test/hook' } },
+      }),
+    );
+    expect(failed.status).toBe('failed');
+    expect(failed.error).toContain('502');
+
+    const invalid = await executor.execute(
+      makeContext({
+        id: 'req',
+        type: 'tool',
+        input: { name: 'http_request', args: { url: 'file:///etc/passwd' } },
+      }),
+    );
+    expect(invalid.status).toBe('failed');
+    expect(invalid.error).toContain('http(s)');
+  });
+
+  it('extracts values from data or JSON text with json_extract', async () => {
+    const executor = createLocalWorkflowExecutor();
+    const fromData = await executor.execute(
+      makeContext({
+        id: 'j',
+        type: 'tool',
+        input: {
+          name: 'json_extract',
+          args: { data: { user: { items: [{ name: 'Ada' }] } }, path: 'user.items[0].name' },
+        },
+      }),
+    );
+    expect(fromData.status).toBe('succeeded');
+    expect(fromData.output).toBe('Ada');
+
+    const fromText = await executor.execute(
+      makeContext({
+        id: 'j',
+        type: 'tool',
+        input: {
+          name: 'json_extract',
+          args: { text: '{"a":{"b":[10,20]}}', path: '$.a.b[1]' },
+        },
+      }),
+    );
+    expect(fromText.status).toBe('succeeded');
+    expect(fromText.output).toBe(20);
+
+    const invalid = await executor.execute(
+      makeContext({
+        id: 'j',
+        type: 'tool',
+        input: { name: 'json_extract', args: { text: '{', path: 'a' } },
+      }),
+    );
+    expect(invalid.status).toBe('failed');
+    expect(invalid.error).toContain('parse JSON');
+
+    const missing = await executor.execute(
+      makeContext({
+        id: 'j',
+        type: 'tool',
+        input: { name: 'json_extract', args: { data: {} } },
+      }),
+    );
+    expect(missing.status).toBe('failed');
+    expect(missing.error).toContain('"path"');
+  });
+
+  it('formats dates with date_format', async () => {
+    const executor = createLocalWorkflowExecutor();
+    const iso = await executor.execute(
+      makeContext({
+        id: 'd',
+        type: 'tool',
+        input: { name: 'date_format', args: { date: '2024-01-02T03:04:05.000Z' } },
+      }),
+    );
+    expect(iso.status).toBe('succeeded');
+    expect(iso.output).toBe('2024-01-02T03:04:05.000Z');
+
+    const custom = await executor.execute(
+      makeContext({
+        id: 'd',
+        type: 'tool',
+        input: {
+          name: 'date_format',
+          args: { date: '2024-01-02T03:04:05.000Z', format: 'YYYY-MM-DD HH:mm:ss' },
+        },
+      }),
+    );
+    expect(custom.status).toBe('succeeded');
+    expect(custom.output).toBe('2024-01-02 03:04:05');
+
+    const invalid = await executor.execute(
+      makeContext({
+        id: 'd',
+        type: 'tool',
+        input: { name: 'date_format', args: { date: 'not-a-date' } },
+      }),
+    );
+    expect(invalid.status).toBe('failed');
+    expect(invalid.error).toContain('invalid date');
+  });
+
+  it('runs the built-in template tool with variables', async () => {
+    const executor = createLocalWorkflowExecutor();
+    const result = await executor.execute(
+      makeContext(
+        {
+          id: 't',
+          type: 'tool',
+          input: { name: 'template', args: { template: 'Hi {{name}}!' } },
+        },
+        { name: 'Ada' },
+      ),
+    );
+    expect(result.status).toBe('succeeded');
+    expect(result.output).toBe('Hi Ada!');
+  });
+
   it('fails tool steps with unknown or missing names', async () => {
     const executor = createLocalWorkflowExecutor();
     const unknown = await executor.execute(

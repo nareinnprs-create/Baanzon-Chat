@@ -645,11 +645,15 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (!existing) {
       return null;
     }
-    return await ChatProject.findOneAndUpdate(
+    const added = await ChatProject.findOneAndUpdate(
       projectFilter,
       { $push: { members: { userId: memberId, role, addedAt: new Date() } } },
       { new: true, runValidators: true },
     ).lean<IChatProject>();
+    if (!added) {
+      return null;
+    }
+    return (await refreshChatProjectStatsForUser(mongoose, owner, projectId)) ?? added;
   }
 
   async function removeChatProjectMember(
@@ -661,11 +665,20 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       return null;
     }
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-    return await ChatProject.findOneAndUpdate(
+    const removed = await ChatProject.findOneAndUpdate(
       { _id: new mongoose.Types.ObjectId(projectId), user: owner },
       { $pull: { members: { userId: memberId } } },
       { new: true },
     ).lean<IChatProject>();
+    if (!removed) {
+      return null;
+    }
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    await Conversation.updateMany(
+      { chatProjectId: projectId, user: memberId },
+      { $unset: { chatProjectId: '' } },
+    );
+    return (await refreshChatProjectStatsForUser(mongoose, owner, projectId)) ?? removed;
   }
 
   async function deleteChatProject(

@@ -9,6 +9,9 @@ export type FeedbackTargetType = 'message' | 'agent' | 'recap' | 'image' | 'rese
 /** Triage state for a feedback item. */
 export type FeedbackStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 
+/** Moderation action an admin can take on a feedback report. */
+export type FeedbackModerationAction = 'remove_content' | 'dismiss' | 'resolve';
+
 /**
  * User-submitted feedback (blueprint §45 `feedback`).
  *
@@ -31,6 +34,10 @@ export interface IFeedback {
   conversationId?: string;
   reason?: string;
   contentSnapshot?: string;
+  moderationAction?: FeedbackModerationAction;
+  moderatedBy?: Types.ObjectId;
+  moderatedAt?: Date;
+  moderationNote?: string;
   tenantId?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -58,6 +65,10 @@ export interface CreateFeedbackInput {
 export interface UpdateFeedbackInput {
   status?: FeedbackStatus;
   processedBy?: string;
+  moderationAction?: FeedbackModerationAction;
+  moderatedBy?: string;
+  moderatedAt?: Date;
+  moderationNote?: string;
 }
 
 export interface ListFeedbackOptions {

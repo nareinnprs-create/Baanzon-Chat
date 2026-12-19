@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
-import { Globe, Loader } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { TooltipAnchor } from '@librechat/client';
 import { Constants } from 'librechat-data-provider';
-import { useRecallQuery } from '~/data-provider/recall';
+import { Globe, Loader, Sparkles } from 'lucide-react';
+import type { TranslationKeys } from '~/hooks';
+import { useRecallAnswerMutation, useRecallQuery } from '~/data-provider/recall';
 import { useLocalize } from '~/hooks';
 
 /**
  * X8 Cross-chat recall: ask across all your conversations. Lexical v1
  * (Meili), scoped to the requesting user server-side; click a hit to open it.
+ * Optionally asks the server to synthesize an AI answer over the top hits.
  */
 export default function RecallButton() {
   const localize = useLocalize();
@@ -20,7 +22,18 @@ export default function RecallButton() {
   const inputRef = useRef<HTMLInputElement>(null);
   const enabled = open && submitted.trim().length >= 2;
   const { data, error, isFetching, refetch } = useRecallQuery(submitted, { enabled });
+  const {
+    mutate: askAnswer,
+    reset: resetAnswer,
+    isLoading: isAnswering,
+    isError: answerError,
+    data: answerData,
+  } = useRecallAnswerMutation();
   const popover = Ariakit.usePopoverStore({ placement: 'bottom-end', open, setOpen });
+
+  /** Pending labels: translation keys are reported for translation.json to add. */
+  const pendingLabel = (key: string, fallback: string) =>
+    localize(key as TranslationKeys, { defaultValue: fallback });
 
   useEffect(() => {
     if (open) {
@@ -28,18 +41,22 @@ export default function RecallButton() {
     } else {
       setQ('');
       setSubmitted('');
+      resetAnswer();
     }
-  }, [open]);
+  }, [open, resetAnswer]);
 
   const openConversation = (conversationId: string) => {
     setOpen(false);
     setQ('');
     setSubmitted('');
+    resetAnswer();
     navigate(`/c/${conversationId ?? Constants.NEW_CONVO}`);
   };
 
   const hits = error ? [] : (data?.hits ?? []);
   const searched = submitted.trim().length >= 2;
+  const canAsk = !isFetching && !error && searched && hits.length > 0;
+  const answerHits = answerData?.hits ?? [];
 
   return (
     <>
@@ -68,6 +85,7 @@ export default function RecallButton() {
             event.preventDefault();
             const value = q.trim();
             if (value.length >= 2) {
+              resetAnswer();
               setSubmitted(value);
             }
           }}
@@ -81,6 +99,7 @@ export default function RecallButton() {
               const value = event.target.value;
               setQ(value);
               setSubmitted('');
+              resetAnswer();
             }}
             placeholder={localize('com_ui_recall_search')}
             aria-label={localize('com_ui_recall_search')}
@@ -113,6 +132,77 @@ export default function RecallButton() {
         )}
         {!isFetching && !error && searched && hits.length === 0 && (
           <p className="mt-3 text-sm text-text-secondary">{localize('com_ui_recall_no_results')}</p>
+        )}
+        {canAsk && !answerData && !isAnswering && !answerError && (
+          <button
+            type="button"
+            onClick={() => askAnswer(submitted)}
+            className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-border-medium px-2 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            {pendingLabel('com_ui_recall_ask_ai', 'Ask AI')}
+          </button>
+        )}
+        {isAnswering && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="mt-3 flex items-center gap-2 text-sm text-text-secondary"
+          >
+            <Loader className="size-3.5 animate-spin" aria-hidden="true" />
+            {pendingLabel('com_ui_recall_answer_loading', 'Summarizing matches…')}
+          </p>
+        )}
+        {!isAnswering && answerError && (
+          <div
+            role="alert"
+            className="mt-3 flex items-center justify-between gap-2 text-sm text-text-secondary"
+          >
+            <span>
+              {pendingLabel(
+                'com_ui_recall_answer_error',
+                "Couldn't summarize matches. Please try again.",
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => askAnswer(submitted)}
+              className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-text-primary transition-colors hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+            >
+              {localize('com_ui_retry')}
+            </button>
+          </div>
+        )}
+        {!isAnswering && !answerError && answerData && (
+          <div className="mt-3 rounded-lg border border-border-medium bg-surface-secondary p-2.5">
+            <p className="whitespace-pre-wrap text-sm text-text-primary">
+              {answerData.answer ||
+                pendingLabel(
+                  'com_ui_recall_answer_empty',
+                  "The AI couldn't find an answer in these chats.",
+                )}
+            </p>
+            {answerHits.length > 0 && (
+              <div className="mt-2">
+                <p className="text-xs font-medium text-text-secondary">
+                  {pendingLabel('com_ui_recall_answer_sources', 'Sources')}
+                </p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {answerHits.map((hit) => (
+                    <button
+                      key={hit.conversationId}
+                      type="button"
+                      onClick={() => openConversation(hit.conversationId)}
+                      aria-label={`${localize('com_ui_recall_open')}: ${hit.title}`}
+                      className="max-w-full truncate rounded-lg border border-border-medium px-2 py-1 text-xs text-text-primary transition-colors hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                    >
+                      {hit.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         )}
         <ul className="mt-2 space-y-1">
           {hits.map((hit) => (

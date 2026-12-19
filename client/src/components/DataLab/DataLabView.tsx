@@ -166,6 +166,13 @@ export default function DataLabView({
   const failure = error ?? (usingRemote && remote.status === 'error' ? remote.error : null);
 
   useEffect(() => {
+    if (dataset != null) {
+      setSavedTable(null);
+      setSavedView(null);
+    }
+  }, [dataset]);
+
+  useEffect(() => {
     if (table) {
       setSort(null);
       setFilters([]);
@@ -193,6 +200,10 @@ export default function DataLabView({
     }
   }, []);
 
+  useEffect(() => {
+    void loadDashboards();
+  }, [loadDashboards]);
+
   const openDashboard = useCallback(
     async (id: string) => {
       try {
@@ -214,13 +225,14 @@ export default function DataLabView({
   const removeDashboard = useCallback(
     async (id: string) => {
       try {
+        setSaveError('');
         await dataService.deleteDataLabDashboard(id);
         await loadDashboards();
       } catch {
-        /** Leave the list as it was; the next open refreshes it. */
+        setSaveError(localize(DATA_LAB_LABELS.deleteViewFailed));
       }
     },
-    [loadDashboards],
+    [loadDashboards, localize],
   );
 
   const saveDashboard = useCallback(async () => {
@@ -457,19 +469,6 @@ export default function DataLabView({
             <Save className="size-4" aria-hidden="true" />
             {localize(DATA_LAB_LABELS.saveView)}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setShowDashboards((open) => !open);
-              void loadDashboards();
-            }}
-            data-testid="datalab-saved-views"
-          >
-            {localize(DATA_LAB_LABELS.savedViews)}
-            {dashboards.length > 0 ? ` (${dashboards.length})` : ''}
-          </Button>
           {showSave && (
             <div className="flex items-center gap-1">
               <input
@@ -492,11 +491,6 @@ export default function DataLabView({
                 {localize(DATA_LAB_LABELS.save)}
               </Button>
             </div>
-          )}
-          {saveError !== '' && (
-            <span role="alert" className="text-xs text-text-destructive">
-              {saveError}
-            </span>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -531,38 +525,6 @@ export default function DataLabView({
             </span>
           )}
         </div>
-        {showDashboards && (
-          <ul
-            className="flex flex-col gap-1 rounded-lg border border-border-light p-2 text-sm"
-            data-testid="datalab-dashboard-list"
-          >
-            {dashboards.length === 0 ? (
-              <li className="px-1 py-1 text-text-secondary">
-                {localize(DATA_LAB_LABELS.noSavedViews)}
-              </li>
-            ) : (
-              dashboards.map((item) => (
-                <li key={item.id} className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void openDashboard(item.id)}
-                    className="truncate text-left text-text-primary hover:underline"
-                  >
-                    {item.name}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void removeDashboard(item.id)}
-                    aria-label={`${localize(DATA_LAB_LABELS.deleteView)}: ${item.name}`}
-                    className="shrink-0 text-xs text-text-secondary hover:text-text-destructive"
-                  >
-                    {localize(DATA_LAB_LABELS.deleteView)}
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>
-        )}
         <AnalysisActions
           columns={table.columns}
           filters={filters}
@@ -681,6 +643,58 @@ export default function DataLabView({
           </p>
         ) : null}
       </header>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setShowDashboards((open) => !open);
+            void loadDashboards();
+          }}
+          data-testid="datalab-saved-views"
+        >
+          {localize(DATA_LAB_LABELS.savedViews)}
+          {dashboards.length > 0 ? ` (${dashboards.length})` : ''}
+        </Button>
+        {saveError !== '' && (
+          <span role="alert" className="text-xs text-text-destructive">
+            {saveError}
+          </span>
+        )}
+      </div>
+      {showDashboards && (
+        <ul
+          className="flex flex-col gap-1 rounded-lg border border-border-light p-2 text-sm"
+          data-testid="datalab-dashboard-list"
+        >
+          {dashboards.length === 0 ? (
+            <li className="px-1 py-1 text-text-secondary">
+              {localize(DATA_LAB_LABELS.noSavedViews)}
+            </li>
+          ) : (
+            dashboards.map((item) => (
+              <li key={item.id} className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => void openDashboard(item.id)}
+                  className="truncate text-left text-text-primary hover:underline"
+                >
+                  {item.name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void removeDashboard(item.id)}
+                  aria-label={`${localize(DATA_LAB_LABELS.deleteView)}: ${item.name}`}
+                  className="shrink-0 text-xs text-text-secondary hover:text-text-destructive"
+                >
+                  {localize(DATA_LAB_LABELS.deleteView)}
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+      )}
       {body}
     </section>
   );

@@ -91,6 +91,21 @@ export function createFeedbackMethods(mongoose: typeof import('mongoose')): Feed
       }
       update.processedBy = patch.processedBy;
     }
+    if (patch.moderationAction !== undefined) {
+      update.moderationAction = patch.moderationAction;
+    }
+    if (patch.moderatedBy !== undefined) {
+      if (!isValidObjectIdString(patch.moderatedBy)) {
+        throw new Error('A valid moderatedBy is required');
+      }
+      update.moderatedBy = patch.moderatedBy;
+    }
+    if (patch.moderatedAt !== undefined) {
+      update.moderatedAt = patch.moderatedAt;
+    }
+    if (patch.moderationNote !== undefined) {
+      update.moderationNote = patch.moderationNote;
+    }
 
     return await Feedback()
       .findByIdAndUpdate(feedbackId, { $set: update }, { new: true, runValidators: true })

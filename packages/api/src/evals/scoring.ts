@@ -13,53 +13,109 @@ export interface EvalDatasetVerdict {
   scores: TEvalCaseScore[];
 }
 
+function jsonDeepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    return a.every((item, index) => jsonDeepEqual(item, b[index]));
+  }
+  if (a != null && b != null && typeof a === 'object' && typeof b === 'object') {
+    const aKeys = Object.keys(a as Record<string, unknown>);
+    const bKeys = Object.keys(b as Record<string, unknown>);
+    if (aKeys.length !== bKeys.length) {
+      return false;
+    }
+    return aKeys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        jsonDeepEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+    );
+  }
+  return false;
+}
+
 /**
  * Pure per-assertion evaluation. `exact` and `contains` compare literally
  * (case-insensitively when `caseSensitive` is false); `regex` compiles the
  * value with the `i` flag when case-insensitivity is asked for, and an invalid
- * source fails the assertion instead of throwing.
+ * source fails the assertion instead of throwing. `json` validates (and
+ * optionally deep-equals) parsed JSON; `numeric` validates a finite number and
+ * treats a non-empty value as a minimum threshold.
  */
 export function evaluateAssertion(
   assertion: TEvalAssertion,
   output: string,
 ): { passed: boolean; message?: string } {
-  if (typeof assertion?.value !== 'string') {
+  const optionalValue = assertion.type === 'json' || assertion.type === 'numeric';
+  if (typeof assertion?.value !== 'string' && !(optionalValue && assertion?.value == null)) {
     return { passed: false, message: 'assertion is missing a string value' };
   }
+  const value = typeof assertion.value === 'string' ? assertion.value : '';
   const insensitive = assertion.caseSensitive === false;
 
   if (assertion.type === 'exact') {
     const actual = insensitive ? output.toLowerCase() : output;
-    const expected = insensitive ? assertion.value.toLowerCase() : assertion.value;
+    const expected = insensitive ? value.toLowerCase() : value;
     if (actual === expected) {
       return { passed: true };
     }
     return {
       passed: false,
-      message: `expected exact ${JSON.stringify(assertion.value)} but got ${JSON.stringify(output)}`,
+      message: `expected exact ${JSON.stringify(value)} but got ${JSON.stringify(output)}`,
     };
   }
 
   if (assertion.type === 'contains') {
     const actual = insensitive ? output.toLowerCase() : output;
-    const expected = insensitive ? assertion.value.toLowerCase() : assertion.value;
+    const expected = insensitive ? value.toLowerCase() : value;
     if (actual.includes(expected)) {
       return { passed: true };
     }
     return {
       passed: false,
-      message: `expected output to contain ${JSON.stringify(assertion.value)} but got ${JSON.stringify(output)}`,
+      message: `expected output to contain ${JSON.stringify(value)} but got ${JSON.stringify(output)}`,
+    };
+  }
+
+  if (assertion.type === 'not_contains') {
+    const actual = insensitive ? output.toLowerCase() : output;
+    const expected = insensitive ? value.toLowerCase() : value;
+    if (!actual.includes(expected)) {
+      return { passed: true };
+    }
+    return {
+      passed: false,
+      message: `expected output not to contain ${JSON.stringify(value)} but got ${JSON.stringify(output)}`,
+    };
+  }
+
+  if (assertion.type === 'starts_with' || assertion.type === 'ends_with') {
+    const actual = insensitive ? output.toLowerCase() : output;
+    const expected = insensitive ? value.toLowerCase() : value;
+    const passed =
+      assertion.type === 'starts_with' ? actual.startsWith(expected) : actual.endsWith(expected);
+    if (passed) {
+      return { passed: true };
+    }
+    const relation = assertion.type === 'starts_with' ? 'start with' : 'end with';
+    return {
+      passed: false,
+      message: `expected output to ${relation} ${JSON.stringify(value)} but got ${JSON.stringify(output)}`,
     };
   }
 
   if (assertion.type === 'regex') {
     let matcher: RegExp;
     try {
-      matcher = new RegExp(assertion.value, insensitive ? 'i' : '');
+      matcher = new RegExp(value, insensitive ? 'i' : '');
     } catch (error) {
       return {
         passed: false,
-        message: `invalid regex ${JSON.stringify(assertion.value)}: ${(error as Error).message}`,
+        message: `invalid regex ${JSON.stringify(value)}: ${(error as Error).message}`,
       };
     }
     if (matcher.test(output)) {
@@ -67,7 +123,66 @@ export function evaluateAssertion(
     }
     return {
       passed: false,
-      message: `expected output to match /${assertion.value}/${insensitive ? 'i' : ''} but got ${JSON.stringify(output)}`,
+      message: `expected output to match /${value}/${insensitive ? 'i' : ''} but got ${JSON.stringify(output)}`,
+    };
+  }
+
+  if (assertion.type === 'json') {
+    let actual: unknown;
+    try {
+      actual = JSON.parse(output);
+    } catch (error) {
+      return {
+        passed: false,
+        message: `expected output to be valid JSON: ${(error as Error).message}`,
+      };
+    }
+    if (value.trim() === '') {
+      return { passed: true };
+    }
+    let expected: unknown;
+    try {
+      expected = JSON.parse(value);
+    } catch (error) {
+      return {
+        passed: false,
+        message: `invalid expected JSON ${JSON.stringify(value)}: ${(error as Error).message}`,
+      };
+    }
+    if (jsonDeepEqual(actual, expected)) {
+      return { passed: true };
+    }
+    return {
+      passed: false,
+      message: `expected JSON ${JSON.stringify(value)} but got ${JSON.stringify(output)}`,
+    };
+  }
+
+  if (assertion.type === 'numeric') {
+    const trimmed = output.trim();
+    const actual = trimmed === '' ? NaN : Number(trimmed);
+    if (!Number.isFinite(actual)) {
+      return {
+        passed: false,
+        message: `expected numeric output but got ${JSON.stringify(output)}`,
+      };
+    }
+    if (value.trim() === '') {
+      return { passed: true };
+    }
+    const threshold = Number(value.trim());
+    if (!Number.isFinite(threshold)) {
+      return {
+        passed: false,
+        message: `invalid numeric threshold ${JSON.stringify(value)}`,
+      };
+    }
+    if (actual >= threshold) {
+      return { passed: true };
+    }
+    return {
+      passed: false,
+      message: `expected numeric output >= ${threshold} but got ${actual}`,
     };
   }
 

@@ -39,6 +39,16 @@ describe('parseCsv', () => {
 
     expect(table.columns.map((column) => column.key)).toEqual(['a', 'a_2', 'column_3']);
   });
+
+  it('parses tab-separated text with an explicit delimiter or auto-detection', () => {
+    const direct = parseCsv('name\tvalue\nAda\t31\n', '\t');
+    expect(direct.columns.map((column) => column.key)).toEqual(['name', 'value']);
+    expect(direct.rows[0]).toEqual({ name: 'Ada', value: '31' });
+
+    const detected = parseTable('name\tvalue\nAda\t31\n');
+    expect(detected.columns.map((column) => column.key)).toEqual(['name', 'value']);
+    expect(detected.rows[0]).toEqual({ name: 'Ada', value: '31' });
+  });
 });
 
 describe('inferColumnType', () => {

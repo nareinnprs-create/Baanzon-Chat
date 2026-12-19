@@ -1,10 +1,16 @@
-import { useQuery } from '@tanstack/react-query';
-import { dataService } from 'librechat-data-provider';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { apiBaseUrl, dataService, request } from 'librechat-data-provider';
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import type { TRecallHit, TRecallResponse } from 'librechat-data-provider';
-import type { UseQueryResult } from '@tanstack/react-query';
 
 /** X8 cross-chat recall — GET /api/recall?q= (signed-in, user-scoped Meili hits). */
 export type { TRecallResponse };
+
+/** POST /api/recall/answer — AI synthesis over the top recall hits. */
+export interface TRecallAnswerResponse {
+  answer: string;
+  hits: TRecallHit[];
+}
 
 export const useRecallQuery = (
   q: string,
@@ -21,3 +27,18 @@ export const useRecallQuery = (
       staleTime: 30000,
     },
   );
+
+export const useRecallAnswerMutation = (): UseMutationResult<
+  TRecallAnswerResponse,
+  Error,
+  string
+> =>
+  useMutation<TRecallAnswerResponse, Error, string>(async (query: string) => {
+    const response = (await request.post(`${apiBaseUrl()}/api/recall/answer`, {
+      query,
+    })) as TRecallAnswerResponse;
+    return {
+      answer: response?.answer ?? '',
+      hits: (response?.hits ?? []) as TRecallHit[],
+    };
+  });
