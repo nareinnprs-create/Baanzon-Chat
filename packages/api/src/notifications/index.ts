@@ -1,5 +1,6 @@
 export * from './config';
 export * from './handlers';
+export * from './preferences';
 export * from './producers';
 export * from './service';
 export * from './stream';

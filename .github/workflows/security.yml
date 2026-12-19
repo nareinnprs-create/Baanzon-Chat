@@ -84,5 +84,6 @@ jobs:
           # is passed unconditionally: empty on personal repos (runs licence-free)
           # and supplied automatically once an admin provisions `GITLEAKS_LICENSE`.
           GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_CONFIG: .gitleaks.toml
         # No `with:` inputs are passed on purpose: the action's defaults scan the full
         # history of the ref that triggered the event and fail the job on any finding.

@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Translation labels for 2FA errors trip the generic-api-key heuristic; they are UI copy, not credentials."
+regexes = [
+  '''com_ui_2fa_disable_error''',
+  '''com_ui_2fa_generate_error''',
+]
