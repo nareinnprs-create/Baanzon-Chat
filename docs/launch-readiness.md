@@ -17,7 +17,7 @@ and launch-ready.
 > **Update 2026-12-19 (branch `b1`).** The body below is the 2026-10-18
 > snapshot; several of its open items have since shipped. Current head at the
 > last verified CI run is `29c2228d6` (full Validate/Build/Typecheck/Lint/Security
-> matrix green), with one further batch pending commit: entitlements enforcement
+> matrix green), with one further batch current batch: entitlements enforcement
 > (media/voice/agentCompute/workflowExecutions), blocked-agent chat guard, Recall
 > AI answers, eval assertions + bounded real agent tool-calling loop, skills
 > version diff/runtime sample, Deep Research demo fallback gate + hardened
@@ -27,7 +27,7 @@ and launch-ready.
 > and editor custom-tools UI, image-usage meter sharing the generation entitlement
 > check, Canvas/Artifacts report buttons + Settings "My reports" list, voice
 > race/quota/overlay fixes + `e2e/a11y-responsive.spec.ts`, dependency override
-> bumps (audit 70→62; allowlist tightened), native scaffolds (`desktop/` Tauri v2,
+> bumps (audit 70; allowlist tightened), native scaffolds (`desktop/` Tauri v2,
 > `mobile/` Expo WebView; scaffolds only, no native release builds).
 > Resolved since the snapshot: tenant project→workspace link; skill-tree client
 > entry point; notification deep paging; i18n merges; full validation
@@ -239,7 +239,7 @@ not present for a full matrix run, and the enforcing run happens in the
 ## What is still open
 
 Current as of 2026-12-19 (`b1`, CI green at `29c2228d6`; final gap-fix batch
-pending commit). Items 2–7 of the 2026-10-18 list are resolved: CI and the full
+current batch. Items 2–7 of the 2026-10-18 list are resolved: CI and the full
 validation/coverage matrix are green at `29c2228d6`; the project→workspace link
 (`schema/chatProject.ts` `workspace` field + migration), skill-tree client entry
 point, i18n merges (57/57 non-English locales synced and natively translated for
@@ -261,13 +261,16 @@ Native scaffolds: `desktop/` Tauri v2 (`cargo check` passed, bundle not built);
 `mobile/` Expo WebView (`typecheck` + `expo export android` passed, no native
 APK/IPA build).
 
-1. **Dependency majors / audit chain** — audit 70→62 remaining; allowlist
-   tightened (zod/picomatch entries removed); `xlsx` added to client; overrides
-   bumped (`fast-xml-parser`, `semver`, `terser`, `serialize-javascript`).
-   Still staged: React 19, Tailwind 4, zod 4, react-query 5; i18next 25 does not
-   fix its advisory and client-only i18next 26 is blocked by the
-   `packages/client` peer; mongodb/mongoose/lhci major migrations deferred; the
-   `A5.7` register remains.
+1. **Dependency majors / audit chain** - audit remains 70 (17 low / 45
+   moderate / 5 high / 3 critical); high/critical advisory IDs are allowlisted
+   with review notes in `.audit-ci.jsonc` (stale zod/picomatch entries removed;
+   basic-ftp/mongodb advisory IDs added with comments). Data Lab uses hoisted
+   `xlsx@0.20.3` already shipped by api/packages/api (no client dep/lock change);
+   safe override bumps were reverted because a lockfile change triggers `npm ci`
+   on the 1GB pod (OOM-killed). Still staged: React 19, Tailwind 4, zod 4,
+   react-query 5; i18next 25 does not fix its advisory and client-only i18next 26
+   is blocked by the `packages/client` peer; mongodb/mongoose/lhci major
+   migrations deferred; the `A5.7` register remains.
 2. **Human device / accessibility pass** — real-device, physical mic/voice,
    screen-reader (VoiceOver/TalkBack) and physical `prefers-reduced-motion`
    checks in [`UI-PASS-CHECKLIST.md`](UI-PASS-CHECKLIST.md) remain unchecked;

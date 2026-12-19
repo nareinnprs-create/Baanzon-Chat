@@ -6,7 +6,7 @@
 
 > **Current status (2026-12-19).** The ledger below is the 2026-10-18 snapshot;
 > later work on `b1` (committed through `29c2228d6`, one final gap-fix batch
-> pending commit) resolved its remaining engineering gaps:
+> current batch resolved its remaining engineering gaps:
 > - **CI / validation matrix:** full Validate/Build/Typecheck/Lint/Security matrix
 >   green at `29c2228d6`; coverage gate enforced.
 > - **Tenant link:** project→workspace link shipped (`chatProject.ts` `workspace`
@@ -30,15 +30,13 @@
 >   entitlements enforcement (media/voice/agentCompute/workflowExecutions),
 >   image-usage meter sharing the generation entitlement check, digest dry-run +
 >   tests, marketing site live, Android vc7 AAB built/signed.
-> - **Final gap-fix batch (pending commit):** workflow `workflowExecutions`
+> - **Final gap-fix batch:** workflow `workflowExecutions`
 >   entitlement in `startRun` (402 `cap_reached`, usage recorded, fail-open);
 >   custom HTTP tools (`tools` array, `{{variable}}` interpolation) + `mcp` tool
 >   seam + editor custom-tools UI (built-ins `calculator`/`http_request`/
 >   `json_extract`/`date_format`/`template`); bounded real agent-eval tool loop
 >   via `ToolService.loadAgentTools` (built-ins/MCP/action tools, max iterations/
->   timeouts/disposal; graph-only behaviors not reproduced); dependency overrides
->   bumped (`fast-xml-parser`, `semver`, `terser`, `serialize-javascript`), `xlsx`
->   added to client, audit 70→62, allowlist tightened; voice dictation races/
+>   timeouts/disposal; graph-only behaviors not reproduced); Data Lab uses hoisted `xlsx@0.20.3` from api/packages/api (no client dep/lock change), audit remains 70 with high/critical advisory IDs allowlisted in `.audit-ci.jsonc`; voice dictation races/
 >   transient-429 quota/stale quota/overlay Escape-focus-retry fixed;
 >   `e2e/a11y-responsive.spec.ts` added (390×844 mobile, reduced motion, axe
 >   critical/serious none on public routes, keyboard login); native scaffolds
@@ -46,7 +44,7 @@
 >   Expo WebView (`typecheck` + `expo export android` passed; no native APK/IPA
 >   build); live Meili `user IN` filter hits 2.
 >
-> Remaining accepted risks / external: dependency majors/audit chain (audit 62
+> Remaining accepted risks / external: dependency majors/audit chain (audit 70
 > remaining; mongodb/mongoose/lhci migrations deferred; i18next 25 does not fix
 > its advisory and client-only 26 is blocked by `packages/client` peer; staged
 > React 19 / Tailwind 4 / zod 4 / react-query 5; `A5.7` register); physical-device,
