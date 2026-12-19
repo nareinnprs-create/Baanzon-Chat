@@ -5,6 +5,7 @@ export {
   callCloudflareEvalModel,
   createEvalInvokers,
   parseEvalTimeoutMs,
+  DEFAULT_EVAL_MAX_TOOL_ITERATIONS,
   DEFAULT_EVAL_MODEL,
   DEFAULT_EVAL_TIMEOUT_MS,
   DEFAULT_WORKFLOW_EVAL_TIMEOUT_MS,
@@ -15,11 +16,15 @@ export type {
   BuildEvalModelParams,
   CloudflareEvalModelOptions,
   EvalAgentRecord,
+  EvalAgentToolCall,
+  EvalAgentToolset,
   EvalInvokerDeps,
+  EvalLoadAgentTools,
   EvalModelDbMethods,
   EvalModelRunner,
   EvalWorkflowRecord,
   EvalWorkflowRunRecord,
+  LoadEvalAgentToolsParams,
 } from './invoker';
 export type {
   EvalHandlers,

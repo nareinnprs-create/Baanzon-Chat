@@ -1,6 +1,7 @@
 import type { EvalInvokerDeps, EvalModelDbMethods } from './invoker';
 import type { ServerRequest } from '~/types';
 import {
+  DEFAULT_EVAL_MAX_TOOL_ITERATIONS,
   DEFAULT_WORKFLOW_EVAL_TIMEOUT_MS,
   createEvalInvokers,
   parseEvalTimeoutMs,
@@ -131,6 +132,299 @@ describe('createEvalInvokers - agent', () => {
     await expect(invokers.invokeAgent({ agentId: 'missing', input: 'hi' })).rejects.toThrow(
       'agent not found: missing',
     );
+  });
+
+  it('loads tools, executes a model tool call, and returns the final answer', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+        instructions: 'Use tools when needed',
+        tools: ['calculator'],
+      }),
+    });
+    const execute = jest.fn().mockResolvedValue('42');
+    const dispose = jest.fn();
+    const loadAgentTools = jest.fn().mockResolvedValue({
+      tools: [{ name: 'calculator' }],
+      execute,
+      dispose,
+    });
+    const invoke = jest
+      .fn()
+      .mockResolvedValueOnce({
+        content: '',
+        tool_calls: [{ id: 'call-1', name: 'calculator', args: { expression: '6*7' } }],
+      })
+      .mockResolvedValueOnce({ content: 'The answer is 42' });
+    const buildModel = jest.fn().mockResolvedValue({ run: { invoke } });
+    const invokers = createEvalInvokers(makeDeps({ db, buildModel, loadAgentTools }));
+
+    await expect(
+      invokers.invokeAgent({ agentId: 'agent-1', input: 'What is 6*7?' }),
+    ).resolves.toEqual({ output: 'The answer is 42' });
+
+    expect(loadAgentTools).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'agent-1',
+        provider: 'openAI',
+        model: 'gpt-4o',
+        agent: expect.objectContaining({ tools: ['calculator'] }),
+      }),
+    );
+    expect(buildModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endpoint: 'openAI',
+        model: 'gpt-4o',
+        tools: [{ name: 'calculator' }],
+      }),
+    );
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'call-1',
+        name: 'calculator',
+        args: { expression: '6*7' },
+        signal: expect.any(AbortSignal),
+      }),
+    );
+
+    const [firstMessages] = invoke.mock.calls[0];
+    expect(firstMessages[0].content).toBe('Use tools when needed');
+    expect(firstMessages[1].content).toBe('What is 6*7?');
+
+    const [secondMessages] = invoke.mock.calls[1];
+    expect(secondMessages).toHaveLength(4);
+    expect(secondMessages[2].tool_calls).toEqual([
+      { id: 'call-1', name: 'calculator', args: { expression: '6*7' } },
+    ]);
+    expect(secondMessages[3].content).toBe('42');
+    expect(secondMessages[3].tool_call_id).toBe('call-1');
+    expect(secondMessages[3].name).toBe('calculator');
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('defaults the tool iteration cap to 5', () => {
+    expect(DEFAULT_EVAL_MAX_TOOL_ITERATIONS).toBe(5);
+  });
+
+  it('fails when the agent configures tools but no tool loader is wired', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+        tools: ['calculator'],
+      }),
+    });
+    const buildModel = jest.fn();
+    const invokers = createEvalInvokers(makeDeps({ db, buildModel }));
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).rejects.toThrow(
+      'agent agent-1 is configured with tools but tool execution is not wired for evals',
+    );
+    expect(buildModel).not.toHaveBeenCalled();
+  });
+
+  it('fails when the agent tools cannot be loaded', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+        tools: ['calculator'],
+      }),
+    });
+    const loadAgentTools = jest.fn().mockResolvedValue(null);
+    const buildModel = jest.fn();
+    const invokers = createEvalInvokers(makeDeps({ db, buildModel, loadAgentTools }));
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).rejects.toThrow(
+      'agent agent-1 is configured with tools but none are available',
+    );
+    expect(buildModel).not.toHaveBeenCalled();
+  });
+
+  it('wraps tool loader failures clearly', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+        tools: ['tool_mcp_server'],
+      }),
+    });
+    const loadAgentTools = jest.fn().mockRejectedValue(new Error('MCP server offline'));
+    const buildModel = jest.fn();
+    const invokers = createEvalInvokers(makeDeps({ db, buildModel, loadAgentTools }));
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).rejects.toThrow(
+      'agent tools are not available for agent agent-1: MCP server offline',
+    );
+    expect(buildModel).not.toHaveBeenCalled();
+  });
+
+  it('fails explicitly when a tool-enabled agent provider cannot bind tools', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'missing-provider',
+        model: 'some-model',
+        tools: ['calculator'],
+      }),
+    });
+    const loadAgentTools = jest.fn().mockResolvedValue({
+      tools: [{ name: 'calculator' }],
+      execute: jest.fn(),
+    });
+    const buildModel = jest.fn().mockRejectedValue(new Error('Provider not supported'));
+    const invokers = createEvalInvokers(makeDeps({ db, buildModel, loadAgentTools }));
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).rejects.toThrow(
+      'agent provider "missing-provider" is not available: Provider not supported',
+    );
+    expect(buildModel).toHaveBeenCalledWith(
+      expect.objectContaining({ tools: [{ name: 'calculator' }] }),
+    );
+  });
+
+  it('stops after the maximum tool iterations', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+        tools: ['loop_tool'],
+      }),
+    });
+    const execute = jest.fn().mockResolvedValue('again');
+    const loadAgentTools = jest.fn().mockResolvedValue({
+      tools: [{ name: 'loop_tool' }],
+      execute,
+    });
+    const invoke = jest.fn().mockResolvedValue({
+      content: '',
+      tool_calls: [{ id: 'call-1', name: 'loop_tool', args: {} }],
+    });
+    const buildModel = jest.fn().mockResolvedValue({ run: { invoke } });
+    const invokers = createEvalInvokers(
+      makeDeps({ db, buildModel, loadAgentTools, maxToolIterations: 2 }),
+    );
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'loop' })).rejects.toThrow(
+      'agent exceeded maximum tool iterations (2)',
+    );
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('surfaces a tool error without faking a result', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+        tools: ['calculator'],
+      }),
+    });
+    const execute = jest.fn().mockRejectedValue(new Error('division by zero'));
+    const loadAgentTools = jest.fn().mockResolvedValue({
+      tools: [{ name: 'calculator' }],
+      execute,
+    });
+    const invoke = jest.fn().mockResolvedValue({
+      content: '',
+      tool_calls: [{ id: 'call-1', name: 'calculator', args: { expression: '1/0' } }],
+    });
+    const buildModel = jest.fn().mockResolvedValue({ run: { invoke } });
+    const invokers = createEvalInvokers(makeDeps({ db, buildModel, loadAgentTools }));
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'divide' })).rejects.toThrow(
+      'agent tool "calculator" failed: division by zero',
+    );
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects malformed tool call arguments without executing the tool', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+        tools: ['calculator'],
+      }),
+    });
+    const execute = jest.fn();
+    const loadAgentTools = jest.fn().mockResolvedValue({
+      tools: [{ name: 'calculator' }],
+      execute,
+    });
+    const invoke = jest.fn().mockResolvedValue({
+      content: '',
+      tool_calls: [{ id: 'call-1', name: 'calculator', args: '{not-json' }],
+    });
+    const buildModel = jest.fn().mockResolvedValue({ run: { invoke } });
+    const invokers = createEvalInvokers(makeDeps({ db, buildModel, loadAgentTools }));
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).rejects.toThrow(
+      'agent tool call "calculator" has invalid JSON arguments',
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('times out when the model invocation hangs', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+      }),
+    });
+    const invoke = jest.fn().mockReturnValue(new Promise(() => {}));
+    const buildModel = jest.fn().mockResolvedValue({ run: { invoke } });
+    const invokers = createEvalInvokers(makeDeps({ db, buildModel, agentTimeoutMs: 20 }));
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).rejects.toThrow(
+      'agent eval timed out after 20ms',
+    );
+  });
+
+  it('times out when a tool execution hangs', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        provider: 'openAI',
+        model: 'gpt-4o',
+        tools: ['slow_tool'],
+      }),
+    });
+    const execute = jest.fn().mockReturnValue(new Promise(() => {}));
+    const loadAgentTools = jest.fn().mockResolvedValue({
+      tools: [{ name: 'slow_tool' }],
+      execute,
+    });
+    const invoke = jest.fn().mockResolvedValue({
+      content: '',
+      tool_calls: [{ id: 'call-1', name: 'slow_tool', args: {} }],
+    });
+    const buildModel = jest.fn().mockResolvedValue({ run: { invoke } });
+    const invokers = createEvalInvokers(
+      makeDeps({ db, buildModel, loadAgentTools, agentTimeoutMs: 20 }),
+    );
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).rejects.toThrow(
+      'agent eval timed out after 20ms',
+    );
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails when a tool-enabled agent has no provider configured', async () => {
+    const db = makeDb({
+      getAgent: jest.fn().mockResolvedValue({
+        instructions: 'Be terse',
+        tools: ['calculator'],
+      }),
+    });
+    const fetchImpl = jest.fn();
+    const invokers = createEvalInvokers(
+      makeDeps({ db, fetchImpl: fetchImpl as unknown as typeof fetch }),
+    );
+
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).rejects.toThrow(
+      'agent agent-1 is configured with tools but has no provider or model configured',
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 

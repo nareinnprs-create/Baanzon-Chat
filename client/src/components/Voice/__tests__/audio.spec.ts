@@ -63,4 +63,30 @@ describe('voice audio transport', () => {
       scope: 'read_aloud',
     });
   });
+
+  it('does not report a transient rate-limit 429 as an exhausted dictation budget', async () => {
+    voiceFetch.mockResolvedValue(
+      jsonResponse(429, { message: 'Too many voice requests. Try again shortly' }),
+    );
+
+    const error = await transcribeAudio(new Blob(['x']), 'token', undefined, 'scribe').catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).not.toBeInstanceOf(VoiceQuotaError);
+    expect((error as Error).message).toBe('transcription failed (429)');
+  });
+
+  it('does not report a transient rate-limit 429 as an exhausted read-aloud budget', async () => {
+    voiceFetch.mockResolvedValue(
+      jsonResponse(429, { message: 'Too many speech requests. Try again shortly' }),
+    );
+
+    const error = await synthesizeSpeech('hello', 'en', 'token', 'read_aloud').catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).not.toBeInstanceOf(VoiceQuotaError);
+    expect((error as Error).message).toBe('speech synthesis failed (429)');
+  });
 });

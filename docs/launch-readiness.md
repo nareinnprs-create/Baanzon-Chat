@@ -17,20 +17,30 @@ and launch-ready.
 > **Update 2026-12-19 (branch `b1`).** The body below is the 2026-10-18
 > snapshot; several of its open items have since shipped. Current head at the
 > last verified CI run is `29c2228d6` (full Validate/Build/Typecheck/Lint/Security
-> matrix green), with one further batch pending commit (entitlements enforcement,
-> blocked-agent chat guard, Recall AI answers, eval assertions, skills version
-> diff/runtime sample, Deep Research demo fallback gate, digest dry-run/tests,
-> Data Lab saved-views empty state, Mermaid preload fix, locale sync).
+> matrix green), with one further batch pending commit: entitlements enforcement
+> (media/voice/agentCompute/workflowExecutions), blocked-agent chat guard, Recall
+> AI answers, eval assertions + bounded real agent tool-calling loop, skills
+> version diff/runtime sample, Deep Research demo fallback gate + hardened
+> providers, digest dry-run/tests, Data Lab saved-views empty state + `.xlsx`
+> import (lazy `xlsx` chunk), Mermaid preload fix, locale sync (57/57 locales
+> natively translated for all new keys), workflow custom HTTP tools + `mcp` seam
+> and editor custom-tools UI, image-usage meter sharing the generation entitlement
+> check, Canvas/Artifacts report buttons + Settings "My reports" list, voice
+> race/quota/overlay fixes + `e2e/a11y-responsive.spec.ts`, dependency override
+> bumps (audit 70→62; allowlist tightened), native scaffolds (`desktop/` Tauri v2,
+> `mobile/` Expo WebView; scaffolds only, no native release builds).
 > Resolved since the snapshot: tenant project→workspace link; skill-tree client
-> entry point; notification deep paging; i18n merges (57 non-English locales
-> synced, 12 languages natively translated for new strings); full validation
+> entry point; notification deep paging; i18n merges; full validation
 > matrix/coverage gate proven green in CI; Mermaid removed from first-load
 > preload (preload gzip **2.68 MB → ~2.10 MB**). Also shipped: Play content
 > reporting + moderation, message/recap reporting, marketplace agent
 > report/block + blocked-agent chat guard, Data Lab file import/NL query/saved
 > views, workflow pause/resume + tool/custom built-ins, shared project
 > visibility/stats, skills version history, evals UI/assertions, marketing site
-> live, Android vc7 AAB built/signed. See [What is still open](#what-is-still-open).
+> live, Android vc7 AAB built/signed. Live checks on the pod: SearXNG 200 with
+> 45–46 results, Meilisearch `user IN` filter hits 2, digest dry-run with real
+> candidates (`candidates:1 due:1 eligible:1 briefs:1 wouldSend:1`). See
+> [What is still open](#what-is-still-open).
 
 ## How to read the percentages
 
@@ -228,36 +238,61 @@ not present for a full matrix run, and the enforcing run happens in the
 
 ## What is still open
 
-Current as of 2026-12-19 (`b1`, CI green at `29c2228d6`; latest batch pending
-commit). Items 2–7 of the 2026-10-18 list are resolved: CI and the full
+Current as of 2026-12-19 (`b1`, CI green at `29c2228d6`; final gap-fix batch
+pending commit). Items 2–7 of the 2026-10-18 list are resolved: CI and the full
 validation/coverage matrix are green at `29c2228d6`; the project→workspace link
 (`schema/chatProject.ts` `workspace` field + migration), skill-tree client entry
-point, i18n merges (57 non-English locales synced; 12 languages natively
-translated for new strings) and notification deep paging have shipped. The
-Mermaid preload edge is fixed (dedicated lazy chunk + `preload-helper` split;
-preload gzip 2.68 MB → ~2.10 MB).
+point, i18n merges (57/57 non-English locales synced and natively translated for
+all new keys) and notification deep paging have shipped. The Mermaid preload edge
+is fixed (dedicated lazy chunk + `preload-helper` split; preload gzip 2.68 MB →
+~2.10 MB).
 
-1. **Audited dependency majors still staged** (P3.5) — React 19, Tailwind 4,
-   zod 4, react-query 5, i18next 25. `client` still declares React 18 /
-   Tailwind 3 / zod 3 / react-query 4 / i18next 24; the accepted-risk register
-   (`A5.7`: 18 high, dev-toolchain and pinned-major items) remains.
-2. **Human device / accessibility pass** — real-device, screen-reader
-   (VoiceOver/TalkBack) and `prefers-reduced-motion` checks in
-   [`UI-PASS-CHECKLIST.md`](UI-PASS-CHECKLIST.md) are still unchecked. Automated
-   browser/spec coverage exists for Data Lab, Workflow, Recap, Search, Report
-   content and Recall, but does not replace physical-device checks.
-3. **Native clients (Expo / Tauri)** — `A7.11` deferred pending user priority.
+**Automated checks completed in the pending batch:** specs for workflow
+`workflowExecutions` entitlement (402 `cap_reached`, usage recorded, fail-open),
+custom HTTP tools/MCP seam and built-ins; image usage sharing the generation
+entitlement check; Canvas/Artifacts report buttons + Settings "My reports";
+Deep Research providers/route/executor (live SearXNG 200, 45–46 results);
+bounded agent-eval tool loop (`ToolService.loadAgentTools`); Data Lab `.xlsx`
+parse; voice dictation races/quota/overlay focus fixes; `e2e/a11y-responsive.spec.ts`
+(390×844 mobile, reduced motion, no critical/serious axe violations on public
+routes, keyboard login). Live checks: SearXNG 200/45–46 results; Meilisearch
+`user IN` filter hits 2; digest dry-run `candidates:1 due:1 eligible:1 briefs:1 wouldSend:1`.
+Native scaffolds: `desktop/` Tauri v2 (`cargo check` passed, bundle not built);
+`mobile/` Expo WebView (`typecheck` + `expo export android` passed, no native
+APK/IPA build).
+
+1. **Dependency majors / audit chain** — audit 70→62 remaining; allowlist
+   tightened (zod/picomatch entries removed); `xlsx` added to client; overrides
+   bumped (`fast-xml-parser`, `semver`, `terser`, `serialize-javascript`).
+   Still staged: React 19, Tailwind 4, zod 4, react-query 5; i18next 25 does not
+   fix its advisory and client-only i18next 26 is blocked by the
+   `packages/client` peer; mongodb/mongoose/lhci major migrations deferred; the
+   `A5.7` register remains.
+2. **Human device / accessibility pass** — real-device, physical mic/voice,
+   screen-reader (VoiceOver/TalkBack) and physical `prefers-reduced-motion`
+   checks in [`UI-PASS-CHECKLIST.md`](UI-PASS-CHECKLIST.md) remain unchecked;
+   automated browser/spec coverage (including `e2e/a11y-responsive.spec.ts`)
+   does not replace physical-device checks.
+3. **Native signing/builds** — scaffolds exist (`desktop/` Tauri v2, `mobile/`
+   Expo WebView) but no signed desktop bundle and no native APK/IPA build; mobile
+   needs `eas.json`, signing credentials, store metadata and icon source.
 4. **Physical-device QA** — Android + iPhone checklist (`M2`, `V3`): voice /
    Bluetooth / ringer switch, push tray, live Play payment, keyboard, share
    sheet. Play pre-launch report (`M1`) not run yet.
 5. **External Play actions** — Play Console products (`B8`) not created yet;
    vc7 AAB (`release/baanzon-chat-1.1.1-vc7.aab`) is built and signed and
-   `assetlinks.json` is verified, but upload/release is a manual Play Console
-   step pending the user (policy compliance response ready: in-app reporting +
-   moderation and marketplace agent report/block shipped).
-6. **Native review of translations** (`I2`) — machine-translated locales still
-   need a native spot-check (12 languages have native translations for the new
-   strings; the 11 earlier locales remain unreviewed).
+   `assetlinks.json` is verified, but upload/release + policy compliance
+   response is a manual Play Console step pending the user.
+6. **MCP manager runtime pairing** — workflow definitions accept an `mcp` tool
+   seam and the editor exposes custom tools, but the MCP manager still needs to
+   inject a real runtime `mcpTool` handler; without it the step fails clearly.
+7. **Evals graph-only limitation** — agent evals now run a bounded real
+   tool-calling loop over built-ins/MCP/action tools (max iterations, timeouts,
+   disposal), but graph-only behaviors (subagents, HITL, background runs, skills,
+   memory, PTC) are not reproduced.
+8. **Human native review of translations** (`I2`) — all 57/57 non-English
+   locales have native translations for the new keys, but human native review
+   remains external.
 
 ## What this report could not verify, and why
 

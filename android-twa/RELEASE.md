@@ -69,8 +69,11 @@ Collected (all transmitted securely, deletion supported):
   publications). IARC will still land at Everyone/PEGI 3 for a productivity app, but
   UGC obligations apply: in-app report + block for marketplace agents — shipped
   (`31bb698a7`: marketplace report/block + server-side list filtering, blocked-agent
-  chat guard, Play `content_report` moderation + message/recap reporting). Policy
-  compliance response is ready.
+  chat guard, Play `content_report` moderation + message/recap reporting). The
+  pending batch adds Canvas + Artifacts report buttons and a Settings → Feedback
+  "My reports" status list (all 57 non-English locales have the new report keys
+  natively translated; human review external). Policy compliance response is
+  ready.
 - AI-generated content declaration: answer per the current form prompt ( declare chat
   assistant with content moderation).
 
@@ -134,7 +137,12 @@ the TWA shell itself does not change, so vc7 is a version bump + rebuild only.
   on `baanzonchat.opraiz.com` first, since the TWA loads the live site). The policy
   compliance response is ready.
 - Play Console products (`B8`), pre-launch report (`M1`) and physical-device QA
-  (`M2`/`V3`) remain external/manual.
+  (`M2`/`V3`) remain external/manual. Other remaining items (not Play blockers):
+  native signing/builds for the `desktop/` Tauri and `mobile/` Expo scaffolds,
+  dependency majors/audit chain (audit 62 remaining; mongodb/mongoose/lhci
+  deferred), MCP manager runtime pairing for workflow `mcp` tools, evals
+  graph-only limitation, human native translation review, and the physical
+  visual/a11y pass (`docs/UI-PASS-CHECKLIST.md`).
 - `app/build.gradle` is what the build uses; `twa-manifest.json` carries the same
   values for `bubblewrap update`. Change both together and commit them.
 

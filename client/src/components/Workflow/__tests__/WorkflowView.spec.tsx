@@ -68,6 +68,78 @@ describe('WorkflowView', () => {
     );
   });
 
+  it('adds and edits a custom HTTP tool, lists it for tool steps and saves it', () => {
+    const onSave = jest.fn();
+    render(
+      <WorkflowView
+        initialWorkflow={documentWithSteps()}
+        onSave={onSave}
+        executor={createInMemoryExecutor()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.addTool }));
+    expect(screen.getByTestId('workflow-tool')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText(L.toolNameLabel), { target: { value: 'notify' } });
+    fireEvent.change(screen.getByLabelText(L.toolUrlLabel), {
+      target: { value: 'https://x.test/hook' },
+    });
+    fireEvent.change(screen.getByLabelText(L.toolMethodLabel), { target: { value: 'POST' } });
+    fireEvent.change(screen.getByLabelText(L.toolHeadersLabel), {
+      target: { value: '{"x-test":"1"}' },
+    });
+    fireEvent.change(screen.getByLabelText(L.toolBodyLabel), {
+      target: { value: '{"hello":"world"}' },
+    });
+    expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText(L.stepTypeLabel), { target: { value: 'tool' } });
+    const toolOptions = Array.from(document.querySelectorAll('datalist option')).map((option) =>
+      option.getAttribute('value'),
+    );
+    expect(toolOptions).toEqual([
+      'calculator',
+      'http_request',
+      'json_extract',
+      'date_format',
+      'template',
+      'notify',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: L.saveWorkflow }));
+    expect(onSave.mock.calls[0][0].definition.tools).toEqual([
+      {
+        name: 'notify',
+        type: 'http',
+        url: 'https://x.test/hook',
+        method: 'POST',
+        headers: { 'x-test': '1' },
+        body: { hello: 'world' },
+      },
+    ]);
+  });
+
+  it('reports invalid tool JSON and removes custom tools', () => {
+    render(
+      <WorkflowView executor={createInMemoryExecutor()} initialWorkflow={documentWithSteps()} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.addTool }));
+    fireEvent.change(screen.getByLabelText(L.toolNameLabel), { target: { value: 'notify' } });
+    fireEvent.change(screen.getByLabelText(L.toolUrlLabel), {
+      target: { value: 'https://x.test/hook' },
+    });
+    fireEvent.change(screen.getByLabelText(L.toolBodyLabel), { target: { value: '{' } });
+    expect(screen.getByText(L.toolBodyInvalidJson)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: L.removeTool }));
+    expect(screen.queryByTestId('workflow-tool')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeEnabled();
+  });
+
   it('saves the validated document and confirms', () => {
     const onSave = jest.fn();
     render(

@@ -7,7 +7,7 @@ import type {
   WorkflowRunTransition,
   WorkflowStepRecord,
 } from './types';
-import { createWorkflowEngine } from './engine';
+import { createWorkflowEngine, parseWorkflowDefinition } from './engine';
 
 function makeRunStore() {
   const transitions: WorkflowRunTransition[] = [];
@@ -269,6 +269,97 @@ describe('engine', () => {
     setTimeout(() => handle.controller.cancel(), 0);
     const result = await handle.completion;
     expect(result.state).toBe('cancelled');
+  });
+
+  it('passes workflow-defined tools into the executor context', async () => {
+    const definition = {
+      tools: [
+        { name: 'notify', type: 'http', url: 'https://x.test/hook', method: 'post' },
+        { name: 'lookup', type: 'mcp', server: 'docs', tool: 'find' },
+      ],
+      steps: [{ id: 's1', type: 'tool', input: { name: 'notify' } }],
+    };
+    const runs = makeRunStore();
+    const workflows = makeWorkflowStore(definition);
+    let seenTools: unknown;
+    const engine = createWorkflowEngine({
+      workflows,
+      runs,
+      executor: {
+        execute: async (ctx) => {
+          seenTools = ctx.tools;
+          return ok(ctx);
+        },
+      },
+      clock: () => new Date('2026-01-01T00:00:00.000Z'),
+    });
+    const result = await engine.run({ runId: 'r1', workflowId: 'wf-1', userId: 'u1' });
+    expect(result.state).toBe('completed');
+    expect(seenTools).toEqual([
+      { name: 'notify', type: 'http', url: 'https://x.test/hook', method: 'POST' },
+      { name: 'lookup', type: 'mcp', server: 'docs', tool: 'find' },
+    ]);
+  });
+
+  it('validates workflow-defined tools', () => {
+    const parsed = parseWorkflowDefinition({
+      tools: [
+        { name: 'notify', type: 'http', url: 'https://x.test/hook', headers: { a: 'b' } },
+        { name: 'lookup', type: 'mcp', server: 'docs', tool: 'find', args: { q: 'x' } },
+      ],
+      steps: [{ id: 's1', type: 'transform' }],
+    });
+    expect(parsed.tools).toHaveLength(2);
+    expect(parsed.tools?.[0]).toMatchObject({ name: 'notify', type: 'http' });
+    expect(parsed.tools?.[1]).toMatchObject({
+      name: 'lookup',
+      type: 'mcp',
+      server: 'docs',
+      tool: 'find',
+      args: { q: 'x' },
+    });
+
+    const badCases: unknown[] = [
+      { tools: 'nope', steps: [{ id: 's1', type: 'transform' }] },
+      {
+        tools: [{ name: '', type: 'http', url: 'https://x.test' }],
+        steps: [{ id: 's1', type: 'transform' }],
+      },
+      {
+        tools: [{ name: 'bad name', type: 'http', url: 'https://x.test' }],
+        steps: [{ id: 's1', type: 'transform' }],
+      },
+      {
+        tools: [{ name: 'a', type: 'shell', url: 'https://x.test' }],
+        steps: [{ id: 's1', type: 'transform' }],
+      },
+      {
+        tools: [{ name: 'a', type: 'http', url: 'file:///etc/passwd' }],
+        steps: [{ id: 's1', type: 'transform' }],
+      },
+      {
+        tools: [{ name: 'a', type: 'http', url: 'https://x.test', method: 'TRACE' }],
+        steps: [{ id: 's1', type: 'transform' }],
+      },
+      {
+        tools: [{ name: 'a', type: 'http', url: 'https://x.test', headers: { x: 1 } }],
+        steps: [{ id: 's1', type: 'transform' }],
+      },
+      {
+        tools: [{ name: 'a', type: 'mcp', server: '', tool: 'x' }],
+        steps: [{ id: 's1', type: 'transform' }],
+      },
+      {
+        tools: [
+          { name: 'dup', type: 'http', url: 'https://x.test' },
+          { name: 'dup', type: 'http', url: 'https://x.test/2' },
+        ],
+        steps: [{ id: 's1', type: 'transform' }],
+      },
+    ];
+    for (const bad of badCases) {
+      expect(() => parseWorkflowDefinition(bad)).toThrow();
+    }
   });
 
   it('tracks state transitions sequence', async () => {

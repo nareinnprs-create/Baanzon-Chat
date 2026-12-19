@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import {
   coerceNumber,
   detectFormat,
@@ -7,7 +8,14 @@ import {
   parseCsv,
   parseJson,
   parseTable,
+  parseXlsx,
 } from '../parse';
+
+function workbookBytes(matrix: unknown[][]): ArrayBuffer {
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(matrix), 'Data');
+  return XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+}
 
 describe('parseCsv', () => {
   it('parses a header and rows, inferring number and date columns', () => {
@@ -122,6 +130,43 @@ describe('parseJson', () => {
 
     expect(table.columns.map((column) => column.key)).toEqual(['value']);
     expect(table.rows).toHaveLength(3);
+  });
+});
+
+describe('parseXlsx', () => {
+  it('parses the first sheet with a header row and infers column types', async () => {
+    const table = await parseXlsx(
+      workbookBytes([
+        ['Name', 'Amount'],
+        ['Asha', 1250],
+        ['Ravi', 300],
+      ]),
+    );
+
+    expect(table.columns.map((column) => column.key)).toEqual(['Name', 'Amount']);
+    expect(table.columns.map((column) => column.type)).toEqual(['string', 'number']);
+    expect(table.rows).toEqual([
+      { Name: 'Asha', Amount: 1250 },
+      { Name: 'Ravi', Amount: 300 },
+    ]);
+  });
+
+  it('uniquifies blank and duplicate headers and fills missing cells with null', async () => {
+    const table = await parseXlsx(workbookBytes([['a', 'a', ''], [1], [2, 3, 4]]));
+
+    expect(table.columns.map((column) => column.key)).toEqual(['a', 'a_2', 'column_3']);
+    expect(table.rows[0]).toEqual({ a: 1, a_2: null, column_3: null });
+    expect(table.rows[1]).toEqual({ a: 2, a_2: 3, column_3: 4 });
+  });
+
+  it('returns an empty table for an empty sheet', async () => {
+    const table = await parseXlsx(workbookBytes([]));
+
+    expect(table).toEqual({ columns: [], rows: [] });
+  });
+
+  it('rejects bytes that are not a workbook', async () => {
+    await expect(parseXlsx(new TextEncoder().encode('not a workbook'))).rejects.toThrow();
   });
 });
 

@@ -112,18 +112,20 @@ export class VoiceQuotaError extends Error {
   }
 }
 
-async function quotaScopeFor(
-  response: Response,
-  fallback: VoiceQuotaScope,
-): Promise<VoiceQuotaScope> {
+/**
+ * Only a 429 that names a daily budget is a quota error. A rate-limiter 429
+ * (`{ message }`) is a transient burst limit and must not claim the day's
+ * budget is spent.
+ */
+async function quotaScopeFor(response: Response): Promise<'voice' | 'scribe' | null> {
   const body = (await response.json().catch(() => ({}))) as { error?: unknown };
   if (body?.error === 'scribe_quota_exhausted') {
     return 'scribe';
   }
-  if (body?.error === 'read_aloud_limit') {
-    return 'read_aloud';
+  if (body?.error === 'voice_quota_exhausted') {
+    return 'voice';
   }
-  return fallback;
+  return null;
 }
 
 /** Speech in: audio blob -> transcript (+ detected language). */
@@ -140,9 +142,11 @@ export async function transcribeAudio(
     body: JSON.stringify({ audio, purpose, ...(language ? { language } : {}) }),
   });
   if (response.status === 429) {
-    throw new VoiceQuotaError(
-      await quotaScopeFor(response, purpose === 'scribe' ? 'scribe' : 'voice'),
-    );
+    const scope = await quotaScopeFor(response);
+    if (scope) {
+      throw new VoiceQuotaError(scope);
+    }
+    throw new Error(`transcription failed (${response.status})`);
   }
   if (response.status === 422) {
     // The server refused the clip: no speech, a known Whisper artifact, or a
@@ -172,7 +176,11 @@ export async function synthesizeSpeech(
     body: JSON.stringify({ text, lang, purpose }),
   });
   if (response.status === 429) {
-    throw new VoiceQuotaError('read_aloud');
+    const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+    if (body?.error === 'read_aloud_limit') {
+      throw new VoiceQuotaError('read_aloud');
+    }
+    throw new Error(`speech synthesis failed (${response.status})`);
   }
   if (!response.ok) {
     throw new Error(`speech synthesis failed (${response.status})`);

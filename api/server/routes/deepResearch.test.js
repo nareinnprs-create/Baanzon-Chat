@@ -1,0 +1,105 @@
+const mockCreateDeepResearchHandlers = jest.fn();
+const mockCreateDeepResearchRunner = jest.fn();
+const mockCreateDeepResearchSearchProvider = jest.fn();
+const mockCreateDeepResearchLlm = jest.fn();
+const mockResolveModelChain = jest.fn();
+
+jest.mock('@librechat/api', () => ({
+  createDeepResearchHandlers: (...args) => mockCreateDeepResearchHandlers(...args),
+  createDeepResearchRunner: (...args) => mockCreateDeepResearchRunner(...args),
+  createDeepResearchSearchProvider: (...args) => mockCreateDeepResearchSearchProvider(...args),
+  createDeepResearchLlm: (...args) => mockCreateDeepResearchLlm(...args),
+}));
+
+jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => next());
+jest.mock('~/server/middleware/limiters', () => ({
+  projectsLimiter: (req, _res, next) => next(),
+}));
+jest.mock('~/server/services/billing/modelRouter', () => ({
+  resolveModelChain: (...args) => mockResolveModelChain(...args),
+}));
+
+describe('deepResearch route wiring', () => {
+  const envKeys = [
+    'SEARXNG_INSTANCE_URL',
+    'OPRAIZ_BASEURL',
+    'OPRAIZ_API_KEY',
+    'DEEP_RESEARCH_MODEL',
+  ];
+  const originalEnv = {};
+
+  beforeEach(() => {
+    jest.resetModules();
+    mockCreateDeepResearchHandlers.mockReset().mockReturnValue({
+      createPlan: jest.fn(),
+      runStep: jest.fn(),
+      buildReport: jest.fn(),
+      askReport: jest.fn(),
+    });
+    mockCreateDeepResearchRunner.mockReset().mockReturnValue({ runner: true });
+    mockCreateDeepResearchSearchProvider.mockReset().mockReturnValue({ provider: true });
+    mockCreateDeepResearchLlm.mockReset().mockReturnValue({ llm: true });
+    mockResolveModelChain.mockReset().mockReturnValue(['chain-model']);
+    for (const key of envKeys) {
+      originalEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    for (const key of envKeys) {
+      if (originalEnv[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = originalEnv[key];
+      }
+    }
+  });
+
+  it('wires SearXNG and the Opraiz gateway from env', () => {
+    process.env.SEARXNG_INSTANCE_URL = 'http://127.0.0.1:8888/search?q=<query>';
+    process.env.OPRAIZ_BASEURL = 'https://gateway.example/v1';
+    process.env.OPRAIZ_API_KEY = 'key';
+    process.env.DEEP_RESEARCH_MODEL = 'custom-model';
+
+    require('./deepResearch');
+
+    expect(mockCreateDeepResearchSearchProvider).toHaveBeenCalledWith({
+      instanceUrl: 'http://127.0.0.1:8888/search?q=<query>',
+    });
+    expect(mockCreateDeepResearchLlm).toHaveBeenCalledWith({
+      baseUrl: 'https://gateway.example/v1',
+      apiKey: 'key',
+      model: 'custom-model',
+    });
+    expect(mockCreateDeepResearchRunner).toHaveBeenCalledWith({
+      searchProvider: { provider: true },
+      llm: { llm: true },
+    });
+    expect(mockCreateDeepResearchHandlers).toHaveBeenCalledWith({
+      runner: { runner: true },
+    });
+  });
+
+  it('resolves the Baanzon Intelligence chain when no model override is set', () => {
+    process.env.OPRAIZ_BASEURL = 'https://gateway.example/v1';
+    process.env.OPRAIZ_API_KEY = 'key';
+
+    require('./deepResearch');
+
+    expect(mockResolveModelChain).toHaveBeenCalledWith('lite', 'baanzon-intelligence');
+    expect(mockCreateDeepResearchLlm).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'chain-model' }),
+    );
+  });
+
+  it('omits the LLM when gateway credentials are absent instead of crashing', () => {
+    require('./deepResearch');
+
+    expect(mockCreateDeepResearchLlm).not.toHaveBeenCalled();
+    expect(mockCreateDeepResearchRunner).toHaveBeenCalledWith({
+      searchProvider: { provider: true },
+      llm: undefined,
+    });
+  });
+});

@@ -160,7 +160,25 @@ async function countImagesToday(userId) {
   return row?.count || 0;
 }
 
+/** The single daily-limit check shared by generation enforcement and the meter. */
+async function checkImageUsage(userId, req) {
+  const tier = await userTier(userId);
+  const row = await mongoose.connection.db
+    .collection('usage_counters')
+    .findOne({ key: `img:${userId}:${istDay()}` });
+  return enforcer.check({
+    userId,
+    plan: tier,
+    resource: 'media',
+    window: 'day',
+    config: configForRequest(req),
+    fallbackLimit: imageCapFor(tier),
+    fallbackUsed: row?.count || 0,
+  });
+}
+
 const imageUsage = createImageUsageHandler({
+  checkUsage: checkImageUsage,
   tierCap: async (userId, req) => {
     const tier = await userTier(userId);
     return enforcer.resolveEffectiveLimit({
@@ -180,23 +198,11 @@ router.post('/', requireJwtAuth, configMiddleware, imagesLimiter, async (req, re
   if (!request.prompt) {
     return res.status(400).json({ message: 'prompt is required' });
   }
-  const tier = await userTier(req.user.id);
   if (limited(`${req.user.id}`, MAX_PER_WINDOW)) {
     return res.status(429).json({ message: 'Too many images this minute - try again shortly.' });
   }
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const usedToday = await mongoose.connection.db
-    .collection('usage_counters')
-    .findOne({ key: `img:${req.user.id}:${today}` });
-  const usage = await enforcer.check({
-    userId: req.user.id,
-    plan: tier,
-    resource: 'media',
-    window: 'day',
-    config: configForRequest(req),
-    fallbackLimit: imageCapFor(tier),
-    fallbackUsed: usedToday?.count || 0,
-  });
+  const today = istDay();
+  const usage = await checkImageUsage(req.user.id, req);
   if (!usage.allowed) {
     return res.status(402).json({
       message: `Daily image limit reached (${usage.limit}/day on your plan) - resets tonight.`,

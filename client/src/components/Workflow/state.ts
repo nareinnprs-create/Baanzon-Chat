@@ -4,6 +4,8 @@ import type {
   WorkflowDraft,
   WorkflowStep,
   WorkflowStepDisplayStatus,
+  WorkflowToolDefinition,
+  WorkflowToolPatch,
 } from './types';
 
 /**
@@ -34,10 +36,31 @@ export interface WorkflowStepIssue {
   field?: 'id' | 'type' | 'input' | 'onTrue' | 'onFalse' | 'delayMs';
 }
 
+/** One field-level validation problem bound to a workflow-defined tool. */
+export interface WorkflowToolIssue {
+  toolIndex: number;
+  code:
+    | 'toolNameRequired'
+    | 'toolNameUnique'
+    | 'toolUrlInvalid'
+    | 'toolHeadersInvalidJson'
+    | 'toolBodyInvalidJson';
+  field?: 'name' | 'url' | 'headers' | 'body';
+}
+
+export interface WorkflowToolText {
+  headers?: string;
+  body?: string;
+}
+
 export type WorkflowAction =
   | { type: 'set_name'; name: string }
   | { type: 'set_description'; description: string }
   | { type: 'set_draft'; draft: WorkflowDraftState }
+  | { type: 'add_tool' }
+  | { type: 'remove_tool'; index: number }
+  | { type: 'update_tool'; index: number; patch: WorkflowToolPatch }
+  | { type: 'update_tool_text'; index: number; field: 'headers' | 'body'; text: string }
   | { type: 'add_step' }
   | { type: 'remove_step'; stepId: string }
   | { type: 'move_step'; stepId: string; direction: MoveStepDirection }
@@ -73,6 +96,10 @@ export interface WorkflowDraftState {
   inputTexts: Record<string, string>;
   /** Step-scoped issues, in step order. */
   issues: WorkflowStepIssue[];
+  /** Raw JSON text per workflow tool, keyed by tool index. */
+  toolTexts?: Record<number, WorkflowToolText>;
+  /** Tool-scoped issues, in tool order. */
+  toolIssues?: WorkflowToolIssue[];
 }
 
 /** Per-run view state: lifecycle, step statuses and progress. */
@@ -107,6 +134,8 @@ export function createInitialDraft(): WorkflowDraftState {
     definition: { steps: [] },
     inputTexts: {},
     issues: [],
+    toolTexts: {},
+    toolIssues: [],
   };
 }
 
@@ -132,6 +161,22 @@ export function createDraftState(input: WorkflowDraft): WorkflowDraftState {
       inputTexts[step.id] = JSON.stringify(step.input, null, 2);
     }
   }
+  const toolTexts: Record<number, WorkflowToolText> = {};
+  (input.definition.tools ?? []).forEach((tool, index) => {
+    if (tool.type !== 'http') {
+      return;
+    }
+    const entry: WorkflowToolText = {};
+    if (tool.headers != null) {
+      entry.headers = JSON.stringify(tool.headers, null, 2);
+    }
+    if (tool.body !== undefined) {
+      entry.body = JSON.stringify(tool.body, null, 2);
+    }
+    if (entry.headers !== undefined || entry.body !== undefined) {
+      toolTexts[index] = entry;
+    }
+  });
   const draft: WorkflowDraftState = {
     id: input.id,
     name: input.name,
@@ -139,8 +184,10 @@ export function createDraftState(input: WorkflowDraft): WorkflowDraftState {
     definition: input.definition,
     inputTexts,
     issues: [],
+    toolTexts,
+    toolIssues: [],
   };
-  return { ...draft, issues: validateDraft(draft) };
+  return { ...draft, issues: validateDraft(draft), toolIssues: validateTools(draft) };
 }
 
 /** Strips builder-only fields, yielding the runnable/saveable document. */
@@ -155,7 +202,11 @@ export function toWorkflowDraft(draft: WorkflowDraftState): WorkflowDraft {
 
 /** The draft is saveable/runnable only when it has steps and no issues. */
 export function isDraftValid(draft: WorkflowDraftState): boolean {
-  return draft.definition.steps.length > 0 && draft.issues.length === 0;
+  return (
+    draft.definition.steps.length > 0 &&
+    draft.issues.length === 0 &&
+    (draft.toolIssues?.length ?? 0) === 0
+  );
 }
 
 /** Draft-level gate: returns the error code blocking save/run, if any. */
@@ -163,7 +214,7 @@ export function draftBlocker(draft: WorkflowDraftState): string | null {
   if (draft.definition.steps.length === 0) {
     return WORKFLOW_ERROR_NO_STEPS;
   }
-  if (draft.issues.length > 0) {
+  if (draft.issues.length > 0 || (draft.toolIssues?.length ?? 0) > 0) {
     return WORKFLOW_ERROR_INVALID_STEPS;
   }
   return null;
@@ -218,6 +269,61 @@ export function validateDraft(draft: WorkflowDraftState): WorkflowStepIssue[] {
   return issues;
 }
 
+function isStringRecord(value: unknown): value is Record<string, string> {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value) as object | null;
+  if (proto !== Object.prototype && proto !== null) {
+    return false;
+  }
+  return Object.values(value as Record<string, unknown>).every((item) => typeof item === 'string');
+}
+
+/** Validates workflow-defined tools the way the backend normalizer does. */
+export function validateTools(draft: WorkflowDraftState): WorkflowToolIssue[] {
+  const tools = draft.definition.tools ?? [];
+  const issues: WorkflowToolIssue[] = [];
+  const seen = new Set<string>();
+  tools.forEach((tool, index) => {
+    const name = tool.name.trim();
+    if (!name) {
+      issues.push({ toolIndex: index, code: 'toolNameRequired', field: 'name' });
+    } else if (seen.has(name)) {
+      issues.push({ toolIndex: index, code: 'toolNameUnique', field: 'name' });
+    } else {
+      seen.add(name);
+    }
+    if (tool.type !== 'http') {
+      return;
+    }
+    const url = tool.url.trim();
+    if (!url || (!url.includes('{{') && !/^https?:\/\//i.test(url))) {
+      issues.push({ toolIndex: index, code: 'toolUrlInvalid', field: 'url' });
+    }
+    const text = draft.toolTexts?.[index];
+    if (text?.headers !== undefined && text.headers.trim().length > 0) {
+      let valid = false;
+      try {
+        valid = isStringRecord(JSON.parse(text.headers));
+      } catch {
+        valid = false;
+      }
+      if (!valid) {
+        issues.push({ toolIndex: index, code: 'toolHeadersInvalidJson', field: 'headers' });
+      }
+    }
+    if (text?.body !== undefined && text.body.trim().length > 0) {
+      try {
+        JSON.parse(text.body);
+      } catch {
+        issues.push({ toolIndex: index, code: 'toolBodyInvalidJson', field: 'body' });
+      }
+    }
+  });
+  return issues;
+}
+
 function parsesToObject(text: string): boolean {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -244,11 +350,21 @@ export function parseInputText(text: string): Record<string, unknown> | undefine
 
 function withDraft(state: WorkflowState, definition: WorkflowDefinition): WorkflowState {
   const nextDraft: WorkflowDraftState = { ...state.draft, definition };
-  return { ...state, draft: { ...nextDraft, issues: validateDraft(nextDraft) } };
+  return {
+    ...state,
+    draft: {
+      ...nextDraft,
+      issues: validateDraft(nextDraft),
+      toolIssues: validateTools(nextDraft),
+    },
+  };
 }
 
 function withDraftFull(state: WorkflowState, draft: WorkflowDraftState): WorkflowState {
-  return { ...state, draft: { ...draft, issues: validateDraft(draft) } };
+  return {
+    ...state,
+    draft: { ...draft, issues: validateDraft(draft), toolIssues: validateTools(draft) },
+  };
 }
 
 function uniqueStepId(steps: WorkflowStep[], nextStepNumber: number): string {
@@ -314,6 +430,84 @@ export function workflowReducer(state: WorkflowState, action: WorkflowAction): W
       return { ...state, draft: { ...state.draft, description: action.description } };
     case 'set_draft':
       return withDraftFull(state, action.draft);
+    case 'add_tool': {
+      const tools: WorkflowToolDefinition[] = [
+        ...(state.draft.definition.tools ?? []),
+        { name: '', type: 'http', url: '', method: 'GET' },
+      ];
+      return withDraft(state, { ...state.draft.definition, tools });
+    }
+    case 'remove_tool': {
+      const tools = [...(state.draft.definition.tools ?? [])];
+      if (action.index < 0 || action.index >= tools.length) {
+        return state;
+      }
+      tools.splice(action.index, 1);
+      const oldTexts = state.draft.toolTexts ?? {};
+      const toolTexts: Record<number, WorkflowToolText> = {};
+      Object.keys(oldTexts).forEach((key) => {
+        const index = Number(key);
+        if (index === action.index) {
+          return;
+        }
+        toolTexts[index > action.index ? index - 1 : index] = oldTexts[index];
+      });
+      return withDraftFull(state, {
+        ...state.draft,
+        definition: { ...state.draft.definition, tools },
+        toolTexts,
+      });
+    }
+    case 'update_tool': {
+      const tools = (state.draft.definition.tools ?? []).map((tool, index) =>
+        index === action.index ? ({ ...tool, ...action.patch } as WorkflowToolDefinition) : tool,
+      );
+      return withDraft(state, { ...state.draft.definition, tools });
+    }
+    case 'update_tool_text': {
+      const tools = [...(state.draft.definition.tools ?? [])];
+      const current = tools[action.index];
+      if (current == null || current.type !== 'http') {
+        return state;
+      }
+      const next = { ...current };
+      const trimmed = action.text.trim();
+      if (action.field === 'headers') {
+        if (trimmed.length === 0) {
+          delete next.headers;
+        } else {
+          try {
+            const parsed: unknown = JSON.parse(action.text);
+            if (isStringRecord(parsed)) {
+              next.headers = parsed;
+            } else {
+              delete next.headers;
+            }
+          } catch {
+            delete next.headers;
+          }
+        }
+      } else if (trimmed.length === 0) {
+        delete next.body;
+      } else {
+        try {
+          next.body = JSON.parse(action.text);
+        } catch {
+          delete next.body;
+        }
+      }
+      tools[action.index] = next;
+      const toolTexts: Record<number, WorkflowToolText> = { ...(state.draft.toolTexts ?? {}) };
+      toolTexts[action.index] = {
+        ...(toolTexts[action.index] ?? {}),
+        [action.field]: action.text,
+      };
+      return withDraftFull(state, {
+        ...state.draft,
+        definition: { ...state.draft.definition, tools },
+        toolTexts,
+      });
+    }
     case 'add_step': {
       const steps = state.draft.definition.steps;
       const id = uniqueStepId(steps, state.nextStepNumber);

@@ -268,6 +268,48 @@ describe('VoicePanel', () => {
     await waitFor(() =>
       expect(screen.getByTestId('voice-status')).toHaveTextContent(L.statusListening),
     );
+    // The session is still active and listening; a retry button would be a no-op.
+    expect(screen.queryByRole('button', { name: L.retry })).not.toBeInTheDocument();
+  });
+
+  it('closes the overlay variant on Escape', () => {
+    installStreamFake();
+    const onClose = jest.fn();
+    renderPanel({ variant: 'overlay', onClose });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the remaining minutes after a call ends', async () => {
+    installStreamFake();
+    let remaining = 120;
+    const base = mockVoiceFetch();
+    const fetchMock = jest.fn((url: string, init?: RequestInit) => {
+      if (String(url).includes('/api/voice/config')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ remainingSeconds: remaining }),
+        });
+      }
+      return base(url, init);
+    });
+    (globalThis as unknown as { fetch: jest.Mock }).fetch = fetchMock;
+    renderPanel();
+
+    expect(await screen.findByTestId('voice-remaining')).toHaveTextContent('2m left');
+
+    fireEvent.click(screen.getByRole('button', { name: L.start }));
+    await waitFor(() =>
+      expect(screen.getByTestId('voice-status')).toHaveTextContent(L.statusListening),
+    );
+
+    remaining = 60;
+    fireEvent.click(screen.getByRole('button', { name: L.stop }));
+
+    await waitFor(() => expect(screen.getByTestId('voice-remaining')).toHaveTextContent('1m left'));
   });
 
   it('surfaces a denied microphone permission in the error alert', async () => {

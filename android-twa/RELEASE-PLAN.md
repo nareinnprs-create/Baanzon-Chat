@@ -9,12 +9,17 @@ Playbook (asset specs, data-safety answers, listing copy): `RELEASE.md`
 > (upload-key SHA-256 matches; Play App Signing SHA-256 still to be added after the
 > first Play upload). The web-side policy fix shipped: Play content reporting +
 > moderation, report on assistant messages and recaps, marketplace agent
-> report/block and blocked-agent chat guard. The policy compliance response is
-> ready. **Manual Play Console upload of vc7 is pending the user** (after the web
-> fix is live). Still external: Play Console products (`B8`), pre-launch report
-> (`M1`), physical-device QA (`M2`/`V3`). The phases below describe the original
-> v1.0.1 / vc2 rollout and are kept for history; §"Explicitly not in this release"
-> is superseded — marketplace report/block, RTDN and Play reporting are now shipped.
+> report/block and blocked-agent chat guard; the pending batch adds Canvas +
+> Artifacts report buttons and Settings → Feedback "My reports" status list. The
+> policy compliance response is ready. **Manual Play Console upload of vc7 is
+> pending the user** (after the web fix is live). Still external: Play Console
+> products (`B8`), pre-launch report (`M1`), physical-device QA (`M2`/`V3`),
+> native signing/builds for the `desktop/` Tauri and `mobile/` Expo scaffolds,
+> dependency majors/audit chain, MCP manager runtime pairing, evals graph-only
+> limitation, human native translation review, physical visual/a11y pass. The
+> phases below describe the original v1.0.1 / vc2 rollout and are kept for
+> history; §"Explicitly not in this release" is superseded — marketplace
+> report/block, RTDN and Play reporting are now shipped.
 
 ## What ships
 

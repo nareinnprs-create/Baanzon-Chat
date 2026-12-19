@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Baanzon Chat",
+    "slug": "baanzon-chat",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#303438",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.opraiz.baanzonchat"
+    },
+    "android": {
+      "package": "com.opraiz.baanzonchat",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#303438"
+      },
+      "predictiveBackGestureEnabled": false
+    }
+  }
+}

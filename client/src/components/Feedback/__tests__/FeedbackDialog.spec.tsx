@@ -8,6 +8,12 @@ const mockShowToast = jest.fn();
 
 jest.mock('~/data-provider', () => ({
   useCreateFeedbackReportMutation: () => ({ mutate: mockSubmit, isLoading: false }),
+  useMyFeedbackReportsQuery: () => ({
+    data: { feedback: [] },
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  }),
 }));
 
 jest.mock('~/hooks', () => ({

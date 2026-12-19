@@ -8,8 +8,9 @@ import type { SandpackPreviewRef } from '@codesandbox/sandpack-react';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
 import { TOOL_ARTIFACT_TYPES, isCodeOnlyArtifact, isPreviewOnlyArtifact } from '~/utils/artifacts';
 import { displayFilename } from '~/components/Chat/Messages/Content/Parts/attachmentTypes';
+import { useShareContext, useMutationState, useArtifactsContext } from '~/Providers';
+import ReportContentButton from '~/components/Feedback/ReportContentButton';
 import CopyButton from '~/components/Messages/Content/CopyButton';
-import { useShareContext, useMutationState } from '~/Providers';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
 import { useFocusTrap, useLocalize } from '~/hooks';
 import DownloadArtifact from './DownloadArtifact';
@@ -26,6 +27,7 @@ export default function Artifacts() {
   const localize = useLocalize();
   const { isMutating } = useMutationState();
   const { isSharedConvo } = useShareContext();
+  const { conversationId } = useArtifactsContext();
   const isMobile = useMediaQuery('(max-width: 868px)');
   const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const previewRef = useRef<SandpackPreviewRef>();
@@ -489,6 +491,13 @@ export default function Artifacts() {
                 />
               )}
               <DownloadArtifact artifact={currentArtifact} />
+              <ReportContentButton
+                targetType="other"
+                targetId={currentArtifact.id}
+                conversationId={conversationId ?? undefined}
+                contentSnapshot={currentArtifact.content ?? currentArtifact.title ?? ''}
+                className="h-9 w-9 max-md:min-h-11 max-md:min-w-11"
+              />
               <Button
                 size="icon"
                 variant="ghost"

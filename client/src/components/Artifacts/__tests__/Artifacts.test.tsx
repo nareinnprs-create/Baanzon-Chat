@@ -7,6 +7,14 @@ import { ArtifactsProvider, EditorProvider } from '~/Providers';
 import Artifacts from '../Artifacts';
 import store from '~/store';
 
+const mockSubmitReport = jest.fn();
+
+jest.mock('~/data-provider/Feedback', () => ({
+  useCreateFeedbackReportMutation: () => ({ mutate: mockSubmitReport, isLoading: false }),
+}));
+
+jest.mock('../ArtifactTabs', () => () => null);
+
 const mockRequestFullscreen = jest.fn<Promise<void>, []>();
 const mockExitFullscreen = jest.fn<Promise<void>, []>();
 const clearArtifactsLabel = 'Clear artifacts';
@@ -278,6 +286,30 @@ describe('Artifacts fullscreen preview', () => {
       expect(fullscreenPortal).toContainElement(tooltip);
     },
   );
+
+  it('reports the current artifact from the panel header', async () => {
+    const reportableArtifact: Artifact = {
+      ...primaryArtifact,
+      content: 'artifact body',
+    };
+    await renderArtifacts({ artifacts: [reportableArtifact] });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Report content' }));
+    fireEvent.click(await screen.findByTestId('report-reason-other'));
+    fireEvent.click(screen.getByTestId('report-submit-button'));
+
+    expect(mockSubmitReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'content_report',
+        targetType: 'other',
+        targetId: 'artifact-1',
+        conversationId: 'conversation-1',
+        reason: 'other',
+        contentSnapshot: 'artifact body',
+      }),
+      expect.anything(),
+    );
+  });
 
   it('hides the fullscreen control when the browser does not support it', async () => {
     Object.defineProperty(document, 'fullscreenEnabled', {

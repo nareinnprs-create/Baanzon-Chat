@@ -13,7 +13,8 @@ Context snapshot at approval time:
 ## Current status — 2026-12-19 (branch `b1`, CI green at `29c2228d6`)
 
 New batch shipped since the 2026-10-28 waves (committed through `29c2228d6`;
-a further batch is pending commit — no source edits in this note):
+a further batch, including the final gap fixes below, is pending commit — no
+source edits in this note):
 
 - **Shipped (committed):** Play content reporting + moderation (`content_report`
   feedback type, admin triage, report on assistant messages/recaps —
@@ -43,17 +44,59 @@ a further batch is pending commit — no source edits in this note):
   `http_request`, `json_extract`, `date_format`); digest dry-run + tests; Data
   Lab saved-views empty state; Mermaid removed from first-load preload
   (`client/vite.config.ts` dedicated lazy chunk + `preload-helper`; preload gzip
-  **2.68 MB → ~2.10 MB**); locale sync (57 non-English locales; 12 languages
-  natively translated for new strings).
+  **2.68 MB → ~2.10 MB**); locale sync (57/57 non-English locales, new keys
+  natively translated; human review external).
+- **Final gap-fix batch (pending commit):**
+  - Workflow: `workflowExecutions` monthly entitlement enforced in `startRun`
+    (402 `cap_reached`, usage recorded, fail-open); definitions support custom
+    HTTP tools (`tools` array, `{{variable}}` interpolation) and an `mcp` tool
+    seam + editor custom-tools UI; built-in tools `calculator`, `http_request`,
+    `json_extract`, `date_format`, `template`. MCP manager direct wiring still
+    needs runtime pairing (no injected `mcpTool` handler yet).
+  - Image usage: `/api/images/generate/usage` returns used/cap from the same
+    entitlement check as generation with legacy fallback.
+  - Moderation UX: Canvas + Artifacts report buttons; Settings Feedback section
+    shows "My reports" status list.
+  - Deep Research: providers hardened (SearXNG URL/format/timeout/degrade, LLM
+    gateway); live SearXNG returns 200 / 45–46 results; route/provider/executor
+    tests added; live end-to-end search verified on pod.
+  - Evals: bounded real tool-calling loop for agent evals via
+    `ToolService.loadAgentTools` (built-ins/MCP/action tools, max iterations/
+    timeouts/disposal); graph-only behaviors (subagents/HITL/background/skills/
+    memory/PTC) not reproduced — documented limitation.
+  - Data Lab: `.xlsx` import via lazy `xlsx` chunk; labels mention XLSX; saved
+    views empty-state documented.
+  - Dependencies: `xlsx` added to client; overrides bumped (`fast-xml-parser`,
+    `semver`, `terser`, `serialize-javascript`); audit 70→62; allowlist
+    tightened (zod/picomatch entries removed); i18next 25 does not fix its
+    advisory and client-only 26 is blocked by the `packages/client` peer;
+    mongodb/mongoose/lhci major migrations remain deferred.
+  - Localization: 57/57 non-English locales have all new keys natively
+    translated (workflow/my-reports/Data Lab XLSX strings); human native review
+    still external.
+  - Voice/QA: fixed dictation permission/cancel/unmount races, false quota on
+    transient 429, stale quota display, Escape/focus/retry in voice overlays;
+    added `e2e/a11y-responsive.spec.ts` (390×844 mobile, reduced motion, axe
+    critical/serious none on public routes, keyboard login); physical
+    mic/device/screen-reader checks remain external.
+  - Native scaffolds: `desktop/` Tauri v2 wrapper (`cargo check` passed, bundle
+    build not run) and `mobile/` Expo WebView wrapper (`typecheck` +
+    `expo export android` passed; no native APK/IPA build); steps in each README.
+  - Live verification: SearXNG 200 / 45–46 results; Meili `user IN` filter hits
+    2; digest dry-run with real candidates:
+    `candidates:1 due:1 eligible:1 briefs:1 wouldSend:1`.
 - **CI:** full Validate/Build/Typecheck/Lint/Security matrix green at
   `29c2228d6`; the pending batch above has not yet been pushed/run.
-- **Remaining accepted risks / external:** Play Console products (`B8`), Play
-  upload + pre-launch report (`M1`; vc7 AAB built/signed, `assetlinks.json`
-  verified, policy compliance response ready — upload is manual for the user),
-  physical-device QA (`M2`, `V3`), native translation review (`I2`), physical
-  visual/a11y pass (`docs/UI-PASS-CHECKLIST.md`), accepted dependency risk
-  (`A5.7` register + staged majors React 19 / Tailwind 4 / zod 4 /
-  react-query 5 / i18next 25), native clients Expo/Tauri deferred (`A7.11`).
+- **Remaining accepted risks / external:** Play Console products (`B8`), manual
+  Play upload + compliance response + pre-launch report (`M1`; vc7 AAB
+  built/signed, `assetlinks.json` verified), physical-device QA (`M2`, `V3`;
+  incl. physical mic/voice and screen-reader checks), native signing/builds for
+  `desktop/` and `mobile/` scaffolds, dependency majors/audit chain (audit 62
+  remaining; mongodb/mongoose/lhci migrations deferred; i18next 25 does not fix
+  its advisory and client-only 26 is blocked by peer; staged React 19 /
+  Tailwind 4 / zod 4 / react-query 5), MCP manager runtime pairing for workflow
+  `mcp` tools, evals graph-only limitation, human native review of translations
+  (`I2`), physical visual/a11y pass (`docs/UI-PASS-CHECKLIST.md`).
 - **Resolved since earlier entries:** tenant project→workspace link, skill-tree
   client entry point, notification deep paging, i18n merges, full validation
   matrix/coverage gate proven in CI, Mermaid preload edge.
@@ -151,7 +194,7 @@ a further batch is pending commit — no source edits in this note):
 | A7.8 | Data Lab echarts upgrade (B12) | DONE | echarts swap approved and landed. Dependency: client/package.json echarts ^6.1.0 (current stable, installed 6.1.0, verified via node -p on node_modules/echarts/package.json; zrender 6.1.0 + tslib landed in the root package-lock — that lock diff is otherwise untouched by this task). NEW client/src/components/DataLab/charts/echarts.ts — tree-shaken registration via echarts/core (LineChart/BarChart/PieChart + GridComponent/TooltipComponent/LegendComponent + CanvasRenderer) plus the DataLabChartOption type; registration call aliased from use to register because eslint-plugin-react-hooks flags top-level use() as React 19 hook misuse. NEW useEChart.ts — init once per mount on the refd container div; ResizeObserver→chart.resize(); MutationObserver on html+body class attribute→setOption rebuild so the canvas follows light/dark flips (the old SVG followed CSS automatically); setOption(option, { replaceMerge: [series] }) on every render so data/prop changes merge and removed series cannot linger; disconnect+dispose on unmount. NEW theme.ts — tokenColor/seriesColors read the SAME --series-1..7, --text-primary/secondary, --border-light/medium, --surface-primary channel triplets via getComputedStyle from the rendered container (no hard-coded palette); comma-separated rgb() because zrender strips spaces before parsing; missing/malformed tokens are omitted so ECharts defaults apply (the jsdom case). NEW options.ts — shared cartesian scaffold: zero-inclusive value domain (old valueDomain behavior), formatAxisNumber y labels, category x labels with hideOverlap, tooltip/grid/axes styled from the same tokens. LineChart/BarChart/PieChart rewritten with identical exported props and accessor contracts; figure/figcaption/ChartLegend markup unchanged; svg viewBox 640x320 w-full h-auto replaced by div aspect-[2/1] w-full (same 2:1 geometry) hosting the canvas; description prop now an sr-only span wired via aria-describedby (desc equivalent). A11y: container div role=img + aria-label={ariaLabel} (localized chartAria key, en exists); ChartDataTable (sr-only) kept on line/bar, pie slice list with sr-only exact values kept — canvas invisible to SR. Specs: charts.spec.tsx 10→18 cases — jest.mock echarts/core+charts+components+renderers with init returning {setOption, resize, dispose} spies (re-primed beforeEach; restoreMocks resets), capturing ResizeObserver: init once per mount on the role=img container, observe(container), setOption series data matching props (line [1,3,6], bar grouped, pie [{name,value}]), merge-not-reinit on rerender, resize on RO trigger, dispose+disconnect on unmount, no init on empty state, plus all prior a11y/table/legend/percentage cases; DataLabView.spec.tsx gets the same module mocks + init priming (its 6 cases unchanged). Verification: client npx tsc --noEmit exit 0 (specs covered — this fork keeps one tsconfig including src with jest types, no tsconfig.test.json); npx jest charts.spec --coverage=false 18/18; full DataLab suite 5 suites 60/60; eslint --fix exit 0 on 9 touched files; sort-imports applied. NOT committed |
 | A7.9 | Billing entitlements/plan-limits (B18 remainder) | DONE | Audit: `packages/api/src/subscriptions` + `usageRecords` modules already exist (user-scoped CRUD, data-schemas-backed) but no entitlement store/limits anywhere (rg over data-schemas + api + data-provider); blueprint §56 track list is the resource registry authority ("Do not hard-code plan limits across application modules"). data-provider: `billing.ts` — closed registries `ENTITLEMENT_PLAN_KEYS` (mirrors data-schemas `SubscriptionPlan`) + `ENTITLEMENT_RESOURCE_KEYS` (tokens/storage/voice/media/search/agentCompute/workflowExecutions, §56), `UNLIMITED_LIMIT`=-1 ship default reproducing today's no-limits behavior (`PLAN_LIMIT_DEFAULTS`), `planLimitsEntrySchema`/`planLimitsConfigSchema`/`billingConfigSchema` on `configSchema.billing` (config.ts:2795, optional — absent block = unlimited, crossEntitySearch lever pattern); `TPlanLimits`/`TEntitlementLimitsMatrix`/`TEntitlementOverride` wire types, endpoint `billingEntitlements()` (api-endpoints.ts:186), `dataService.getEntitlements/setEntitlement` (data-service.ts:1020-1031), `QueryKeys.billing` (keys.ts:56). data-schemas: `plan_entitlements` quartet mirroring flagOverride.ts exactly — `types|schema|models|methods/planEntitlement.ts` ({plan, resource, scope: global\|organization, scopeId, limit} + unique index {plan,resource,scope,scopeId}), methods `listPlanEntitlements(orgId?)` (global + org rows, flags precedence) / `upsertPlanEntitlement` / `deletePlanEntitlement` with plan/resource/scope/limit validation; spread into `createMethods` (methods/index.ts:584-585) + `FlagOverrideMethods`/`PlanEntitlementMethods` in `AllMethods` + type exports; REPAIR: `createFlagOverrideMethods` was imported at methods/index.ts:162 but never spread — `db.listFlagOverrides` was `undefined` at runtime (flags routes would 500; confirmed absent from pre-change dist bundle), fixed in the same lines this slice touched. packages/api/src/billing: DI `createEntitlementService(deps)` — pure `resolvePlanLimits` (unlimited defaults <- baanzon.yaml `billing.limits.<plan>` <- global DB rows <- org DB rows; unknown resources + out-of-range limits inert) + `resolveLimitsMatrix`, pure `assertWithinLimit({resource, limit, used, principal?})` (limit ≤ -1 or non-finite = uncapped; else `used >= limit` throws `EntitlementLimitError` carrying resource/limit/used/principal — no IO, ready for chat-core call-sites); `createEntitlementHandlers` GET `/api/billing/entitlements?organizationId=` (JWT 401 gate, levers parsed from `req.config.config.billing` via billingConfigSchema) + PUT `/api/billing/entitlements/:plan/:resource` gated EXACTLY as flags (org `admin` rank, `owner` for `global`, resolveOrganizationRole/meetsRole/matchesTenant, fail-closed 403 on unknown scopeId); features exported packages/api/src/index.ts:78-79. Wiring: `api/server/middleware/limiters/billingLimiter.js` (limiterCache clone, BILLING_WINDOW_MS/BILLING_MAX) + `api/server/routes/billing.js` (CJS wiring-only: requireJwtAuth + billingLimiter + store/access from db) required + exported in routes/index.js, mounted `/api/billing` (api/server/index.js:434); billingLimiter re-exported from limiters/index.js. Client (hook export only, no UI page): `client/src/data-provider/Billing/{atoms,queries,index}.ts` — Jotai `entitlementsAtom` (default PLAN_LIMIT_DEFAULTS) hydrated by `useEntitlements` react-query (staleTime 5min) + `useSetEntitlementMutation`, Flags-exemplar shape, exported via client/src/data-provider/index.ts. Specs: packages/api/src/billing/service.spec.ts 15 (resolution matrix: defaults/config/global/org/plan-isolation/unknown-resource-inert/non-numeric-lever + assertWithinLimit headroom/throw/unlimited/NaN + service store-read-once & write-forwarding) + handlers.spec.ts 11 (mirror of flags handlers spec: 200 matrix, config+orgId passthrough, 500 degradation, admin write, member 403, global-needs-owner 403, owner-global OK, unknown plan/resource 400 pre-store, invalid payload 400, no-org 403); data-schemas planEntitlement.spec.ts 6 (in-memory mongo: idempotent upsert, org scopeId storage, global/org listing, tuple non-collision, 7 validation rejects, delete counts). Verification: `npx tsc --noEmit` exit 0 in data-provider + data-schemas + packages/api (re-run after eslint --fix + sort-imports; dists of data-provider & data-schemas rebuilt so api resolves new exports; client tsc SKIPPED per task — orchestrator runs); jest packages/api src/billing 26/26 (coverage=false); data-schemas src/methods/planEntitlement.spec.ts 6/6 (VALIDATE_NO_COVERAGE=1); regression flags 19/19 + flagOverride 5/5; data-provider config.spec.ts 27 failures shown PRE-EXISTING (identical with this slice's data-provider edits stashed — baseline run); eslint --fix exit 0 on all touched TS+CJS paths (2 unused-import warnings fixed); sort-imports exit 0 (sorted 4/19); NOT committed |
 | A7.10 | Tenancy: project->workspace link client surface (pairs with A4.1) | DONE | data-provider thin queries: `TOrganization`/`TWorkspace` wire types (packages/data-provider/src/types.ts:425,439), `OrganizationListResponse`/`WorkspaceListResponse` (types/queries.ts:69,73), `QueryKeys.organizations/workspaces` (keys.ts:56-57), endpoints `organizations()`/`workspaces(organizationId)` (api-endpoints.ts:175,179), `dataService.listOrganizations/listWorkspaces` (data-service.ts:999,1003) — backend routes pre-existed (api/server/routes/organizations.js, workspaces.js); dist rebuilt. Client: `client/src/data-provider/Workspaces/{queries,index}.ts` (`useOrganizationsQuery` :10, `useWorkspacesQuery` :24 — enabled only when an organizationId resolves, Flags-exemplar shape) exported via client/src/data-provider/index.ts. UI in the existing ProjectEditDialog (no new routes/pages): workspace `ControlCombobox` (`variant="field"`, `portal={false}` per dialog focus-trap) listing the org's workspaces + a "No workspace" option that unlinks — `handleWorkspaceChange` writes `{projectId, workspaceId}` / `workspaceId: null` through the existing `useUpdateProjectMutation` (ProjectEditDialog.tsx:112), plain mutation + cache settle (no optimistic writes), failure reverts the pick and raises `com_ui_project_workspace_error` via toast store; org combobox renders only for multi-org callers (single-org auto-resolved); an unlinked project with zero organizations hides the section; stored-but-unlisted workspace displays its raw id (ScheduleDialog precedent). Name/description save path untouched — it never sends workspaceId. Strings: en/translation.json new keys ONLY (translation.json:2162,2166-2169). Spec: client/src/components/Projects/__tests__/ProjectEditDialog.spec.tsx (7/7, coverage=false) — link, unlink-via-None, multi-org cascade, name-save-without-workspace, error revert + toast state, no-org hiding. Verification: packages/data-provider `npx tsc --noEmit` exit 0; client `npx tsc --noEmit` exit 0 (2026-10-28, after concurrent-session ActionsInput edits settled); eslint --fix exit 0 + sort-imports exit 0 on all touched paths; NOT committed |
-| A7.11 | Native clients scaffolds (B28 — Expo/Tauri) — DEFER pending user priority statement | PENDING | |
+| A7.11 | Native clients scaffolds (B28 - Expo/Tauri) | PARTIAL | Scaffolds added (pending commit): `desktop/` Tauri v2 wrapper around the live web app — `cargo check` passed, bundle build not run; `mobile/` Expo React Native WebView wrapper — `typecheck` + `expo export android` passed, no native APK/IPA build. Steps + remaining store-readiness work in `desktop/README.md` and `mobile/README.md`. Native signing/builds, `eas.json`, store metadata and physical-device QA remain open. |
 
 ## Verification harness (run at each phase end)
 

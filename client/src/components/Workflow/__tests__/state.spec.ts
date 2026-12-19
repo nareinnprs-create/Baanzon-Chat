@@ -7,6 +7,7 @@ import {
   isDraftValid,
   toWorkflowDraft,
   validateDraft,
+  validateTools,
   workflowReducer,
 } from '../state';
 
@@ -183,6 +184,84 @@ describe('workflow state', () => {
         text: '{',
       });
       expect(state.draft.issues.map((issue) => issue.code)).toContain('stepInputInvalidJson');
+    });
+
+    it('adds, edits, validates and removes custom tools', () => {
+      let state = createInitialState();
+      state = workflowReducer(state, { type: 'add_tool' });
+      expect(state.draft.definition.tools).toEqual([
+        { name: '', type: 'http', url: '', method: 'GET' },
+      ]);
+      expect(state.draft.toolIssues?.map((issue) => issue.code)).toEqual([
+        'toolNameRequired',
+        'toolUrlInvalid',
+      ]);
+
+      state = workflowReducer(state, {
+        type: 'update_tool',
+        index: 0,
+        patch: { name: 'notify', url: 'https://x.test/hook', method: 'POST' },
+      });
+      state = workflowReducer(state, {
+        type: 'update_tool_text',
+        index: 0,
+        field: 'headers',
+        text: '{"x-test":"1"}',
+      });
+      state = workflowReducer(state, {
+        type: 'update_tool_text',
+        index: 0,
+        field: 'body',
+        text: '{"hello":"world"}',
+      });
+      expect(state.draft.toolIssues).toEqual([]);
+      expect(state.draft.definition.tools?.[0]).toEqual({
+        name: 'notify',
+        type: 'http',
+        url: 'https://x.test/hook',
+        method: 'POST',
+        headers: { 'x-test': '1' },
+        body: { hello: 'world' },
+      });
+
+      state = workflowReducer(state, {
+        type: 'update_tool_text',
+        index: 0,
+        field: 'body',
+        text: '{',
+      });
+      expect(state.draft.toolIssues?.map((issue) => issue.code)).toEqual(['toolBodyInvalidJson']);
+      expect(
+        draftBlocker({
+          ...state.draft,
+          definition: { ...state.draft.definition, steps: [step()] },
+        }),
+      ).toBe('invalid_steps');
+
+      state = workflowReducer(state, { type: 'remove_tool', index: 0 });
+      expect(state.draft.definition.tools).toEqual([]);
+      expect(state.draft.toolTexts).toEqual({});
+    });
+
+    it('validates duplicate tool names and preserves tool text on seed', () => {
+      const seeded = createDraftState({
+        id: 'd',
+        name: 'Flow',
+        description: '',
+        definition: {
+          tools: [
+            { name: 'a', type: 'http', url: 'https://x.test', headers: { x: '1' } },
+            { name: 'a', type: 'http', url: 'file:///etc' },
+          ],
+          steps: [step()],
+        },
+      });
+      expect(seeded.toolTexts?.[0]?.headers).toBe('{\n  "x": "1"\n}');
+      expect(validateTools(seeded).map((issue) => issue.code)).toEqual([
+        'toolNameUnique',
+        'toolUrlInvalid',
+      ]);
+      expect(isDraftValid(seeded)).toBe(false);
     });
 
     it('tracks a run through to completion with progress', () => {

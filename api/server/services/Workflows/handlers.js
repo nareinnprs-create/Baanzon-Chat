@@ -1,5 +1,6 @@
 const { createWorkflow, getWorkflowRun, listWorkflows, getWorkflow } = require('~/models');
 const logger = require('@librechat/data-schemas').logger;
+const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
 const {
   startDetachedRun,
   pauseDetachedRun,
@@ -64,6 +65,24 @@ async function startRun(req, res) {
   if (workflow.enabled === false) {
     return res.status(409).json({ error: 'Workflow is disabled' });
   }
+  try {
+    const plan = String(req.user?.subscriptionTier || 'free').toLowerCase();
+    const usage = await enforcer.check({
+      userId,
+      plan,
+      resource: 'workflowExecutions',
+      window: 'month',
+      config: configForRequest(req),
+    });
+    if (!usage.allowed) {
+      return res.status(402).json({
+        code: 'cap_reached',
+        message: 'Monthly workflow run limit reached on your plan - upgrade for more runs.',
+      });
+    }
+  } catch (error) {
+    logger.warn('[workflows] Entitlement check failed, allowing run', error);
+  }
   const runId = newRunId(workflowId);
   const variables =
     req.body != null && typeof req.body.variables === 'object' && !Array.isArray(req.body.variables)
@@ -80,6 +99,17 @@ async function startRun(req, res) {
   } catch (error) {
     logger.error('[workflows] Failed to start run', error);
     return res.status(500).json({ error: 'Failed to start workflow run' });
+  }
+  try {
+    await enforcer.record({
+      userId,
+      resource: 'workflowExecutions',
+      value: 1,
+      unit: 'run',
+      metadata: { workflowId, runId },
+    });
+  } catch (error) {
+    logger.warn('[workflows] Failed to record workflow usage', error);
   }
   return res.status(202).json({ runId });
 }

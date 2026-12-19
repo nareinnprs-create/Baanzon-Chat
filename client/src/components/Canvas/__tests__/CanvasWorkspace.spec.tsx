@@ -8,6 +8,12 @@ import CanvasWorkspace from '../CanvasWorkspace';
 import { CANVAS_LABELS } from '../labels';
 import i18n from '~/locales/i18n';
 
+const mockSubmitReport = jest.fn();
+
+jest.mock('~/data-provider/Feedback', () => ({
+  useCreateFeedbackReportMutation: () => ({ mutate: mockSubmitReport, isLoading: false }),
+}));
+
 const t = i18n.t.bind(i18n) as (key: string, options?: TOptions) => string;
 const L = Object.fromEntries(
   Object.entries(CANVAS_LABELS).map(([name, key]) => [name, t(key)]),
@@ -135,6 +141,29 @@ describe('CanvasWorkspace', () => {
     expect(screen.getByRole('tab', { name: L.versionsTab })).toHaveFocus();
     fireEvent.keyDown(screen.getByRole('tab', { name: L.versionsTab }), { key: 'Home' });
     expect(preview).toHaveFocus();
+  });
+
+  it('reports the canvas content from the header', async () => {
+    renderWorkspace({
+      document: makeDocument([makeBlock('block-1', 'Hello')]),
+      conversationId: 'convo-1',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: t('com_ui_report_content') }));
+    fireEvent.click(await screen.findByTestId('report-reason-spam'));
+    fireEvent.click(screen.getByTestId('report-submit-button'));
+
+    expect(mockSubmitReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'content_report',
+        targetType: 'other',
+        targetId: 'document-1',
+        conversationId: 'convo-1',
+        reason: 'spam',
+        contentSnapshot: expect.stringContaining('Hello'),
+      }),
+      expect.anything(),
+    );
   });
 
   it('persists the document, comments and versions under persistKey', () => {

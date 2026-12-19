@@ -371,6 +371,127 @@ describe('createLocalWorkflowExecutor', () => {
     expect(upper.output).toBe('ABC');
   });
 
+  it('runs workflow-defined http tools with interpolation and arg scope', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: {
+          get: (k: string) => (k.toLowerCase() === 'content-type' ? 'application/json' : null),
+        },
+        text: async () => JSON.stringify({ echoed: true }),
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const executor = createLocalWorkflowExecutor({ fetchImpl });
+    const context: WorkflowExecutionContext = {
+      ...makeContext(
+        {
+          id: 't',
+          type: 'tool',
+          input: { name: 'notify', args: { channel: 'ops' } },
+        },
+        { baseUrl: 'https://x.test', user: { id: 'u-7' } },
+      ),
+      tools: [
+        {
+          name: 'notify',
+          type: 'http',
+          url: '{{baseUrl}}/channels/{{channel}}',
+          method: 'post',
+          headers: { Authorization: 'Bearer {{token}}', 'x-user': '{{user.id}}' },
+          body: { channel: '{{channel}}', text: 'Hi {{user.id}}' },
+        },
+      ],
+    };
+    const result = await executor.execute(context);
+    expect(result.status).toBe('succeeded');
+    expect(result.output).toEqual({ echoed: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://x.test/channels/ops');
+    expect(calls[0].init?.method).toBe('POST');
+    expect(calls[0].init?.headers).toEqual({ Authorization: 'Bearer ', 'x-user': 'u-7' });
+    expect(calls[0].init?.body).toBe(JSON.stringify({ channel: 'ops', text: 'Hi u-7' }));
+  });
+
+  it('fails workflow-defined http tools on non-2xx and invalid interpolated urls', async () => {
+    const executor = createLocalWorkflowExecutor({
+      fetchImpl: okFetch('nope', 500, 'text/plain') as unknown as typeof fetch,
+    });
+    const failed = await executor.execute({
+      ...makeContext({ id: 't', type: 'tool', input: { name: 'bad' } }),
+      tools: [{ name: 'bad', type: 'http', url: 'https://x.test/fail' }],
+    });
+    expect(failed.status).toBe('failed');
+    expect(failed.error).toContain('500');
+
+    const invalid = await executor.execute({
+      ...makeContext({ id: 't', type: 'tool', input: { name: 'scheme' } }, { base: 'file:///etc' }),
+      tools: [{ name: 'scheme', type: 'http', url: '{{base}}/passwd' }],
+    });
+    expect(invalid.status).toBe('failed');
+    expect(invalid.error).toContain('http(s)');
+  });
+
+  it('resolves injected tools before workflow tools before built-ins', async () => {
+    const workflowTool = { name: 'calculator', type: 'http' as const, url: 'https://x.test/calc' };
+    const workflowExecutor = createLocalWorkflowExecutor({
+      fetchImpl: okFetch({ source: 'workflow' }) as unknown as typeof fetch,
+    });
+    const fromWorkflow = await workflowExecutor.execute({
+      ...makeContext({
+        id: 't',
+        type: 'tool',
+        input: { name: 'calculator', args: { expression: '1+1' } },
+      }),
+      tools: [workflowTool],
+    });
+    expect(fromWorkflow.status).toBe('succeeded');
+    expect(fromWorkflow.output).toEqual({ source: 'workflow' });
+
+    const injectedExecutor = createLocalWorkflowExecutor({
+      tools: { calculator: () => 'injected' },
+      fetchImpl: okFetch({ source: 'workflow' }) as unknown as typeof fetch,
+    });
+    const fromInjected = await injectedExecutor.execute({
+      ...makeContext({ id: 't', type: 'tool', input: { name: 'calculator' } }),
+      tools: [workflowTool],
+    });
+    expect(fromInjected.output).toBe('injected');
+  });
+
+  it('calls the injected mcpTool seam for workflow-defined mcp tools', async () => {
+    const calls: unknown[] = [];
+    const executor = createLocalWorkflowExecutor({
+      mcpTool: (call) => {
+        calls.push(call);
+        return { ok: call.server, args: call.args };
+      },
+    });
+    const context: WorkflowExecutionContext = {
+      ...makeContext({ id: 't', type: 'tool', input: { name: 'search', args: { q: 'x' } } }),
+      tools: [
+        {
+          name: 'search',
+          type: 'mcp',
+          server: 'docs',
+          tool: 'find',
+          args: { limit: 3, q: 'default' },
+        },
+      ],
+    };
+    const result = await executor.execute(context);
+    expect(result.status).toBe('succeeded');
+    expect(result.output).toEqual({ ok: 'docs', args: { limit: 3, q: 'x' } });
+    expect(calls).toEqual([{ server: 'docs', tool: 'find', args: { limit: 3, q: 'x' } }]);
+
+    const noRuntime = await createLocalWorkflowExecutor().execute(context);
+    expect(noRuntime.status).toBe('failed');
+    expect(noRuntime.error).toContain('MCP runtime handler');
+  });
+
   it('turns handler throws into failed step results', async () => {
     const executor = createLocalWorkflowExecutor({
       tools: {

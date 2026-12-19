@@ -10,6 +10,8 @@ import type {
   WorkflowEvent,
   WorkflowEventType,
   WorkflowExecutionContext,
+  WorkflowHttpToolDefinition,
+  WorkflowMcpToolDefinition,
   WorkflowResumeState,
   WorkflowRunController,
   WorkflowRunHandle,
@@ -18,6 +20,7 @@ import type {
   WorkflowRunState,
   WorkflowStep,
   WorkflowStepType,
+  WorkflowToolDefinition,
 } from './types';
 
 const STEP_TYPES: readonly WorkflowStepType[] = [
@@ -101,6 +104,112 @@ function normalizeStep(value: unknown, index: number): WorkflowStep {
   return step;
 }
 
+const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]+$/;
+const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
+function normalizeTool(value: unknown, index: number): WorkflowToolDefinition {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new WorkflowDefinitionError(`Tool at index ${index} must be an object`);
+  }
+  const record = value as Record<string, unknown>;
+  const name = typeof record.name === 'string' ? record.name.trim() : '';
+  if (!name) {
+    throw new WorkflowDefinitionError(`Tool at index ${index} requires a non-empty name`);
+  }
+  if (!TOOL_NAME_PATTERN.test(name)) {
+    throw new WorkflowDefinitionError(`Tool "${name}" has an invalid name`);
+  }
+  const type = record.type;
+  if (type !== 'http' && type !== 'mcp') {
+    throw new WorkflowDefinitionError(`Tool "${name}" has an unsupported type`);
+  }
+  const description = typeof record.description === 'string' ? record.description : undefined;
+  if (type === 'http') {
+    const rawUrl = typeof record.url === 'string' ? record.url.trim() : '';
+    if (!rawUrl) {
+      throw new WorkflowDefinitionError(`HTTP tool "${name}" requires a non-empty url`);
+    }
+    if (!rawUrl.includes('{{') && !/^https?:\/\//i.test(rawUrl)) {
+      throw new WorkflowDefinitionError(`HTTP tool "${name}" requires an absolute http(s) url`);
+    }
+    const tool: WorkflowHttpToolDefinition = { name, type: 'http', url: rawUrl };
+    if (description !== undefined) {
+      tool.description = description;
+    }
+    if (record.method !== undefined) {
+      if (typeof record.method !== 'string') {
+        throw new WorkflowDefinitionError(`HTTP tool "${name}" has an invalid method`);
+      }
+      const method = record.method.trim().toUpperCase();
+      if (!HTTP_METHODS.has(method)) {
+        throw new WorkflowDefinitionError(`HTTP tool "${name}" has an invalid method`);
+      }
+      tool.method = method;
+    }
+    if (record.headers !== undefined) {
+      if (
+        record.headers == null ||
+        typeof record.headers !== 'object' ||
+        Array.isArray(record.headers)
+      ) {
+        throw new WorkflowDefinitionError(`HTTP tool "${name}" headers must be an object`);
+      }
+      const headers: Record<string, string> = {};
+      for (const [key, headerValue] of Object.entries(record.headers as Record<string, unknown>)) {
+        if (typeof headerValue !== 'string') {
+          throw new WorkflowDefinitionError(`HTTP tool "${name}" header "${key}" must be a string`);
+        }
+        headers[key] = headerValue;
+      }
+      tool.headers = headers;
+    }
+    if (record.body !== undefined) {
+      tool.body = record.body;
+    }
+    if (record.json !== undefined) {
+      if (typeof record.json !== 'boolean') {
+        throw new WorkflowDefinitionError(`HTTP tool "${name}" json must be a boolean`);
+      }
+      tool.json = record.json;
+    }
+    return tool;
+  }
+  const server = typeof record.server === 'string' ? record.server.trim() : '';
+  if (!server) {
+    throw new WorkflowDefinitionError(`MCP tool "${name}" requires a non-empty server`);
+  }
+  const mcpToolName = typeof record.tool === 'string' ? record.tool.trim() : '';
+  if (!mcpToolName) {
+    throw new WorkflowDefinitionError(`MCP tool "${name}" requires a non-empty tool`);
+  }
+  const tool: WorkflowMcpToolDefinition = { name, type: 'mcp', server, tool: mcpToolName };
+  if (description !== undefined) {
+    tool.description = description;
+  }
+  if (record.args !== undefined) {
+    tool.args = record.args;
+  }
+  return tool;
+}
+
+function normalizeTools(raw: unknown): WorkflowToolDefinition[] | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(raw)) {
+    throw new WorkflowDefinitionError('Workflow definition "tools" must be an array');
+  }
+  const tools = raw.map((value, index) => normalizeTool(value, index));
+  const names = new Set<string>();
+  for (const tool of tools) {
+    if (names.has(tool.name)) {
+      throw new WorkflowDefinitionError(`Duplicate tool name: ${tool.name}`);
+    }
+    names.add(tool.name);
+  }
+  return tools;
+}
+
 /** Validates and normalizes a raw stored graph into a runnable definition. */
 export function parseWorkflowDefinition(raw: unknown): WorkflowDefinition {
   if (raw == null || typeof raw !== 'object') {
@@ -135,6 +244,10 @@ export function parseWorkflowDefinition(raw: unknown): WorkflowDefinition {
   const defaultRetry = normalizeRetry(record.defaultRetry);
   if (defaultRetry) {
     definition.defaultRetry = defaultRetry;
+  }
+  const tools = normalizeTools(record.tools);
+  if (tools) {
+    definition.tools = tools;
   }
   return definition;
 }
@@ -350,6 +463,8 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
       return result;
     };
 
+    let definitionTools: WorkflowToolDefinition[] | undefined;
+
     const finalizeCancelled = async (): Promise<WorkflowRunResult> => {
       await transition('cancelled', {
         reason: controller.reason,
@@ -380,6 +495,7 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
           step,
           steps,
           variables,
+          tools: definitionTools,
           attempt,
           signal: attemptController.signal,
         };
@@ -567,6 +683,7 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
         emit('run.failed', { message });
         return snapshot('failed', message);
       }
+      definitionTools = definition.tools ?? [];
 
       const indexById = new Map<string, number>();
       definition.steps.forEach((step, index) => indexById.set(step.id, index));

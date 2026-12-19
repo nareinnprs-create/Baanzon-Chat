@@ -1,6 +1,13 @@
 export { resolveDeepResearchSettings, DEEP_RESEARCH_DEFAULTS } from './config';
 export { createDeepResearchRunner } from './executor';
 export { createDeepResearchHandlers } from './handlers';
+export {
+  buildSearxngSearchUrl,
+  createDeepResearchLlm,
+  createDeepResearchSearchProvider,
+  MAX_SEARXNG_RESULTS,
+} from './providers';
+export type { DeepResearchLlmOptions, SearxngSearchProviderOptions } from './providers';
 export { DeepResearchUnsupportedError } from './types';
 export type {
   DeepResearchHandlers,

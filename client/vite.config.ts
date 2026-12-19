@@ -410,6 +410,10 @@ export default defineConfig(({ command }) => ({
                   if (normalizedId.includes('heic-to')) {
                     return 'heic-converter';
                   }
+                  /** Keep the on-demand xlsx parser out of the eager vendor chunk. */
+                  if (normalizedId.includes('/node_modules/xlsx/')) {
+                    return 'xlsx';
+                  }
 
                   // Existing chunks
                   if (normalizedId.includes('@radix-ui')) {

@@ -13,7 +13,14 @@ jest.mock('./engine', () => ({
   newRunId: jest.fn(),
 }));
 
-const { pauseDetachedRun, resumeDetachedRun } = require('./engine');
+jest.mock('~/server/services/billing/entitlements', () => ({
+  enforcer: { check: jest.fn(), record: jest.fn() },
+  configForRequest: jest.fn(() => ({})),
+}));
+
+const { getWorkflow } = require('~/models');
+const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
+const { startDetachedRun, pauseDetachedRun, resumeDetachedRun, newRunId } = require('./engine');
 const { handlers } = require('./handlers');
 
 function mockRes() {
@@ -28,6 +35,11 @@ describe('workflow pause/resume handlers', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    enforcer.check.mockResolvedValue({ allowed: true, limit: -1, used: 0, remaining: -1 });
+    enforcer.record.mockResolvedValue(undefined);
+    configForRequest.mockReturnValue({});
+    getWorkflow.mockResolvedValue({ _id: 'wf-1', enabled: true });
+    newRunId.mockReturnValue('run-1');
   });
 
   it('requires authentication', async () => {
@@ -48,6 +60,77 @@ describe('workflow pause/resume handlers', () => {
     const missing = mockRes();
     await handlers.pauseRun({ user: { _id: userId }, params: { runId: 'run-2' } }, missing);
     expect(missing.status).toHaveBeenCalledWith(404);
+  });
+
+  it('starts a run when workflowExecutions entitlement allows it and records usage', async () => {
+    const res = mockRes();
+    const req = {
+      user: { _id: userId, subscriptionTier: 'pro' },
+      params: { id: 'wf-1' },
+      body: { variables: { a: 1 } },
+      config: { config: { billing: {} } },
+    };
+    await handlers.startRun(req, res);
+    expect(enforcer.check).toHaveBeenCalledWith({
+      userId,
+      plan: 'pro',
+      resource: 'workflowExecutions',
+      window: 'month',
+      config: {},
+    });
+    expect(startDetachedRun).toHaveBeenCalledWith({
+      runId: 'run-1',
+      workflowId: 'wf-1',
+      userId,
+      variables: { a: 1 },
+      metadata: { triggeredBy: 'manual' },
+    });
+    expect(enforcer.record).toHaveBeenCalledWith({
+      userId,
+      resource: 'workflowExecutions',
+      value: 1,
+      unit: 'run',
+      metadata: { workflowId: 'wf-1', runId: 'run-1' },
+    });
+    expect(res.status).toHaveBeenCalledWith(202);
+    expect(res.json).toHaveBeenCalledWith({ runId: 'run-1' });
+  });
+
+  it('returns 402 and does not start or record when workflowExecutions limit is reached', async () => {
+    enforcer.check.mockResolvedValueOnce({
+      allowed: false,
+      limit: 5,
+      used: 5,
+      remaining: 0,
+    });
+    const res = mockRes();
+    await handlers.startRun(
+      { user: { _id: userId, subscriptionTier: 'free' }, params: { id: 'wf-1' }, body: {} },
+      res,
+    );
+    expect(res.status).toHaveBeenCalledWith(402);
+    expect(res.json).toHaveBeenCalledWith({
+      code: 'cap_reached',
+      message: 'Monthly workflow run limit reached on your plan - upgrade for more runs.',
+    });
+    expect(startDetachedRun).not.toHaveBeenCalled();
+    expect(enforcer.record).not.toHaveBeenCalled();
+  });
+
+  it('fails open when the entitlement check throws', async () => {
+    enforcer.check.mockRejectedValueOnce(new Error('billing down'));
+    const res = mockRes();
+    await handlers.startRun({ user: { _id: userId }, params: { id: 'wf-1' }, body: {} }, res);
+    expect(startDetachedRun).toHaveBeenCalledTimes(1);
+    expect(enforcer.record).toHaveBeenCalledTimes(1);
+    expect(res.status).toHaveBeenCalledWith(202);
+  });
+
+  it('still returns 202 when recording usage fails', async () => {
+    enforcer.record.mockRejectedValueOnce(new Error('write failed'));
+    const res = mockRes();
+    await handlers.startRun({ user: { _id: userId }, params: { id: 'wf-1' }, body: {} }, res);
+    expect(res.status).toHaveBeenCalledWith(202);
   });
 
   it('resumes a paused run and 404s when none is active', async () => {

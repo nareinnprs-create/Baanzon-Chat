@@ -45,11 +45,41 @@ export interface WorkflowStep {
   onFalse?: string;
 }
 
+/** Workflow-defined HTTP tool; mirrors backend `WorkflowHttpToolDefinition`. */
+export interface WorkflowHttpToolDefinition {
+  name: string;
+  description?: string;
+  type: 'http';
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+  json?: boolean;
+}
+
+/** Workflow-defined MCP tool; mirrors backend `WorkflowMcpToolDefinition`. */
+export interface WorkflowMcpToolDefinition {
+  name: string;
+  description?: string;
+  type: 'mcp';
+  server: string;
+  tool: string;
+  args?: unknown;
+}
+
+export type WorkflowToolDefinition = WorkflowHttpToolDefinition | WorkflowMcpToolDefinition;
+
+export type WorkflowToolPatch =
+  | Partial<WorkflowHttpToolDefinition>
+  | Partial<WorkflowMcpToolDefinition>;
+
 /** The graph document; mirrors backend `WorkflowDefinition`. */
 export interface WorkflowDefinition {
   version?: number;
   /** Retry policy applied to steps without their own. */
   defaultRetry?: StepRetryPolicy;
+  /** Custom tools callable by `tool` steps via `input.name`. */
+  tools?: WorkflowToolDefinition[];
   /** Ordered steps; execution follows document order unless a step redirects. */
   steps: WorkflowStep[];
 }

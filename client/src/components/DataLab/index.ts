@@ -49,6 +49,7 @@ export { default as PieChart } from './charts/PieChart';
 export {
   parseCsv,
   parseJson,
+  parseXlsx,
   parseTable,
   detectFormat,
   inferColumnType,

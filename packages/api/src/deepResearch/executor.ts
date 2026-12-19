@@ -80,13 +80,26 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
         }),
       );
     } else {
-      sources = (await searchProvider.search(step.query, signal)).slice(0, MAX_SOURCES);
-      emit(
-        progress(0.6, `Read ${sources.length} source${sources.length === 1 ? '' : 's'}`, {
-          code: 'sources_read',
-          stepId: step.id,
-        }),
-      );
+      try {
+        const results = await searchProvider.search(step.query, signal);
+        sources = (Array.isArray(results) ? results : []).slice(0, MAX_SOURCES);
+        emit(
+          progress(0.6, `Read ${sources.length} source${sources.length === 1 ? '' : 's'}`, {
+            code: 'sources_read',
+            stepId: step.id,
+          }),
+        );
+      } catch (caught) {
+        if (signal.aborted || (caught instanceof Error && caught.name === 'AbortError')) {
+          throw abortError();
+        }
+        emit(
+          progress(0.6, 'Web search failed; continuing without sources', {
+            code: 'search_failed',
+            stepId: step.id,
+          }),
+        );
+      }
     }
 
     emit(progress(0.85, 'Synthesizing findings', { code: 'synthesize_started', stepId: step.id }));

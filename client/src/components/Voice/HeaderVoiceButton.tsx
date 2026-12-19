@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Provider } from 'jotai';
 import { AudioLines } from 'lucide-react';
 import { TooltipAnchor, Button } from '@librechat/client';
@@ -21,7 +21,27 @@ import { cn } from '~/utils';
  */
 export default function HeaderVoiceButton({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const chatTurn = useDiyaChatTurn();
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const trigger = triggerRef.current;
+    dialogRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      trigger?.focus();
+    };
+  }, [open]);
 
   return (
     <>
@@ -29,6 +49,7 @@ export default function HeaderVoiceButton({ className }: { className?: string })
         description={L.title}
         render={
           <Button
+            ref={triggerRef}
             size="icon"
             variant="outline"
             aria-label={L.title}
@@ -52,11 +73,13 @@ export default function HeaderVoiceButton({ className }: { className?: string })
       />
       {open && (
         <div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={L.title}
           data-testid="voice-overlay"
-          className="fixed inset-0 z-[70] flex flex-col bg-surface-primary"
+          className="fixed inset-0 z-[70] flex flex-col bg-surface-primary focus:outline-none"
         >
           <Provider>
             <VoicePanel

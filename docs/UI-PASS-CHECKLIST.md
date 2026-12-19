@@ -10,22 +10,43 @@ Work through this list top to bottom; file anything that feels off.
 Automated browser/test passes cover (not a substitute for the human items
 below):
 
-- Data Lab: Ask / natural-language query, CSV/JSON file import, saved views
-  (including empty state) — spec + route tests (`DataLabView.spec.tsx`,
-  `parse.spec.ts`, NL query route test)
+- Data Lab: Ask / natural-language query, CSV/JSON/XLSX file import (lazy `xlsx`
+  chunk), saved views (including empty state) — spec + route tests
+  (`DataLabView.spec.tsx`, `parse.spec.ts`, NL query route test)
 - Workflow: eval model picker / eval transport, pause/resume, tool/custom
-  built-ins — `WorkflowView.spec.tsx`, `localExecutor.spec.ts`
+  built-ins, custom HTTP tools with `{{variable}}` interpolation, `mcp` tool
+  seam, editor custom-tools UI, `workflowExecutions` entitlement (402
+  `cap_reached`, usage recorded, fail-open) — `WorkflowView.spec.tsx`,
+  `state.spec.ts`, `localExecutor.spec.ts`, `engine.spec.ts`, `handlers.spec.js`
+- Image usage: `/api/images/generate/usage` shares the generation entitlement
+  check (legacy fallback) — `imageUsage.spec.ts`
 - Recap and Recall: reactive transcript, authenticated fetch, retry/error states
   — `transcript.spec.ts`, `recall/index.spec.ts`, Recall button specs
 - Search: recent queries + type filter in the command palette
-- Report content: dialog + message/recap entry points — `ReportContentDialog.spec.tsx`,
-  `HoverButtons.spec.tsx`; agent report/block — `agentBlocks.spec.js`, `v1.spec.js`
-- Deep Research: gated demo fallback and unavailable/retry state — client specs
-- Locale parity: 58 locale files (en + 57 non-English) key-synced
+- Report content: dialog + message/recap/Canvas/Artifacts entry points, Settings
+  "My reports" status list — `ReportContentDialog.spec.tsx`,
+  `HoverButtons.spec.tsx`, `CanvasWorkspace.spec.tsx`, `Artifacts.test.tsx`,
+  `MyReports.spec.tsx`; agent report/block — `agentBlocks.spec.js`, `v1.spec.js`
+- Deep Research: gated demo fallback and unavailable/retry state; hardened
+  providers (SearXNG URL/format/timeout/degrade, LLM gateway) and live search —
+  client specs, `providers.spec.ts`, `executor.search.spec.ts`,
+  `deepResearch.test.js` (live pod check: SearXNG 200 / 45–46 results)
+- Voice: dictation permission/cancel/unmount races, transient-429 quota, stale
+  quota display, overlay Escape/focus/retry — `VoicePanel.spec.tsx`,
+  `VoiceRealtime.spec.tsx`, `HeaderVoiceButton.spec.tsx`, `audio.spec.ts`,
+  `useScribeRecording.spec.ts`
+- Evals: bounded agent tool-calling loop (built-ins/MCP/action tools) —
+  `invoker.spec.ts`, `evals.spec.js`; graph-only behaviors not reproduced
+- Responsive/a11y e2e: `e2e/a11y-responsive.spec.ts` — 390×844 mobile, reduced
+  motion, axe critical/serious none on public routes (`/`, `/login`,
+  `/register`, `/plans`), keyboard-only login
+- Locale parity: 58 locale files (en + 57 non-English) key-synced; all 57 have
+  native translations for the new keys
 
 **Still unchecked (physical / human only):** real devices (iOS Safari, Android
-Chrome), screen readers (VoiceOver / TalkBack), `prefers-reduced-motion` on a
-real device, touch targets, contrast on device, and all boxes below.
+Chrome), physical mic/voice hardware, screen readers (VoiceOver / TalkBack),
+`prefers-reduced-motion` on a real device, touch targets, contrast on device,
+and all boxes below.
 
 ## Devices & modes to cover
 
@@ -47,16 +68,24 @@ real device, touch targets, contrast on device, and all boxes below.
 
 - [ ] /workflow — save a draft, Run on server, steps tick through, history
       updates; tool/custom steps run through built-in handlers (`calculator`,
-      `template`, etc.) or the clear unsupported message when none matches;
-      pause/resume works (automated coverage: `WorkflowView.spec.tsx`,
-      `localExecutor.spec.ts`; physical check still open)
-- [ ] /voice — start a session (real mic), transcript renders, end call clean
-- [ ] /canvas — open an artifact, edit, version history, split view
-- [ ] /data-lab — import a CSV/JSON file or ask in natural language, chart +
-      table + filter + derive render, saved views save/restore/delete and show
+      `http_request`, `json_extract`, `date_format`, `template`), custom HTTP
+      tools (editor tools section, `{{variable}}` interpolation) or the clear
+      unsupported message when none matches; an `mcp` tool without a wired MCP
+      runtime handler shows the clear error; pause/resume works (automated
+      coverage: `WorkflowView.spec.tsx`, `state.spec.ts`, `localExecutor.spec.ts`,
+      `engine.spec.ts`; physical check still open)
+- [ ] /voice — start a session (real mic), grant/deny mic permission, cancel
+      mid-dictation, unmount mid-recording; transient 429 does not show a false
+      quota error; overlay Escape/focus/retry behave (automated coverage done;
+      physical mic check still open)
+- [ ] /canvas — open an artifact, edit, version history, split view; Report
+      button opens the report dialog
+- [ ] /data-lab — import a CSV/JSON/XLSX file or ask in natural language, chart
+      + table + filter + derive render, saved views save/restore/delete and show
       the empty state (automated coverage done; physical check still open)
 - [ ] /deep-research — start a run; progress reflects SearXNG-backed search
-      (demo fallback is gated to dev/test or `VITE_DEEP_RESEARCH_DEMO=true`;
+      (providers hardened: SearXNG URL/format/timeout/degrade, LLM gateway;
+      demo fallback is gated to dev/test or `VITE_DEEP_RESEARCH_DEMO=true`;
       production without the backend shows the retryable unavailable state)
 - [ ] /skills — tree view loads, create + edit round-trip
 - [ ] Settings → General → Admin — Users page search + pagination; Billing
@@ -77,5 +106,5 @@ real device, touch targets, contrast on device, and all boxes below.
 ## Known-good (verified by code sweep this pass)
 
 - Image alts present across auth, preview, search results, message content
-- Feature labels all resolve through the translation system (58 locales: en + 57 synced non-English; new strings natively translated in 12 languages)
+- Feature labels all resolve through the translation system (58 locales: en + 57 synced non-English; all 57 have native translations for the new keys; human native review remains external)
 - Aurora pulse falls still under reduced motion (motion-safe guards)

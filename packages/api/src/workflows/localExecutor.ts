@@ -1,4 +1,11 @@
-import type { StepResult, WorkflowExecutionContext, WorkflowExecutor } from './types';
+import type {
+  StepResult,
+  WorkflowExecutionContext,
+  WorkflowExecutor,
+  WorkflowHttpToolDefinition,
+  WorkflowMcpToolDefinition,
+  WorkflowMcpToolHandler,
+} from './types';
 
 /**
  * Local step executor: runs every effect this deployment can honor natively —
@@ -14,8 +21,12 @@ import type { StepResult, WorkflowExecutionContext, WorkflowExecutor } from './t
  * `http` input: `{ url, method?, headers?, body?, json? }` — non-2xx responses
  * fail the step; JSON responses are parsed into the step output.
  * `tool` input: `{ name: string, args?: unknown, input?: unknown }` — resolves
- * `name` in `tools`, passing `args ?? input ?? {}` to the handler. Built-ins:
- * `calculator`, `http_request`, `json_extract`, `date_format` and `template`.
+ * `name` in injected handlers, then workflow-defined tools, then built-ins,
+ * passing `args ?? input ?? {}` to the handler. Workflow-defined `http` tools
+ * interpolate `{{variable}}` placeholders in url, headers and body from run
+ * variables plus object args; `mcp` tools call the injected `mcpTool` seam.
+ * Built-ins: `calculator`, `http_request`, `json_extract`, `date_format` and
+ * `template`.
  * `custom` input: `{ handler: string, input?: unknown, args?: unknown }` —
  * resolves `handler` in `customHandlers`, passing `input ?? args ?? {}`.
  * Built-in custom handler: `template`.
@@ -28,10 +39,12 @@ export type WorkflowStepHandler = (
 export interface LocalWorkflowExecutorOptions {
   /** Injectable fetch for tests. */
   fetchImpl?: typeof fetch;
-  /** Named tool handlers; overrides the built-in tools. */
+  /** Named tool handlers; overrides workflow-defined and built-in tools. */
   tools?: Record<string, WorkflowStepHandler>;
   /** Named custom handlers; overrides the built-in `template` handler. */
   customHandlers?: Record<string, WorkflowStepHandler>;
+  /** Injectable handler for workflow-defined `mcp` tools. */
+  mcpTool?: WorkflowMcpToolHandler;
 }
 
 function evaluateCalculator(expression: string): number {
@@ -114,6 +127,54 @@ function renderTemplate(input: unknown, context: WorkflowExecutionContext, label
     const value = context.variables[key];
     return value === undefined || value === null ? '' : String(value);
   });
+}
+
+function lookupTemplateValue(scope: Record<string, unknown>, key: string): unknown {
+  if (key in scope) {
+    return scope[key];
+  }
+  let current: unknown = scope;
+  for (const segment of key.split('.')) {
+    if (current == null || typeof current !== 'object') {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+function interpolateString(template: string, scope: Record<string, unknown>): string {
+  return template.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_match, key: string) => {
+    const value = lookupTemplateValue(scope, key);
+    return value === undefined || value === null ? '' : String(value);
+  });
+}
+
+function interpolateValue(value: unknown, scope: Record<string, unknown>): unknown {
+  if (typeof value === 'string') {
+    return interpolateString(value, scope);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => interpolateValue(item, scope));
+  }
+  if (value != null && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = interpolateValue(item, scope);
+    }
+    return result;
+  }
+  return value;
+}
+
+function templateScope(context: WorkflowExecutionContext, input: unknown): Record<string, unknown> {
+  if (input != null && typeof input === 'object' && !Array.isArray(input)) {
+    return { ...context.variables, ...(input as Record<string, unknown>) };
+  }
+  if (input !== undefined) {
+    return { ...context.variables, value: input };
+  }
+  return { ...context.variables };
 }
 
 function extractJsonPath(data: unknown, path: string): unknown {
@@ -348,6 +409,64 @@ async function performHttp(
   return { output };
 }
 
+function createWorkflowHttpToolHandler(
+  tool: WorkflowHttpToolDefinition,
+  fetchImpl: typeof fetch,
+): WorkflowStepHandler {
+  return async (input, context) => {
+    const scope = templateScope(context, input);
+    const url = interpolateString(tool.url, scope);
+    const headers = tool.headers
+      ? Object.fromEntries(
+          Object.entries(tool.headers).map(([key, value]) => [
+            key,
+            interpolateString(value, scope),
+          ]),
+        )
+      : undefined;
+    const body = tool.body === undefined ? undefined : interpolateValue(tool.body, scope);
+    const outcome = await performHttp(
+      { url, method: tool.method, headers, body, json: tool.json },
+      fetchImpl,
+      context.signal,
+      `tool "${tool.name}"`,
+    );
+    if (outcome.error != null) {
+      throw new Error(outcome.error);
+    }
+    return outcome.output;
+  };
+}
+
+function mergeMcpArgs(defaultArgs: unknown, input: unknown): unknown {
+  const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    value != null && typeof value === 'object' && !Array.isArray(value);
+  if (isPlainObject(defaultArgs) && isPlainObject(input)) {
+    return { ...defaultArgs, ...input };
+  }
+  if (isPlainObject(input) && Object.keys(input).length === 0 && defaultArgs !== undefined) {
+    return defaultArgs;
+  }
+  return input;
+}
+
+function createWorkflowMcpToolHandler(
+  tool: WorkflowMcpToolDefinition,
+  mcpTool: WorkflowMcpToolHandler | undefined,
+): WorkflowStepHandler {
+  return (input, context) => {
+    if (!mcpTool) {
+      throw new Error(
+        `MCP tool "${tool.name}" (${tool.server}/${tool.tool}) requires an MCP runtime handler`,
+      );
+    }
+    return mcpTool(
+      { server: tool.server, tool: tool.tool, args: mergeMcpArgs(tool.args, input) },
+      context,
+    );
+  };
+}
+
 async function executeHttp(
   ctx: WorkflowExecutionContext,
   fetchImpl: typeof fetch,
@@ -413,7 +532,8 @@ export function createLocalWorkflowExecutor(
   options: LocalWorkflowExecutorOptions = {},
 ): WorkflowExecutor {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const tools = { ...createDefaultTools(fetchImpl), ...options.tools };
+  const builtInTools = createDefaultTools(fetchImpl);
+  const injectedTools = options.tools ?? {};
   const customHandlers = { ...defaultCustomHandlers, ...options.customHandlers };
   return {
     async execute(context: WorkflowExecutionContext): Promise<StepResult> {
@@ -440,12 +560,30 @@ export function createLocalWorkflowExecutor(
               error: `${label} step requires a "${isTool ? 'name' : 'handler'}" string in the step input`,
             };
           }
-          const handler = isTool ? tools[key] : customHandlers[key];
+          const name = key.trim();
+          let handler: WorkflowStepHandler | undefined;
+          if (isTool) {
+            handler = injectedTools[name];
+            if (!handler) {
+              const tool = (context.tools ?? []).find((candidate) => candidate.name === name);
+              if (tool) {
+                handler =
+                  tool.type === 'http'
+                    ? createWorkflowHttpToolHandler(tool, fetchImpl)
+                    : createWorkflowMcpToolHandler(tool, options.mcpTool);
+              }
+            }
+            if (!handler) {
+              handler = builtInTools[name];
+            }
+          } else {
+            handler = customHandlers[name];
+          }
           if (!handler) {
             return {
               ...baseResult(context),
               status: 'failed',
-              error: `${isTool ? 'Unknown tool' : 'Unknown custom handler'} "${key}"`,
+              error: `${isTool ? 'Unknown tool' : 'Unknown custom handler'} "${name}"`,
             };
           }
           const payload = isTool

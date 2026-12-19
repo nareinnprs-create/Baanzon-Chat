@@ -5,33 +5,58 @@
 > delivered phase by phase with multiple agents/subagents, tested, committed and pushed after each phase.
 
 > **Current status (2026-12-19).** The ledger below is the 2026-10-18 snapshot;
-> later work on `b1` (committed through `29c2228d6`, one batch pending commit)
-> resolved its remaining engineering gaps:
+> later work on `b1` (committed through `29c2228d6`, one final gap-fix batch
+> pending commit) resolved its remaining engineering gaps:
 > - **CI / validation matrix:** full Validate/Build/Typecheck/Lint/Security matrix
 >   green at `29c2228d6`; coverage gate enforced.
 > - **Tenant link:** project→workspace link shipped (`chatProject.ts` `workspace`
 >   field, boot migration, ProjectEditDialog link/unlink).
 > - **Skill tree UI:** client entry point wired (`f5bc4465d`); i18n merges done
->   (57 non-English locales synced; 12 languages natively translated for new
->   strings).
+>   (57/57 non-English locales synced and natively translated for all new keys;
+>   human native review external).
 > - **Notifications:** deep paging shipped (`c2cc20448`); per-event mutes, quiet
->   hours and daily digest (`b6562b6a5`).
+>   hours and daily digest (`b6562b6a5`); digest dry-run with real candidates
+>   `candidates:1 due:1 eligible:1 briefs:1 wouldSend:1`.
 > - **Bundle:** Mermaid removed from first-load preload via a dedicated lazy
->   chunk + `preload-helper` split; preload gzip 2.68 MB → ~2.10 MB.
-> - Also shipped: Play content reporting/moderation, message/recap reporting,
->   marketplace agent report/block + blocked-agent chat guard, Data Lab file
->   import/NL query/saved views, workflow pause/resume + tool/custom built-ins,
->   shared project visibility/stats, Recall AI answers, evals assertions/provider
->   resolution, skills version diff/runtime sample, Deep Research demo fallback
->   gating, entitlements enforcement (media/voice/agentCompute), digest dry-run +
+>   chunk + `preload-helper` split; preload gzip 2.68 MB → ~2.10 MB. Data Lab
+>   `.xlsx` import added via a lazy `xlsx` chunk; labels mention XLSX.
+> - Also shipped: Play content reporting/moderation, message/recap/Canvas/
+>   Artifacts reporting + Settings "My reports" list, marketplace agent
+>   report/block + blocked-agent chat guard, Data Lab file import/NL query/saved
+>   views, workflow pause/resume + tool/custom built-ins, shared project
+>   visibility/stats, Recall AI answers, evals assertions/provider resolution,
+>   skills version diff/runtime sample, Deep Research demo fallback gating +
+>   hardened providers (live SearXNG 200 / 45–46 results; route tests added),
+>   entitlements enforcement (media/voice/agentCompute/workflowExecutions),
+>   image-usage meter sharing the generation entitlement check, digest dry-run +
 >   tests, marketing site live, Android vc7 AAB built/signed.
+> - **Final gap-fix batch (pending commit):** workflow `workflowExecutions`
+>   entitlement in `startRun` (402 `cap_reached`, usage recorded, fail-open);
+>   custom HTTP tools (`tools` array, `{{variable}}` interpolation) + `mcp` tool
+>   seam + editor custom-tools UI (built-ins `calculator`/`http_request`/
+>   `json_extract`/`date_format`/`template`); bounded real agent-eval tool loop
+>   via `ToolService.loadAgentTools` (built-ins/MCP/action tools, max iterations/
+>   timeouts/disposal; graph-only behaviors not reproduced); dependency overrides
+>   bumped (`fast-xml-parser`, `semver`, `terser`, `serialize-javascript`), `xlsx`
+>   added to client, audit 70→62, allowlist tightened; voice dictation races/
+>   transient-429 quota/stale quota/overlay Escape-focus-retry fixed;
+>   `e2e/a11y-responsive.spec.ts` added (390×844 mobile, reduced motion, axe
+>   critical/serious none on public routes, keyboard login); native scaffolds
+>   `desktop/` Tauri v2 (`cargo check` passed, bundle not built) and `mobile/`
+>   Expo WebView (`typecheck` + `expo export android` passed; no native APK/IPA
+>   build); live Meili `user IN` filter hits 2.
 >
-> Remaining accepted risks / external: dependency majors (React 19, Tailwind 4,
-> zod 4, react-query 5, i18next 25) and `A5.7` register; physical-device,
-> screen-reader and reduced-motion pass (`docs/UI-PASS-CHECKLIST.md`); native
-> clients Expo/Tauri deferred (`A7.11`); Play Console products (`B8`), manual vc7
-> upload + pre-launch report (`M1`), device QA (`M2`/`V3`), native translation
-> review (`I2`). Details: `docs/launch-readiness.md` §"What is still open".
+> Remaining accepted risks / external: dependency majors/audit chain (audit 62
+> remaining; mongodb/mongoose/lhci migrations deferred; i18next 25 does not fix
+> its advisory and client-only 26 is blocked by `packages/client` peer; staged
+> React 19 / Tailwind 4 / zod 4 / react-query 5; `A5.7` register); physical-device,
+> physical mic/voice, screen-reader and reduced-motion pass
+> (`docs/UI-PASS-CHECKLIST.md`); native signing/builds for the `desktop/` and
+> `mobile/` scaffolds; MCP manager runtime pairing for workflow `mcp` tools;
+> evals graph-only limitation; Play Console products (`B8`), manual vc7 upload +
+> compliance response + pre-launch report (`M1`), device QA (`M2`/`V3`), human
+> native translation review (`I2`). Details: `docs/launch-readiness.md` §"What is
+> still open".
 
 ---
 

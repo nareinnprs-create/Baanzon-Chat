@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Provider } from 'jotai';
 import type { DataTable } from '~/components/DataLab';
-import { DATA_LAB_LABELS, DataLabView, parseTable } from '~/components/DataLab';
+import { DATA_LAB_LABELS, DataLabView, parseTable, parseXlsx } from '~/components/DataLab';
 import { useLocalize } from '~/hooks';
 
 /**
- * Route shell for Data Lab: lets the user open a local CSV/JSON file, then
+ * Route shell for Data Lab: lets the user open a local CSV/JSON/XLSX file, then
  * hands the parsed table to the backend-agnostic view.
  */
 export default function DataLabRoute() {
@@ -19,7 +19,9 @@ export default function DataLabRoute() {
       return;
     }
     try {
-      const table = parseTable(await file.text());
+      const table = file.name.toLowerCase().endsWith('.xlsx')
+        ? await parseXlsx(await file.arrayBuffer())
+        : parseTable(await file.text());
       if (table.columns.length === 0 || table.rows.length === 0) {
         throw new Error('empty dataset');
       }
@@ -40,7 +42,7 @@ export default function DataLabRoute() {
             {localize(DATA_LAB_LABELS.importFile)}
             <input
               type="file"
-              accept=".csv,.tsv,.json,.txt,text/csv,application/json"
+              accept=".csv,.tsv,.json,.txt,.xlsx,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               onChange={handleFile}
               data-testid="datalab-file-input"
               className="sr-only"

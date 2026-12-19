@@ -1,8 +1,10 @@
 import { logger } from '@librechat/data-schemas';
 import { EModelEndpoint } from 'librechat-data-provider';
+import { AIMessage, ToolMessage } from '@librechat/agents/langchain/messages';
 import { HumanMessage, initializeModel, Providers, SystemMessage } from '@librechat/agents';
+import type { BaseMessage } from '@librechat/agents/langchain/messages';
+import type { ClientOptions, GraphTools } from '@librechat/agents';
 import type { AppConfig } from '@librechat/data-schemas';
-import type { ClientOptions } from '@librechat/agents';
 import type { EndpointDbMethods, ServerRequest } from '~/types';
 import type { EvalTargetInvokers } from './types';
 import { getProviderConfig } from '~/endpoints/config/providers';
@@ -11,6 +13,7 @@ import { omitTitleOptions } from '~/agents/client';
 export const DEFAULT_EVAL_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 export const DEFAULT_EVAL_TIMEOUT_MS = 60000;
 export const DEFAULT_WORKFLOW_EVAL_TIMEOUT_MS = 60000;
+export const DEFAULT_EVAL_MAX_TOOL_ITERATIONS = 5;
 
 export function parseEvalTimeoutMs(raw: unknown, fallback: number): number {
   let parsed = Number.NaN;
@@ -23,9 +26,14 @@ export function parseEvalTimeoutMs(raw: unknown, fallback: number): number {
 }
 
 export interface EvalAgentRecord {
+  id?: string;
+  name?: string;
   provider?: string | null;
   model?: string | null;
   instructions?: string | null;
+  tools?: string[] | null;
+  tool_options?: Record<string, unknown> | null;
+  tool_resources?: Record<string, unknown> | null;
 }
 
 export interface EvalWorkflowRecord {
@@ -50,11 +58,42 @@ export interface EvalModelRunner {
   invoke: (input: unknown, config?: unknown) => Promise<unknown>;
 }
 
+export interface EvalAgentToolCall {
+  id?: string;
+  name: string;
+  args: Record<string, unknown>;
+  signal: AbortSignal;
+}
+
+export interface EvalAgentToolset {
+  /** LangChain tools (or provider tool definitions) bound to the model. */
+  tools: unknown[];
+  /** Executes one model-requested tool call and returns its raw result. */
+  execute: (call: EvalAgentToolCall) => Promise<unknown>;
+  /** Optional request-scoped cleanup, called after the invocation. */
+  dispose?: () => Promise<void> | void;
+}
+
+export interface LoadEvalAgentToolsParams {
+  req: ServerRequest;
+  agentId: string;
+  agent: EvalAgentRecord;
+  provider: string;
+  model: string;
+  signal: AbortSignal;
+}
+
+export type EvalLoadAgentTools = (
+  params: LoadEvalAgentToolsParams,
+) => Promise<EvalAgentToolset | null>;
+
 export interface BuildEvalModelParams {
   req: ServerRequest;
   endpoint: string;
   model: string;
   db: EndpointDbMethods;
+  /** Agent tools bound to the model via `bindTools`. */
+  tools?: unknown[];
 }
 
 /**
@@ -65,7 +104,7 @@ export interface BuildEvalModelParams {
 export async function buildEvalModel(
   params: BuildEvalModelParams,
 ): Promise<{ run: EvalModelRunner }> {
-  const { req, endpoint, model, db } = params;
+  const { req, endpoint, model, db, tools } = params;
   const appConfig = req.config as AppConfig | undefined;
   const providerConfig = getProviderConfig({ provider: endpoint, appConfig });
   const options = await providerConfig.getOptions({
@@ -110,7 +149,11 @@ export async function buildEvalModel(
   }
   clientOptions.streaming = false;
 
-  const model_ = initializeModel({ provider, clientOptions });
+  const model_ = initializeModel({
+    provider,
+    clientOptions,
+    ...(tools != null && tools.length > 0 ? { tools: tools as GraphTools } : {}),
+  });
   return { run: model_ as EvalModelRunner };
 }
 
@@ -198,11 +241,130 @@ export interface EvalInvokerDeps {
   fetchImpl?: typeof fetch;
   /** Injectable for tests; defaults to the provider-config resolution path. */
   buildModel?: (params: BuildEvalModelParams) => Promise<{ run: EvalModelRunner }>;
+  /** Loads an agent's configured built-in/MCP tools; wired by the eval route. */
+  loadAgentTools?: EvalLoadAgentTools;
+  /** Maximum tool-call rounds before failing the invocation (default 5). */
+  maxToolIterations?: number;
   agentTimeoutMs?: number;
   workflowTimeoutMs?: number;
   pollIntervalMs?: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+interface NormalizedEvalToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+function parseToolCallArgs(raw: unknown, toolName: string): Record<string, unknown> {
+  if (raw == null || raw === '') {
+    return {};
+  }
+  if (typeof raw === 'string') {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`agent tool call "${toolName}" has invalid JSON arguments: ${reason}`);
+    }
+    if (!isRecord(parsed)) {
+      throw new Error(`agent tool call "${toolName}" arguments must be a JSON object`);
+    }
+    return parsed;
+  }
+  if (isRecord(raw)) {
+    return raw;
+  }
+  throw new Error(`agent tool call "${toolName}" arguments must be an object`);
+}
+
+function extractToolCalls(response: unknown): NormalizedEvalToolCall[] {
+  if (!isRecord(response)) {
+    return [];
+  }
+  const direct = Array.isArray(response.tool_calls) ? response.tool_calls : undefined;
+  const additional =
+    isRecord(response.additional_kwargs) && Array.isArray(response.additional_kwargs.tool_calls)
+      ? response.additional_kwargs.tool_calls
+      : undefined;
+  const rawCalls = direct ?? additional ?? [];
+  return rawCalls.map((entry, index) => {
+    const call = isRecord(entry) ? entry : {};
+    const fn = isRecord(call.function) ? call.function : {};
+    let name = '';
+    if (typeof call.name === 'string') {
+      name = call.name;
+    } else if (typeof fn.name === 'string') {
+      name = fn.name;
+    }
+    if (!name) {
+      throw new Error('agent model returned a tool call without a name');
+    }
+    const rawArgs = call.args !== undefined ? call.args : fn.arguments;
+    const id =
+      typeof call.id === 'string' && call.id.length > 0 ? call.id : `eval-tool-${index + 1}`;
+    return { id, name, args: parseToolCallArgs(rawArgs, name) };
+  });
+}
+
+function stringifyEvalToolResult(result: unknown): string {
+  if (result == null) {
+    return '';
+  }
+  if (typeof result === 'string') {
+    return result;
+  }
+  if (Array.isArray(result) && result.length === 2) {
+    return stringifyEvalToolResult(result[0]);
+  }
+  if (
+    isRecord(result) &&
+    result.content !== undefined &&
+    (typeof (result as { _getType?: unknown })._getType === 'function' || 'tool_call_id' in result)
+  ) {
+    return stringifyEvalToolResult(result.content);
+  }
+  if (Array.isArray(result)) {
+    const parts = result.map((part) => {
+      if (typeof part === 'string') return part;
+      if (isRecord(part) && typeof part.text === 'string') return part.text;
+      return '';
+    });
+    if (parts.some((part) => part !== '')) {
+      return parts.join('');
+    }
+  }
+  try {
+    return JSON.stringify(result) ?? String(result);
+  } catch {
+    return String(result);
+  }
+}
+
+function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  if (timeoutMs <= 0) {
+    return Promise.reject(new Error(message));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function extractWorkflowOutput(run: EvalWorkflowRunRecord): string {
@@ -227,9 +389,11 @@ function extractWorkflowOutput(run: EvalWorkflowRunRecord): string {
 /**
  * Creates the agent/workflow transports for one eval request. Agents run on
  * their configured provider/model with their instructions as the system
- * message; an agent with no provider configured falls back to the deployment's
- * Cloudflare text model. A configured provider that cannot be resolved fails
- * explicitly instead of silently swapping models.
+ * message and, when the agent has configured tools, a bounded tool-calling
+ * loop over the agent's loaded built-in/MCP tools. An agent with no provider
+ * configured falls back to the deployment's Cloudflare text model; a configured
+ * provider or toolset that cannot be resolved fails explicitly instead of
+ * silently swapping models or faking tool results.
  */
 export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
   const env = deps.env ?? process.env;
@@ -242,6 +406,12 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
   const pollIntervalMs = deps.pollIntervalMs ?? 400;
   const now = deps.now ?? (() => Date.now());
   const sleep = deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const maxToolIterations =
+    typeof deps.maxToolIterations === 'number' &&
+    Number.isFinite(deps.maxToolIterations) &&
+    deps.maxToolIterations >= 0
+      ? Math.floor(deps.maxToolIterations)
+      : DEFAULT_EVAL_MAX_TOOL_ITERATIONS;
 
   return {
     async invokeAgent({ agentId, input }) {
@@ -252,26 +422,166 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
       const provider = typeof agent.provider === 'string' ? agent.provider.trim() : '';
       const model = typeof agent.model === 'string' ? agent.model.trim() : '';
       const instructions = typeof agent.instructions === 'string' ? agent.instructions : '';
+      const configuredTools = Array.isArray(agent.tools)
+        ? agent.tools.filter(
+            (tool): tool is string => typeof tool === 'string' && tool.trim() !== '',
+          )
+        : [];
+      const hasConfiguredTools = configuredTools.length > 0;
 
       if (provider || model) {
         if (!provider || !model) {
           throw new Error(`agent ${agentId} is missing provider or model configuration`);
         }
-        let run: EvalModelRunner;
+        const signal = AbortSignal.timeout(agentTimeoutMs);
+        const deadline = now() + agentTimeoutMs;
+        const timeoutMessage = `agent eval timed out after ${agentTimeoutMs}ms`;
+        let loaded: EvalAgentToolset | null = null;
         try {
-          ({ run } = await buildModel({ req: deps.req, endpoint: provider, model, db: deps.db }));
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
-          throw new Error(`agent provider "${provider}" is not available: ${reason}`);
+          if (hasConfiguredTools) {
+            if (!deps.loadAgentTools) {
+              throw new Error(
+                `agent ${agentId} is configured with tools but tool execution is not wired for evals`,
+              );
+            }
+            try {
+              loaded = await raceWithTimeout(
+                deps.loadAgentTools({
+                  req: deps.req,
+                  agentId,
+                  agent,
+                  provider,
+                  model,
+                  signal,
+                }),
+                deadline - now(),
+                timeoutMessage,
+              );
+            } catch (error) {
+              if (signal.aborted || (error instanceof Error && error.message === timeoutMessage)) {
+                throw new Error(timeoutMessage);
+              }
+              const reason = error instanceof Error ? error.message : String(error);
+              throw new Error(`agent tools are not available for agent ${agentId}: ${reason}`);
+            }
+            if (!loaded || !Array.isArray(loaded.tools) || loaded.tools.length === 0) {
+              throw new Error(`agent ${agentId} is configured with tools but none are available`);
+            }
+          }
+
+          let run: EvalModelRunner;
+          try {
+            ({ run } = await buildModel({
+              req: deps.req,
+              endpoint: provider,
+              model,
+              db: deps.db,
+              ...(loaded ? { tools: loaded.tools } : {}),
+            }));
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(`agent provider "${provider}" is not available: ${reason}`);
+          }
+
+          const messages: BaseMessage[] =
+            instructions.trim().length > 0
+              ? [new SystemMessage(instructions), new HumanMessage(input)]
+              : [new HumanMessage(input)];
+
+          for (let iteration = 0; iteration <= maxToolIterations; iteration++) {
+            let response: unknown;
+            try {
+              response = await raceWithTimeout(
+                run.invoke(messages, { signal }),
+                deadline - now(),
+                timeoutMessage,
+              );
+            } catch (error) {
+              if (signal.aborted || (error instanceof Error && error.message === timeoutMessage)) {
+                throw new Error(timeoutMessage);
+              }
+              throw error;
+            }
+
+            const toolCalls = extractToolCalls(response);
+            if (toolCalls.length === 0) {
+              return { output: extractEvalOutput(response) };
+            }
+            if (!loaded) {
+              throw new Error(
+                `agent model requested tool "${toolCalls[0].name}" but no tools are available`,
+              );
+            }
+            if (iteration === maxToolIterations) {
+              throw new Error(`agent exceeded maximum tool iterations (${maxToolIterations})`);
+            }
+
+            const isMessageLike =
+              isRecord(response) &&
+              typeof (response as { _getType?: unknown })._getType === 'function';
+            messages.push(
+              isMessageLike
+                ? (response as BaseMessage)
+                : new AIMessage({
+                    content: extractEvalOutput(response),
+                    tool_calls: toolCalls.map((call) => ({
+                      id: call.id,
+                      name: call.name,
+                      args: call.args,
+                    })),
+                  }),
+            );
+
+            for (const call of toolCalls) {
+              let result: unknown;
+              try {
+                result = await raceWithTimeout(
+                  Promise.resolve(
+                    loaded.execute({
+                      id: call.id,
+                      name: call.name,
+                      args: call.args,
+                      signal,
+                    }),
+                  ),
+                  deadline - now(),
+                  timeoutMessage,
+                );
+              } catch (error) {
+                if (
+                  signal.aborted ||
+                  (error instanceof Error && error.message === timeoutMessage)
+                ) {
+                  throw new Error(timeoutMessage);
+                }
+                const reason = error instanceof Error ? error.message : String(error);
+                throw new Error(`agent tool "${call.name}" failed: ${reason}`);
+              }
+              messages.push(
+                new ToolMessage({
+                  content: stringifyEvalToolResult(result),
+                  tool_call_id: call.id,
+                  name: call.name,
+                }),
+              );
+            }
+          }
+          throw new Error(`agent exceeded maximum tool iterations (${maxToolIterations})`);
+        } finally {
+          if (loaded?.dispose) {
+            try {
+              await loaded.dispose();
+            } catch (error) {
+              logger.warn('[evals] Failed to dispose agent tools after eval invocation', error);
+            }
+          }
         }
-        const messages =
-          instructions.trim().length > 0
-            ? [new SystemMessage(instructions), new HumanMessage(input)]
-            : [new HumanMessage(input)];
-        const response = await run.invoke(messages, {
-          signal: AbortSignal.timeout(agentTimeoutMs),
-        });
-        return { output: extractEvalOutput(response) };
+      }
+
+      if (hasConfiguredTools) {
+        throw new Error(
+          `agent ${agentId} is configured with tools but has no provider or model configured`,
+        );
       }
 
       return {

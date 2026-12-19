@@ -25,6 +25,7 @@ import {
   canvasVersionsAtom,
   dispatchCanvasAtom,
 } from './atoms';
+import ReportContentButton from '~/components/Feedback/ReportContentButton';
 import { saveCanvasSnapshot } from './storage';
 import VersionHistory from './VersionHistory';
 import { CANVAS_LABELS as L } from './labels';
@@ -52,6 +53,8 @@ export type CanvasWorkspaceProps = {
   initialComments?: CanvasComment[];
   title?: string;
   className?: string;
+  /** Conversation the canvas belongs to, attached to content reports when known. */
+  conversationId?: string;
   /**
    * When set, the document, comments and versions are written to
    * `localStorage` under this key (debounced), so a reload or PWA restart does
@@ -81,6 +84,7 @@ export default function CanvasWorkspace({
   initialComments,
   title,
   className,
+  conversationId,
   persistKey,
 }: CanvasWorkspaceProps) {
   const localize = useLocalize();
@@ -489,6 +493,16 @@ export default function CanvasWorkspace({
             >
               {localize(L.createVersion)}
             </Button>
+            <ReportContentButton
+              targetType="other"
+              targetId={document.id}
+              conversationId={conversationId}
+              contentSnapshot={[document.title, ...document.blocks.map((block) => block.text)]
+                .filter(Boolean)
+                .join('\n\n')}
+              size="icon-sm"
+              className="max-md:min-h-11 max-md:min-w-11"
+            />
           </div>
         ) : null}
       </header>

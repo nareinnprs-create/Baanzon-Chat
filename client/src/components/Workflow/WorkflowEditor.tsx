@@ -3,8 +3,19 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import { Alert, Button, EmptyState, Input, Label, Textarea } from '@librechat/client';
 import type { ChangeEvent } from 'react';
-import type { WorkflowDraft, WorkflowStep, WorkflowStepType } from './types';
-import type { WorkflowAction, WorkflowStepIssue } from './state';
+import type {
+  WorkflowDraft,
+  WorkflowStep,
+  WorkflowStepType,
+  WorkflowToolDefinition,
+  WorkflowToolPatch,
+} from './types';
+import type {
+  WorkflowAction,
+  WorkflowStepIssue,
+  WorkflowToolIssue,
+  WorkflowToolText,
+} from './state';
 import {
   dispatchWorkflowAtom,
   workflowDraftAtom,
@@ -48,6 +59,8 @@ const BUILT_IN_TOOLS = [
 
 const BUILT_IN_CUSTOM_HANDLERS = ['template'] as const;
 
+const TOOL_METHOD_OPTIONS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
+
 const ISSUE_MESSAGES: Record<WorkflowStepIssue['code'], string> = {
   stepIdRequired: L.stepIdRequired,
   stepIdUniqueError: L.stepIdUniqueError,
@@ -55,6 +68,14 @@ const ISSUE_MESSAGES: Record<WorkflowStepIssue['code'], string> = {
   branchNeedsEdgesError: L.branchNeedsEdgesError,
   delayNeedsValueError: L.delayNeedsValueError,
   stepInputInvalidJson: L.stepInputInvalidJson,
+};
+
+const TOOL_ISSUE_MESSAGES: Record<WorkflowToolIssue['code'], string> = {
+  toolNameRequired: L.toolNameRequired,
+  toolNameUnique: L.toolNameUniqueError,
+  toolUrlInvalid: L.toolUrlInvalid,
+  toolHeadersInvalidJson: L.toolHeadersInvalidJson,
+  toolBodyInvalidJson: L.toolBodyInvalidJson,
 };
 
 function fieldIssue(
@@ -97,16 +118,172 @@ function FieldMessage({ id, issue }: FieldMessageProps) {
   );
 }
 
+function ToolFieldMessage({ id, issue }: { id: string; issue: WorkflowToolIssue | undefined }) {
+  if (issue == null) {
+    return null;
+  }
+  return (
+    <p id={id} className="text-xs text-status-error">
+      {TOOL_ISSUE_MESSAGES[issue.code]}
+    </p>
+  );
+}
+
+function toolFieldIssue(
+  issues: WorkflowToolIssue[],
+  toolIndex: number,
+  field: WorkflowToolIssue['field'],
+): WorkflowToolIssue | undefined {
+  return issues.find((issue) => issue.toolIndex === toolIndex && issue.field === field);
+}
+
+interface ToolFieldsProps {
+  tool: WorkflowToolDefinition;
+  index: number;
+  text: WorkflowToolText | undefined;
+  issues: WorkflowToolIssue[];
+  dispatch: (action: WorkflowAction) => void;
+}
+
+function ToolFields({ tool, index, text, issues, dispatch }: ToolFieldsProps) {
+  const idPrefix = `workflow-tool-${index}`;
+  const nameIssue = toolFieldIssue(issues, index, 'name');
+  const urlIssue = toolFieldIssue(issues, index, 'url');
+  const headersIssue = toolFieldIssue(issues, index, 'headers');
+  const bodyIssue = toolFieldIssue(issues, index, 'body');
+  const httpTool = tool.type === 'http' ? tool : undefined;
+
+  const patch = (value: WorkflowToolPatch) =>
+    dispatch({ type: 'update_tool', index, patch: value });
+
+  return (
+    <fieldset
+      data-testid="workflow-tool"
+      className="flex flex-col gap-3 rounded-lg border border-border-light p-3"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <legend className="px-1 text-sm font-medium text-text-primary">
+          {`${L.toolHeader} ${index + 1}`}
+        </legend>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          aria-label={L.removeTool}
+          onClick={() => dispatch({ type: 'remove_tool', index })}
+        >
+          <Trash2 className="size-4" aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${idPrefix}-name`}>{L.toolNameLabel}</Label>
+          <Input
+            id={`${idPrefix}-name`}
+            value={tool.name}
+            placeholder={L.toolNamePlaceholder}
+            aria-invalid={nameIssue != null}
+            aria-describedby={nameIssue != null ? `${idPrefix}-name-error` : undefined}
+            onChange={(event) => patch({ name: event.target.value })}
+          />
+          <ToolFieldMessage id={`${idPrefix}-name-error`} issue={nameIssue} />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={`${idPrefix}-method`}>{L.toolMethodLabel}</Label>
+          <select
+            id={`${idPrefix}-method`}
+            value={httpTool?.method ?? 'GET'}
+            disabled={httpTool == null}
+            className="h-9 w-full rounded-lg border border-border-medium bg-transparent px-3 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
+            onChange={(event) => patch({ method: event.target.value })}
+          >
+            {TOOL_METHOD_OPTIONS.map((method) => (
+              <option key={method} value={method}>
+                {method}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`${idPrefix}-url`}>{L.toolUrlLabel}</Label>
+        <Input
+          id={`${idPrefix}-url`}
+          value={httpTool?.url ?? ''}
+          placeholder={L.toolUrlPlaceholder}
+          disabled={httpTool == null}
+          aria-invalid={urlIssue != null}
+          aria-describedby={urlIssue != null ? `${idPrefix}-url-error` : undefined}
+          onChange={(event) => patch({ url: event.target.value })}
+        />
+        <ToolFieldMessage id={`${idPrefix}-url-error`} issue={urlIssue} />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`${idPrefix}-headers`}>{L.toolHeadersLabel}</Label>
+        <Textarea
+          id={`${idPrefix}-headers`}
+          value={text?.headers ?? ''}
+          placeholder={L.toolHeadersPlaceholder}
+          aria-invalid={headersIssue != null}
+          aria-describedby={headersIssue != null ? `${idPrefix}-headers-error` : undefined}
+          onChange={(event) =>
+            dispatch({
+              type: 'update_tool_text',
+              index,
+              field: 'headers',
+              text: event.target.value,
+            })
+          }
+        />
+        <ToolFieldMessage id={`${idPrefix}-headers-error`} issue={headersIssue} />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`${idPrefix}-body`}>{L.toolBodyLabel}</Label>
+        <Textarea
+          id={`${idPrefix}-body`}
+          value={text?.body ?? ''}
+          placeholder={L.toolBodyPlaceholder}
+          aria-invalid={bodyIssue != null}
+          aria-describedby={bodyIssue != null ? `${idPrefix}-body-error` : undefined}
+          onChange={(event) =>
+            dispatch({
+              type: 'update_tool_text',
+              index,
+              field: 'body',
+              text: event.target.value,
+            })
+          }
+        />
+        <ToolFieldMessage id={`${idPrefix}-body-error`} issue={bodyIssue} />
+      </div>
+    </fieldset>
+  );
+}
+
 interface StepFieldsProps {
   step: WorkflowStep;
   index: number;
   total: number;
   inputText: string;
   issues: WorkflowStepIssue[];
+  toolNames: string[];
   dispatch: (action: WorkflowAction) => void;
 }
 
-function StepFields({ step, index, total, inputText, issues, dispatch }: StepFieldsProps) {
+function StepFields({
+  step,
+  index,
+  total,
+  inputText,
+  issues,
+  toolNames,
+  dispatch,
+}: StepFieldsProps) {
   const idPrefix = `workflow-step-${index}`;
   const idIssue = fieldIssue(issues, step.id, 'id');
   const typeIssue = fieldIssue(issues, step.id, 'type');
@@ -274,7 +451,10 @@ function StepFields({ step, index, total, inputText, issues, dispatch }: StepFie
             onChange={(event) => setHandler(event.target.value)}
           />
           <datalist id={`${idPrefix}-handler-options`}>
-            {(step.type === 'tool' ? BUILT_IN_TOOLS : BUILT_IN_CUSTOM_HANDLERS).map((option) => (
+            {(step.type === 'tool'
+              ? Array.from(new Set([...BUILT_IN_TOOLS, ...toolNames]))
+              : BUILT_IN_CUSTOM_HANDLERS
+            ).map((option) => (
               <option key={option} value={option} />
             ))}
           </datalist>
@@ -395,7 +575,12 @@ export default function WorkflowEditor({ className, onSave, onRun }: WorkflowEdi
   const [saved, setSaved] = useState(false);
 
   const steps = draft.definition.steps;
-  const hasIssues = draft.issues.length > 0;
+  const tools = draft.definition.tools ?? [];
+  const toolIssues = draft.toolIssues ?? [];
+  const toolNames = Array.from(
+    new Set(tools.map((tool) => tool.name.trim()).filter((name) => name.length > 0)),
+  );
+  const hasIssues = draft.issues.length > 0 || toolIssues.length > 0;
 
   const handleSave = () => {
     if (!ready) {
@@ -453,6 +638,36 @@ export default function WorkflowEditor({ className, onSave, onRun }: WorkflowEdi
       </div>
 
       <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-text-primary">{L.toolsHeading}</h3>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => dispatch({ type: 'add_tool' })}
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          {L.addTool}
+        </Button>
+      </div>
+      <p className="text-sm text-text-secondary">{L.toolsDescription}</p>
+
+      {tools.length > 0 ? (
+        <ol className="flex flex-col gap-3">
+          {tools.map((tool, index) => (
+            <li key={index}>
+              <ToolFields
+                tool={tool}
+                index={index}
+                text={draft.toolTexts?.[index]}
+                issues={toolIssues}
+                dispatch={dispatch}
+              />
+            </li>
+          ))}
+        </ol>
+      ) : null}
+
+      <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-text-primary">{L.stepsHeading}</h3>
         <Button
           type="button"
@@ -477,6 +692,7 @@ export default function WorkflowEditor({ className, onSave, onRun }: WorkflowEdi
                 total={steps.length}
                 inputText={draft.inputTexts[step.id] ?? ''}
                 issues={draft.issues}
+                toolNames={toolNames}
                 dispatch={dispatch}
               />
             </li>

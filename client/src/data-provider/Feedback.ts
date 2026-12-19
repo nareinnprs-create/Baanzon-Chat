@@ -15,6 +15,15 @@ export interface ModerateFeedbackReportVariables {
   note?: string;
 }
 
+/** The signed-in user's own feedback and content reports. */
+export function useMyFeedbackReportsQuery() {
+  return useQuery<TFeedbackReportsResponse>(
+    [QueryKeys.feedback, 'mine'],
+    () => dataService.listMyFeedbackReports(),
+    { retry: false, refetchOnWindowFocus: false },
+  );
+}
+
 /** Admin triage queue across all users; disabled until filters are provided. */
 export function useAllFeedbackReportsQuery(params?: TFeedbackReportListParams) {
   return useQuery<TFeedbackReportsResponse>(

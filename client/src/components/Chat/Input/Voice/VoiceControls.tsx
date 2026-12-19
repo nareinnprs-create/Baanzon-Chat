@@ -123,46 +123,54 @@ function VoiceMic({
     [localize, showToast],
   );
 
-  const scribe = useScribeRecording({ token, onText, onError });
-  const recording = scribe.state === 'recording';
-  const busy = scribe.state === 'transcribing';
+  const {
+    state,
+    supported,
+    toggle: toggleScribe,
+    cancel,
+  } = useScribeRecording({
+    token,
+    onText,
+    onError,
+  });
+  const recording = state === 'recording';
+  const busy = state === 'transcribing';
 
   const toggle = useCallback(() => {
     if (recording) {
-      scribe.toggle();
+      toggleScribe();
       return;
     }
     // A new take starts a new insertion slot at the current caret.
     slotRef.current = null;
-    scribe.toggle();
-  }, [recording, scribe]);
+    toggleScribe();
+  }, [recording, toggleScribe]);
 
   // Sending the message ends dictation: the take is dropped, not appended to
   // the next message.
   useEffect(() => {
     if (isSubmitting) {
-      scribe.cancel();
+      cancel();
     }
-  }, [isSubmitting, scribe]);
+  }, [isSubmitting, cancel]);
 
   // Diya is taking the microphone; drop the take rather than fight for it.
   useEffect(() => {
     if (typeof window === 'undefined') {
       return;
     }
-    const handle = () => scribe.cancel();
+    const handle = () => cancel();
     window.addEventListener(DIYA_OPEN_EVENT, handle);
     return () => window.removeEventListener(DIYA_OPEN_EVENT, handle);
-  }, [scribe]);
+  }, [cancel]);
 
   // Switching conversations must not carry dictation into the new thread.
   useEffect(() => {
-    scribe.cancel();
+    cancel();
     slotRef.current = null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on thread change
-  }, [conversationId]);
+  }, [conversationId, cancel]);
 
-  if (!scribe.supported) {
+  if (!supported) {
     return (
       <TooltipButton
         label={localize('com_ui_voice_unsupported')}

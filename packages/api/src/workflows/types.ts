@@ -39,10 +39,34 @@ export interface WorkflowStep {
   onFalse?: string;
 }
 
+export interface WorkflowHttpToolDefinition {
+  name: string;
+  description?: string;
+  type: 'http';
+  url: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+  json?: boolean;
+}
+
+export interface WorkflowMcpToolDefinition {
+  name: string;
+  description?: string;
+  type: 'mcp';
+  server: string;
+  tool: string;
+  args?: unknown;
+}
+
+export type WorkflowToolDefinition = WorkflowHttpToolDefinition | WorkflowMcpToolDefinition;
+
 export interface WorkflowDefinition {
   version?: number;
   /** Retry policy applied to steps without their own. */
   defaultRetry?: StepRetryPolicy;
+  /** Custom tools callable by `tool` steps via `input.name`. */
+  tools?: WorkflowToolDefinition[];
   /** Ordered steps; execution follows document order unless a step redirects. */
   steps: WorkflowStep[];
 }
@@ -120,6 +144,8 @@ export interface WorkflowExecutionContext {
   steps: Record<string, StepResult>;
   /** Mutable run variables carried between steps. */
   variables: Record<string, unknown>;
+  /** Workflow-defined tools available to `tool` steps. */
+  tools?: WorkflowToolDefinition[];
   /** Attempt index, starting at 1. */
   attempt: number;
   /** Cooperative cancellation/timeout signal for this attempt. */
@@ -133,6 +159,18 @@ export interface WorkflowExecutionContext {
 export interface WorkflowExecutor {
   execute(context: WorkflowExecutionContext): Promise<StepResult>;
 }
+
+export interface WorkflowMcpToolCall {
+  server: string;
+  tool: string;
+  args: unknown;
+}
+
+/** Injectable seam for running workflow-defined `mcp` tools. */
+export type WorkflowMcpToolHandler = (
+  call: WorkflowMcpToolCall,
+  context: WorkflowExecutionContext,
+) => Promise<unknown> | unknown;
 
 export interface WorkflowLogger {
   debug(message: string, meta?: Record<string, unknown>): void;

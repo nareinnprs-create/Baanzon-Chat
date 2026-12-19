@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic } from 'lucide-react';
 import { Alert, Button } from '@librechat/client';
 import { Provider, createStore, useAtomValue, useAtom } from 'jotai';
@@ -28,8 +28,10 @@ import Orb from './Orb';
  */
 
 const HINTS = {
+  idle: L.statusIdle,
   connecting: L.connectingHint,
   listening: L.listeningHint,
+  thinking: L.statusThinking,
   speaking: L.speakingHint,
   muted: L.mutedHint,
   error: L.errorHint,
@@ -42,6 +44,18 @@ function remainingLabel(seconds: number): string {
 }
 
 function SessionPanel({ onClose }: { onClose: () => void }) {
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <SessionAttempt
+      key={attempt}
+      onClose={onClose}
+      onRetry={() => setAttempt((value) => value + 1)}
+    />
+  );
+}
+
+function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const session = useVoiceRealtime(onClose);
   const status = useAtomValue(voiceStatusAtom);
   const micLevel = useAtomValue(voiceMicLevelAtom);
@@ -64,9 +78,25 @@ function SessionPanel({ onClose }: { onClose: () => void }) {
   const lastLine = transcripts[transcripts.length - 1];
   const remainingText = remainingLabel(remaining);
 
+  useEffect(() => {
+    dialogRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm focus:outline-none"
       data-testid="voice-realtime-overlay"
       role="dialog"
       aria-modal="true"
@@ -74,14 +104,20 @@ function SessionPanel({ onClose }: { onClose: () => void }) {
     >
       <div className="mx-4 w-full max-w-md rounded-2xl border border-border-light bg-surface-primary p-6 shadow-lg">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-sm font-medium text-text-secondary">{remainingText}</span>
+          <span className="text-sm font-medium text-text-secondary">
+            {status === 'connecting' && remaining === 0 ? '' : remainingText}
+          </span>
           <Button type="button" variant="ghost" size="sm" onClick={session.end}>
             {L.endSession}
           </Button>
         </div>
 
         <div className="flex items-center justify-center py-6">
-          <Orb status={status} micLevel={micLevel} onToggle={session.end} />
+          <Orb
+            status={status}
+            micLevel={micLevel}
+            onToggle={status === 'error' ? onRetry : session.end}
+          />
         </div>
 
         <p
@@ -95,7 +131,16 @@ function SessionPanel({ onClose }: { onClose: () => void }) {
 
         {error != null ? (
           <Alert variant="error" className="mt-3" data-testid="voice-realtime-error">
-            <span>{error}</span>
+            <div className="flex flex-col gap-2">
+              <span>{error}</span>
+              {status === 'error' ? (
+                <div>
+                  <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                    {L.retry}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
           </Alert>
         ) : null}
 

@@ -83,24 +83,6 @@ export default function VoicePanel({
   /** Minutes left today, so the orb's limit is visible before it is hit. */
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    void voiceFetch('/api/voice/config', {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (live && typeof data?.remainingSeconds === 'number') {
-          setRemainingSeconds(data.remainingSeconds);
-        }
-      })
-      .catch(() => {
-        /* the limit line is informational; a failed read hides it */
-      });
-    return () => {
-      live = false;
-    };
-  }, [token]);
   const defaultTurn = useCallback(
     (text: string, history: VoiceHistoryTurn[], signal: AbortSignal, languageHint?: string) =>
       requestDiyaTurn(text, history, signal, token ?? undefined, languageHint),
@@ -118,6 +100,31 @@ export default function VoicePanel({
   });
 
   const { status } = voice;
+  // Refresh the remaining-minutes line whenever a session settles (mount, end
+  // of call, error) so it reflects the minutes the call just spent.
+  const settled = status === 'idle' || status === 'error';
+  useEffect(() => {
+    if (!settled) {
+      return;
+    }
+    let live = true;
+    void voiceFetch('/api/voice/config', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (live && typeof data?.remainingSeconds === 'number') {
+          setRemainingSeconds(data.remainingSeconds);
+        }
+      })
+      .catch(() => {
+        /* the limit line is informational; a failed read hides it */
+      });
+    return () => {
+      live = false;
+    };
+  }, [token, settled]);
+
   const active =
     status === 'connecting' ||
     status === 'listening' ||
@@ -126,6 +133,19 @@ export default function VoicePanel({
     status === 'muted';
 
   const overlay = variant === 'overlay';
+
+  useEffect(() => {
+    if (!overlay || !onClose) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [overlay, onClose]);
 
   let body: ReactNode = null;
   if (status === 'unsupported') {
@@ -201,16 +221,20 @@ export default function VoicePanel({
             <div className="flex flex-col gap-2">
               <span className="font-medium">{L.errorTitle}</span>
               <span>{voice.error}</span>
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void voice.start()}
-                >
-                  {L.retry}
-                </Button>
-              </div>
+              {/* While the session stays active (a failed turn keeps listening)
+                  retry would be a no-op: the user just speaks again. */}
+              {!active ? (
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void voice.start()}
+                  >
+                    {L.retry}
+                  </Button>
+                </div>
+              ) : null}
             </div>
           </Alert>
         ) : null}

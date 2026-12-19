@@ -104,6 +104,9 @@ function toCell(value: unknown): DataCellValue {
   if (typeof value === 'number') {
     return value;
   }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
   if (typeof value === 'boolean') {
     return String(value);
   }
@@ -153,11 +156,11 @@ function makeUniqueKeys(header: string[]): string[] {
   });
 }
 
-function matrixToTable(matrix: string[][]): DataTable {
+function matrixToTable(matrix: DataCellValue[][]): DataTable {
   if (matrix.length === 0) {
     return { columns: [], rows: [] };
   }
-  const header = matrix[0];
+  const header = matrix[0].map(toText);
   const keys = makeUniqueKeys(header);
   const columns = keys.map((key, index) => ({
     key,
@@ -303,6 +306,33 @@ function jsonToTable(value: unknown): DataTable {
 /** Parse JSON text into a {@link DataTable}. Accepts array-of-records, columnar objects, matrices and primitives. */
 export function parseJson(text: string): DataTable {
   return jsonToTable(JSON.parse(text));
+}
+
+/**
+ * Parse the first sheet of an .xlsx workbook into a {@link DataTable}, treating
+ * its first row as the header. The `xlsx` parser is imported on demand so it
+ * stays out of the main client bundle.
+ */
+export async function parseXlsx(data: ArrayBuffer | Uint8Array): Promise<DataTable> {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  /* Reject non-ZIP input up front; xlsx.read() would otherwise parse it as text. */
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new Error('Invalid xlsx workbook');
+  }
+  const XLSX = await import('xlsx');
+  const workbook = XLSX.read(bytes, { type: 'array', cellDates: true });
+  const sheetName = workbook.SheetNames?.[0];
+  const sheet = sheetName != null ? workbook.Sheets[sheetName] : undefined;
+  if (sheet == null) {
+    return { columns: [], rows: [] };
+  }
+  const matrix = XLSX.utils.sheet_to_json<DataCellValue[]>(sheet, {
+    header: 1,
+    raw: true,
+    defval: null,
+    blankrows: false,
+  });
+  return matrixToTable(matrix.map((row) => row.map((cell) => toCell(cell))));
 }
 
 /** Best-effort format detection used when the caller does not know the format. */
