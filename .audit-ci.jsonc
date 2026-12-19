@@ -28,5 +28,14 @@
     // Review: when mongodb-memory-server can take driver 7.8+, or at the
     // mongoose 9 migration.
     "GHSA-77w5-j825-v4qm",
+    // GHSA-5pm8-86m8-9m6r and GHSA-r4jh-29pc-gfqr - moderate basic-ftp parser
+    // issues in the same dev-only @lhci/cli proxy-agent chain; no production
+    // path uses basic-ftp. Review with the @lhci upgrade.
+    "GHSA-5pm8-86m8-9m6r",
+    "GHSA-r4jh-29pc-gfqr",
+    // GHSA-c5cf-gf4q-92vj - moderate OIDC environment confusion in the MongoDB
+    // driver; this deployment does not use OIDC/auth callbacks. Review with the
+    // mongoose 9 / driver 7.9 migration.
+    "GHSA-c5cf-gf4q-92vj",
   ],
 }
