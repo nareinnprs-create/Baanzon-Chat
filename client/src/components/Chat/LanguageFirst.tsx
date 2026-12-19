@@ -36,7 +36,7 @@ export default function LanguageFirst({
   return (
     <section
       aria-labelledby="language-first-title"
-      className="animate-fadeIn mt-4 flex w-full max-w-2xl flex-col items-center gap-2 px-4"
+      className="animate-fadeIn mt-4 flex w-full max-w-2xl flex-col items-center gap-2 px-4 motion-reduce:animate-none"
     >
       <h2 id="language-first-title" className="text-sm font-medium text-text-primary">
         {localize('com_ui_language_first_title')}

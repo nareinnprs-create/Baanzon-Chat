@@ -32,6 +32,9 @@ test.describe('mobile + reduced motion accessibility', () => {
       expect(
         await page.evaluate(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches),
       ).toBe(true);
+      await page.waitForFunction(() =>
+        document.getAnimations().every((animation) => animation.playState !== 'running'),
+      );
 
       const overflow = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
