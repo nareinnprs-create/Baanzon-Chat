@@ -89,11 +89,13 @@ async function waitForVisualStability(page: Page) {
   });
   await page.waitForFunction(
     () =>
-      document.getAnimations().every(
-        (animation) =>
-          animation.playState !== 'running' ||
-          animation.effect?.getComputedTiming().iterations === Infinity,
-      ),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== 'running' ||
+            animation.effect?.getComputedTiming().iterations === Infinity,
+        ),
     undefined,
     { timeout: 8_000 },
   );

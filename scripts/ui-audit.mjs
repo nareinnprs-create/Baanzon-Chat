@@ -98,8 +98,7 @@ const STATE_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"](recoil|jotai)(?
 function countMatches(text, re) {
   re.lastIndex = 0;
   let n = 0;
-  let match;
-  while ((match = re.exec(text))) n++;
+  while (re.exec(text)) n++;
   return n;
 }
 
@@ -226,31 +225,48 @@ function printReport(result, opts) {
     }
   };
 
-  console.log(`UI audit — ${path.relative(repoRoot, result.root).replace(/\\/g, '/') || result.root}`);
-  console.log(`Files scanned: ${result.filesScanned}${opts.includeTests ? '' : ' (tests excluded)'}`);
+  console.log(
+    `UI audit — ${path.relative(repoRoot, result.root).replace(/\\/g, '/') || result.root}`,
+  );
+  console.log(
+    `Files scanned: ${result.filesScanned}${opts.includeTests ? '' : ' (tests excluded)'}`,
+  );
   console.log('');
 
   console.log(
-    line('Raw Tailwind palette classes', `${result.rawPalette.total} in ${result.rawPalette.files} files`),
+    line(
+      'Raw Tailwind palette classes',
+      `${result.rawPalette.total} in ${result.rawPalette.files} files`,
+    ),
   );
   printTop(`top ${top} files:`, result.rawPalette.byFile);
   console.log('');
 
-  console.log(line('Inline hex colors', `${result.inlineHex.total} in ${result.inlineHex.files} files`));
+  console.log(
+    line('Inline hex colors', `${result.inlineHex.total} in ${result.inlineHex.files} files`),
+  );
   printTop(`top ${top} files:`, result.inlineHex.byFile);
   console.log('');
 
   console.log(line('Icon imports', ''));
-  console.log(`  lucide (legacy):    ${result.lucide.legacyOccurrences} imports in ${result.lucide.legacyFiles} files`);
-  console.log(`  lucide-react:       ${result.lucide.reactOccurrences} imports in ${result.lucide.reactFiles} files`);
+  console.log(
+    `  lucide (legacy):    ${result.lucide.legacyOccurrences} imports in ${result.lucide.legacyFiles} files`,
+  );
+  console.log(
+    `  lucide-react:       ${result.lucide.reactOccurrences} imports in ${result.lucide.reactFiles} files`,
+  );
   console.log(`  files mixing both:  ${result.lucide.mixedFiles}`);
   printTop('legacy lucide — top files:', result.lucide.legacyByFile);
   printTop('mixed lucide — top files:', result.lucide.mixedByFile);
   console.log('');
 
   console.log(line('Client state', ''));
-  console.log(`  recoil:             ${result.state.recoilOccurrences} imports in ${result.state.recoilFiles} files`);
-  console.log(`  jotai:              ${result.state.jotaiOccurrences} imports in ${result.state.jotaiFiles} files`);
+  console.log(
+    `  recoil:             ${result.state.recoilOccurrences} imports in ${result.state.recoilFiles} files`,
+  );
+  console.log(
+    `  jotai:              ${result.state.jotaiOccurrences} imports in ${result.state.jotaiFiles} files`,
+  );
   console.log(`  files mixing both:  ${result.state.mixedFiles}`);
   printTop('recoil — top files:', result.state.recoilByFile);
   printTop('mixed state — top files:', result.state.mixedByFile);
@@ -269,8 +285,10 @@ if (opts.check) {
   const failures = [];
   if (result.rawPalette.total > 0) failures.push(`raw palette classes: ${result.rawPalette.total}`);
   if (result.inlineHex.total > 0) failures.push(`inline hex colors: ${result.inlineHex.total}`);
-  if (result.lucide.legacyFiles > 0) failures.push(`legacy lucide imports: ${result.lucide.legacyFiles} files`);
-  if (result.lucide.mixedFiles > 0) failures.push(`mixed lucide imports: ${result.lucide.mixedFiles} files`);
+  if (result.lucide.legacyFiles > 0)
+    failures.push(`legacy lucide imports: ${result.lucide.legacyFiles} files`);
+  if (result.lucide.mixedFiles > 0)
+    failures.push(`mixed lucide imports: ${result.lucide.mixedFiles} files`);
   if (failures.length > 0) {
     console.error(`\nui-audit --check failed: ${failures.join('; ')}`);
     process.exit(1);

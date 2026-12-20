@@ -19,7 +19,11 @@ async function blockingViolations(page: import('@playwright/test').Page) {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   return results.violations
     .filter((violation) => violation.impact === 'critical' || violation.impact === 'serious')
-    .map((violation) => ({ id: violation.id, impact: violation.impact, nodes: violation.nodes.length }));
+    .map((violation) => ({
+      id: violation.id,
+      impact: violation.impact,
+      nodes: violation.nodes.length,
+    }));
 }
 
 async function expectNoHorizontalOverflow(page: import('@playwright/test').Page) {
