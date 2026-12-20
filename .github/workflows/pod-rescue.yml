@@ -94,11 +94,12 @@ jobs:
             --keys scripts/i18n-promoted-keys.json \
             --out i18n-fill.json
       - name: Upload translation fill
-        if: ${{ inputs.stage == 'i18n' }}
+        if: ${{ always() && inputs.stage == 'i18n' }}
         uses: actions/upload-artifact@v4
         with:
           name: i18n-fill
           path: i18n-fill.json
+          if-no-files-found: ignore
           retention-days: 7
 
       - name: Apply operator keys to pod .env

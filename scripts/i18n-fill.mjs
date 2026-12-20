@@ -27,6 +27,10 @@ const FALLBACK_MODEL =
   process.env.I18N_FALLBACK_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const GATEWAY = (process.env.OPRAIZ_BASEURL || '').replace(/\/+$/, '');
 const API_KEY = process.env.OPRAIZ_API_KEY || '';
+/** Locales translated in parallel. Keep low enough to avoid gateway rate limits. */
+const CONCURRENCY = Math.max(1, Number(process.env.I18N_CONCURRENCY || 4));
+/** Abort a stuck gateway request instead of hanging the whole workflow. */
+const REQUEST_TIMEOUT_MS = Math.max(5000, Number(process.env.I18N_TIMEOUT_MS || 120000));
 
 const LANG_NAMES = {
   ar: 'Arabic',
@@ -127,21 +131,32 @@ async function translateBatch(source, targetName, targetCode, pairs, model = MOD
     '',
     JSON.stringify(srcMap),
   ].join('\n');
-  const res = await fetch(`${GATEWAY}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}` },
-    body: JSON.stringify({
-      model,
-      temperature: 0,
-      // Indic scripts cost ~3x the tokens of English; without this the reply
-      // is cut mid-JSON and the whole batch is lost.
-      max_tokens: 4096,
-      messages: [
-        { role: 'system', content: 'You are a precise localization engine. Reply with JSON only.' },
-        { role: 'user', content: prompt },
-      ],
-    }),
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(`${GATEWAY}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${API_KEY}` },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        // Indic scripts cost ~3x the tokens of English; without this the reply
+        // is cut mid-JSON and the whole batch is lost.
+        max_tokens: 4096,
+        messages: [
+          {
+            role: 'system',
+            content: 'You are a precise localization engine. Reply with JSON only.',
+          },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
   if (!res.ok) {
     throw new Error(`gateway ${res.status}: ${(await res.text()).slice(0, 200)}`);
   }
@@ -204,11 +219,11 @@ async function modeTranslate(args) {
   const persist = () => fs.writeFileSync(args.out, JSON.stringify(result));
   let okLocales = 0;
   let failLocales = 0;
-  for (const dir of localeDirs(localesRoot)) {
+  async function translateLocale(dir) {
     const locPath = path.join(localesRoot, dir, 'translation.json');
     if (!fs.existsSync(locPath)) {
       console.log(`[i18n] ${dir}: no translation.json, skipped`);
-      continue;
+      return;
     }
     const loc = JSON.parse(fs.readFileSync(locPath, 'utf8'));
     const done_ = result[dir] ?? {};
@@ -217,8 +232,9 @@ async function modeTranslate(args) {
     );
     if (missing.length === 0) {
       console.log(`[i18n] ${dir}: already complete`);
-      continue;
+      return;
     }
+    console.log(`[i18n] ${dir}: start (${missing.length} keys)`);
     result[dir] = { ...done_ };
     let done = false;
     for (let attempt = 1; attempt <= 2 && !done; attempt += 1) {
@@ -270,6 +286,16 @@ async function modeTranslate(args) {
     }
     persist();
   }
+
+  const dirs = localeDirs(localesRoot);
+  let nextIndex = 0;
+  async function worker() {
+    while (nextIndex < dirs.length) {
+      const dir = dirs[nextIndex++];
+      await translateLocale(dir);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, dirs.length) }, () => worker()));
   persist();
   console.log(
     `[i18n] done: locales=${okLocales} failed=${failLocales} keys=${pairs.length} -> ${args.out}`,
