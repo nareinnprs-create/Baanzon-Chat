@@ -4,6 +4,7 @@ import * as Ariakit from '@ariakit/react';
 import { useToastContext } from '@librechat/client';
 import type { RefObject } from 'react';
 import type { TranslationKeys } from '~/hooks';
+import { VOICE_CONTROL_BUTTON_CLASSES } from '~/components/Voice/controlStyles';
 import { applyTranscript, type InsertionSlot } from './speech';
 import { DIYA_OPEN_EVENT } from '~/components/Voice/events';
 import useScribeRecording from './useScribeRecording';
@@ -13,11 +14,8 @@ import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 const controlClasses = cn(
-  'flex size-theme-control items-center justify-center rounded-theme-control-round border border-border-light',
-  'text-text-secondary transition-colors duration-theme-normal',
-  'hover:bg-surface-composer-hover hover:text-text-primary',
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-xheavy',
-  'animate-in fade-in duration-200 motion-reduce:transition-none motion-reduce:animate-none',
+  VOICE_CONTROL_BUTTON_CLASSES,
+  'animate-in fade-in duration-200 motion-reduce:animate-none',
 );
 
 function TooltipButton({
@@ -26,6 +24,7 @@ function TooltipButton({
   onClick,
   disabled,
   pressed,
+  busy,
   children,
   ring,
   status,
@@ -35,6 +34,7 @@ function TooltipButton({
   onClick: () => void;
   disabled?: boolean;
   pressed?: boolean;
+  busy?: boolean;
   children: React.ReactNode;
   /** Pulsing "active" ring; static under prefers-reduced-motion. */
   ring?: boolean;
@@ -57,10 +57,15 @@ function TooltipButton({
               aria-label={label}
               title={label}
               aria-pressed={pressed}
+              aria-busy={busy || undefined}
               data-testid={testId}
               onClick={onClick}
               disabled={disabled}
-              className={controlClasses}
+              className={cn(
+                controlClasses,
+                pressed && 'border-brand-celadon text-brand-celadon',
+                busy && 'text-status-info',
+              )}
             >
               {children}
             </button>
@@ -197,6 +202,7 @@ function VoiceMic({
       onClick={toggle}
       disabled={busy}
       pressed={recording}
+      busy={busy}
       ring={recording}
       status={
         recording || busy ? (

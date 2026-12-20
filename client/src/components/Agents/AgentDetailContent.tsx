@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pin, PinOff } from 'lucide';
 import { useQueryClient } from '@tanstack/react-query';
-import { Ban, Flag, Link, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { Ban, Flag, Link, MessageSquare, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react';
 import {
   Button,
   MorphIcon,
@@ -197,152 +197,207 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({ agent }) => {
       });
   };
 
+  const capabilities = useMemo(() => {
+    const tools = Array.isArray(agent?.tools) ? agent.tools.filter(Boolean) : [];
+    return {
+      model: agent?.model ?? '',
+      tools,
+    };
+  }, [agent?.model, agent?.tools]);
+
+  const hasRating = rating != null && rating.up + rating.down > 0;
+
   return (
-    <OGDialogContent className="max-h-[90vh] w-11/12 max-w-lg overflow-y-auto">
-      {/* Agent avatar */}
-      <div className="mt-6 flex justify-center">{renderAgentAvatar(agent, { size: 'xl' })}</div>
+    <OGDialogContent className="max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto rounded-2xl border border-border-light bg-surface-dialog p-0 shadow-xl">
+      <div className="flex flex-col">
+        {/* Header */}
+        <div className="flex flex-col items-center gap-3 border-b border-border-light bg-surface-secondary/60 px-5 pb-5 pt-7 text-center sm:px-6">
+          <div className="overflow-hidden rounded-full ring-2 ring-border-light">
+            {renderAgentAvatar(agent, { size: 'xl' })}
+          </div>
+          <div className="min-w-0">
+            <h2 className="break-words text-xl font-semibold tracking-tight text-text-primary sm:text-2xl">
+              {agent?.name || localize('com_agents_loading')}
+            </h2>
+            <AgentContact agent={agent} className="mt-1 justify-center text-center text-sm" />
+          </div>
+        </div>
 
-      {/* Agent name */}
-      <div className="mt-3 text-center">
-        <h2 className="text-2xl font-bold text-text-primary">
-          {agent?.name || localize('com_agents_loading')}
-        </h2>
-      </div>
+        <div className="flex flex-col gap-4 px-5 py-5 sm:px-6">
+          {/* Description */}
+          {agent?.description && (
+            <section aria-label={localize('com_ui_description')}>
+              <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
+                {localize('com_ui_description')}
+              </h3>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-primary">
+                {agent.description}
+              </p>
+            </section>
+          )}
 
-      <AgentContact agent={agent} className="mt-1 justify-center text-center text-sm" />
+          {/* Capabilities */}
+          {(capabilities.model || capabilities.tools.length > 0) && (
+            <section aria-label={localize('com_assistants_capabilities')}>
+              <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
+                {localize('com_assistants_capabilities')}
+              </h3>
+              <div className="flex flex-wrap gap-1.5">
+                {capabilities.model && (
+                  <span className="inline-flex items-center rounded-full border border-border-light bg-surface-secondary px-2.5 py-1 text-xs text-text-primary">
+                    {capabilities.model}
+                  </span>
+                )}
+                {capabilities.tools.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border-light bg-surface-secondary px-2.5 py-1 text-xs text-text-primary">
+                    <Wrench className="size-3" aria-hidden="true" />
+                    {localize('com_ui_tools_count', { count: capabilities.tools.length })}
+                  </span>
+                )}
+              </div>
+            </section>
+          )}
 
-      {/* Agent description */}
-      <div className="mt-4 whitespace-pre-wrap px-6 text-center text-base text-text-primary">
-        {agent?.description}
-      </div>
+          {/* Ratings */}
+          {agentId != null && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-light bg-surface-secondary/50 px-3 py-2 text-xs text-text-secondary"
+              data-testid="agent-rating"
+            >
+              <span className="font-medium text-text-primary">
+                {localize('com_ui_agent_rate_up')}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label={localize('com_ui_agent_rate_up')}
+                  aria-pressed={rating?.mine === 1}
+                  onClick={() => void handleRate(1)}
+                  data-testid="agent-rate-up"
+                >
+                  <ThumbsUp
+                    className={rating?.mine === 1 ? 'size-3.5 text-text-primary' : 'size-3.5'}
+                    aria-hidden="true"
+                  />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label={localize('com_ui_agent_rate_down')}
+                  aria-pressed={rating?.mine === -1}
+                  onClick={() => void handleRate(-1)}
+                  data-testid="agent-rate-down"
+                >
+                  <ThumbsDown
+                    className={rating?.mine === -1 ? 'size-3.5 text-text-primary' : 'size-3.5'}
+                    aria-hidden="true"
+                  />
+                </Button>
+                {hasRating && rating != null && (
+                  <span className="ml-1">
+                    {localize('com_ui_agent_helpful', {
+                      0: Math.round(rating.average * 100),
+                      1: rating.up + rating.down,
+                    })}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
-      {agentId != null && (
-        <div
-          className="mt-3 flex items-center justify-center gap-2 text-xs text-text-secondary"
-          data-testid="agent-rating"
-        >
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label={localize('com_ui_agent_rate_up')}
-            aria-pressed={rating?.mine === 1}
-            onClick={() => void handleRate(1)}
-            data-testid="agent-rate-up"
-          >
-            <ThumbsUp
-              className={rating?.mine === 1 ? 'size-3.5 text-text-primary' : 'size-3.5'}
-              aria-hidden="true"
+          {/* Report and block actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => setReportOpen(true)}
+              aria-label={localize('com_ui_report_content' as TranslationKeys)}
+              data-testid="agent-report-button"
+            >
+              <Flag className="size-3.5" aria-hidden="true" />
+              {localize('com_ui_report_content' as TranslationKeys)}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => void handleToggleBlock()}
+              disabled={!agentId || blockLoading}
+              aria-pressed={blocked}
+              data-testid="agent-block-button"
+            >
+              <Ban className="size-3.5" aria-hidden="true" />
+              {blocked
+                ? localize('com_ui_report_agent_unblock' as TranslationKeys)
+                : localize('com_ui_report_agent_block' as TranslationKeys)}
+            </Button>
+          </div>
+          {blocked && (
+            <p
+              className="rounded-lg border border-status-warning-border bg-status-warning-subtle px-3 py-2 text-xs text-status-warning"
+              data-testid="agent-blocked-notice"
+              role="status"
+            >
+              {localize('com_ui_report_agent_blocked' as TranslationKeys)}
+            </p>
+          )}
+          {reportOpen && (
+            <ReportContentDialog
+              open={reportOpen}
+              onOpenChange={setReportOpen}
+              targetType="agent"
+              targetId={agentId}
+              contentSnapshot={[agent?.name, agent?.description].filter(Boolean).join('\n')}
             />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label={localize('com_ui_agent_rate_down')}
-            aria-pressed={rating?.mine === -1}
-            onClick={() => void handleRate(-1)}
-            data-testid="agent-rate-down"
-          >
-            <ThumbsDown
-              className={rating?.mine === -1 ? 'size-3.5 text-text-primary' : 'size-3.5'}
-              aria-hidden="true"
-            />
-          </Button>
-          {rating != null && rating.up + rating.down > 0 && (
-            <span>
-              {localize('com_ui_agent_helpful', {
-                0: Math.round(rating.average * 100),
-                1: rating.up + rating.down,
-              })}
-            </span>
           )}
         </div>
-      )}
 
-      {/* Report and block actions */}
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setReportOpen(true)}
-          aria-label={localize('com_ui_report_content' as TranslationKeys)}
-          data-testid="agent-report-button"
-        >
-          <Flag className="size-3.5" aria-hidden="true" />
-          {localize('com_ui_report_content' as TranslationKeys)}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void handleToggleBlock()}
-          disabled={!agentId || blockLoading}
-          aria-pressed={blocked}
-          data-testid="agent-block-button"
-        >
-          <Ban className="size-3.5" aria-hidden="true" />
-          {blocked
-            ? localize('com_ui_report_agent_unblock' as TranslationKeys)
-            : localize('com_ui_report_agent_block' as TranslationKeys)}
-        </Button>
-      </div>
-      {blocked && (
-        <p
-          className="mt-2 text-center text-xs text-text-secondary"
-          data-testid="agent-blocked-notice"
-          role="status"
-        >
-          {localize('com_ui_report_agent_blocked' as TranslationKeys)}
-        </p>
-      )}
-      {reportOpen && (
-        <ReportContentDialog
-          open={reportOpen}
-          onOpenChange={setReportOpen}
-          targetType="agent"
-          targetId={agentId}
-          contentSnapshot={[agent?.name, agent?.description].filter(Boolean).join('\n')}
-        />
-      )}
-
-      {/* Action button */}
-      <div className="mb-4 mt-6 flex justify-center gap-2">
-        <TooltipAnchor
-          description={isFavorite ? localize('com_ui_unpin') : localize('com_ui_pin')}
-          render={
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleFavoriteClick}
-              aria-label={isFavorite ? localize('com_ui_unpin') : localize('com_ui_pin')}
-            >
-              <MorphIcon icon={isFavorite ? PinOff : Pin} className="h-4 w-4" />
-            </Button>
-          }
-        />
-        <TooltipAnchor
-          description={localize('com_agents_copy_link')}
-          render={
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleCopyLink}
-              aria-label={localize('com_agents_copy_link')}
-            >
-              <Link className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          }
-        />
-        <Button
-          variant="submit"
-          className="w-full max-w-xs"
-          onClick={handleStartChat}
-          disabled={!agent || blocked}
-        >
-          {localize('com_agents_start_chat')}
-        </Button>
+        {/* Action bar */}
+        <div className="sticky bottom-0 flex items-center gap-2 border-t border-border-light bg-surface-dialog px-5 py-3 sm:px-6">
+          <TooltipAnchor
+            description={isFavorite ? localize('com_ui_unpin') : localize('com_ui_pin')}
+            render={
+              <Button
+                variant="outline"
+                size="icon"
+                className="shrink-0"
+                onClick={handleFavoriteClick}
+                aria-label={isFavorite ? localize('com_ui_unpin') : localize('com_ui_pin')}
+              >
+                <MorphIcon icon={isFavorite ? PinOff : Pin} className="h-4 w-4" />
+              </Button>
+            }
+          />
+          <TooltipAnchor
+            description={localize('com_agents_copy_link')}
+            render={
+              <Button
+                variant="outline"
+                size="icon"
+                className="shrink-0"
+                onClick={handleCopyLink}
+                aria-label={localize('com_agents_copy_link')}
+              >
+                <Link className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            }
+          />
+          <Button
+            variant="submit"
+            className="min-w-0 flex-1 gap-1.5"
+            onClick={handleStartChat}
+            disabled={!agent || blocked}
+          >
+            <MessageSquare className="size-4 shrink-0" aria-hidden="true" />
+            {localize('com_agents_start_chat')}
+          </Button>
+        </div>
       </div>
     </OGDialogContent>
   );

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button } from '@librechat/client';
-import { dataService } from 'librechat-data-provider';
+import { Button, Spinner } from '@librechat/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { QueryKeys, dataService } from 'librechat-data-provider';
 import type { ProjectMember } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 
@@ -16,18 +17,33 @@ export default function ProjectMembers({
   isOwner: boolean;
 }) {
   const localize = useLocalize();
+  const queryClient = useQueryClient();
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<'viewer' | 'editor'>('viewer');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
+  const applyMembers = useCallback(
+    (next: ProjectMember[]) => {
+      setMembers(next);
+      setFailed(false);
+      void queryClient.invalidateQueries([QueryKeys.project, projectId]);
+    },
+    [projectId, queryClient],
+  );
+
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const data = await dataService.listProjectMembers(projectId);
       setMembers(data.members ?? []);
+      setFailed(false);
     } catch {
       setFailed(true);
+    } finally {
+      setLoading(false);
     }
   }, [projectId]);
 
@@ -43,9 +59,8 @@ export default function ProjectMembers({
     setBusy(true);
     try {
       const data = await dataService.addProjectMember(projectId, trimmed, role);
-      setMembers(data.members ?? []);
+      applyMembers(data.members ?? []);
       setQuery('');
-      setFailed(false);
     } catch {
       setFailed(true);
     } finally {
@@ -60,8 +75,22 @@ export default function ProjectMembers({
     setBusy(true);
     try {
       const data = await dataService.removeProjectMember(projectId, userId);
-      setMembers(data.members ?? []);
-      setFailed(false);
+      applyMembers(data.members ?? []);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateRole = async (member: ProjectMember, nextRole: 'viewer' | 'editor') => {
+    if (busy || !member.email || member.role === nextRole) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const data = await dataService.addProjectMember(projectId, member.email, nextRole);
+      applyMembers(data.members ?? []);
     } catch {
       setFailed(true);
     } finally {
@@ -73,25 +102,62 @@ export default function ProjectMembers({
 
   return (
     <section
-      className="mt-8"
+      className="rounded-2xl border border-border-light bg-surface-secondary p-4 sm:p-5"
       aria-labelledby="project-members-heading"
       data-testid="project-members"
     >
-      <h2 id="project-members-heading" className="mb-3 text-sm font-medium text-text-primary">
+      <h2
+        id="project-members-heading"
+        className="mb-1 flex items-baseline gap-2 text-sm font-semibold tracking-tight text-text-primary"
+      >
         {localize('com_ui_project_members')}
+        <span className="text-xs font-normal tabular-nums text-text-secondary">
+          {members.length}
+        </span>
       </h2>
+      <p className="mb-3 text-xs leading-relaxed text-text-secondary">
+        {localize('com_ui_project_members_description')}
+      </p>
 
-      {members.length > 0 && (
+      {loading && (
+        <div role="status" className="flex items-center gap-2 py-2 text-xs text-text-secondary">
+          <Spinner className="size-4" aria-hidden="true" />
+          {localize('com_ui_loading')}
+        </div>
+      )}
+      {!loading && members.length === 0 && (
+        <p className="mb-3 text-sm text-text-secondary">
+          {localize('com_ui_project_members_empty')}
+        </p>
+      )}
+      {!loading && members.length > 0 && (
         <ul className="mb-3 flex flex-col gap-2">
           {members.map((member) => (
             <li
               key={member.userId}
-              className="flex items-center justify-between gap-2 rounded-lg border border-border-light px-3 py-2 text-sm"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm"
             >
-              <span className="min-w-0 truncate text-text-primary">
-                {labelFor(member)}
-                <span className="ml-2 text-xs text-text-secondary">{member.role}</span>
-              </span>
+              <span className="min-w-0 flex-1 truncate text-text-primary">{labelFor(member)}</span>
+              {isOwner && member.email ? (
+                <select
+                  value={member.role}
+                  disabled={busy}
+                  onChange={(event) =>
+                    void updateRole(member, event.target.value === 'editor' ? 'editor' : 'viewer')
+                  }
+                  aria-label={`${localize('com_ui_project_member_role')}: ${labelFor(member)}`}
+                  className="rounded-md border border-border-light bg-surface-primary px-2 py-1 text-xs text-text-primary"
+                >
+                  <option value="viewer">{localize('com_ui_project_member_viewer')}</option>
+                  <option value="editor">{localize('com_ui_project_member_editor')}</option>
+                </select>
+              ) : (
+                <span className="text-xs text-text-secondary">
+                  {member.role === 'editor'
+                    ? localize('com_ui_project_member_editor')
+                    : localize('com_ui_project_member_viewer')}
+                </span>
+              )}
               {isOwner && (
                 <Button
                   type="button"

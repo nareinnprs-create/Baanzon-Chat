@@ -1,4 +1,4 @@
-import { TStartupConfig } from 'librechat-data-provider';
+import type { TStartupConfig } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 
 function Footer({ startupConfig }: { startupConfig: TStartupConfig | null | undefined }) {
@@ -11,10 +11,8 @@ function Footer({ startupConfig }: { startupConfig: TStartupConfig | null | unde
 
   const privacyPolicyRender = privacyPolicy?.externalUrl && (
     <a
-      className="text-sm text-accent-primary underline decoration-transparent transition-all duration-200 hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus:text-accent-primary-hover focus:decoration-accent-primary-hover"
+      className="rounded text-sm text-accent-primary underline decoration-transparent transition-colors hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus-visible:text-accent-primary-hover focus-visible:decoration-accent-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
       href={privacyPolicy.externalUrl}
-      // Removed for WCAG compliance
-      // target={privacyPolicy.openNewTab ? '_blank' : undefined}
       rel="noreferrer"
     >
       {localize('com_ui_privacy_policy')}
@@ -23,21 +21,26 @@ function Footer({ startupConfig }: { startupConfig: TStartupConfig | null | unde
 
   const termsOfServiceRender = termsOfService?.externalUrl && (
     <a
-      className="text-sm text-accent-primary underline decoration-transparent transition-all duration-200 hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus:text-accent-primary-hover focus:decoration-accent-primary-hover"
+      className="rounded text-sm text-accent-primary underline decoration-transparent transition-colors hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus-visible:text-accent-primary-hover focus-visible:decoration-accent-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
       href={termsOfService.externalUrl}
-      // Removed for WCAG compliance
-      // target={termsOfService.openNewTab ? '_blank' : undefined}
       rel="noreferrer"
     >
       {localize('com_ui_terms_of_service')}
     </a>
   );
 
+  if (!privacyPolicyRender && !termsOfServiceRender) {
+    return null;
+  }
+
   return (
-    <div className="align-end m-4 flex justify-center gap-2" role="contentinfo">
+    <div
+      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-4 text-center"
+      role="contentinfo"
+    >
       {privacyPolicyRender}
       {privacyPolicyRender && termsOfServiceRender && (
-        <div className="border-r-[1px] border-border-medium" />
+        <span aria-hidden="true" className="h-3 w-px bg-border-medium" />
       )}
       {termsOfServiceRender}
     </div>

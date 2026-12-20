@@ -34,6 +34,14 @@ describe('ShareHeader', () => {
       screen.queryByRole('link', { name: 'View session in Langfuse' }),
     ).not.toBeInTheDocument();
   });
+
+  it('renders the shared conversation title and date', () => {
+    render(<ShareHeader {...defaultProps} />);
+
+    expect(screen.getByTestId('share-title')).toHaveTextContent('Shared conversation');
+    expect(screen.getByText('August 27, 2026')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue chat' })).toBeEnabled();
+  });
 });
 
 describe('SharedLinkUnavailable', () => {
@@ -65,5 +73,18 @@ describe('SharedLinkUnavailable', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+  });
+
+  it('announces the unavailable message as an alert', () => {
+    render(
+      <SharedLinkUnavailable
+        message="Shared link not found"
+        retryLabel="Retry"
+        isRetrying={false}
+        onRetry={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Shared link not found');
   });
 });

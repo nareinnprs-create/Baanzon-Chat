@@ -130,5 +130,16 @@ describe('MobileBottomNav', () => {
     for (const [label] of DESTINATIONS) {
       expect(screen.getByRole('link', { name: label })).toHaveClass('h-14');
     }
+    expect(screen.getByTestId('mobile-command-palette-trigger')).toHaveClass('h-14');
+  });
+
+  it('offers a search trigger that opens the command palette', async () => {
+    setBreakpoint(true);
+    renderNav('/c/new');
+    const user = userEvent.setup();
+
+    const trigger = screen.getByTestId('mobile-command-palette-trigger');
+    expect(trigger).toHaveAttribute('aria-label', 'com_ui_search');
+    await user.click(trigger);
   });
 });

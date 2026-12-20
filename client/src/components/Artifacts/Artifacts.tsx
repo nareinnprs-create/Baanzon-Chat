@@ -2,8 +2,8 @@ import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import copy from 'copy-to-clipboard';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useSetRecoilState, useResetRecoilState } from 'recoil';
-import { Button, Spinner, useMediaQuery, Radio } from '@librechat/client';
-import { Code, Maximize2, Minimize2, Play, RefreshCw, X } from 'lucide-react';
+import { Button, EmptyState, Spinner, useMediaQuery, Radio } from '@librechat/client';
+import { Code, FileText, Maximize2, Minimize2, Play, RefreshCw, Share2, X } from 'lucide-react';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
 import { TOOL_ARTIFACT_TYPES, isCodeOnlyArtifact, isPreviewOnlyArtifact } from '~/utils/artifacts';
@@ -12,6 +12,7 @@ import { useShareContext, useMutationState, useArtifactsContext } from '~/Provid
 import ReportContentButton from '~/components/Feedback/ReportContentButton';
 import CopyButton from '~/components/Messages/Content/CopyButton';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
+import { pendingArtifactLabel } from './artifactKind';
 import { useFocusTrap, useLocalize } from '~/hooks';
 import DownloadArtifact from './DownloadArtifact';
 import ArtifactVersion from './ArtifactVersion';
@@ -225,6 +226,30 @@ export default function Artifacts() {
     setTimeout(() => setIsCopied(false), 3000);
   }, [currentArtifact?.content]);
 
+  const handleShareArtifact = useCallback(async () => {
+    const content = currentArtifact?.content ?? '';
+    if (!content) {
+      return;
+    }
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: currentArtifact?.title ?? localize('com_ui_artifacts'),
+          text: content,
+        });
+        return;
+      }
+      copy(content, { format: 'text/plain' });
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 3000);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') {
+        return;
+      }
+      logger.error('Failed to share artifact:', error);
+    }
+  }, [currentArtifact?.content, currentArtifact?.title, localize]);
+
   const handleDragStart = (e: React.PointerEvent) => {
     setIsDragging(true);
     dragStartY.current = e.clientY;
@@ -283,8 +308,24 @@ export default function Artifacts() {
     setHeight(nextHeight);
   };
 
-  if (!currentArtifact || !isMounted) {
+  if (!isMounted) {
     return null;
+  }
+
+  if (!currentArtifact) {
+    return (
+      <div
+        role="region"
+        aria-label={localize('com_ui_artifacts')}
+        className="flex h-full w-full items-center justify-center bg-surface-primary p-4"
+      >
+        <EmptyState
+          icon={FileText}
+          title={localize(pendingArtifactLabel('com_ui_artifact_empty_title'))}
+          description={localize(pendingArtifactLabel('com_ui_artifact_empty_description'))}
+        />
+      </div>
+    );
   }
 
   const handleRefresh = () => {
@@ -325,7 +366,7 @@ export default function Artifacts() {
         {isMobile && (
           <div
             className={cn(
-              'fixed inset-0 z-[99] bg-black will-change-[opacity,backdrop-filter] motion-reduce:transition-none',
+              'fixed inset-0 z-[99] bg-surface-overlay will-change-[opacity,backdrop-filter] motion-reduce:transition-none',
               isVisible && !isClosing
                 ? 'transition-all duration-300'
                 : 'pointer-events-none opacity-0 backdrop-blur-none transition-opacity duration-150',
@@ -350,7 +391,7 @@ export default function Artifacts() {
             'flex w-full flex-col bg-surface-primary text-xl text-text-primary motion-reduce:transition-none',
             isMobile
               ? cn(
-                  'fixed z-[100] shadow-[0_-10px_60px_rgba(0,0,0,0.35)]',
+                  'fixed z-[100] shadow-2xl',
                   isFullscreen ? 'inset-0 rounded-none' : 'inset-x-0 bottom-0 rounded-t-[20px]',
                   isVisible && !isClosing
                     ? 'translate-y-0 opacity-100'
@@ -414,9 +455,15 @@ export default function Artifacts() {
               </div>
             )}
 
+            {!isMobile && (
+              <h2 className="hidden min-w-0 flex-1 truncate px-2 text-sm font-medium text-text-primary md:block">
+                {currentArtifact.title ?? localize('com_ui_artifacts')}
+              </h2>
+            )}
+
             <div
               className={cn(
-                'flex items-center gap-2 transition-all duration-500 motion-reduce:transition-none',
+                'flex min-w-0 items-center gap-1 overflow-x-auto transition-all duration-500 motion-reduce:transition-none sm:gap-2',
                 isMobile ? 'min-w-max' : '',
                 isVisible && !isClosing ? 'translate-x-0 opacity-100' : 'translate-x-2 opacity-0',
               )}
@@ -483,6 +530,18 @@ export default function Artifacts() {
                 portalElement={isFullscreen ? fullscreenPortalRef.current : undefined}
                 onClick={handleCopyArtifact}
               />
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-9 w-9 shrink-0 max-md:min-h-11 max-md:min-w-11"
+                disabled={!currentArtifact.content}
+                onClick={() => {
+                  void handleShareArtifact();
+                }}
+                aria-label={localize('com_ui_share')}
+              >
+                <Share2 size={16} aria-hidden="true" />
+              </Button>
               {isMermaidArtifact && displayedTab === 'preview' && (
                 <MermaidExport
                   artifact={currentArtifact}
@@ -522,7 +581,7 @@ export default function Artifacts() {
 
             <div
               className={cn(
-                'absolute inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm transition-opacity duration-300 ease-in-out',
+                'absolute inset-0 z-[60] flex items-center justify-center bg-surface-overlay/70 backdrop-blur-sm transition-opacity duration-300 ease-in-out',
                 isRefreshing ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
               )}
               aria-hidden={!isRefreshing}

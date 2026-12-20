@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, CopyCheck } from 'lucide';
-import { Share2Icon, Users, UserCheck, AlertCircle } from 'lucide-react';
+import { Share2Icon, Users, UserCheck, AlertCircle, Link2 } from 'lucide-react';
 import { AccessRoleIds, ResourceType, SystemRoles } from 'librechat-data-provider';
 import {
   Alert,
@@ -242,6 +242,19 @@ export default function GenericGrantAccessDialog({
     setIsModalOpen(open);
   };
 
+  const handleCopyUrl = () => {
+    if (isCopying) {
+      return;
+    }
+    if (!copyResourceUrl(setIsCopying)) {
+      return;
+    }
+    showToast({
+      message: localize('com_ui_agent_url_copied'),
+      status: 'success',
+    });
+  };
+
   // Validation and calculated values
   const totalCurrentShares = currentShares.length + (currentIsPublic ? 1 : 0);
 
@@ -337,6 +350,30 @@ export default function GenericGrantAccessDialog({
           className="min-h-0 flex-1 overflow-y-auto px-5 py-3 sm:px-6 sm:py-4"
           aria-busy={isLoadingPermissions}
         >
+          {resourceId && resourceUrl && (
+            <div className="mb-4 flex items-center gap-2 rounded-xl border border-border-light bg-surface-secondary p-2">
+              <Link2 className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+              <span
+                className="min-w-0 flex-1 truncate text-xs text-text-secondary"
+                title={resourceUrl}
+              >
+                {resourceUrl}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleCopyUrl}
+                disabled={isCopying}
+                className={cn('shrink-0 gap-1.5', isCopying ? 'cursor-default' : '')}
+                aria-label={localize('com_ui_copy_url_to_clipboard')}
+              >
+                <MorphIcon icon={isCopying ? CopyCheck : Link} className="size-4" />
+                <span className="hidden sm:inline">
+                  {isCopying ? config?.getCopyUrlMessage() : localize('com_ui_copy_link')}
+                </span>
+              </Button>
+            </div>
+          )}
           {canManagePrincipals && (
             <section aria-labelledby={peopleSectionId} className="w-full min-w-0">
               <div className="flex items-center justify-between gap-3 px-1 pb-3">
@@ -432,34 +469,6 @@ export default function GenericGrantAccessDialog({
         <OGDialogFooter className="shrink-0 gap-3 bg-transparent px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:space-x-0 sm:px-6">
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
             <PeoplePickerAdminSettings />
-            {resourceId && resourceUrl && (
-              <TooltipAnchor
-                description={
-                  isCopying ? config?.getCopyUrlMessage() : localize('com_ui_copy_url_to_clipboard')
-                }
-                render={
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      if (isCopying) return;
-                      if (!copyResourceUrl(setIsCopying)) return;
-                      showToast({
-                        message: localize('com_ui_agent_url_copied'),
-                        status: 'success',
-                      });
-                    }}
-                    disabled={isCopying}
-                    className={cn('shrink-0 gap-2', isCopying ? 'cursor-default' : '')}
-                    aria-label={localize('com_ui_copy_url_to_clipboard')}
-                  >
-                    <MorphIcon icon={isCopying ? CopyCheck : Link} className="size-4" />
-                    {isCopying
-                      ? config?.getCopyUrlMessage()
-                      : localize('com_ui_copy_url_to_clipboard')}
-                  </Button>
-                }
-              />
-            )}
           </div>
           <Button
             variant="submit"

@@ -42,10 +42,14 @@
  */
 export { default as DataLabView } from './DataLabView';
 export { default as DataLabTable } from './DataLabTable';
+export { default as DataImportZone } from './DataImportZone';
+export { default as SavedViewsPanel } from './SavedViewsPanel';
+export { default as SaveViewDialog } from './SaveViewDialog';
 export { default as AnalysisActions } from './AnalysisActions';
 export { default as LineChart } from './charts/LineChart';
 export { default as BarChart } from './charts/BarChart';
 export { default as PieChart } from './charts/PieChart';
+export { buildCsv, downloadCsv } from './exportCsv';
 export {
   parseCsv,
   parseJson,
@@ -70,8 +74,11 @@ export {
   dataLabFiltersAtom,
   dataLabDerivedSeriesAtom,
 } from './atoms';
-export { DATA_LAB_LABELS } from './labels';
+export { DATA_LAB_LABELS, DATA_LAB_FILTER_OPERATOR_LABELS } from './labels';
 export type { DataLabLabelKey } from './labels';
+export type { DataImportZoneProps } from './DataImportZone';
+export type { SavedViewsPanelProps } from './SavedViewsPanel';
+export type { SaveViewDialogProps } from './SaveViewDialog';
 export type {
   BarChartProps,
   ChartKind,

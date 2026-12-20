@@ -1,6 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
+import { Plus, Server } from 'lucide-react';
 import {
   Button,
+  ConfirmDialog,
   Input,
   Label,
   OGDialog,
@@ -9,11 +11,19 @@ import {
   useToastContext,
 } from '@librechat/client';
 import type { TAdminProvider, TAdminProviderTestResponse } from 'librechat-data-provider';
+import type { AdminColumn } from './AdminDataTable';
+import {
+  AdminDataTable,
+  AdminEmptyState,
+  AdminLayout,
+  AdminToolbar,
+  localizeKey,
+  useIsAdmin,
+} from './index';
 import {
   useAdminProvidersQuery,
   useTestAdminProviderMutation,
 } from '~/data-provider/Admin/Providers';
-import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -36,6 +46,10 @@ interface DraftProvider {
   modelsFetch: boolean;
   iconLabel: string;
 }
+
+type ProviderRow =
+  | { kind: 'configured'; provider: TAdminProvider }
+  | { kind: 'draft'; provider: TAdminProvider; index: number };
 
 const emptyDraft: DraftProvider = {
   name: '',
@@ -112,68 +126,57 @@ function TestResult({ result }: { result: TAdminProviderTestResponse | undefined
   );
 }
 
-function ProviderRow({
-  name,
-  baseURL,
-  badge,
-  labels,
+function ProviderActions({
+  row,
   onTest,
   onEdit,
   onDelete,
-  children,
 }: {
-  name: string;
-  baseURL?: string;
-  badge?: string;
-  labels?: { test?: string; edit?: string; delete?: string };
-  onTest?: () => void;
+  row: ProviderRow;
+  onTest: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
-  children?: ReactNode;
 }) {
+  const localize = useLocalize();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
   return (
-    <li className="rounded-lg border border-border-light bg-surface-secondary p-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-medium text-text-primary">{name}</span>
-            {badge && (
-              <span className="rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
-                {badge}
-              </span>
-            )}
-          </div>
-          <p className="truncate text-xs text-text-secondary">{baseURL}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {labels?.test && (
-            <Button size="sm" variant="outline" onClick={onTest}>
-              {labels.test}
-            </Button>
-          )}
-          {labels?.edit && (
-            <Button size="sm" variant="outline" onClick={onEdit}>
-              {labels.edit}
-            </Button>
-          )}
-          {labels?.delete && (
-            <Button size="sm" variant="outline" onClick={onDelete}>
-              {labels.delete}
-            </Button>
-          )}
-        </div>
-      </div>
-      {children}
-    </li>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="outline" onClick={onTest}>
+        {localize('com_ui_providers_test')}
+      </Button>
+      {row.kind === 'draft' && onEdit != null && (
+        <Button size="sm" variant="outline" onClick={onEdit}>
+          {localize('com_ui_providers_edit')}
+        </Button>
+      )}
+      {row.kind === 'draft' && onDelete != null && (
+        <>
+          <Button size="sm" variant="outline" onClick={() => setConfirmOpen(true)}>
+            {localize('com_ui_providers_delete')}
+          </Button>
+          <ConfirmDialog
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            title={localize('com_ui_providers_delete')}
+            description={localizeKey(localize, 'com_ui_providers_delete_confirm')}
+            confirmLabel={localize('com_ui_delete')}
+            destructive
+            onConfirm={() => {
+              setConfirmOpen(false);
+              onDelete();
+            }}
+          />
+        </>
+      )}
+    </div>
   );
 }
 
 export default function ProvidersManagement() {
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const { user } = useAuthContext();
-  const [isOpen, setIsOpen] = useState(false);
-
+  const isAdmin = useIsAdmin();
   const [drafts, setDrafts] = useState<TAdminProvider[]>([]);
   const [editingDraftIndex, setEditingDraftIndex] = useState<number | null>(null);
   const [draft, setDraft] = useState<DraftProvider>(emptyDraft);
@@ -181,11 +184,17 @@ export default function ProvidersManagement() {
   const [testPayload, setTestPayload] = useState<DraftProvider | null>(null);
   const [testKey, setTestKey] = useState('');
 
-  const isAdmin = user?.role === 'ADMIN';
-  const { data, isLoading } = useAdminProvidersQuery(isAdmin && isOpen);
+  const { data, isLoading, error, refetch } = useAdminProvidersQuery(isAdmin);
   const testProvider = useTestAdminProviderMutation();
 
   const configuredProviders = useMemo(() => data?.providers ?? [], [data]);
+  const rows: ProviderRow[] = useMemo(
+    () => [
+      ...configuredProviders.map((provider) => ({ kind: 'configured' as const, provider })),
+      ...drafts.map((provider, index) => ({ kind: 'draft' as const, provider, index })),
+    ],
+    [configuredProviders, drafts],
+  );
   const generatedYAML = useMemo(() => {
     const blocks = drafts.map((provider) => providerToYAML(provider));
     if (blocks.length === 0) {
@@ -236,6 +245,20 @@ export default function ProvidersManagement() {
     setEditingDraftIndex(null);
   };
 
+  const openTest = (provider: TAdminProvider) => {
+    testProvider.reset();
+    setTestPayload({
+      name: provider.name,
+      baseURL: provider.baseURL ?? '',
+      apiKey: '',
+      headerName: provider.headerName ?? '',
+      staticModels: '',
+      modelsFetch: provider.modelsFetch,
+      iconLabel: '',
+    });
+    setTestKey('');
+  };
+
   const runTest = () => {
     if (!testPayload) {
       return;
@@ -261,11 +284,11 @@ export default function ProvidersManagement() {
             status: 'success',
           });
         },
-        onError: (error) => {
+        onError: (testError) => {
           showToast({
             message:
-              error instanceof Error
-                ? error.message
+              testError instanceof Error
+                ? testError.message
                 : String(localize('com_ui_providers_test_error')),
             status: 'error',
           });
@@ -274,134 +297,118 @@ export default function ProvidersManagement() {
     );
   };
 
-  /** Feature-local UI state only; the component renders for admins. */
+  const columns: AdminColumn<ProviderRow>[] = [
+    {
+      id: 'name',
+      header: localize('com_ui_name'),
+      cell: ({ provider, kind }) => {
+        let badge = localize('com_ui_providers_deployed_key');
+        if (kind === 'draft') {
+          badge = localize('com_ui_providers_draft_badge');
+        } else if (provider.apiKeyUserProvided) {
+          badge = localize('com_ui_providers_byo_key');
+        }
+        return (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="truncate font-medium text-text-primary">{provider.name}</span>
+            <span className="rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
+              {badge}
+            </span>
+          </div>
+        );
+      },
+    },
+    {
+      id: 'baseURL',
+      header: localize('com_ui_providers_base_url'),
+      cell: ({ provider }) => (
+        <span className="truncate text-text-secondary">{provider.baseURL}</span>
+      ),
+    },
+    {
+      id: 'actions',
+      header: localizeKey(localize, 'com_ui_actions'),
+      cell: (row) => (
+        <ProviderActions
+          row={row}
+          onTest={() => openTest(row.provider)}
+          onEdit={row.kind === 'draft' ? () => openEdit(row.index) : undefined}
+          onDelete={
+            row.kind === 'draft'
+              ? () => setDrafts((previous) => previous.filter((_, i) => i !== row.index))
+              : undefined
+          }
+        />
+      ),
+    },
+  ];
+
   if (!isAdmin) {
     return null;
   }
 
   return (
     <>
-      <Button
-        variant="outline"
-        onClick={() => setIsOpen(true)}
-        aria-haspopup="dialog"
-        className="w-full"
-      >
-        {localize('com_ui_providers')}
-      </Button>
-      <OGDialog open={isOpen} onOpenChange={setIsOpen}>
-        <OGDialogTemplate
-          title={localize('com_ui_providers')}
-          showCloseButton={true}
-          className="w-11/12 max-w-2xl"
-          main={
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-semibold text-text-primary">
-                  {localize('com_ui_providers_list_title')}
-                </Label>
-                <Button size="sm" variant="outline" onClick={openAdd}>
-                  + {localize('com_ui_providers_add')}
+      <AdminLayout
+        title={localize('com_ui_providers')}
+        description={localizeKey(localize, 'com_ui_providers_admin_desc')}
+        icon={Server}
+        isLoading={isLoading}
+        loadingLabel={localize('com_ui_providers')}
+        error={error != null ? localize('com_ui_error_connection') : null}
+        onRetry={typeof refetch === 'function' ? () => void refetch() : undefined}
+        isEmpty={!isLoading && error == null && rows.length === 0}
+        empty={<AdminEmptyState icon={Server} description={localize('com_ui_providers_empty')} />}
+        actions={
+          <Button size="sm" variant="outline" onClick={openAdd}>
+            <Plus className="size-3.5" aria-hidden="true" />
+            {localize('com_ui_providers_add')}
+          </Button>
+        }
+        toolbar={
+          <AdminToolbar
+            ariaLabel={localize('com_ui_providers')}
+            actions={
+              generatedYAML ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(generatedYAML);
+                    showToast({
+                      message: localize('com_ui_providers_copied'),
+                      status: 'success',
+                    });
+                  }}
+                >
+                  {localize('com_ui_providers_copy')}
                 </Button>
-              </div>
-              {isLoading && (
-                <div className="flex grow items-center justify-center p-4">
-                  <Spinner className="size-6" />
-                </div>
-              )}
-              {!isLoading && configuredProviders.length === 0 && drafts.length === 0 && (
-                <p className="text-sm text-text-secondary">{localize('com_ui_providers_empty')}</p>
-              )}
-              {!isLoading && (configuredProviders.length > 0 || drafts.length > 0) && (
-                <ul className="flex flex-col gap-2">
-                  {configuredProviders.map((provider) => (
-                    <ProviderRow
-                      key={`configured-${provider.name}`}
-                      name={provider.name}
-                      baseURL={provider.baseURL}
-                      badge={
-                        provider.apiKeyUserProvided
-                          ? localize('com_ui_providers_byo_key')
-                          : localize('com_ui_providers_deployed_key')
-                      }
-                      labels={{
-                        test: localize('com_ui_providers_test'),
-                      }}
-                      onTest={() => {
-                        testProvider.reset();
-                        setTestPayload({
-                          name: provider.name,
-                          baseURL: provider.baseURL ?? '',
-                          apiKey: '',
-                          headerName: provider.headerName ?? '',
-                          staticModels: '',
-                          modelsFetch: provider.modelsFetch,
-                          iconLabel: '',
-                        });
-                        setTestKey('');
-                      }}
-                    />
-                  ))}
-                  {drafts.map((provider, index) => (
-                    <ProviderRow
-                      key={`draft-${index}-${provider.name}`}
-                      name={provider.name}
-                      baseURL={provider.baseURL}
-                      badge={localize('com_ui_providers_draft_badge')}
-                      labels={{
-                        test: localize('com_ui_providers_test'),
-                        edit: localize('com_ui_providers_edit'),
-                        delete: localize('com_ui_providers_delete'),
-                      }}
-                      onTest={() => {
-                        testProvider.reset();
-                        setTestPayload({
-                          name: provider.name,
-                          baseURL: provider.baseURL ?? '',
-                          apiKey: '',
-                          headerName: provider.headerName ?? '',
-                          staticModels: '',
-                          modelsFetch: provider.modelsFetch,
-                          iconLabel: '',
-                        });
-                        setTestKey('');
-                      }}
-                      onEdit={() => openEdit(index)}
-                      onDelete={() => {
-                        setDrafts((previous) => previous.filter((_, i) => i !== index));
-                      }}
-                    />
-                  ))}
-                </ul>
-              )}
-              {generatedYAML && (
-                <div className="space-y-2">
-                  <Label className="text-sm font-semibold text-text-primary">
-                    {localize('com_ui_providers_yaml_title')}
-                  </Label>
-                  <pre className="max-h-48 overflow-auto rounded-lg border border-border-light bg-surface-secondary p-3 text-xs text-text-primary">
-                    {generatedYAML}
-                  </pre>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(generatedYAML);
-                      showToast({
-                        message: localize('com_ui_providers_copied'),
-                        status: 'success',
-                      });
-                    }}
-                  >
-                    {localize('com_ui_providers_copy')}
-                  </Button>
-                </div>
-              )}
-            </div>
+              ) : undefined
+            }
+          />
+        }
+      >
+        <AdminDataTable
+          rows={rows}
+          columns={columns}
+          getRowId={(row) =>
+            row.kind === 'configured'
+              ? `configured-${row.provider.name}`
+              : `draft-${row.index}-${row.provider.name}`
           }
-          buttons={null}
+          ariaLabel={localize('com_ui_providers')}
         />
-      </OGDialog>
+        {generatedYAML && (
+          <div className="space-y-2">
+            <Label className="text-sm font-semibold text-text-primary">
+              {localize('com_ui_providers_yaml_title')}
+            </Label>
+            <pre className="max-h-48 overflow-auto rounded-lg border border-border-light bg-surface-secondary p-3 text-xs text-text-primary">
+              {generatedYAML}
+            </pre>
+          </div>
+        )}
+      </AdminLayout>
 
       {/* Add/Edit draft form */}
       <OGDialog open={isFormOpen} onOpenChange={setIsFormOpen}>
@@ -556,7 +563,7 @@ export default function ProvidersManagement() {
               disabled={testProvider.isLoading || !testKey.trim()}
             >
               {testProvider.isLoading ? (
-                <Spinner className="size-4" />
+                <Spinner className="size-4" aria-hidden="true" />
               ) : (
                 localize('com_ui_providers_test')
               )}

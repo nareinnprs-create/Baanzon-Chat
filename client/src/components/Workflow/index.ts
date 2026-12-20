@@ -32,6 +32,7 @@ export { createInMemoryExecutor } from './api';
 export { createServerExecutor } from './serverExecutor';
 export { useWorkflowRun } from './run';
 export { WORKFLOW_LABELS, formatLabel } from './labels';
+export { WORKFLOW_TEMPLATES, findWorkflowTemplate } from './templates';
 export {
   createDraftState,
   draftBlocker,
@@ -70,6 +71,7 @@ export type {
   WorkflowAction,
 } from './state';
 export type { WorkflowLabelKey } from './labels';
+export type { WorkflowTemplate, WorkflowTemplateId } from './templates';
 export type {
   InMemoryExecutorOptions,
   WorkflowExecutor,

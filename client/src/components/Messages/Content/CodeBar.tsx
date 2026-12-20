@@ -3,14 +3,29 @@ import { InfoIcon } from 'lucide-react';
 import type { CodeBarProps } from '~/common';
 import useDownloadCode from '~/components/Messages/Content/useDownloadCode';
 import DownloadButton from '~/components/Messages/Content/DownloadButton';
+import CodeWrapButton from '~/components/Messages/Content/CodeWrapButton';
 import useCopyCode from '~/components/Messages/Content/useCopyCode';
 import CopyButton from '~/components/Messages/Content/CopyButton';
 import LangIcon from '~/components/Messages/Content/LangIcon';
 import RunCode from '~/components/Messages/Content/RunCode';
 import { useLocalize } from '~/hooks';
 
-const CodeBar: React.FC<CodeBarProps> = React.memo(
-  ({ lang, error, codeRef, blockIndex, plugin = null, allowExecution = true }) => {
+type CodeBarWrapProps = CodeBarProps & {
+  isWrapped?: boolean;
+  onToggleWrap?: () => void;
+};
+
+const CodeBar: React.FC<CodeBarWrapProps> = React.memo(
+  ({
+    lang,
+    error,
+    codeRef,
+    blockIndex,
+    plugin = null,
+    allowExecution = true,
+    isWrapped = false,
+    onToggleWrap,
+  }) => {
     const localize = useLocalize();
     const { isCopied, handleCopy } = useCopyCode(codeRef);
     const { isDownloaded, handleDownload } = useDownloadCode(codeRef, lang);
@@ -30,6 +45,9 @@ const CodeBar: React.FC<CodeBarProps> = React.memo(
             )}
             {error !== true && (
               <>
+                {onToggleWrap != null && (
+                  <CodeWrapButton isWrapped={isWrapped} onToggle={onToggleWrap} />
+                )}
                 <DownloadButton
                   isDownloaded={isDownloaded}
                   iconOnly

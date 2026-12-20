@@ -6,11 +6,13 @@ const mockHandleSelectSpec = jest.fn();
 const mockToggleFavoriteSpec = jest.fn();
 let mockIsFavoriteSpec = false;
 let mockIsActive = false;
+let mockTokenConfig: Record<string, unknown> | undefined;
 
 jest.mock('~/components/Chat/Menus/Endpoints/ModelSelectorContext', () => ({
   useModelSelectorContext: () => ({
     handleSelectSpec: mockHandleSelectSpec,
     endpointsConfig: {},
+    tokenConfig: mockTokenConfig,
   }),
 }));
 
@@ -54,6 +56,7 @@ describe('ModelSpecItem', () => {
     jest.clearAllMocks();
     mockIsFavoriteSpec = false;
     mockIsActive = false;
+    mockTokenConfig = undefined;
   });
 
   it('renders the spec label and icon', () => {
@@ -83,6 +86,38 @@ describe('ModelSpecItem', () => {
     render(<ModelSpecItem spec={baseSpec} isSelected={false} />);
     fireEvent.click(screen.getByRole('menuitem'));
     expect(mockHandleSelectSpec).toHaveBeenCalledWith(baseSpec);
+  });
+
+  it('renders capability chips from the spec flags', () => {
+    render(
+      <ModelSpecItem
+        spec={{ ...baseSpec, webSearch: true, executeCode: true }}
+        isSelected={false}
+      />,
+    );
+
+    expect(screen.getByTestId('spec-capabilities')).toHaveTextContent('com_ui_web_search');
+    expect(screen.getByTestId('spec-capabilities')).toHaveTextContent(
+      'com_assistants_code_interpreter',
+    );
+  });
+
+  it('renders the context limit from token config when available', () => {
+    mockTokenConfig = { openai: { 'gpt-5': { context: 200000 } } };
+    render(<ModelSpecItem spec={baseSpec} isSelected={false} />);
+
+    expect(screen.getByTestId('spec-context-limit')).toHaveTextContent('200K');
+  });
+
+  it('badges agent specs so they are not mistaken for models', () => {
+    render(
+      <ModelSpecItem
+        spec={{ ...baseSpec, preset: { endpoint: 'agents', agent_id: 'agent-1' } }}
+        isSelected={false}
+      />,
+    );
+
+    expect(screen.getByText('com_ui_agent')).toBeInTheDocument();
   });
 
   describe('pin button', () => {

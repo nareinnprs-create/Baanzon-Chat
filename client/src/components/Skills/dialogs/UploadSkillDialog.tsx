@@ -102,9 +102,9 @@ export default function UploadSkillDialog({ isOpen, setIsOpen }: UploadSkillDial
 
   return (
     <OGDialog open={isOpen} onOpenChange={setIsOpen}>
-      <OGDialogContent className="w-11/12 max-w-lg overflow-hidden">
-        <div className="flex flex-col gap-6 p-1 sm:p-2">
-          <h2 className="text-lg font-bold text-text-primary">
+      <OGDialogContent className="w-[calc(100vw-1.5rem)] max-w-lg overflow-hidden rounded-2xl border border-border-light bg-surface-dialog">
+        <div className="flex flex-col gap-5 p-4 sm:p-5">
+          <h2 className="text-lg font-semibold text-text-primary">
             {localize('com_ui_skill_upload_title')}
           </h2>
 
@@ -120,10 +120,10 @@ export default function UploadSkillDialog({ isOpen, setIsOpen }: UploadSkillDial
               onDrop={handleDrop}
               disabled={importMutation.isLoading}
               className={cn(
-                'flex h-[120px] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed text-sm text-text-secondary transition-colors',
+                'flex h-[140px] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-sm text-text-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
                 isDragging
                   ? 'border-border-heavy bg-surface-hover'
-                  : 'border-border-medium hover:bg-surface-hover',
+                  : 'border-border-medium bg-surface-secondary/40 hover:bg-surface-hover',
                 importMutation.isLoading && 'cursor-wait opacity-50',
               )}
             >
@@ -135,10 +135,12 @@ export default function UploadSkillDialog({ isOpen, setIsOpen }: UploadSkillDial
               {localize('com_ui_skill_upload_drag')}
             </button>
 
-            <div className="flex flex-col gap-3 text-xs text-text-secondary">
+            <div className="flex flex-col gap-3 rounded-xl border border-border-light bg-surface-secondary/50 p-3 text-xs text-text-secondary">
               <div>
-                <p className="font-medium">{localize('com_ui_skill_upload_requirements')}</p>
-                <ul className="mt-1 list-inside list-disc">
+                <p className="font-medium text-text-primary">
+                  {localize('com_ui_skill_upload_requirements')}
+                </p>
+                <ul className="mt-1.5 list-inside list-disc space-y-0.5">
                   <li>{localize('com_ui_skill_upload_req_md')}</li>
                   <li>{localize('com_ui_skill_upload_req_zip')}</li>
                   <li>{localize('com_ui_skill_upload_req_size', { 0: displayedSizeLimit })}</li>

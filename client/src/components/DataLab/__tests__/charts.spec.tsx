@@ -6,6 +6,10 @@ import LineChart from '../charts/LineChart';
 import BarChart from '../charts/BarChart';
 import PieChart from '../charts/PieChart';
 
+jest.mock('~/utils', () => ({
+  cn: (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(' '),
+}));
+
 jest.mock('echarts/core', () => ({
   init: jest.fn(),
   use: jest.fn(),

@@ -14,15 +14,26 @@ export interface ChatProjectRecord {
   _id?: unknown;
   name: string;
   description?: string;
+  /** Standing instructions new chats in this project inherit. */
+  instructions?: string;
+  /** Pinned projects sort first in the project list. */
+  pinned?: boolean;
+  /** Knowledge collection ids linked to this project. */
+  knowledgeCollectionIds?: string[];
+  /** File ids linked to this project. */
+  fileIds?: string[];
   user?: string;
   conversationCount?: number;
   lastConversationAt?: Date | string | null;
   lastConversationId?: string | null;
+  decisions?: Array<{ _id?: unknown; text: string; decidedAt?: Date | string }>;
   createdAt?: Date | string;
   updatedAt?: Date | string;
   /** Workspace the project belongs to; absent on projects created before scoping. */
   workspaceId?: string;
   tenantId?: string;
+  isArchived?: boolean;
+  archivedAt?: Date | string | null;
   /** Users the owner shared the project with; `user` stays the owner. */
   members?: Array<{ userId: string; role: 'viewer' | 'editor'; addedAt?: Date | string }>;
 }
@@ -61,6 +72,10 @@ export interface ListChatProjectsQuery {
 export interface ProjectCreateInput {
   name: string;
   description?: string;
+  instructions?: string;
+  pinned?: boolean;
+  knowledgeCollectionIds?: string[];
+  fileIds?: string[];
   workspaceId?: string;
 }
 
@@ -68,6 +83,10 @@ export interface ProjectCreateInput {
 export interface ProjectUpdateInput {
   name?: string;
   description?: string;
+  instructions?: string;
+  pinned?: boolean;
+  knowledgeCollectionIds?: string[];
+  fileIds?: string[];
   /** A string moves the project; `null` detaches it (storage `$unset`s the field). */
   workspaceId?: string | null;
   /** Files the project away without deleting it or its chats. */

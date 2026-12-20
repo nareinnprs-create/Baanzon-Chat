@@ -18,6 +18,7 @@ import MessageIcon from '~/components/Chat/Messages/MessageIcon';
 import { showThinkingAtom } from '~/store/showThinking';
 import Elapsed, { shouldShowElapsed } from './Elapsed';
 import ContentParts from './Content/ContentParts';
+import FollowUpChips from './FollowUpChips';
 import SiblingSwitch from './SiblingSwitch';
 import HoverButtons from './HoverButtons';
 import SubRow from './SubRow';
@@ -125,6 +126,11 @@ function MessageParts(props: TMessageProps) {
           hasParallelContent={hasParallelContent}
           fullWidth={maximizeChatSpace}
           isEditing={edit}
+          followUp={
+            isLast && !isSubmitting && !message.error && isCreatedByUser !== true && !edit ? (
+              <FollowUpChips messageId={message.messageId} />
+            ) : null
+          }
           footer={
             <SubRow classes={cn(messageFooterClasses, isCreatedByUser && 'justify-end')}>
               {/* The reading holds the column start: it takes over the slot the streaming

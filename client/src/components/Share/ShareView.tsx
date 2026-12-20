@@ -5,7 +5,15 @@ import { buildTree } from 'librechat-data-provider';
 import { useRecoilState, useRecoilValue } from 'recoil';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useGetSharedMessages } from 'librechat-data-provider/react-query';
-import { CalendarDays, ExternalLink, RefreshCw, Settings, MessageSquarePlus } from 'lucide-react';
+import {
+  CalendarDays,
+  ExternalLink,
+  Link2Off,
+  Lock,
+  RefreshCw,
+  Settings,
+  MessageSquarePlus,
+} from 'lucide-react';
 import {
   Spinner,
   Button,
@@ -188,50 +196,77 @@ function SharedView() {
   let content: JSX.Element;
   if (!isAuthReady || isLoading) {
     content = (
-      <div className="flex h-[100dvh] items-center justify-center">
-        <Spinner className="" />
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex h-[100dvh] items-center justify-center bg-surface-secondary"
+      >
+        <Spinner className="size-6" aria-hidden="true" />
+        <span className="sr-only">{localize('com_ui_loading')}</span>
       </div>
     );
   } else if (passwordRequired && !data) {
     content = (
-      <form
-        className="mx-auto flex h-[100dvh] w-full max-w-sm flex-col items-center justify-center gap-3 px-4 text-center"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (passwordInput.trim() === '') {
-            setPasswordError(localize('com_ui_share_password_required'));
-            return;
-          }
-          setPasswordError(null);
-          setSharePassword(passwordInput);
-        }}
-      >
-        <h1 className="text-lg font-medium text-text-primary">
-          {localize('com_ui_share_password_title')}
-        </h1>
-        <p className="text-sm text-text-secondary">
-          {incorrectPassword
-            ? localize('com_ui_share_password_incorrect')
-            : localize('com_ui_share_password_required')}
-        </p>
-        <input
-          type="password"
-          autoComplete="off"
-          value={passwordInput}
-          onChange={(event) => setPasswordInput(event.target.value)}
-          aria-label={localize('com_ui_share_password')}
-          data-testid="share-password-input"
-          className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
-        />
-        {passwordError != null && (
-          <p role="alert" className="text-xs text-text-destructive">
-            {passwordError}
-          </p>
-        )}
-        <Button type="submit" disabled={isFetching} data-testid="share-password-submit">
-          {isFetching ? <Spinner className="size-4" /> : localize('com_ui_share_password_submit')}
-        </Button>
-      </form>
+      <div className="mx-auto flex h-[100dvh] w-full max-w-md items-center justify-center px-4">
+        <form
+          className="w-full space-y-4 rounded-2xl border border-border-light bg-surface-primary p-6 text-center shadow-sm"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (passwordInput.trim() === '') {
+              setPasswordError(localize('com_ui_share_password_required'));
+              return;
+            }
+            setPasswordError(null);
+            setSharePassword(passwordInput);
+          }}
+        >
+          <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-surface-secondary text-text-secondary">
+            <Lock className="size-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-lg font-semibold text-text-primary">
+              {localize('com_ui_share_password_title')}
+            </h1>
+            <p
+              role={incorrectPassword ? 'alert' : undefined}
+              className="text-sm text-text-secondary"
+            >
+              {incorrectPassword
+                ? localize('com_ui_share_password_incorrect')
+                : localize('com_ui_share_password_required')}
+            </p>
+          </div>
+          <input
+            type="password"
+            autoComplete="off"
+            value={passwordInput}
+            onChange={(event) => setPasswordInput(event.target.value)}
+            aria-label={localize('com_ui_share_password')}
+            aria-invalid={passwordError != null || incorrectPassword}
+            aria-describedby={passwordError != null ? 'share-password-error' : undefined}
+            data-testid="share-password-input"
+            className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+          />
+          {passwordError != null && (
+            <p id="share-password-error" role="alert" className="text-xs text-text-destructive">
+              {passwordError}
+            </p>
+          )}
+          <Button
+            type="submit"
+            variant="submit"
+            disabled={isFetching}
+            data-testid="share-password-submit"
+            className="w-full"
+          >
+            {isFetching ? (
+              <Spinner className="size-4" aria-hidden="true" />
+            ) : (
+              localize('com_ui_share_password_submit')
+            )}
+          </Button>
+        </form>
+      </div>
     );
   } else if (data && messagesTree && messagesTree.length !== 0) {
     content = (
@@ -321,16 +356,24 @@ export function SharedLinkUnavailable({
   onRetry: () => void;
 }) {
   return (
-    <div className="flex h-[100dvh] flex-col items-center justify-center gap-4 px-4 text-center">
-      <p>{message}</p>
-      <Button type="button" variant="outline" onClick={onRetry} disabled={isRetrying}>
-        {isRetrying ? (
-          <Spinner className="size-4" />
-        ) : (
-          <RefreshCw className="size-4" aria-hidden="true" />
-        )}
-        {retryLabel}
-      </Button>
+    <div className="flex h-[100dvh] items-center justify-center px-4">
+      <div
+        role="alert"
+        className="flex w-full max-w-sm flex-col items-center gap-3 rounded-2xl border border-border-light bg-surface-primary p-6 text-center shadow-sm"
+      >
+        <div className="flex size-11 items-center justify-center rounded-full bg-surface-secondary text-text-secondary">
+          <Link2Off className="size-5" aria-hidden="true" />
+        </div>
+        <p className="text-sm text-text-primary">{message}</p>
+        <Button type="button" variant="outline" onClick={onRetry} disabled={isRetrying}>
+          {isRetrying ? (
+            <Spinner className="size-4" aria-hidden="true" />
+          ) : (
+            <RefreshCw className="size-4" aria-hidden="true" />
+          )}
+          {retryLabel}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -349,7 +392,7 @@ function ShareTitle({ title }: { title?: string }) {
       render={
         <h1
           data-testid="share-title"
-          className="cursor-default truncate text-2xl font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary md:text-4xl"
+          className="cursor-default truncate text-2xl font-semibold tracking-tight text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary md:text-3xl lg:text-4xl"
         >
           {title}
         </h1>
@@ -400,7 +443,7 @@ export function ShareHeader({
 
   return (
     <section className="mx-auto w-full px-2 pb-3 pt-4 md:px-5 md:pb-4 md:pt-6">
-      <div className="relative mx-auto flex w-full max-w-7xl flex-col gap-3 rounded-2xl border border-border-light bg-surface-secondary px-4 py-4 shadow-xl md:gap-4 md:rounded-3xl md:px-6 md:py-5">
+      <div className="relative mx-auto flex w-full max-w-7xl flex-col gap-3 rounded-2xl border border-border-light bg-surface-primary px-4 py-4 shadow-sm md:gap-4 md:rounded-3xl md:px-6 md:py-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0 flex-1 space-y-1.5 md:space-y-2">
             <ShareTitle title={title} />

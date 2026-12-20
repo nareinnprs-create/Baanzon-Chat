@@ -25,7 +25,7 @@ function ToolbarButton({
   return (
     <button
       type="button"
-      className="rounded-md bg-transparent p-1 text-text-tertiary transition-colors duration-100 hover:bg-surface-hover hover:text-text-secondary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+      className="inline-flex size-7 items-center justify-center rounded-md bg-transparent text-text-tertiary transition-colors duration-100 hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
@@ -41,7 +41,7 @@ function TreeToolbar({ canEdit, isRefreshing, onNewFile, onUpload, onRefresh }: 
 
   return (
     <div
-      className="flex items-center gap-0.5 px-1.5 py-1"
+      className="flex shrink-0 items-center gap-1 border-b border-border-light px-2 py-1.5"
       role="toolbar"
       aria-label={localize('com_ui_files')}
     >

@@ -33,7 +33,7 @@ export default function SkillList({
         <button
           type="button"
           onClick={() => onSectionOpenChange(!sectionOpen)}
-          className="flex cursor-pointer items-center gap-1.5"
+          className="flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
           aria-expanded={sectionOpen}
         >
           <ChevronRight

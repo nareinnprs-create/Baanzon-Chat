@@ -170,6 +170,29 @@ describe('buildExportDocument', () => {
     expect(document.messages).toHaveLength(0);
     expect(document.exportedAt).toBeTruthy();
   });
+
+  it('strips inline citation markers and source lists when citations are excluded', () => {
+    const message = makeMessage({
+      text: 'Cited claim\ue202turn0search0.',
+      attachments: [
+        webSearchAttachment([{ title: 'Alpha', link: 'https://alpha.test', snippet: '' }]),
+      ],
+    });
+
+    const document = buildExportDocument({
+      messages: [message],
+      scope: 'conversation',
+      title: 'Export',
+      includeCitations: false,
+      includeBranding: false,
+      localize,
+    });
+
+    expect(document.messages[0].text).toBe('Cited claim.');
+    expect(document.messages[0].citations).toHaveLength(0);
+    expect(document.includeCitations).toBe(false);
+    expect(document.includeBranding).toBe(false);
+  });
 });
 
 describe('linearizeThread', () => {
@@ -229,6 +252,57 @@ describe('PrintDocument', () => {
     const link = screen.getByText('Alpha').closest('a');
     expect(link).toHaveAttribute('href', 'https://alpha.test');
   });
+  it('omits the branded header and footer when branding is disabled', () => {
+    const document = buildExportDocument({
+      messages: [makeMessage()],
+      scope: 'conversation',
+      title: 'Plain export',
+      includeBranding: false,
+      localize,
+    });
+
+    render(<PrintDocument document={document} />);
+
+    expect(screen.queryByTestId('export-print-branding')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('export-print-footer')).not.toBeInTheDocument();
+  });
+
+  it('prints the branded header and footer by default', () => {
+    const document = buildExportDocument({
+      messages: [makeMessage()],
+      scope: 'conversation',
+      title: 'Branded export',
+      localize,
+    });
+
+    render(<PrintDocument document={document} />);
+
+    expect(screen.getByTestId('export-print-branding')).toBeInTheDocument();
+    expect(screen.getByTestId('export-print-footer')).toBeInTheDocument();
+  });
+
+  it('omits sources when citations are disabled', () => {
+    const document = buildExportDocument({
+      messages: [
+        makeMessage({
+          text: 'Cited sentence\ue202turn0search0.',
+          attachments: [
+            webSearchAttachment([{ title: 'Alpha', link: 'https://alpha.test', snippet: 'snip' }]),
+          ],
+        }),
+      ],
+      scope: 'conversation',
+      title: 'No sources',
+      includeCitations: false,
+      localize,
+    });
+
+    render(<PrintDocument document={document} />);
+
+    expect(screen.getByText('Cited sentence.')).toBeInTheDocument();
+    expect(screen.queryByTestId('export-print-sources')).not.toBeInTheDocument();
+  });
+
   it('carries image attachments into the printed document', () => {
     const document = buildExportDocument({
       messages: [
@@ -376,5 +450,58 @@ describe('ExportPdfDialog', () => {
     );
 
     expect(screen.queryByTestId('export-pdf-share-link')).not.toBeInTheDocument();
+  });
+
+  it('toggles citation and branding options', () => {
+    const onIncludeCitationsChange = jest.fn();
+    const onIncludeBrandingChange = jest.fn();
+    render(
+      <ExportPdfDialog
+        {...baseProps}
+        messages={[makeMessage()]}
+        scope="conversation"
+        status="idle"
+        includeCitations={true}
+        onIncludeCitationsChange={onIncludeCitationsChange}
+        includeBranding={true}
+        onIncludeBrandingChange={onIncludeBrandingChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('export-pdf-include-citations'));
+    expect(onIncludeCitationsChange).toHaveBeenCalledWith(false);
+
+    fireEvent.click(screen.getByTestId('export-pdf-include-branding'));
+    expect(onIncludeBrandingChange).toHaveBeenCalledWith(false);
+  });
+
+  it('disables export options while a print run is in flight', () => {
+    render(
+      <ExportPdfDialog
+        {...baseProps}
+        messages={[makeMessage()]}
+        scope="conversation"
+        status="printing"
+      />,
+    );
+
+    expect(screen.getByTestId('export-pdf-include-citations')).toBeDisabled();
+    expect(screen.getByTestId('export-pdf-include-branding')).toBeDisabled();
+  });
+
+  it('reports a share-link failure after a successful export', () => {
+    render(
+      <ExportPdfDialog
+        {...baseProps}
+        messages={[makeMessage()]}
+        scope="conversation"
+        status="success"
+        canShareLink={true}
+        onCopyShareLink={jest.fn()}
+        shareLinkError="There was an error sharing the chat link"
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('There was an error sharing the chat link');
   });
 });

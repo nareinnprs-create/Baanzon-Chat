@@ -15,8 +15,8 @@ import {
   useEndpoints,
   useLocalize,
 } from '~/hooks';
+import { useGetEndpointsQuery, useListAgentsQuery, useTokenConfigQuery } from '~/data-provider';
 import { useAgentsMapContext, useAssistantsMapContext, useLiveAnnouncer } from '~/Providers';
-import { useGetEndpointsQuery, useListAgentsQuery } from '~/data-provider';
 import { useModelSelectorChatContext } from './ModelSelectorChatContext';
 import useSelectMention from '~/hooks/Input/useSelectMention';
 import { filterItems, getBrandedEndpoints } from './utils';
@@ -34,6 +34,8 @@ type ModelSelectorContextType = {
   agentsMap: t.TAgentsMap | undefined;
   assistantsMap: t.TAssistantsMap | undefined;
   endpointsConfig: t.TEndpointsConfig;
+  /** Server-resolved context windows/pricing keyed by endpoint → model. */
+  tokenConfig?: t.TTokenConfigMap;
 
   // Functions
   endpointRequiresUserKey: (endpoint: string) => boolean;
@@ -64,6 +66,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
   const agentsMap = useAgentsMapContext();
   const assistantsMap = useAssistantsMapContext();
   const { data: endpointsConfig } = useGetEndpointsQuery();
+  const { data: tokenConfig } = useTokenConfigQuery();
   const { endpoint, model, spec, agent_id, assistant_id, getConversation, newConversation } =
     useModelSelectorChatContext();
   const localize = useLocalize();
@@ -284,6 +287,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       mappedEndpoints,
       brandedEndpoints,
       endpointsConfig,
+      tokenConfig,
       handleSelectSpec,
       handleSelectModel,
       setSelectedValues,
@@ -304,6 +308,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       mappedEndpoints,
       brandedEndpoints,
       endpointsConfig,
+      tokenConfig,
       handleSelectSpec,
       handleSelectModel,
       setSelectedValues,

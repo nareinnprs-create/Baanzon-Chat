@@ -40,13 +40,48 @@ below):
 - Responsive/a11y e2e: `e2e/a11y-responsive.spec.ts` — 390×844 mobile, reduced
   motion, axe critical/serious none on public routes (`/`, `/login`,
   `/register`, `/plans`), keyboard-only login
+- Responsive/a11y/keyboard/touch e2e (2026-12-20): `e2e/ui-responsive.spec.ts`
+  — `/`, `/login`, `/register`, `/plans`, `/lucky-draw-rules`,
+  `/forgot-password`, `/reset-password`, `/privacy`, `/terms` at 390×844,
+  768×1024 and 1280×900; reduced motion (no running animations), no horizontal
+  overflow, axe WCAG 2.0/2.1/2.2 A/AA critical/serious none at mobile and
+  desktop, 44px touch-target assertions for primary controls (full sub-44px
+  audit attached as JSON artifact), skip-link/tab-order/focus-indicator,
+  login + registration keyboard flows, FAQ disclosure Enter/Space, language
+  picker Enter, pricing cycle Space and arrow-key tests
+- Visual smoke (2026-12-20): `e2e/ui-visual.spec.ts` — deterministic
+  reduced-motion captures (fonts/images loaded, animations settled, stable
+  layout, no uncaught page errors) for `/welcome`, `/login`, `/register`,
+  `/plans`, `/lucky-draw-rules` at 390×844 and 1280×900 plus `/ui-kit` at
+  1280×900; PNGs attached to the Playwright report/`e2e/test-results`. No
+  committed pixel baselines yet — adding them needs a Linux CI
+  `toHaveScreenshot` baseline pass (platform-specific rendering).
+- UI Kit catalogue (`e2e/ui-system.spec.ts`): `/ui-kit` is registered as a
+  public route to `~/components/UiKit` and passes specimen, overlay, axe and
+  390px overflow checks in light and dark modes.
 - Locale parity: 58 locale files (en + 57 non-English) key-synced; all 57 have
-  native translations for the new keys
+  native translations for the new keys.
+
+**Automated findings resolved (2026-12-20, branch `b1`):**
+- `/privacy` and `/terms` are served by the API server and mirrored by the e2e
+  stub server; the marketing footer and registration consent links resolve.
+- Marketing "Skip to content" focuses `#main-content` programmatically and the
+  next Tab enters `<main>`.
+- Touch targets: `/welcome` CTAs, `/plans` cycle radios / plan CTAs / credit
+  packs, auth language select, password visibility toggles (`!size-11`), and
+  registration consent label are all at least 44px.
+- `/register` password fields use `autoComplete="new-password"`; axe
+  `autocomplete-valid` is clean.
+- `/plans` pricing radiogroup supports arrow-key navigation (Home/End/arrows)
+  and Space toggling.
+- `e2e` full run: 44 tests, 42 passed, 0 failed, 2 skipped before the UI Kit
+  lazy-route wait fix; `ui-system` re-run covers the two UI Kit tests.
 
 **Still unchecked (physical / human only):** real devices (iOS Safari, Android
 Chrome), physical mic/voice hardware, screen readers (VoiceOver / TalkBack),
-`prefers-reduced-motion` on a real device, touch targets, contrast on device,
-and all boxes below.
+`prefers-reduced-motion` on a real device, touch feel on hardware, contrast on
+device, and all boxes below. Automated touch/axe checks are viewport emulation
+only and do not replace these.
 
 ## Devices & modes to cover
 

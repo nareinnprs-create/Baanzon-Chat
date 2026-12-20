@@ -401,6 +401,11 @@ export type TChatProject = {
   _id: string;
   name: string;
   description?: string;
+  /** Standing instructions applied to new chats in this project. */
+  instructions?: string;
+  pinned?: boolean;
+  knowledgeCollectionIds?: string[];
+  fileIds?: string[];
   user?: string;
   workspaceId: string | null;
   conversationCount: number;
@@ -408,6 +413,8 @@ export type TChatProject = {
   lastConversationId?: string | null;
   /** Decisions the project has settled, newest last. */
   decisions?: Array<{ _id?: string; text: string; decidedAt?: string }>;
+  /** Users the owner shared the project with. */
+  members?: Array<{ userId: string; role: 'viewer' | 'editor'; addedAt?: string }>;
   isArchived?: boolean;
   archivedAt?: string | null;
   createdAt: string;
@@ -417,6 +424,10 @@ export type TChatProject = {
 export type TCreateChatProjectRequest = {
   name: string;
   description?: string;
+  instructions?: string;
+  pinned?: boolean;
+  knowledgeCollectionIds?: string[];
+  fileIds?: string[];
   workspaceId?: string;
 };
 

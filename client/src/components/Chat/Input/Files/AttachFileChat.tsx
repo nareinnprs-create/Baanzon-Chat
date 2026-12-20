@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import {
   Constants,
   supportsFiles,
@@ -22,12 +22,17 @@ function AttachFileChat({
   files,
   setFiles,
   setFilesLoading,
+  openRef,
+  onAvailabilityChange,
 }: {
   disableInputs: boolean;
   conversation: TConversation | null;
   files: Map<string, ExtendedFile>;
   setFiles: FileSetter;
   setFilesLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  /** Lets the unified `+` menu open the same attach flow without a second trigger. */
+  openRef?: React.MutableRefObject<(() => void) | null>;
+  onAvailabilityChange?: (available: boolean) => void;
 }) {
   const conversationId = conversation?.conversationId ?? Constants.NEW_CONVO;
   const { endpoint } = conversation ?? { endpoint: null };
@@ -77,7 +82,17 @@ function AttachFileChat({
     [endpointFileConfig, isPolicyResolved],
   );
 
-  if (isAssistants && endpointSupportsFiles && !isUploadDisabled) {
+  const isAssistantsAttach = isAssistants && endpointSupportsFiles && !isUploadDisabled;
+  const isMenuAttach =
+    !isAssistantsAttach && (isAgents || endpointSupportsFiles) && !isUploadDisabled;
+  const isAvailable = isAssistantsAttach || isMenuAttach;
+
+  useEffect(() => {
+    onAvailabilityChange?.(isAvailable);
+    return () => onAvailabilityChange?.(false);
+  }, [isAvailable, onAvailabilityChange]);
+
+  if (isAssistantsAttach) {
     return (
       <AttachFile
         disabled={disableInputs}
@@ -85,9 +100,10 @@ function AttachFileChat({
         setFiles={setFiles}
         setFilesLoading={setFilesLoading}
         conversation={conversation}
+        openRef={openRef}
       />
     );
-  } else if ((isAgents || endpointSupportsFiles) && !isUploadDisabled) {
+  } else if (isMenuAttach) {
     return (
       <AttachFileMenu
         endpoint={endpoint}
@@ -105,6 +121,7 @@ function AttachFileChat({
         setFiles={setFiles}
         setFilesLoading={setFilesLoading}
         conversation={conversation}
+        openRef={openRef}
       />
     );
   }

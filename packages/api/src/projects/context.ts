@@ -4,11 +4,13 @@
  *
  * Kept short and declarative: this lands in the conversation's instructions,
  * which the model reads on every turn, so a paragraph of project description
- * costs tokens forever. Name plus description, nothing inferred.
+ * costs tokens forever. Name, description and standing instructions, nothing
+ * inferred.
  */
 export interface ProjectContextSource {
   name?: string | null;
   description?: string | null;
+  instructions?: string | null;
 }
 
 const MAX_CONTEXT_CHARS = 1200;
@@ -19,8 +21,9 @@ export function buildProjectContext(project?: ProjectContextSource | null): stri
   }
   const name = typeof project.name === 'string' ? project.name.trim() : '';
   const description = typeof project.description === 'string' ? project.description.trim() : '';
+  const instructions = typeof project.instructions === 'string' ? project.instructions.trim() : '';
 
-  if (!name && !description) {
+  if (!name && !description && !instructions) {
     return undefined;
   }
 
@@ -30,6 +33,9 @@ export function buildProjectContext(project?: ProjectContextSource | null): stri
   }
   if (description) {
     lines.push(`Project brief: ${description}`);
+  }
+  if (instructions) {
+    lines.push(`Project instructions: ${instructions}`);
   }
 
   const context = lines.join('\n');

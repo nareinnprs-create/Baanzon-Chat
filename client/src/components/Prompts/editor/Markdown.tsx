@@ -21,7 +21,7 @@ const highlightVariables = (text: string): React.ReactNode[] => {
       return (
         <b
           key={index}
-          className="ml-[0.5] rounded-lg bg-amber-100 p-[1px] font-medium text-text-warning dark:bg-transparent"
+          className="ml-[0.5] rounded-lg bg-status-warning-subtle p-[1px] font-medium text-text-warning"
         >
           {`{{${part}}}`}
         </b>

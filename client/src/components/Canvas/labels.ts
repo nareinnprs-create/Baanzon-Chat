@@ -1,3 +1,5 @@
+import type { TranslationKeys } from '~/hooks';
+
 /**
  * i18n key registry for the Canvas workspace. Every value is a
  * `com_ui_canvas_*` key in `client/src/locales/en/translation.json`; render
@@ -9,6 +11,10 @@
  * unused-i18n-keys check see them, and gives the feature one place to look up
  * the name of a label.
  */
+
+/** New keys pending their translation.json entries; keeps `useLocalize` typed. */
+const pendingLabel = (key: string) => key as TranslationKeys;
+
 export const CANVAS_LABELS = {
   /** The nav link already owns the feature's name; one key, two surfaces. */
   featureTitle: 'com_ui_canvas_title',
@@ -77,6 +83,36 @@ export const CANVAS_LABELS = {
   splitResize: 'com_ui_canvas_split_resize',
   leftPane: 'com_ui_canvas_left_pane',
   rightPane: 'com_ui_canvas_right_pane',
+  unsavedChanges: pendingLabel('com_ui_canvas_unsaved_changes'),
+  savedStatus: pendingLabel('com_ui_canvas_saved_status'),
+  exportDocument: pendingLabel('com_ui_canvas_export'),
+  exported: pendingLabel('com_ui_canvas_exported'),
+  shareDocument: pendingLabel('com_ui_canvas_share'),
+  shareCopied: pendingLabel('com_ui_canvas_share_copied'),
+  shareFailed: pendingLabel('com_ui_canvas_share_failed'),
+  showPanel: pendingLabel('com_ui_canvas_show_panel'),
+  hidePanel: pendingLabel('com_ui_canvas_hide_panel'),
+  enterFullscreen: 'com_ui_enter_full_screen',
+  exitFullscreen: 'com_ui_exit_full_screen',
+  aiEditSelection: pendingLabel('com_ui_canvas_ai_edit_selection'),
+  aiEditQuickShorter: pendingLabel('com_ui_canvas_ai_quick_shorter'),
+  aiEditQuickGrammar: pendingLabel('com_ui_canvas_ai_quick_grammar'),
+  aiEditQuickFormal: pendingLabel('com_ui_canvas_ai_quick_formal'),
+  commentSelection: pendingLabel('com_ui_canvas_comment_selection'),
+  compareVersion: pendingLabel('com_ui_canvas_compare_version'),
+  hideComparison: pendingLabel('com_ui_canvas_hide_comparison'),
+  versionCompareHeading: pendingLabel('com_ui_canvas_version_compare_heading'),
+  versionTitleChanged: pendingLabel('com_ui_canvas_version_title_changed'),
+  versionBlockAdded: pendingLabel('com_ui_canvas_version_block_added'),
+  versionBlockRemoved: pendingLabel('com_ui_canvas_version_block_removed'),
+  versionBlockChanged: pendingLabel('com_ui_canvas_version_block_changed'),
+  versionCompareEmpty: pendingLabel('com_ui_canvas_version_compare_empty'),
+  commentsFilterLabel: pendingLabel('com_ui_canvas_comments_filter'),
+  commentsFilterAll: pendingLabel('com_ui_canvas_comments_filter_all'),
+  commentsFilterOpen: pendingLabel('com_ui_canvas_comments_filter_open'),
+  commentsFilterResolved: pendingLabel('com_ui_canvas_comments_filter_resolved'),
+  commentsFilterEmpty: pendingLabel('com_ui_canvas_comments_filter_empty'),
+  commentShortcutHint: pendingLabel('com_ui_canvas_comment_shortcut_hint'),
 } as const;
 
 /** The `com_ui_canvas_*` key strings themselves: what `useLocalize()` takes. */

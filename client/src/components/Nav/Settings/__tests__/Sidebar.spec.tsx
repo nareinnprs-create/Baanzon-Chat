@@ -92,4 +92,18 @@ describe('Sidebar', () => {
     setup({}, '');
     expect(screen.queryByRole('button', { name: /clear search/i })).not.toBeInTheDocument();
   });
+
+  it('groups tabs under Personal and Workspace for regular users', () => {
+    setup();
+    expect(screen.getByRole('group', { name: 'Personal' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Workspace' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Admin' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Admin' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Admin group only for admins', () => {
+    setup({ isAdmin: true });
+    expect(screen.getByRole('group', { name: 'Admin' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Admin' })).toBeInTheDocument();
+  });
 });

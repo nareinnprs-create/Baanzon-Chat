@@ -1,8 +1,11 @@
 import React from 'react';
+import copy from 'copy-to-clipboard';
 import { RecoilRoot, useRecoilValue } from 'recoil';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Artifacts from './Artifacts';
 import store from '~/store';
+
+jest.mock('copy-to-clipboard', () => jest.fn(() => true));
 
 const mockUseArtifacts = jest.fn();
 let mockIsMobile = false;
@@ -220,6 +223,52 @@ describe('Artifacts panel accessibility', () => {
     await waitFor(() => expect(opener).toHaveFocus());
 
     opener.remove();
+  });
+
+  it('shares the current artifact content and falls back to copying when Web Share is unavailable', async () => {
+    const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+
+    try {
+      render(
+        <RecoilRoot>
+          <Artifacts />
+        </RecoilRoot>,
+      );
+
+      await screen.findByRole('region', { name: 'Diagram' });
+      fireEvent.click(screen.getByRole('button', { name: 'com_ui_share' }));
+
+      await waitFor(() =>
+        expect(copy).toHaveBeenCalledWith('graph TD\nA-->B', { format: 'text/plain' }),
+      );
+    } finally {
+      if (originalShare) {
+        Object.defineProperty(navigator, 'share', originalShare);
+      } else {
+        Reflect.deleteProperty(navigator, 'share');
+      }
+    }
+  });
+
+  it('shows an empty state when no artifact is selected', async () => {
+    mockUseArtifacts.mockReturnValue({
+      activeTab: 'code',
+      setActiveTab: jest.fn(),
+      currentIndex: -1,
+      currentArtifact: null,
+      orderedArtifactIds: [],
+      setCurrentArtifactId: jest.fn(),
+    });
+
+    render(
+      <RecoilRoot>
+        <Artifacts />
+      </RecoilRoot>,
+    );
+
+    expect(await screen.findByRole('region', { name: 'com_ui_artifacts' })).toBeInTheDocument();
+    expect(screen.getByText('com_ui_artifact_empty_title')).toBeInTheDocument();
   });
 
   it('closes without the animation delay when reduced motion is preferred', async () => {

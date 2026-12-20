@@ -13,6 +13,7 @@ import {
 import type { TMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type { ExportPdfScope, ExportPdfStatus, ExportTemplate } from './types';
+import type { TranslationKeys } from '~/hooks';
 import { linearizeThread } from './citations';
 import { useLocalize } from '~/hooks';
 
@@ -26,6 +27,12 @@ type ExportPdfDialogProps = {
   onScopeChange: (scope: ExportPdfScope) => void;
   template: ExportTemplate;
   onTemplateChange: (template: ExportTemplate) => void;
+  /** Include inline citation markers and the numbered source list. */
+  includeCitations?: boolean;
+  onIncludeCitationsChange?: (include: boolean) => void;
+  /** Include the branded header and footer. */
+  includeBranding?: boolean;
+  onIncludeBrandingChange?: (include: boolean) => void;
   selectedMessageId: string | null;
   onSelectedMessageChange: (messageId: string) => void;
   /** Batch scope: the ticked messages, in thread order. */
@@ -34,6 +41,7 @@ type ExportPdfDialogProps = {
   /** Offered once a document has printed: a link the reader can send instead. */
   canShareLink?: boolean;
   shareLinkCopied?: boolean;
+  shareLinkError?: string | null;
   onCopyShareLink?: () => void;
   status: ExportPdfStatus;
   error?: string | null;
@@ -56,12 +64,17 @@ export default function ExportPdfDialog({
   onScopeChange,
   template,
   onTemplateChange,
+  includeCitations = true,
+  onIncludeCitationsChange,
+  includeBranding = true,
+  onIncludeBrandingChange,
   selectedMessageId,
   onSelectedMessageChange,
   selectedMessageIds = [],
   onSelectedMessageIdsChange = () => {},
   canShareLink = false,
   shareLinkCopied = false,
+  shareLinkError = null,
   onCopyShareLink,
   status,
   error,
@@ -146,7 +159,7 @@ export default function ExportPdfDialog({
     );
   } else if (status === 'success') {
     statusRegion = (
-      <Alert variant="success" data-testid="export-pdf-status">
+      <Alert variant="success" role="status" data-testid="export-pdf-status">
         <div className="flex flex-col gap-2">
           <span>{localize('com_ui_export_pdf_success')}</span>
           {canShareLink && onCopyShareLink ? (
@@ -163,6 +176,11 @@ export default function ExportPdfDialog({
                   : localize('com_ui_export_pdf_share_link')}
               </Button>
             </div>
+          ) : null}
+          {shareLinkError != null && shareLinkError !== '' ? (
+            <span role="alert" className="text-xs text-status-error">
+              {shareLinkError}
+            </span>
           ) : null}
         </div>
       </Alert>
@@ -274,6 +292,43 @@ export default function ExportPdfDialog({
             aria-labelledby={templateLabelId}
           />
         </div>
+        <fieldset className="flex flex-col gap-2 rounded-xl border border-border-light bg-surface-secondary p-3">
+          <legend className="px-1 text-xs font-medium text-text-secondary">
+            {localize('com_ui_export_pdf_include' as TranslationKeys, {
+              defaultValue: 'Include',
+            })}
+          </legend>
+          <label className="flex items-center gap-2 text-sm text-text-primary">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0 rounded border-border-light accent-accent-primary"
+              checked={includeCitations}
+              onChange={(event) => onIncludeCitationsChange?.(event.target.checked)}
+              disabled={busy}
+              data-testid="export-pdf-include-citations"
+            />
+            <span>
+              {localize('com_ui_export_pdf_include_citations' as TranslationKeys, {
+                defaultValue: 'Citations and sources',
+              })}
+            </span>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-text-primary">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0 rounded border-border-light accent-accent-primary"
+              checked={includeBranding}
+              onChange={(event) => onIncludeBrandingChange?.(event.target.checked)}
+              disabled={busy}
+              data-testid="export-pdf-include-branding"
+            />
+            <span>
+              {localize('com_ui_export_pdf_include_branding' as TranslationKeys, {
+                defaultValue: 'Branded header and footer',
+              })}
+            </span>
+          </label>
+        </fieldset>
         {statusRegion}
       </div>
     );
@@ -287,7 +342,8 @@ export default function ExportPdfDialog({
         main={main}
         buttons={selection}
         showCancelButton={true}
-        mainClassName="px-6"
+        className="max-h-[calc(100dvh-2rem)] w-11/12 max-w-lg"
+        mainClassName="px-4 sm:px-6"
       />
     </OGDialog>
   );

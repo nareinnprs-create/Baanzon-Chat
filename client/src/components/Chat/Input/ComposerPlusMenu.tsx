@@ -1,0 +1,132 @@
+import * as Ariakit from '@ariakit/react';
+import { GitCompare, ImagePlus, Paperclip, Plus, Settings2 } from 'lucide-react';
+import { useShortcutDisplay } from '~/hooks/useKeyboardShortcuts';
+import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
+
+interface ComposerPlusMenuProps {
+  onAttach: () => void;
+  canAttach: boolean;
+  onOpenTools: () => void;
+  onPromptLab: () => void;
+  canPromptLab: boolean;
+  onImageGen: () => void;
+  disabled?: boolean;
+}
+
+const itemClasses = cn(
+  'flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-text-primary outline-none',
+  'transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover data-[active-item]:bg-surface-hover',
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+);
+
+/**
+ * The composer's single add entry point: attach files, tools, Prompt Lab and
+ * Image Gen live behind one `+` menu instead of competing with the toolbar.
+ */
+export default function ComposerPlusMenu({
+  onAttach,
+  canAttach,
+  onOpenTools,
+  onPromptLab,
+  canPromptLab,
+  onImageGen,
+  disabled = false,
+}: ComposerPlusMenuProps) {
+  const localize = useLocalize();
+  const uploadShortcut = useShortcutDisplay('uploadFile');
+  const menu = Ariakit.useMenuStore({ placement: 'top-start', focusLoop: true });
+  const isOpen = menu.useState('open');
+
+  return (
+    <Ariakit.MenuProvider store={menu}>
+      <Ariakit.MenuButton
+        disabled={disabled}
+        data-testid="composer-plus-button"
+        aria-label={localize('com_ui_add')}
+        className={cn(
+          'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-border-light',
+          'text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
+          'disabled:cursor-not-allowed disabled:opacity-50',
+          isOpen && 'bg-surface-hover text-text-primary',
+        )}
+      >
+        <Plus className="size-4" aria-hidden="true" />
+      </Ariakit.MenuButton>
+      <Ariakit.Menu
+        portal
+        gutter={8}
+        unmountOnHide
+        data-testid="composer-plus-menu"
+        aria-label={localize('com_ui_add')}
+        className={cn(
+          'z-[70] min-w-[14rem] rounded-xl border border-border-light bg-surface-primary p-1.5',
+          'text-text-primary shadow-lg outline-none',
+        )}
+      >
+        <Ariakit.MenuItem
+          data-testid="composer-plus-attach"
+          disabled={!canAttach || disabled}
+          aria-disabled={!canAttach || disabled}
+          onClick={() => {
+            if (canAttach && !disabled) {
+              onAttach();
+            }
+          }}
+          className={itemClasses}
+        >
+          <Paperclip className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+          <span className="flex-1">{localize('com_sidepanel_attach_files')}</span>
+          {uploadShortcut !== '' && (
+            <kbd className="rounded-md bg-surface-tertiary px-1.5 py-0.5 font-sans text-xs text-text-secondary">
+              {uploadShortcut}
+            </kbd>
+          )}
+        </Ariakit.MenuItem>
+        <Ariakit.MenuItem
+          data-testid="composer-plus-tools"
+          disabled={disabled}
+          aria-disabled={disabled}
+          onClick={() => {
+            if (!disabled) {
+              onOpenTools();
+            }
+          }}
+          className={itemClasses}
+        >
+          <Settings2 className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+          <span className="flex-1">{localize('com_ui_tools')}</span>
+        </Ariakit.MenuItem>
+        <Ariakit.MenuItem
+          data-testid="composer-plus-prompt-lab"
+          disabled={!canPromptLab || disabled}
+          aria-disabled={!canPromptLab || disabled}
+          onClick={() => {
+            if (canPromptLab && !disabled) {
+              onPromptLab();
+            }
+          }}
+          className={itemClasses}
+        >
+          <GitCompare className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+          <span className="flex-1">{localize('com_ui_prompt_lab')}</span>
+        </Ariakit.MenuItem>
+        <Ariakit.MenuItem
+          data-testid="composer-plus-image-gen"
+          disabled={disabled}
+          aria-disabled={disabled}
+          onClick={() => {
+            if (!disabled) {
+              onImageGen();
+            }
+          }}
+          className={itemClasses}
+        >
+          <ImagePlus className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+          <span className="flex-1">{localize('com_ui_image_gen')}</span>
+        </Ariakit.MenuItem>
+      </Ariakit.Menu>
+    </Ariakit.MenuProvider>
+  );
+}

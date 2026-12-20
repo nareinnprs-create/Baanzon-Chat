@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Info, AlertTriangle } from 'lucide-react';
 import { useForm, Controller, FormProvider } from 'react-hook-form';
+import { Info, AlertTriangle, FileText, Settings2 } from 'lucide-react';
 import {
   Label,
   Input,
@@ -52,6 +52,8 @@ function toValues(skill: TSkill | undefined): SkillFormValues | undefined {
     invocationMode: skill.invocationMode ?? InvocationMode.auto,
   };
 }
+
+const FIELD_LABEL_CLASS = 'mb-1.5 block text-xs font-medium text-text-secondary';
 
 export default function SkillForm({ skillId }: SkillFormProps) {
   const localize = useLocalize();
@@ -142,17 +144,23 @@ export default function SkillForm({ skillId }: SkillFormProps) {
 
   if (skillQuery.isLoading || permissions.isLoading) {
     return (
-      <div className="w-full px-4 py-2">
-        <Skeleton className="mb-3 h-10 w-72" />
-        <Skeleton className="mb-3 h-20 w-full" />
-        <Skeleton className="h-64 w-full" />
+      <div className="flex w-full flex-col gap-4" role="status" aria-live="polite">
+        <span className="sr-only">{localize('com_ui_loading')}</span>
+        <Skeleton className="h-10 w-72 rounded-lg" />
+        <div className="rounded-xl border border-border-light p-4">
+          <Skeleton className="mb-3 h-4 w-24" />
+          <Skeleton className="mb-3 h-20 w-full" />
+          <Skeleton className="h-9 w-48" />
+        </div>
+        <Skeleton className="h-64 w-full rounded-xl" />
       </div>
     );
   }
 
   if (skillQuery.isError || !skill) {
     return (
-      <div className="w-full px-4 py-6 text-sm text-text-secondary">
+      <div className="flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-border-medium px-4 py-10 text-center text-sm text-text-secondary">
+        <FileText className="size-7 text-text-tertiary" aria-hidden="true" />
         <p className="font-medium text-text-primary">{localize('com_ui_skill_not_found')}</p>
         <p>{localize('com_ui_skill_not_found_description')}</p>
       </div>
@@ -166,13 +174,14 @@ export default function SkillForm({ skillId }: SkillFormProps) {
     <FormProvider {...methods}>
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className="w-full px-4 py-2"
+        className="flex w-full flex-col gap-4"
         aria-label={localize('com_ui_skill_edit_title')}
       >
         <h1 className="sr-only">{localize('com_ui_skill_edit_title')}</h1>
 
-        <div className="mb-1 flex flex-col items-center justify-between font-bold sm:text-xl md:mb-0 md:text-2xl">
-          <div className="flex w-full flex-col items-start justify-between gap-2 sm:flex-row sm:items-center">
+        {/* Header row */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Controller
               name="name"
               control={control}
@@ -190,13 +199,13 @@ export default function SkillForm({ skillId }: SkillFormProps) {
                 },
               }}
               render={({ field }) => (
-                <div className="relative mb-1 flex w-full flex-col sm:w-auto md:mb-0">
+                <div className="relative flex w-full flex-col">
                   <Input
                     {...field}
                     id="skill-name"
                     type="text"
                     readOnly={readOnly}
-                    className="peer mr-2 w-full border border-border-medium p-2 text-2xl text-text-primary"
+                    className="peer w-full border border-border-medium p-2 text-2xl font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
                     placeholder=" "
                     tabIndex={0}
                     aria-label={localize('com_ui_name')}
@@ -223,30 +232,30 @@ export default function SkillForm({ skillId }: SkillFormProps) {
                 </div>
               )}
             />
-            <div className="flex shrink-0 items-center gap-2">
-              <CategorySelector />
-              <ShareSkill skill={skill} />
-              {permissions.canDelete && (
-                <DeleteSkill
-                  skillId={skill._id}
-                  skillName={skill.name}
-                  onDelete={() => navigate('/skills', { replace: true })}
-                />
-              )}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+              <span className="rounded-full border border-border-light bg-surface-secondary px-2 py-0.5 font-medium text-text-primary">
+                {localize('com_ui_skill_version', { 0: String(skill.version) })}
+              </span>
+              <span className="truncate">{skill.authorName}</span>
             </div>
           </div>
-        </div>
-
-        <div className="mt-1 flex items-center gap-2 text-xs text-text-secondary">
-          <span>{localize('com_ui_skill_version', { 0: String(skill.version) })}</span>
-          <span aria-hidden="true">·</span>
-          <span>{skill.authorName}</span>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <CategorySelector />
+            <ShareSkill skill={skill} />
+            {permissions.canDelete && (
+              <DeleteSkill
+                skillId={skill._id}
+                skillName={skill.name}
+                onDelete={() => navigate('/skills', { replace: true })}
+              />
+            )}
+          </div>
         </div>
 
         {readOnly && (
           <div
             role="note"
-            className="mt-4 flex items-start gap-2 rounded-md border border-status-warning-border bg-status-warning-subtle p-3 text-sm text-status-warning"
+            className="flex items-start gap-2 rounded-xl border border-status-warning-border bg-status-warning-subtle p-3 text-sm text-status-warning"
           >
             <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>{localize('com_ui_skill_no_edit_permission')}</span>
@@ -256,7 +265,7 @@ export default function SkillForm({ skillId }: SkillFormProps) {
         {warnings && warnings.length > 0 && (
           <div
             role="alert"
-            className="mt-4 flex flex-col gap-1 rounded-md border border-status-warning-border bg-status-warning-subtle p-3 text-sm text-status-warning"
+            className="flex flex-col gap-1 rounded-xl border border-status-warning-border bg-status-warning-subtle p-3 text-sm text-status-warning"
           >
             <div className="flex items-center gap-2 font-semibold">
               <AlertTriangle className="size-4" aria-hidden="true" />
@@ -270,7 +279,12 @@ export default function SkillForm({ skillId }: SkillFormProps) {
           </div>
         )}
 
-        <div className="mt-4 flex w-full flex-col gap-4">
+        {/* Basics card */}
+        <section className="flex flex-col gap-4 rounded-xl border border-border-light bg-surface-primary p-4">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+            <Settings2 className="size-3.5" aria-hidden="true" />
+            {localize('com_ui_details')}
+          </div>
           <Controller
             name="description"
             control={control}
@@ -285,10 +299,7 @@ export default function SkillForm({ skillId }: SkillFormProps) {
             }}
             render={({ field }) => (
               <div className="flex flex-col">
-                <Label
-                  htmlFor="skill-description"
-                  className="mb-1 text-sm font-medium text-text-secondary"
-                >
+                <Label htmlFor="skill-description" className={FIELD_LABEL_CLASS}>
                   {localize('com_ui_description')}
                   <span className="ml-0.5 text-text-destructive">*</span>
                 </Label>
@@ -301,7 +312,7 @@ export default function SkillForm({ skillId }: SkillFormProps) {
                   aria-label={localize('com_ui_description')}
                   aria-invalid={errors.description ? 'true' : 'false'}
                   aria-describedby={errors.description ? 'skill-description-error' : undefined}
-                  className="w-full resize-none rounded-xl border border-border-medium bg-transparent p-3 text-sm text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                  className="w-full resize-none rounded-xl border border-border-medium bg-surface-primary p-3 text-sm text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
                 />
                 <p className="mt-1 text-xs text-text-secondary">
                   {localize('com_ui_skill_description_field_hint')}
@@ -318,35 +329,42 @@ export default function SkillForm({ skillId }: SkillFormProps) {
               </div>
             )}
           />
+        </section>
 
+        {/* Instructions card */}
+        <section className="flex flex-col gap-2 rounded-xl border border-border-light bg-surface-primary p-4">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+            <FileText className="size-3.5" aria-hidden="true" />
+            {localize('com_ui_skill_instructions')}
+          </div>
           <SkillContentEditor
             name="body"
             isEditing={isEditingContent}
             setIsEditing={setIsEditingContent}
           />
+        </section>
 
-          {!readOnly && (
-            <div className="mt-4 flex items-center justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => reset(values)}
-                disabled={!isDirty}
-                className={cn(!isDirty && 'opacity-50')}
-              >
-                {localize('com_ui_reset')}
-              </Button>
-              <Button
-                type="submit"
-                disabled={saveDisabled}
-                aria-disabled={saveDisabled || undefined}
-                className={cn('w-full sm:w-auto', saveDisabled && 'opacity-50')}
-              >
-                {localize('com_ui_save')}
-              </Button>
-            </div>
-          )}
-        </div>
+        {!readOnly && (
+          <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-border-light bg-presentation/95 py-3 backdrop-blur">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => reset(values)}
+              disabled={!isDirty}
+              className={cn(!isDirty && 'opacity-50')}
+            >
+              {localize('com_ui_reset')}
+            </Button>
+            <Button
+              type="submit"
+              disabled={saveDisabled}
+              aria-disabled={saveDisabled || undefined}
+              className={cn('w-full sm:w-auto', saveDisabled && 'opacity-50')}
+            >
+              {localize('com_ui_save')}
+            </Button>
+          </div>
+        )}
       </form>
     </FormProvider>
   );

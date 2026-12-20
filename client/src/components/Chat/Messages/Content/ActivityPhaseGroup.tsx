@@ -4,7 +4,9 @@ import { ContentTypes } from 'librechat-data-provider';
 import { Check, ChevronDown, TriangleAlert } from 'lucide-react';
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { CSSProperties, ReactNode } from 'react';
+import type { TranslationKeys } from '~/hooks';
 import {
+  useLocalize,
   useExpandCollapse,
   useLazyCollapseBody,
   scheduleMessageContentLayoutReconcile,
@@ -33,6 +35,7 @@ type ActivityPhasePart = Extract<TMessageContentParts, { type: ContentTypes.ACTI
   activity_label_type?: 'phase';
   activity_start_index?: number;
   activity_end_index?: number;
+  activity_count?: number;
 };
 
 /**
@@ -171,8 +174,20 @@ export default function ActivityPhaseGroup({
   animateEntrance?: boolean;
   hasPendingApproval?: boolean;
 }) {
+  const localize = useLocalize();
   const label = getActivityLabelText(labelPart);
   const hasFailure = labelPart.status === 'failed' || labelPart.status === 'partial';
+  const stepCount =
+    typeof labelPart.activity_count === 'number' ? labelPart.activity_count : undefined;
+  const stepMeta =
+    stepCount != null && stepCount > 1
+      ? localize('com_ui_activity_steps' as TranslationKeys, { 0: String(stepCount) })
+      : undefined;
+  let resolvedStepMeta: string | undefined;
+  if (stepCount != null && stepCount > 1) {
+    resolvedStepMeta =
+      stepMeta != null && stepMeta !== 'com_ui_activity_steps' ? stepMeta : `${stepCount} steps`;
+  }
   /** Already `smoothStreaming && !reducedMotion` — it owns the media query, so
    *  a second subscription here would install one `matchMedia` listener per
    *  phase card without changing the answer. */
@@ -306,6 +321,12 @@ export default function ActivityPhaseGroup({
       </>
     );
   }
+  let phaseStatus = 'completed';
+  if (hasFailure) {
+    phaseStatus = 'failed';
+  } else if (showCursor) {
+    phaseStatus = 'running';
+  }
   const group = !hasContent ? (
     <div
       className={cn(
@@ -331,7 +352,12 @@ export default function ActivityPhaseGroup({
      *  groups it stands for, so it carries the same geometry: 16px glyph, 8px
      *  gap, no inset. Boxing it was what put its text on a third left edge and
      *  forced every folded row 13px sideways as the box materialized. */
-    <div className="mb-2 mt-1 w-full" ref={rootRef} data-testid="activity-phase-card">
+    <div
+      className="mb-2 mt-1 w-full"
+      ref={rootRef}
+      data-testid="activity-phase-card"
+      data-status={phaseStatus}
+    >
       <div style={headerStyle}>
         <div className="overflow-hidden">
           <Button
@@ -351,6 +377,15 @@ export default function ActivityPhaseGroup({
           >
             <PhaseGlyph failed={hasFailure} />
             <PhaseLabel text={label} failed={hasFailure} animate={smoothStreaming} />
+            {resolvedStepMeta != null && (
+              <span
+                aria-hidden="true"
+                data-testid="activity-phase-steps"
+                className="shrink-0 text-xs font-normal tabular-nums text-text-secondary"
+              >
+                {resolvedStepMeta}
+              </span>
+            )}
             <ChevronDown
               className={cn(
                 'size-4 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none',

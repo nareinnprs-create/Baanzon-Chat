@@ -71,7 +71,7 @@ function KnowledgeCard({
   return (
     <article
       className={cn(
-        'group/knowledge relative flex min-h-[11rem] flex-col rounded-2xl border border-border-light bg-surface-secondary',
+        'group/knowledge relative flex min-h-[11rem] flex-col rounded-xl border border-border-light bg-surface-secondary',
         'transition-colors duration-150 ease-out hover:bg-surface-hover',
         isActive && 'ring-1 ring-text-primary',
       )}
@@ -79,7 +79,7 @@ function KnowledgeCard({
       <button
         type="button"
         aria-current={isActive ? 'true' : undefined}
-        className="flex min-h-[11rem] flex-1 flex-col rounded-2xl p-4 pr-12 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-primary"
+        className="flex min-h-[11rem] flex-1 flex-col rounded-xl p-4 pr-12 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring-primary"
         onClick={() => onOpen(collection.id)}
       >
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface-tertiary text-text-secondary transition-colors group-hover/knowledge:text-text-primary">
@@ -164,7 +164,7 @@ function KnowledgeGridSkeleton() {
       {Array.from({ length: 6 }, (_, index) => (
         <div
           key={index}
-          className="flex min-h-[11rem] flex-col rounded-2xl bg-surface-secondary p-4"
+          className="flex min-h-[11rem] flex-col rounded-xl border border-border-light bg-surface-secondary p-4"
         >
           <Skeleton className="h-11 w-11 rounded-xl" />
           <Skeleton className="mt-3 h-5 w-2/3" />

@@ -127,4 +127,18 @@ describe('HeaderLabel', () => {
 
     expect(screen.getByText('gemma4:12b-it-qat')).toHaveAttribute('aria-hidden', 'true');
   });
+
+  it('falls back to the model name when no role label is supplied', () => {
+    render(<HeaderLabel label="" hoverLabel="gpt-5.6" />);
+
+    expect(screen.getByText('gpt-5.6')).toBeVisible();
+    expect(screen.queryByText(/Model:/)).not.toBeInTheDocument();
+  });
+
+  it('does not duplicate the model when the label already names it', () => {
+    render(<HeaderLabel label="Baanzon Intelligence" hoverLabel="@cf/zai-org/glm-5.3" />);
+
+    expect(screen.getAllByText('Baanzon Intelligence')).toHaveLength(1);
+    expect(screen.queryByText(/Model:/)).not.toBeInTheDocument();
+  });
 });

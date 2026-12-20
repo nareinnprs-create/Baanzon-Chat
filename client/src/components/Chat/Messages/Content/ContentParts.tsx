@@ -28,6 +28,7 @@ import { MediaContext, MessageContext, SearchContext } from '~/Providers';
 import MemoryArtifacts, { hasMemoryArtifacts } from './MemoryArtifacts';
 import { hasParallelLanes, parallelLaneGroups } from '~/utils/lanes';
 import PendingSkillCall from './Parts/PendingSkillCall';
+import MessageSources from './Citations/MessageSources';
 import ActivityPhaseGroup from './ActivityPhaseGroup';
 import { hasPendingApprovalInPart } from '~/utils';
 import EditContentParts from './EditContentParts';
@@ -1076,6 +1077,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
           );
           return nodes;
         })}
+      {!nestedActivityPhase && <MessageSources searchResults={searchResults} />}
       {!nestedActivityPhase && <WorkspaceChanges attachments={workspaceChanges} />}
     </SearchContext.Provider>
   );

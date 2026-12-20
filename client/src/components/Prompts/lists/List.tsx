@@ -15,7 +15,7 @@ export default function List({
   const renderContent = () => {
     if (groups.length === 0) {
       return (
-        <div className="my-2 flex flex-col items-center justify-center rounded-lg border border-border-medium bg-transparent p-6 text-center">
+        <div className="my-2 flex flex-col items-center justify-center rounded-xl border border-border-light bg-surface-secondary p-6 text-center">
           <div className="mb-2 flex size-10 items-center justify-center rounded-full bg-surface-tertiary">
             <FileText className="size-5 text-text-secondary" aria-hidden="true" />
           </div>

@@ -7,6 +7,7 @@ import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider'
 import type { Endpoint } from '~/common';
 import { useModelSelectorContext } from '../ModelSelectorContext';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
+import { formatContextLimit } from '../capabilities';
 import useActiveItem from '../useActiveItem';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -38,12 +39,17 @@ function EndpointModelItemComponent({
   setSize,
 }: EndpointModelItemProps) {
   const localize = useLocalize();
-  const { handleSelectModel, selectedValues } = useModelSelectorContext();
+  const { handleSelectModel, selectedValues, agentsMap, tokenConfig } = useModelSelectorContext();
   const {
     endpoint: selectedEndpoint,
     model: selectedModel,
     modelSpec: selectedSpec,
   } = selectedValues;
+  const isAgent = isAgentsEndpoint(endpoint.value);
+  const agent = isAgent && modelId ? agentsMap?.[modelId] : undefined;
+  const description = agent?.description ?? undefined;
+  const agentModel = agent?.model ?? undefined;
+  const contextLimit = formatContextLimit(tokenConfig?.[endpoint.value]?.[modelId ?? '']?.context);
   const isSelected =
     !selectedSpec && selectedEndpoint === endpoint.value && selectedModel === modelId;
 
@@ -108,10 +114,37 @@ function EndpointModelItemComponent({
       aria-setsize={setSize}
       className="group flex w-full cursor-pointer items-center justify-between rounded-lg px-2 text-sm"
     >
-      <div className="flex w-full min-w-0 items-center gap-2 px-1 py-1">
+      <div
+        className={cn(
+          'flex w-full min-w-0 gap-2 px-1 py-1',
+          description ? 'items-start' : 'items-center',
+        )}
+      >
         {renderAvatar()}
-        <span className="truncate">{modelName}</span>
-        {isGlobal && <EarthIcon className="ml-1 size-4 text-surface-submit" />}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="truncate">{modelName}</span>
+            {isAgent && (
+              <span className="shrink-0 rounded bg-surface-tertiary px-1.5 py-0.5 text-[10px] font-medium leading-4 text-text-secondary">
+                {localize('com_ui_agent')}
+              </span>
+            )}
+            {isGlobal && <EarthIcon className="ml-1 size-4 shrink-0 text-surface-submit" />}
+          </span>
+          {(description != null || agentModel != null || contextLimit != null) && (
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-[11px] font-normal text-text-tertiary">
+              {agentModel != null && <span className="truncate">{agentModel}</span>}
+              {contextLimit != null && (
+                <span data-testid="model-context-limit" title={localize('com_ui_context_window')}>
+                  {contextLimit}
+                </span>
+              )}
+              {description != null && description !== '' && (
+                <span className="line-clamp-2 min-w-0">{description}</span>
+              )}
+            </span>
+          )}
+        </span>
       </div>
       <button
         type="button"

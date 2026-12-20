@@ -1,3 +1,6 @@
+import type { TranslationKeys } from '~/hooks';
+import type { FilterOperator } from './types';
+
 /**
  * i18n key registry for Data Lab. Every value is a `com_ui_data_lab_*` key in
  * `client/src/locales/en/translation.json`; render them through `useLocalize()`
@@ -8,6 +11,12 @@
  * unused-i18n-keys check see them, and gives the feature one place to look up
  * the name of a label.
  */
+
+/** Keys added for the UX pass that await their English entries in translation.json. */
+function pendingLabel(key: string): TranslationKeys {
+  return key as TranslationKeys;
+}
+
 export const DATA_LAB_LABELS = {
   title: 'com_ui_data_lab_title',
   description: 'com_ui_data_lab_description',
@@ -74,6 +83,38 @@ export const DATA_LAB_LABELS = {
   askFailed: 'com_ui_data_lab_ask_failed',
   importFile: 'com_ui_data_lab_import',
   importFailed: 'com_ui_data_lab_import_failed',
+  importDropzoneLabel: pendingLabel('com_ui_data_lab_import_dropzone_label'),
+  importDropzoneTitle: pendingLabel('com_ui_data_lab_import_dropzone_title'),
+  importDropzoneHint: pendingLabel('com_ui_data_lab_import_dropzone_hint'),
+  importBrowse: pendingLabel('com_ui_data_lab_import_browse'),
+  importing: pendingLabel('com_ui_data_lab_importing'),
+  savedViewsLoading: pendingLabel('com_ui_data_lab_saved_views_loading'),
+  savedViewsLoadFailed: pendingLabel('com_ui_data_lab_saved_views_load_failed'),
+  savedViewsEmptyHint: pendingLabel('com_ui_data_lab_saved_views_empty_hint'),
+  saveDialogTitle: pendingLabel('com_ui_data_lab_save_dialog_title'),
+  saveViewNameRequired: pendingLabel('com_ui_data_lab_save_view_name_required'),
+  saveViewNameTooLong: pendingLabel('com_ui_data_lab_save_view_name_too_long'),
+  saveViewFailed: pendingLabel('com_ui_data_lab_save_view_failed'),
+  cancel: pendingLabel('com_ui_data_lab_cancel'),
+  close: pendingLabel('com_ui_data_lab_close'),
+  dismiss: pendingLabel('com_ui_data_lab_dismiss'),
+  chartAxisX: pendingLabel('com_ui_data_lab_chart_axis_x'),
+  chartSeries: pendingLabel('com_ui_data_lab_chart_series'),
+  chartSeriesAll: pendingLabel('com_ui_data_lab_chart_series_all'),
+  chartValue: pendingLabel('com_ui_data_lab_chart_value'),
+  exportCsv: pendingLabel('com_ui_data_lab_export_csv'),
+  exportChart: pendingLabel('com_ui_data_lab_export_chart'),
+  tableSummary: pendingLabel('com_ui_data_lab_table_summary'),
+  resizeColumn: pendingLabel('com_ui_data_lab_resize_column'),
+  activeFilters: pendingLabel('com_ui_data_lab_active_filters'),
 } as const;
 
 export type DataLabLabelKey = keyof typeof DATA_LAB_LABELS;
+
+/** Maps each filter operator to the label key that names it. */
+export const DATA_LAB_FILTER_OPERATOR_LABELS: Record<FilterOperator, DataLabLabelKey> = {
+  contains: 'operatorContains',
+  equals: 'operatorEquals',
+  greaterThan: 'operatorGreaterThan',
+  lessThan: 'operatorLessThan',
+};

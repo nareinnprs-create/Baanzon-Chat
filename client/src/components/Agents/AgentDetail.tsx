@@ -149,37 +149,44 @@ const AgentDetail: React.FC<AgentDetailProps> = ({ agent, isOpen, onClose }) => 
 
   return (
     <OGDialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <OGDialogContent ref={dialogRef} className="max-h-[90vh] w-11/12 max-w-lg overflow-y-auto">
-        {/* Agent avatar */}
-        <div className="mt-6 flex justify-center">{renderAgentAvatar(agent, { size: 'xl' })}</div>
-
-        {/* Agent name */}
-        <div className="mt-3 text-center">
-          <h2 className="text-2xl font-bold text-text-primary">
-            {agent?.name || localize('com_agents_loading')}
-          </h2>
-        </div>
-
-        {/* Contact info */}
-        {agent?.support_contact && formatContact() && (
-          <div className="mt-1 text-center text-sm text-text-secondary">
-            {localize('com_agents_contact')}: {formatContact()}
+      <OGDialogContent
+        ref={dialogRef}
+        className="max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto rounded-2xl border border-border-light bg-surface-dialog p-0 shadow-xl"
+      >
+        {/* Header */}
+        <div className="flex flex-col items-center gap-3 border-b border-border-light bg-surface-secondary/60 px-5 pb-5 pt-7 text-center sm:px-6">
+          <div className="overflow-hidden rounded-full ring-2 ring-border-light">
+            {renderAgentAvatar(agent, { size: 'xl' })}
           </div>
-        )}
+          <div className="min-w-0">
+            <h2 className="break-words text-xl font-semibold tracking-tight text-text-primary sm:text-2xl">
+              {agent?.name || localize('com_agents_loading')}
+            </h2>
+            {/* Contact info */}
+            {agent?.support_contact && formatContact() && (
+              <div className="mt-1 text-center text-sm text-text-secondary">
+                {localize('com_agents_contact')}: {formatContact()}
+              </div>
+            )}
+          </div>
+        </div>
 
         {/* Agent description */}
-        <div className="mt-4 whitespace-pre-wrap px-6 text-center text-base text-text-primary">
-          {agent?.description}
+        <div className="px-5 py-5 sm:px-6">
+          <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-primary sm:text-base">
+            {agent?.description}
+          </p>
         </div>
 
-        {/* Action button */}
-        <div className="mb-4 mt-6 flex justify-center gap-2">
+        {/* Action bar */}
+        <div className="sticky bottom-0 flex items-center justify-center gap-2 border-t border-border-light bg-surface-dialog px-5 py-3 sm:px-6">
           <TooltipAnchor
             description={isFavorite ? localize('com_ui_unpin') : localize('com_ui_pin')}
             render={
               <Button
                 variant="outline"
                 size="icon"
+                className="shrink-0"
                 onClick={handleFavoriteClick}
                 aria-label={isFavorite ? localize('com_ui_unpin') : localize('com_ui_pin')}
               >
@@ -193,6 +200,7 @@ const AgentDetail: React.FC<AgentDetailProps> = ({ agent, isOpen, onClose }) => 
               <Button
                 variant="outline"
                 size="icon"
+                className="shrink-0"
                 onClick={handleCopyLink}
                 aria-label={localize('com_agents_copy_link')}
               >

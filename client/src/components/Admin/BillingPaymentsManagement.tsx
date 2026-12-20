@@ -1,11 +1,20 @@
 import { useState } from 'react';
-import { Button, OGDialog, OGDialogTemplate, Spinner, useToastContext } from '@librechat/client';
+import { CreditCard, RefreshCw } from 'lucide-react';
+import { Button, ConfirmDialog, useToastContext } from '@librechat/client';
 import type { TAdminDodoPayment } from 'librechat-data-provider';
+import type { AdminColumn } from './AdminDataTable';
 import {
   useAdminDodoPaymentsQuery,
   useApplyAdminPaymentMutation,
 } from '~/data-provider/Admin/BillingPayments';
-import { useAuthContext } from '~/hooks/AuthContext';
+import {
+  AdminDataTable,
+  AdminEmptyState,
+  AdminLayout,
+  AdminToolbar,
+  localizeKey,
+  useIsAdmin,
+} from './index';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -20,144 +29,157 @@ function formatDate(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
-function PaymentRow({ payment }: { payment: TAdminDodoPayment }) {
+function PaymentActions({ payment }: { payment: TAdminDodoPayment }) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const apply = useApplyAdminPaymentMutation();
 
-  const tier = payment.metadata?.tier;
-  const pack = payment.metadata?.pack;
-  const badge = tier ?? pack;
+  const handleApply = () => {
+    apply.mutate(
+      { paymentId: payment.paymentId },
+      {
+        onSuccess: (data) => {
+          setConfirmOpen(false);
+          showToast({
+            message: String(localize('com_ui_billing_applied', { '0': data.applied })),
+            status: 'success',
+          });
+        },
+        onError: (error) => {
+          showToast({
+            message: error instanceof Error ? error.message : String(error),
+            status: 'error',
+          });
+        },
+      },
+    );
+  };
 
   return (
-    <li className="rounded-lg border border-border-light bg-surface-secondary p-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={apply.isPending || payment.status !== 'succeeded'}
+        onClick={() => setConfirmOpen(true)}
+      >
+        {localize('com_ui_billing_apply')}
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={payment.paymentId}
+        description={localize('com_ui_billing_apply_confirm')}
+        confirmLabel={localize('com_ui_billing_apply')}
+        loading={apply.isPending}
+        onConfirm={handleApply}
+      />
+    </>
+  );
+}
+
+export default function BillingPaymentsManagement() {
+  const localize = useLocalize();
+  const isAdmin = useIsAdmin();
+  const { data, isLoading, error, refetch } = useAdminDodoPaymentsQuery(isAdmin);
+  const items = data?.items ?? [];
+
+  const columns: AdminColumn<TAdminDodoPayment>[] = [
+    {
+      id: 'payment',
+      header: localize('com_ui_billing_payments'),
+      cell: (payment) => {
+        const badge = payment.metadata?.tier ?? payment.metadata?.pack;
+        return (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="truncate font-medium text-text-primary">{payment.paymentId}</span>
-            <span className="rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
-              {payment.status}
-            </span>
             {badge && (
               <span className="rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
                 {badge}
               </span>
             )}
           </div>
-          <p className="truncate text-xs text-text-secondary">
-            {`${payment.email ?? ''} · ₹${new Intl.NumberFormat().format(payment.amount / 100)} · ${formatDate(payment.createdAt)}`}
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={apply.isPending || payment.status !== 'succeeded'}
-          onClick={() => setConfirmOpen(true)}
-        >
-          {localize('com_ui_billing_apply')}
-        </Button>
-      </div>
-      <OGDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <OGDialogTemplate
-          title={payment.paymentId}
-          showCloseButton={true}
-          className="w-11/12 max-w-md"
-          main={
-            <p className="text-sm text-text-secondary">
-              {localize('com_ui_billing_apply_confirm')}
-            </p>
-          }
-          buttons={
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setConfirmOpen(false)}>
-                {localize('com_ui_cancel')}
-              </Button>
-              <Button
-                variant="submit"
-                onClick={() => {
-                  apply.mutate(
-                    { paymentId: payment.paymentId },
-                    {
-                      onSuccess: (data) => {
-                        setConfirmOpen(false);
-                        showToast({
-                          message: String(
-                            localize('com_ui_billing_applied', { '0': data.applied }),
-                          ),
-                          status: 'success',
-                        });
-                      },
-                      onError: (error) => {
-                        showToast({
-                          message: error instanceof Error ? error.message : String(error),
-                          status: 'error',
-                        });
-                      },
-                    },
-                  );
-                }}
-              >
-                {localize('com_ui_billing_apply')}
-              </Button>
-            </div>
-          }
-        />
-      </OGDialog>
-    </li>
-  );
-}
-
-export default function BillingPaymentsManagement() {
-  const localize = useLocalize();
-  const { user } = useAuthContext();
-  const [isOpen, setIsOpen] = useState(false);
-  const isAdmin = user?.role === 'ADMIN';
-  const { data, isLoading } = useAdminDodoPaymentsQuery(isAdmin && isOpen);
-  const items = data?.items ?? [];
+        );
+      },
+    },
+    {
+      id: 'customer',
+      header: localize('com_auth_email'),
+      cell: (payment) => (
+        <span className="truncate text-text-secondary">{payment.email ?? ''}</span>
+      ),
+    },
+    {
+      id: 'amount',
+      header: localize('com_ui_billing_invoice_amount'),
+      cell: (payment) => (
+        <span className="text-text-primary">
+          {`₹${new Intl.NumberFormat().format(payment.amount / 100)}`}
+        </span>
+      ),
+    },
+    {
+      id: 'status',
+      header: localize('com_ui_feedback_status_label'),
+      cell: (payment) => (
+        <span className="rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
+          {payment.status}
+        </span>
+      ),
+    },
+    {
+      id: 'createdAt',
+      header: localize('com_ui_created'),
+      cell: (payment) => (
+        <span className="text-text-secondary">{formatDate(payment.createdAt)}</span>
+      ),
+    },
+    {
+      id: 'actions',
+      header: localizeKey(localize, 'com_ui_actions'),
+      cell: (payment) => <PaymentActions payment={payment} />,
+    },
+  ];
 
   if (!isAdmin) {
-    /** Feature-local UI state only; the component renders for admins. */
     return null;
   }
 
   return (
-    <>
-      <Button
-        variant="outline"
-        onClick={() => setIsOpen(true)}
-        aria-haspopup="dialog"
-        className="w-full"
-      >
-        {localize('com_ui_billing_payments')}
-      </Button>
-      <OGDialog open={isOpen} onOpenChange={setIsOpen}>
-        <OGDialogTemplate
-          title={localize('com_ui_billing_payments')}
-          showCloseButton={true}
-          className="w-11/12 max-w-2xl"
-          main={
-            <div className="space-y-4">
-              <p className="text-sm text-text-secondary">{localize('com_ui_billing_recent')}</p>
-              {isLoading && (
-                <div className="flex grow items-center justify-center p-4">
-                  <Spinner className="size-6" />
-                </div>
-              )}
-              {!isLoading && items.length === 0 && (
-                <p className="text-sm text-text-secondary">{localize('com_ui_billing_empty')}</p>
-              )}
-              {!isLoading && items.length > 0 && (
-                <ul className="flex max-h-96 flex-col gap-2 overflow-y-auto">
-                  {items.map((payment) => (
-                    <PaymentRow key={payment.paymentId} payment={payment} />
-                  ))}
-                </ul>
-              )}
-            </div>
+    <AdminLayout
+      title={localize('com_ui_billing_payments')}
+      description={localize('com_ui_billing_recent')}
+      icon={CreditCard}
+      isLoading={isLoading}
+      loadingLabel={localize('com_ui_billing_payments')}
+      error={error != null ? localize('com_ui_error_connection') : null}
+      onRetry={typeof refetch === 'function' ? () => void refetch() : undefined}
+      isEmpty={!isLoading && error == null && items.length === 0}
+      empty={<AdminEmptyState icon={CreditCard} description={localize('com_ui_billing_empty')} />}
+      toolbar={
+        <AdminToolbar
+          ariaLabel={localize('com_ui_billing_payments')}
+          actions={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void refetch?.()}
+              disabled={isLoading}
+            >
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              {localize('com_ui_refresh')}
+            </Button>
           }
         />
-      </OGDialog>
-    </>
+      }
+    >
+      <AdminDataTable
+        rows={items}
+        columns={columns}
+        getRowId={(payment) => payment.paymentId}
+        ariaLabel={localize('com_ui_billing_payments')}
+      />
+    </AdminLayout>
   );
 }

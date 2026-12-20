@@ -173,6 +173,26 @@ export default function PublicPricing() {
           <div
             role="radiogroup"
             aria-label={t('com_ui_pricing_cycle')}
+            onKeyDown={(event) => {
+              let next: 'monthly' | 'yearly' | null = null;
+              if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'End') {
+                next = 'yearly';
+              } else if (
+                event.key === 'ArrowLeft' ||
+                event.key === 'ArrowUp' ||
+                event.key === 'Home'
+              ) {
+                next = 'monthly';
+              }
+              if (next == null) {
+                return;
+              }
+              event.preventDefault();
+              setCycle(next);
+              const radios =
+                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+              radios[next === 'yearly' ? 1 : 0]?.focus();
+            }}
             className="inline-flex rounded-full border border-border-light bg-surface-secondary p-1"
           >
             {(['monthly', 'yearly'] as const).map((value) => (
@@ -184,8 +204,8 @@ export default function PublicPricing() {
                 onClick={() => setCycle(value)}
                 className={
                   cycle === value
-                    ? 'rounded-full bg-surface-primary px-4 py-1.5 text-sm font-medium shadow-sm'
-                    : 'rounded-full px-4 py-1.5 text-sm text-text-secondary hover:text-text-primary'
+                    ? 'inline-flex min-h-11 items-center justify-center rounded-full bg-surface-primary px-4 text-sm font-medium shadow-sm'
+                    : 'inline-flex min-h-11 items-center justify-center rounded-full px-4 text-sm text-text-secondary hover:text-text-primary'
                 }
               >
                 {value === 'monthly' ? t('com_ui_pricing_monthly') : t('com_ui_pricing_yearly')}
@@ -251,8 +271,8 @@ export default function PublicPricing() {
                   to={plan.inrMonthly === 0 ? '/register' : '/register?redirect_to=%2Fpricing'}
                   className={
                     featured
-                      ? 'mt-6 inline-flex items-center justify-center rounded-full bg-surface-submit px-4 py-2.5 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover'
-                      : 'mt-6 inline-flex items-center justify-center rounded-full border border-border-medium px-4 py-2.5 text-sm font-medium transition-colors hover:bg-surface-hover'
+                      ? 'mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-surface-submit px-4 py-2.5 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover'
+                      : 'mt-6 inline-flex min-h-11 items-center justify-center rounded-full border border-border-medium px-4 py-2.5 text-sm font-medium transition-colors hover:bg-surface-hover'
                   }
                 >
                   {ctaLabel(plan)}
@@ -275,7 +295,7 @@ export default function PublicPricing() {
                 <Link
                   key={pack.pack}
                   to="/register?redirect_to=%2Fpricing"
-                  className="rounded-full border border-border-medium px-4 py-2 text-sm hover:bg-surface-hover"
+                  className="inline-flex min-h-11 items-center rounded-full border border-border-medium px-4 py-2 text-sm hover:bg-surface-hover"
                 >
                   {t('com_marketing_pack_line', {
                     0: pack.label,

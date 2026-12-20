@@ -24,6 +24,27 @@ describe('buildProjectContext', () => {
     const context = buildProjectContext({ name: 'P', description: 'x'.repeat(5000) });
     expect(context!.length).toBeLessThanOrEqual(1200);
   });
+
+  it('carries the project standing instructions when present', () => {
+    const context = buildProjectContext({
+      name: 'Client work',
+      description: 'Acme rebrand',
+      instructions: '  Always answer in British English.  ',
+    });
+    expect(context).toContain('Project instructions: Always answer in British English.');
+  });
+
+  it('still returns context when only instructions are set, and caps long instructions', () => {
+    expect(buildProjectContext({ name: '', description: '', instructions: 'Be brief.' })).toContain(
+      'Project instructions: Be brief.',
+    );
+    const capped = buildProjectContext({
+      name: 'P',
+      description: '',
+      instructions: 'y'.repeat(5000),
+    });
+    expect(capped!.length).toBeLessThanOrEqual(1200);
+  });
 });
 
 describe('shouldInheritProjectContext', () => {

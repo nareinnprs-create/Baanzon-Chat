@@ -1,19 +1,29 @@
-import { useRef, useState } from 'react';
-import { Provider as JotaiProvider, createStore } from 'jotai';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '@librechat/client';
+import { Play, Save, Square, Pause, Workflow } from 'lucide-react';
+import { Provider as JotaiProvider, createStore, useAtomValue } from 'jotai';
+import type { WorkflowDraft, WorkflowRunState as WorkflowRunLifecycle } from './types';
 import type { WorkflowRunPanelHandle } from './WorkflowRunPanel';
 import type { WorkflowExecutor } from './api';
-import type { WorkflowDraft } from './types';
+import {
+  seedWorkflowAtom,
+  workflowActiveRunAtom,
+  workflowDraftAtom,
+  workflowReadyAtom,
+} from './atoms';
+import { WorkspaceShell } from '~/components/Workspace';
 import WorkflowRunPanel from './WorkflowRunPanel';
+import { WORKFLOW_LABELS as L } from './labels';
 import WorkflowEditor from './WorkflowEditor';
-import { seedWorkflowAtom } from './atoms';
-import { cn } from '~/utils';
+import { toWorkflowDraft } from './state';
 
 /**
- * The composition root for the Workflow Builder: an {@link WorkflowEditor} and
- * a {@link WorkflowRunPanel} sharing one Jotai store. The host supplies the
- * injected executor (so the feature owns no transport) and, optionally, the
- * document to open with; the editor's run action starts the run through the
- * panel's imperative handle.
+ * The composition root for the Workflow Builder: a {@link WorkspaceShell}
+ * header with the workflow name, slug, status and primary actions, plus a
+ * {@link WorkflowEditor} and a {@link WorkflowRunPanel} sharing one Jotai
+ * store. The host supplies the injected executor (so the feature owns no
+ * transport) and, optionally, the document to open with; the header's run
+ * action starts the run through the panel's imperative handle.
  */
 
 export interface WorkflowViewProps {
@@ -31,13 +41,132 @@ interface WorkflowViewContentProps {
   className?: string;
 }
 
+const RUN_STATE_LABELS: Record<WorkflowRunLifecycle, string> = {
+  queued: L.runStatusQueued,
+  running: L.runStatusRunning,
+  paused: L.runStatusPaused,
+  completed: L.runStatusCompleted,
+  failed: L.runStatusFailed,
+  cancelled: L.runStatusCancelled,
+};
+
+function draftStatusLabel(nameValid: boolean, stepCount: number, ready: boolean): string {
+  if (ready) {
+    return L.statusReady;
+  }
+  if (!nameValid) {
+    return L.statusNeedsName;
+  }
+  if (stepCount === 0) {
+    return L.statusNoSteps;
+  }
+  return L.statusNeedsFixes;
+}
+
 function WorkflowViewContent({ executor, onSave, className }: WorkflowViewContentProps) {
   const panelRef = useRef<WorkflowRunPanelHandle>(null);
+  const draft = useAtomValue(workflowDraftAtom);
+  const ready = useAtomValue(workflowReadyAtom);
+  const activeRun = useAtomValue(workflowActiveRunAtom);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setSaved(false);
+  }, [draft]);
+
+  const isRunning = activeRun?.state === 'running' || activeRun?.state === 'queued';
+  const isPaused = activeRun?.state === 'paused';
+  const canCancel = isRunning || isPaused;
+  const nameValid = draft.name.trim().length > 0;
+  const status =
+    activeRun != null && (isRunning || isPaused)
+      ? RUN_STATE_LABELS[activeRun.state]
+      : draftStatusLabel(nameValid, draft.definition.steps.length, ready);
+  const title = draft.name.trim() || L.untitledWorkflow;
+
+  const handleSave = () => {
+    if (!ready) {
+      return;
+    }
+    setSaved(true);
+    onSave?.(toWorkflowDraft(draft));
+  };
+
   return (
-    <div className={cn('grid gap-4 lg:grid-cols-2', className)}>
-      <WorkflowEditor onSave={onSave} onRun={() => panelRef.current?.start()} />
-      <WorkflowRunPanel ref={panelRef} executor={executor} showStart={false} />
-    </div>
+    <WorkspaceShell
+      title={title}
+      description={`${L.slugLabel}: ${draft.id} · ${status}`}
+      icon={<Workflow className="size-4" aria-hidden="true" />}
+      className={className}
+      contentClassName="p-4 sm:p-6"
+      actions={
+        <>
+          {saved ? (
+            <span role="status" className="text-sm text-text-secondary">
+              {L.savedMessage}
+            </span>
+          ) : null}
+          <Button type="button" size="sm" variant="outline" disabled={!ready} onClick={handleSave}>
+            <Save className="size-4" aria-hidden="true" />
+            {L.saveWorkflow}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!ready || isRunning || isPaused}
+            onClick={() => {
+              panelRef.current?.start();
+            }}
+          >
+            <Play className="size-4" aria-hidden="true" />
+            {L.runStart}
+          </Button>
+          {isRunning ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => panelRef.current?.pause()}
+            >
+              <Pause className="size-4" aria-hidden="true" />
+              {L.runPause}
+            </Button>
+          ) : null}
+          {isPaused ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => panelRef.current?.resume()}
+            >
+              <Play className="size-4" aria-hidden="true" />
+              {L.runResume}
+            </Button>
+          ) : null}
+          {canCancel ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => panelRef.current?.cancel()}
+            >
+              <Square className="size-4" aria-hidden="true" />
+              {L.runCancel}
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+        <WorkflowEditor showActions={false} />
+        <WorkflowRunPanel
+          ref={panelRef}
+          executor={executor}
+          showStart={false}
+          showControls={false}
+        />
+      </div>
+    </WorkspaceShell>
   );
 }
 

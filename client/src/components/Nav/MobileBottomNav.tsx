@@ -1,8 +1,10 @@
 import { memo } from 'react';
+import { useSetAtom } from 'jotai';
 import { Link, useLocation } from 'react-router-dom';
-import { Folder, LibraryBig, MessagesSquare, CreditCard } from 'lucide-react';
+import { Folder, LibraryBig, MessagesSquare, Search } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { TranslationKeys } from '~/hooks';
+import { commandPaletteOpenAtom, commandPaletteTabAtom } from '~/components/CommandPalette/state';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import BaanzonMark from '~/components/ui/BaanzonMark';
 import { useLocalize } from '~/hooks';
@@ -13,7 +15,8 @@ import { cn } from '~/utils';
  * that survive a one-handed reach — chat, projects, the agent marketplace
  * (Explore) and the knowledge library. Profile and settings stay secondary
  * surfaces in the drawer, per the same section, so the bar holds exactly these
- * destinations and nothing else.
+ * destinations; search is the one trailing action, opening the command palette
+ * without spending a fifth destination slot.
  *
  * Home — the first destination §72 lists — is deliberately not a separate tab:
  * `/home` is a redirect alias of `/c/new` (routes/index.tsx), so a Home tab and
@@ -74,18 +77,13 @@ const DESTINATIONS: Destination[] = [
     icon: LibraryBig,
     isActive: (pathname) => pathname.startsWith('/knowledge'),
   },
-  {
-    id: 'pricing',
-    to: '/pricing',
-    title: 'com_nav_pricing',
-    icon: CreditCard,
-    isActive: (pathname) => pathname.startsWith('/pricing'),
-  },
 ];
 
 function MobileBottomNav() {
   const localize = useLocalize();
   const { pathname } = useLocation();
+  const setPaletteOpen = useSetAtom(commandPaletteOpenAtom);
+  const setPaletteTab = useSetAtom(commandPaletteTabAtom);
   /** The same shared reader the drawer uses, so the bar and the drawer can
    *  never disagree about which shell is up. */
   const { isSmallScreen, expanded } = useSidebarState();
@@ -124,6 +122,22 @@ function MobileBottomNav() {
           </Link>
         );
       })}
+      <button
+        type="button"
+        data-testid="mobile-command-palette-trigger"
+        aria-label={localize('com_ui_search')}
+        onClick={() => {
+          setPaletteTab('all');
+          setPaletteOpen(true);
+        }}
+        className={cn(
+          'flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-medium text-text-secondary transition-colors hover:text-text-primary',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-primary',
+        )}
+      >
+        <Search className="size-5" aria-hidden="true" />
+        <span>{localize('com_ui_search')}</span>
+      </button>
     </nav>
   );
 }

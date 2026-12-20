@@ -36,13 +36,20 @@ import { cn } from '~/utils';
 
 interface ToolsDropdownProps {
   disabled?: boolean;
+  /** Inside the composer tools popover the menu must stay in that layer. */
+  portal?: boolean;
+  renderImageGenDialog?: boolean;
 }
 
 /** Ariakit portals to document.body by default, which puts the menu outside every landmark.
  *  Returning null falls back to that default. */
 const getMainLandmark = () => document.querySelector<HTMLElement>('main');
 
-const ToolsDropdown = ({ disabled }: ToolsDropdownProps) => {
+const ToolsDropdown = ({
+  disabled,
+  portal = true,
+  renderImageGenDialog = true,
+}: ToolsDropdownProps) => {
   const localize = useLocalize();
   const { user } = useAuthContext();
   const context = useBadgeRowContext();
@@ -408,7 +415,7 @@ const ToolsDropdown = ({ disabled }: ToolsDropdownProps) => {
           id="tools-dropdown-button"
           aria-label="Tools Options"
           className={cn(
-            'flex size-theme-control items-center justify-center rounded-theme-control-round p-1 transition-colors duration-theme-fast hover:bg-surface-composer-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-opacity-50',
+            'flex size-theme-control min-h-11 min-w-11 items-center justify-center rounded-theme-control-round p-1 transition-colors duration-theme-fast hover:bg-surface-composer-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-opacity-50',
             isPopoverActive && 'bg-surface-composer-hover',
           )}
         >
@@ -431,15 +438,17 @@ const ToolsDropdown = ({ disabled }: ToolsDropdownProps) => {
         isOpen={isPopoverActive}
         setIsOpen={setIsPopoverActive}
         modal={false}
-        portal={true}
-        portalElement={getMainLandmark}
+        portal={portal}
+        portalElement={portal ? getMainLandmark : undefined}
         preserveTabOrder={false}
         unmountOnHide={true}
         trigger={menuTrigger}
         items={dropdownItems}
         iconClassName="mr-0"
       />
-      <ImageGenDialog open={isImageGenOpen} onClose={() => setIsImageGenOpen(false)} />
+      {renderImageGenDialog && (
+        <ImageGenDialog open={isImageGenOpen} onClose={() => setIsImageGenOpen(false)} />
+      )}
     </>
   );
 };

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
 import { dataService } from 'librechat-data-provider';
-import { Alert, Button, EmptyState, Spinner } from '@librechat/client';
-import { ChartBar, ChartLine, ChartPie, Download, Save, Table2 } from 'lucide-react';
+import { Alert, Button, Dropdown, useMediaQuery } from '@librechat/client';
+import { ChartBar, ChartLine, ChartPie, Download, Save, Table2, X } from 'lucide-react';
 import type { DataLabDashboardPayload, DataLabDashboardSummary } from 'librechat-data-provider';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ChartKind, DataColumnType, DataRow, DataTable, DerivedSeries } from './types';
+import type { ChartInstance } from './charts/echarts';
 import {
   aggregateByCategory,
   applyFilters,
@@ -24,10 +25,16 @@ import {
   dataLabSortAtom,
 } from './atoms';
 import { DATA_LAB_LABELS, type DataLabLabelKey } from './labels';
+import { WorkspaceShell } from '~/components/Workspace';
 import AnalysisActions from './AnalysisActions';
+import SavedViewsPanel from './SavedViewsPanel';
 import { coerceNumber, toText } from './parse';
+import DataImportZone from './DataImportZone';
+import SaveViewDialog from './SaveViewDialog';
 import { downloadXlsx } from './exportXlsx';
+import { tokenColor } from './charts/theme';
 import LineChart from './charts/LineChart';
+import { downloadCsv } from './exportCsv';
 import DataLabTable from './DataLabTable';
 import BarChart from './charts/BarChart';
 import PieChart from './charts/PieChart';
@@ -53,6 +60,14 @@ export interface DataLabViewProps {
   loadData?: () => Promise<DataTable>;
   title?: string;
   className?: string;
+  /** File import handler supplied by the route; enables the dropzone and header import control. */
+  onImportFile?: (file: File) => void | Promise<void>;
+  /** Pasted text import handler supplied by the route. */
+  onImportText?: (text: string) => void | Promise<void>;
+  importError?: string | null;
+  onDismissImportError?: () => void;
+  /** True while a host-supplied import is in flight, for the loading copy. */
+  importing?: boolean;
 }
 
 const CHART_TABS: Array<{ kind: ChartKind; labelKey: DataLabLabelKey; Icon: LucideIcon }> = [
@@ -84,10 +99,11 @@ function formatStat(value: number | undefined): string {
 }
 
 /**
- * Composes parsing output into the Data Lab: a chart (line/bar/pie), a sortable
- * table and an analysis bar, across explicit loading, empty, success and
- * failure states with a retry affordance. The dataset arrives through props or
- * an injected `loadData`, so the view carries no backend coupling.
+ * Composes parsing output into the Data Lab: a chart (line/bar/pie), a
+ * spreadsheet-style table, saved views, and an analysis bar inside the shared
+ * WorkspaceShell, across explicit loading, empty, success and failure states.
+ * The dataset arrives through props or an injected `loadData`, so the view
+ * carries no backend coupling.
  */
 export default function DataLabView({
   dataset,
@@ -97,13 +113,21 @@ export default function DataLabView({
   loadData,
   title,
   className,
+  onImportFile,
+  onImportText,
+  importError,
+  onDismissImportError,
+  importing = false,
 }: DataLabViewProps) {
   const localize = useLocalize();
+  const isMobile = useMediaQuery('(max-width: 1023px)');
   const [remote, setRemote] = useState<RemoteState>(() => ({
     status: loadData ? 'loading' : 'idle',
   }));
   const loadRef = useRef(loadData);
   const localizeRef = useRef(localize);
+  const savedViewsRef = useRef<HTMLDivElement>(null);
+  const chartInstanceRef = useRef<ChartInstance | null>(null);
   const [chartKind, setChartKind] = useAtom(dataLabChartKindAtom);
   const [sort, setSort] = useAtom(dataLabSortAtom);
   const [filters, setFilters] = useAtom(dataLabFiltersAtom);
@@ -116,13 +140,21 @@ export default function DataLabView({
     chartKind: ChartKind;
   } | null>(null);
   const [dashboards, setDashboards] = useState<DataLabDashboardSummary[]>([]);
+  const [dashboardsLoading, setDashboardsLoading] = useState(false);
+  const [dashboardsError, setDashboardsError] = useState('');
+  const [activeDashboardId, setActiveDashboardId] = useState<string | null>(null);
   const [saveName, setSaveName] = useState('');
+  const [saveNameTouched, setSaveNameTouched] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [showSave, setShowSave] = useState(false);
   const [showDashboards, setShowDashboards] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [askText, setAskText] = useState('');
   const [asking, setAsking] = useState(false);
   const [askExplanation, setAskExplanation] = useState('');
+  const [xKey, setXKey] = useState<string | null>(null);
+  const [seriesKey, setSeriesKey] = useState('');
+  const [pieValueKey, setPieValueKey] = useState<string | null>(null);
 
   useEffect(() => {
     loadRef.current = loadData;
@@ -169,6 +201,7 @@ export default function DataLabView({
     if (dataset != null) {
       setSavedTable(null);
       setSavedView(null);
+      setActiveDashboardId(null);
     }
   }, [dataset]);
 
@@ -178,6 +211,9 @@ export default function DataLabView({
       setFilters([]);
       setDerived([]);
       setDescribeActive(false);
+      setXKey(null);
+      setSeriesKey('');
+      setPieValueKey(null);
     }
   }, [table, setSort, setFilters, setDerived]);
 
@@ -192,11 +228,15 @@ export default function DataLabView({
   }, [savedView, setFilters, setDerived, setChartKind]);
 
   const loadDashboards = useCallback(async () => {
+    setDashboardsLoading(true);
+    setDashboardsError('');
     try {
       const result = await dataService.listDataLabDashboards();
       setDashboards(result.dashboards ?? []);
     } catch {
-      setDashboards([]);
+      setDashboardsError(localizeRef.current(DATA_LAB_LABELS.savedViewsLoadFailed));
+    } finally {
+      setDashboardsLoading(false);
     }
   }, []);
 
@@ -214,6 +254,7 @@ export default function DataLabView({
           derived: (dashboard.derived ?? []) as DerivedSeries[],
           chartKind: (dashboard.chartKind as ChartKind) ?? 'line',
         });
+        setActiveDashboardId(id);
         setShowDashboards(false);
       } catch {
         setSaveError(localize(DATA_LAB_LABELS.failureDescription));
@@ -227,32 +268,51 @@ export default function DataLabView({
       try {
         setSaveError('');
         await dataService.deleteDataLabDashboard(id);
+        if (activeDashboardId === id) {
+          setActiveDashboardId(null);
+        }
         await loadDashboards();
       } catch {
         setSaveError(localize(DATA_LAB_LABELS.deleteViewFailed));
       }
     },
-    [loadDashboards, localize],
+    [activeDashboardId, loadDashboards, localize],
   );
 
+  const trimmedSaveName = saveName.trim();
+  let saveNameError: string | null = null;
+  if (trimmedSaveName === '') {
+    if (saveNameTouched) {
+      saveNameError = localize(DATA_LAB_LABELS.saveViewNameRequired);
+    }
+  } else if (saveName.length > 80) {
+    saveNameError = localize(DATA_LAB_LABELS.saveViewNameTooLong);
+  }
+
   const saveDashboard = useCallback(async () => {
-    if (!table || saveName.trim() === '') {
+    const name = saveName.trim();
+    setSaveNameTouched(true);
+    if (!table || name === '' || saveName.length > 80) {
       return;
     }
+    setSaving(true);
+    setSaveError('');
     try {
-      setSaveError('');
       await dataService.saveDataLabDashboard({
-        name: saveName.trim(),
+        name,
         table: table as unknown as { columns: unknown[]; rows: unknown[] },
         filters: filters as unknown[],
         derived: derived as unknown[],
         chartKind,
       });
       setSaveName('');
+      setSaveNameTouched(false);
       setShowSave(false);
       await loadDashboards();
     } catch {
-      setSaveError(localize(DATA_LAB_LABELS.failureDescription));
+      setSaveError(localize(DATA_LAB_LABELS.saveViewFailed));
+    } finally {
+      setSaving(false);
     }
   }, [chartKind, derived, filters, loadDashboards, localize, saveName, table]);
 
@@ -286,8 +346,17 @@ export default function DataLabView({
     }
   }, [askText, asking, localize, setChartKind, setDerived, setFilters, setSort, table]);
 
-  const xColumn = useMemo(() => (table ? pickXColumn(table) : undefined), [table]);
+  const xColumn = useMemo(() => {
+    if (!table) {
+      return undefined;
+    }
+    return table.columns.find((column) => column.key === xKey) ?? pickXColumn(table);
+  }, [table, xKey]);
   const numericColumns = useMemo(() => (table ? getNumericColumns(table) : []), [table]);
+  const pieValueColumn = useMemo(
+    () => numericColumns.find((column) => column.key === pieValueKey) ?? numericColumns[0],
+    [numericColumns, pieValueKey],
+  );
   const filteredRows = useMemo(
     () => (table ? applyFilters(table.rows, filters) : []),
     [table, filters],
@@ -305,7 +374,11 @@ export default function DataLabView({
   }, [derived, rows]);
 
   const series = useMemo(() => {
-    const base = numericColumns.slice(0, 3).map((column) => ({
+    const selected =
+      seriesKey !== ''
+        ? numericColumns.filter((column) => column.key === seriesKey)
+        : numericColumns.slice(0, 3);
+    const base = selected.map((column) => ({
       key: column.key,
       label: column.label,
       value: (row: DataRow) => coerceNumber(row[column.key] ?? null) ?? 0,
@@ -316,7 +389,7 @@ export default function DataLabView({
       value: (_row: DataRow, index: number) => derivedValues.get(item.key)?.[index] ?? 0,
     }));
     return [...base, ...extra];
-  }, [numericColumns, derived, derivedValues]);
+  }, [numericColumns, seriesKey, derived, derivedValues]);
 
   const xAccessor = useCallback(
     (row: DataRow) => (xColumn ? toText(row[xColumn.key] ?? null) : ''),
@@ -324,14 +397,14 @@ export default function DataLabView({
   );
 
   const pieRows = useMemo<DataRow[]>(() => {
-    if (!table || !xColumn || numericColumns.length === 0) {
+    if (!table || !xColumn || !pieValueColumn) {
       return [];
     }
-    return aggregateByCategory(rows, xColumn.key, numericColumns[0].key).map((item) => ({
+    return aggregateByCategory(rows, xColumn.key, pieValueColumn.key).map((item) => ({
       label: item.label,
       value: item.value,
     }));
-  }, [table, rows, xColumn, numericColumns]);
+  }, [table, rows, xColumn, pieValueColumn]);
 
   const stats = useMemo(
     () => (describeActive && table ? describeTable({ columns: table.columns, rows }) : []),
@@ -353,6 +426,48 @@ export default function DataLabView({
     downloadXlsx(title || 'data-lab', header, body);
   }, [derived, derivedValues, rows, table, title]);
 
+  const exportCsv = useCallback(() => {
+    if (!table) {
+      return;
+    }
+    const header = [
+      ...table.columns.map((column) => column.label),
+      ...derived.map((item) => item.label),
+    ];
+    const body = rows.map((row, index) => [
+      ...table.columns.map((column) => row[column.key] ?? ''),
+      ...derived.map((item) => derivedValues.get(item.key)?.[index] ?? ''),
+    ]);
+    downloadCsv(title || 'data-lab', header, body);
+  }, [derived, derivedValues, rows, table, title]);
+
+  const handleChartInstance = useCallback((chart: ChartInstance | null) => {
+    chartInstanceRef.current = chart;
+  }, []);
+
+  const exportChartPng = useCallback(() => {
+    const chart = chartInstanceRef.current;
+    if (!chart || typeof chart.getDataURL !== 'function') {
+      return;
+    }
+    const background = tokenColor(document.documentElement, '--surface-primary');
+    const url = chart.getDataURL({
+      type: 'png',
+      pixelRatio: 2,
+      ...(background ? { backgroundColor: background } : {}),
+    });
+    if (!url) {
+      return;
+    }
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${(title || 'data-lab')
+      .trim()
+      .replace(/\s+/g, '-')
+      .toLowerCase()}-${chartKind}.png`;
+    anchor.click();
+  }, [chartKind, title]);
+
   const handleRetry = useCallback(() => {
     if (onRetry) {
       onRetry();
@@ -362,6 +477,30 @@ export default function DataLabView({
     }
   }, [onRetry, usingRemote, load]);
 
+  const handleToggleSavedViews = useCallback(() => {
+    void loadDashboards();
+    if (isMobile) {
+      setShowDashboards((open) => !open);
+      return;
+    }
+    const container = savedViewsRef.current;
+    const target = container?.querySelector<HTMLElement>('button');
+    (target ?? container)?.focus();
+  }, [isMobile, loadDashboards]);
+
+  const renderSavedViews = (showHeading: boolean) => (
+    <SavedViewsPanel
+      dashboards={dashboards}
+      loading={dashboardsLoading}
+      error={dashboardsError}
+      activeId={activeDashboardId}
+      showHeading={showHeading}
+      onOpen={openDashboard}
+      onDelete={removeDashboard}
+      onRetry={() => void loadDashboards()}
+    />
+  );
+
   const chartTab = CHART_TABS.find((tab) => tab.kind === chartKind) ?? CHART_TABS[0];
   const chartTabLabel = localize(DATA_LAB_LABELS[chartTab.labelKey]);
   const chartAriaLabel = localize(DATA_LAB_LABELS.chartAria, { 0: chartTabLabel });
@@ -369,6 +508,19 @@ export default function DataLabView({
     0: chartTabLabel,
     1: rows.length,
   });
+
+  const hasTable = table != null && table.columns.length > 0 && table.rows.length > 0;
+  const isEmpty = !loading && !failure && !hasTable;
+  const heading = title ?? localize(DATA_LAB_LABELS.title);
+  let description = localize(DATA_LAB_LABELS.description);
+  if (failure) {
+    description = localize(DATA_LAB_LABELS.failureTitle);
+  } else if (table) {
+    description = localize(DATA_LAB_LABELS.summaryRows, {
+      0: table.rows.length,
+      1: table.columns.length,
+    });
+  }
 
   let chart: ReactNode;
   if (chartKind === 'pie') {
@@ -380,6 +532,7 @@ export default function DataLabView({
         ariaLabel={chartAriaLabel}
         description={chartDescription}
         emptyLabel={localize(DATA_LAB_LABELS.chartNoData)}
+        onInstance={handleChartInstance}
       />
     );
   } else if (chartKind === 'bar') {
@@ -392,6 +545,7 @@ export default function DataLabView({
         ariaLabel={chartAriaLabel}
         description={chartDescription}
         emptyLabel={localize(DATA_LAB_LABELS.chartNoData)}
+        onInstance={handleChartInstance}
       />
     );
   } else {
@@ -404,95 +558,40 @@ export default function DataLabView({
         ariaLabel={chartAriaLabel}
         description={chartDescription}
         emptyLabel={localize(DATA_LAB_LABELS.chartNoData)}
+        onInstance={handleChartInstance}
       />
     );
   }
 
-  let body: ReactNode;
-  if (loading) {
+  let body: ReactNode = null;
+  if (!loading && !failure && !isEmpty && table) {
+    const columnOptions = table.columns.map((column) => ({
+      value: column.key,
+      label: column.label,
+    }));
+    const numericOptions = numericColumns.map((column) => ({
+      value: column.key,
+      label: column.label,
+    }));
     body = (
-      <p
-        role="status"
-        className="flex items-center gap-2 text-sm text-text-secondary"
-        data-testid="datalab-status"
-      >
-        <Spinner className="size-4" aria-hidden="true" />
-        {localize(DATA_LAB_LABELS.loading)}
-      </p>
-    );
-  } else if (failure) {
-    body = (
-      <Alert variant="error" data-testid="datalab-status">
-        <div className="flex flex-col gap-2">
-          <span className="font-medium">{localize(DATA_LAB_LABELS.failureTitle)}</span>
-          <span>{failure}</span>
-          <div>
-            <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
-              {localize(DATA_LAB_LABELS.retry)}
-            </Button>
-          </div>
-        </div>
-      </Alert>
-    );
-  } else if (!table || table.columns.length === 0 || table.rows.length === 0) {
-    body = (
-      <EmptyState
-        icon={Table2}
-        title={localize(DATA_LAB_LABELS.emptyTitle)}
-        description={localize(DATA_LAB_LABELS.emptyDescription)}
-      />
-    );
-  } else {
-    body = (
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={exportXlsx}
-            data-testid="datalab-export-xlsx"
-          >
-            <Download className="size-4" aria-hidden="true" />
-            {localize(DATA_LAB_LABELS.exportXlsx)}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setShowSave((open) => !open);
-              setSaveError('');
-            }}
-            data-testid="datalab-save-view"
-          >
-            <Save className="size-4" aria-hidden="true" />
-            {localize(DATA_LAB_LABELS.saveView)}
-          </Button>
-          {showSave && (
-            <div className="flex items-center gap-1">
-              <input
-                type="text"
-                value={saveName}
-                onChange={(event) => setSaveName(event.target.value)}
-                placeholder={localize(DATA_LAB_LABELS.saveViewName)}
-                aria-label={localize(DATA_LAB_LABELS.saveViewName)}
-                maxLength={80}
-                className="rounded-md border border-border-light bg-surface-primary px-2 py-1 text-sm text-text-primary"
-              />
-              <Button
-                type="button"
-                variant="submit"
-                size="sm"
-                onClick={() => void saveDashboard()}
-                disabled={saveName.trim() === ''}
-                data-testid="datalab-save-view-confirm"
-              >
-                {localize(DATA_LAB_LABELS.save)}
-              </Button>
+      <div className="flex flex-col gap-4 p-4 sm:p-6">
+        {importError != null && importError !== '' ? (
+          <Alert variant="error" data-testid="datalab-import-error">
+            <div className="flex items-center justify-between gap-2">
+              <span>{importError}</span>
+              {onDismissImportError ? (
+                <button
+                  type="button"
+                  onClick={onDismissImportError}
+                  aria-label={localize(DATA_LAB_LABELS.dismiss)}
+                  className="rounded p-1 text-text-secondary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
-          )}
-        </div>
+          </Alert>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="text"
@@ -599,6 +698,7 @@ export default function DataLabView({
                   variant="ghost"
                   size="sm"
                   aria-pressed={chartKind === tab.kind}
+                  data-testid={`datalab-chart-tab-${tab.kind}`}
                   className={cn('h-8 gap-1.5', chartKind === tab.kind && 'bg-surface-active-alt')}
                   onClick={() => setChartKind(tab.kind)}
                 >
@@ -606,6 +706,89 @@ export default function DataLabView({
                   {localize(DATA_LAB_LABELS[tab.labelKey])}
                 </Button>
               ))}
+            </div>
+          </div>
+          <div className="mb-3 flex flex-wrap items-end gap-2" data-testid="datalab-chart-toolbar">
+            {table.columns.length > 1 ? (
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-text-secondary">
+                  {localize(DATA_LAB_LABELS.chartAxisX)}
+                </span>
+                <Dropdown
+                  ariaLabel={localize(DATA_LAB_LABELS.chartAxisX)}
+                  value={xColumn?.key ?? ''}
+                  onChange={(value) => setXKey(value)}
+                  options={columnOptions}
+                  sizeClasses="w-36"
+                  testId="datalab-chart-x-axis"
+                />
+              </div>
+            ) : null}
+            {chartKind === 'pie'
+              ? numericColumns.length > 1 && (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-text-secondary">
+                      {localize(DATA_LAB_LABELS.chartValue)}
+                    </span>
+                    <Dropdown
+                      ariaLabel={localize(DATA_LAB_LABELS.chartValue)}
+                      value={pieValueColumn?.key ?? ''}
+                      onChange={(value) => setPieValueKey(value)}
+                      options={numericOptions}
+                      sizeClasses="w-36"
+                      testId="datalab-chart-value"
+                    />
+                  </div>
+                )
+              : numericColumns.length > 1 && (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] text-text-secondary">
+                      {localize(DATA_LAB_LABELS.chartSeries)}
+                    </span>
+                    <Dropdown
+                      ariaLabel={localize(DATA_LAB_LABELS.chartSeries)}
+                      value={seriesKey}
+                      onChange={setSeriesKey}
+                      options={[
+                        { value: '', label: localize(DATA_LAB_LABELS.chartSeriesAll) },
+                        ...numericOptions,
+                      ]}
+                      sizeClasses="w-44"
+                      testId="datalab-chart-series"
+                    />
+                  </div>
+                )}
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={exportChartPng}
+                data-testid="datalab-export-chart"
+              >
+                <Download className="size-4" aria-hidden="true" />
+                {localize(DATA_LAB_LABELS.exportChart)}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={exportCsv}
+                data-testid="datalab-export-csv"
+              >
+                <Download className="size-4" aria-hidden="true" />
+                {localize(DATA_LAB_LABELS.exportCsv)}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={exportXlsx}
+                data-testid="datalab-export-xlsx"
+              >
+                <Download className="size-4" aria-hidden="true" />
+                {localize(DATA_LAB_LABELS.exportXlsx)}
+              </Button>
             </div>
           </div>
           {chart}
@@ -619,83 +802,154 @@ export default function DataLabView({
             table={{ columns: table.columns, rows }}
             sort={sort}
             onSortChange={setSort}
+            totalRowCount={table.rows.length}
+            filters={filters}
+            onRemoveFilter={(index) =>
+              setFilters((current) => current.filter((_item, position) => position !== index))
+            }
+            onClearFilters={() => setFilters([])}
           />
         </section>
       </div>
     );
   }
 
-  const heading = title ?? localize(DATA_LAB_LABELS.title);
-
-  return (
-    <section
-      aria-label={heading}
-      className={cn('flex h-full w-full flex-col gap-4 p-4', className)}
-    >
-      <header className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold text-text-primary">{heading}</h2>
-        {table ? (
-          <p className="text-xs text-text-secondary">
-            {localize(DATA_LAB_LABELS.summaryRows, {
-              0: table.rows.length,
-              1: table.columns.length,
-            })}
-          </p>
-        ) : null}
-      </header>
-      <div className="flex flex-wrap items-center gap-2">
+  const actions = (
+    <>
+      {!isEmpty && onImportFile != null ? (
+        <DataImportZone
+          onFile={onImportFile}
+          onText={onImportText}
+          variant="compact"
+          busy={loading}
+        />
+      ) : null}
+      {hasTable ? (
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={() => {
-            setShowDashboards((open) => !open);
-            void loadDashboards();
+            setShowSave(true);
+            setSaveError('');
+            setSaveName('');
+            setSaveNameTouched(false);
           }}
-          data-testid="datalab-saved-views"
+          data-testid="datalab-save-view"
         >
-          {localize(DATA_LAB_LABELS.savedViews)}
-          {dashboards.length > 0 ? ` (${dashboards.length})` : ''}
+          <Save className="size-4" aria-hidden="true" />
+          {localize(DATA_LAB_LABELS.saveView)}
         </Button>
-        {saveError !== '' && (
-          <span role="alert" className="text-xs text-text-destructive">
-            {saveError}
-          </span>
-        )}
-      </div>
-      {showDashboards && (
-        <ul
-          className="flex flex-col gap-1 rounded-lg border border-border-light p-2 text-sm"
-          data-testid="datalab-dashboard-list"
-        >
-          {dashboards.length === 0 ? (
-            <li className="px-1 py-1 text-text-secondary">
-              {localize(DATA_LAB_LABELS.noSavedViews)}
-            </li>
-          ) : (
-            dashboards.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => void openDashboard(item.id)}
-                  className="truncate text-left text-text-primary hover:underline"
-                >
-                  {item.name}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void removeDashboard(item.id)}
-                  aria-label={`${localize(DATA_LAB_LABELS.deleteView)}: ${item.name}`}
-                  className="shrink-0 text-xs text-text-secondary hover:text-text-destructive"
-                >
-                  {localize(DATA_LAB_LABELS.deleteView)}
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
-      )}
-      {body}
-    </section>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={handleToggleSavedViews}
+        aria-expanded={isMobile ? showDashboards : undefined}
+        data-testid="datalab-saved-views"
+      >
+        {localize(DATA_LAB_LABELS.savedViews)}
+        {dashboards.length > 0 ? ` (${dashboards.length})` : ''}
+      </Button>
+      {saveError !== '' && !showSave ? (
+        <span role="alert" className="text-xs text-text-destructive">
+          {saveError}
+        </span>
+      ) : null}
+    </>
+  );
+
+  return (
+    <>
+      <WorkspaceShell
+        title={heading}
+        description={description}
+        icon={<Table2 className="size-4" aria-hidden="true" />}
+        actions={actions}
+        sidebar={
+          isMobile ? undefined : (
+            <div ref={savedViewsRef} tabIndex={-1} className="focus:outline-none">
+              {renderSavedViews(true)}
+            </div>
+          )
+        }
+        sidebarLabel={localize(DATA_LAB_LABELS.savedViews)}
+        className={className}
+        loading={loading}
+        loadingLabel={localize(importing ? DATA_LAB_LABELS.importing : DATA_LAB_LABELS.loading)}
+        error={failure ?? null}
+        onRetry={handleRetry}
+        empty={isEmpty}
+        emptyTitle={localize(DATA_LAB_LABELS.emptyTitle)}
+        emptyDescription={localize(DATA_LAB_LABELS.emptyDescription)}
+        emptyIcon={Table2}
+        emptyAction={
+          onImportFile != null ? (
+            <DataImportZone
+              onFile={onImportFile}
+              onText={onImportText}
+              variant="dropzone"
+              busy={loading}
+              error={importError}
+              className="mt-2"
+            />
+          ) : null
+        }
+      >
+        {body}
+      </WorkspaceShell>
+
+      {isMobile && showDashboards ? (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <button
+            type="button"
+            aria-label={localize(DATA_LAB_LABELS.close)}
+            onClick={() => setShowDashboards(false)}
+            className="absolute inset-0 cursor-default bg-surface-overlay/60"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={localize(DATA_LAB_LABELS.savedViews)}
+            className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col gap-3 overflow-y-auto border-l border-border-light bg-surface-primary p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-text-primary">
+                {localize(DATA_LAB_LABELS.savedViews)}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowDashboards(false)}
+                aria-label={localize(DATA_LAB_LABELS.close)}
+                className="rounded p-1 text-text-secondary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            {renderSavedViews(false)}
+          </aside>
+        </div>
+      ) : null}
+
+      <SaveViewDialog
+        open={showSave}
+        name={saveName}
+        nameError={showSave ? saveNameError : null}
+        error={showSave ? saveError : null}
+        saving={saving}
+        onNameChange={(value) => {
+          setSaveName(value);
+          setSaveNameTouched(true);
+        }}
+        onSave={() => void saveDashboard()}
+        onClose={() => {
+          setShowSave(false);
+          setSaveName('');
+          setSaveNameTouched(false);
+          setSaveError('');
+        }}
+      />
+    </>
   );
 }

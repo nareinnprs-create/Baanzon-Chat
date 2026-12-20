@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Button, Input, Label, Textarea } from '@librechat/client';
-import { ArrowDown, ArrowUp, Sparkles, Trash2 } from 'lucide-react';
+import { Button, Input, Label, Spinner, Textarea } from '@librechat/client';
+import { ArrowDown, ArrowUp, MessageSquare, Sparkles, Trash2 } from 'lucide-react';
 import type { ChangeEvent, SyntheticEvent } from 'react';
 import type { CanvasBlock, CanvasDocument, CanvasEditOperation, CanvasSelection } from './types';
 import type { MoveBlockDirection } from './state';
@@ -17,6 +17,8 @@ export type CanvasEditorProps = {
   /** Force-disable the surface, e.g. while the document is being saved. */
   busy?: boolean;
   className?: string;
+  /** Render the title field here; the workspace hides it when its toolbar owns it. */
+  showTitle?: boolean;
   onTitleChange: (title: string) => void;
   onBlockTextChange: (blockId: string, text: string) => void;
   onSelectionChange: (selection: CanvasSelection | null) => void;
@@ -24,6 +26,10 @@ export type CanvasEditorProps = {
   onMoveBlock?: (blockId: string, direction: MoveBlockDirection) => void;
   /** Remove a block; the remove control renders only when set. */
   onRemoveBlock?: (blockId: string) => void;
+  /** Open the comments panel anchored to the current selection. */
+  onCommentSelection?: () => void;
+  /** Increment to focus the inline AI prompt for the current selection. */
+  focusPromptKey?: number;
   /**
    * The injected AI edit backend. The editor calls it with the current
    * selection and the instruction, then hands the returned operations back
@@ -45,11 +51,14 @@ export default function CanvasEditor({
   selection,
   busy = false,
   className,
+  showTitle = true,
   onTitleChange,
   onBlockTextChange,
   onSelectionChange,
   onMoveBlock,
   onRemoveBlock,
+  onCommentSelection,
+  focusPromptKey,
   editSelection,
   onOperations,
 }: CanvasEditorProps) {
@@ -61,6 +70,7 @@ export default function CanvasEditor({
   const [status, setStatus] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const aiPanelRef = useRef<HTMLDivElement>(null);
+  const instructionRef = useRef<HTMLTextAreaElement>(null);
 
   const activeSelection = selection != null && selection.text.trim().length > 0 ? selection : null;
   const selectedBlockId = activeSelection?.blockId ?? null;
@@ -79,6 +89,13 @@ export default function CanvasEditor({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     node.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
   }, [selectedBlockId]);
+
+  useEffect(() => {
+    if (focusPromptKey == null || activeSelection == null) {
+      return;
+    }
+    instructionRef.current?.focus();
+  }, [activeSelection, focusPromptKey]);
 
   useEffect(() => {
     return () => {
@@ -153,22 +170,30 @@ export default function CanvasEditor({
       ? localize(L.selectionAnnouncement, { length: activeSelection.text.length })
       : '');
 
+  const quickPrompts = [
+    { key: L.aiEditQuickShorter, value: localize(L.aiEditQuickShorter) },
+    { key: L.aiEditQuickGrammar, value: localize(L.aiEditQuickGrammar) },
+    { key: L.aiEditQuickFormal, value: localize(L.aiEditQuickFormal) },
+  ];
+
   return (
     <div
       role="group"
       aria-label={localize(L.editorLabel)}
       className={cn('flex h-full min-h-0 flex-col gap-3 overflow-auto p-4', className)}
     >
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${baseId}-title`}>{localize(L.titleLabel)}</Label>
-        <Input
-          id={`${baseId}-title`}
-          value={document.title}
-          placeholder={localize(L.titlePlaceholder)}
-          disabled={busy}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => onTitleChange(event.target.value)}
-        />
-      </div>
+      {showTitle ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${baseId}-title`}>{localize(L.titleLabel)}</Label>
+          <Input
+            id={`${baseId}-title`}
+            value={document.title}
+            placeholder={localize(L.titlePlaceholder)}
+            disabled={busy}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => onTitleChange(event.target.value)}
+          />
+        </div>
+      ) : null}
 
       <ol aria-label={localize(L.editorLabel)} className="flex list-none flex-col gap-3 p-0">
         {document.blocks.map((block, index) => {
@@ -231,21 +256,55 @@ export default function CanvasEditor({
                   aria-label={localize(L.aiEdit)}
                   className="flex flex-col gap-2 rounded-xl border border-border-light bg-surface-secondary p-3"
                 >
-                  <div className="flex items-center gap-2 text-sm font-medium text-text-primary">
-                    <Sparkles className="size-4 text-text-secondary" aria-hidden="true" />
-                    {localize(L.aiEdit)}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-medium text-text-primary">
+                      <Sparkles className="size-4 text-text-secondary" aria-hidden="true" />
+                      {localize(L.aiEdit)}
+                    </div>
+                    {onCommentSelection != null ? (
+                      <Button type="button" variant="ghost" size="sm" onClick={onCommentSelection}>
+                        <MessageSquare className="size-4" aria-hidden="true" />
+                        {localize(L.commentSelection)}
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="break-words rounded-lg border border-border-light bg-surface-primary px-2 py-1 text-xs italic text-text-secondary">
+                    {localize(L.aiEditSelection, { quote: blockSelection.text })}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {quickPrompts.map((prompt) => (
+                      <Button
+                        key={prompt.key}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        disabled={pending || busy}
+                        onClick={() => setInstruction(prompt.value)}
+                      >
+                        {prompt.value}
+                      </Button>
+                    ))}
                   </div>
                   <Label htmlFor={`${baseId}-instruction-${block.id}`}>
                     {localize(L.aiEditInstructionLabel)}
                   </Label>
-                  <Input
+                  <Textarea
+                    ref={instructionRef}
                     id={`${baseId}-instruction-${block.id}`}
                     value={instruction}
+                    rows={2}
                     placeholder={localize(L.aiEditInstructionPlaceholder)}
                     disabled={pending || busy}
-                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                    onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
                       setInstruction(event.target.value)
                     }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                        event.preventDefault();
+                        void runEdit();
+                      }
+                    }}
                   />
                   {error ? (
                     <p role="alert" className="text-xs text-text-destructive">
@@ -262,6 +321,11 @@ export default function CanvasEditor({
                         void runEdit();
                       }}
                     >
+                      {pending ? (
+                        <Spinner className="size-4" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="size-4" aria-hidden="true" />
+                      )}
                       {pending ? localize(L.aiEditBusy) : localize(L.aiEditApply)}
                     </Button>
                     <Button type="button" variant="outline" size="sm" onClick={cancelEdit}>

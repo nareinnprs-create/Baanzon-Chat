@@ -1,5 +1,6 @@
 import React from 'react';
 import { Button } from '@librechat/client';
+import { Lightbulb, RefreshCw } from 'lucide-react';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -212,12 +213,13 @@ export const ErrorDisplay: React.FC<ErrorDisplayProps> = ({ error, onRetry, cont
             {message}
           </p>
           <p
-            className="text-sm text-text-tertiary"
+            className="flex items-start justify-center gap-1.5 text-sm text-text-tertiary"
             id="error-suggestion"
             role="note"
             aria-label={`Suggestion: ${suggestion}`}
           >
-            💡 {suggestion}
+            <Lightbulb className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{suggestion}</span>
           </p>
         </div>
 
@@ -228,10 +230,13 @@ export const ErrorDisplay: React.FC<ErrorDisplayProps> = ({ error, onRetry, cont
               onClick={onRetry}
               variant="outline"
               size="sm"
-              className={cn('border-status-error text-status-error hover:bg-status-error-subtle')}
+              className={cn(
+                'gap-1.5 border-status-error text-status-error hover:bg-status-error-subtle',
+              )}
               aria-describedby="error-message error-suggestion"
               aria-label={`Retry action. ${message}`}
             >
+              <RefreshCw className="size-3.5" aria-hidden="true" />
               {localize('com_agents_error_retry')}
             </Button>
           </div>

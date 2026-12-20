@@ -14,11 +14,8 @@ interface PromptLabProps {
   getText: () => string;
 }
 
-/**
- * Prompt Lab entry point: sends the composer text to the fork's rewrite route
- * and hands the result to the panel above the composer. Never sends a message.
- */
-const PromptLab = ({ conversation, getText }: PromptLabProps) => {
+/** Rewrite action shared by the Prompt Lab button and the unified `+` menu. */
+export function usePromptLabAction({ conversation, getText }: PromptLabProps) {
   const localize = useLocalize();
   const setPromptLab = useSetAtom(promptLabAtom);
   const rewrite = useRewriteMutation();
@@ -27,7 +24,7 @@ const PromptLab = ({ conversation, getText }: PromptLabProps) => {
   const endpoint = useMemo(() => conversation?.endpoint ?? undefined, [conversation?.endpoint]);
   const model = useMemo(() => conversation?.model ?? undefined, [conversation?.model]);
 
-  const onClick = () => {
+  const run = () => {
     const text = getText();
     if (text.trim().length === 0) {
       return;
@@ -47,6 +44,16 @@ const PromptLab = ({ conversation, getText }: PromptLabProps) => {
     );
   };
 
+  return { run, label };
+}
+
+/**
+ * Prompt Lab entry point: sends the composer text to the fork's rewrite route
+ * and hands the result to the panel above the composer. Never sends a message.
+ */
+const PromptLab = (props: PromptLabProps) => {
+  const { run, label } = usePromptLabAction(props);
+
   return (
     <Ariakit.TooltipProvider placement="top" timeout={300}>
       <Ariakit.TooltipAnchor
@@ -55,9 +62,9 @@ const PromptLab = ({ conversation, getText }: PromptLabProps) => {
             type="button"
             aria-label={label}
             data-testid="prompt-lab-button"
-            onClick={onClick}
+            onClick={run}
             className={cn(
-              'flex size-theme-control items-center justify-center rounded-theme-control-round border border-border-light',
+              'flex size-theme-control min-h-11 min-w-11 items-center justify-center rounded-theme-control-round border border-border-light',
               'text-text-secondary transition-colors duration-theme-normal',
               'hover:bg-surface-composer-hover hover:text-text-primary',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-xheavy',

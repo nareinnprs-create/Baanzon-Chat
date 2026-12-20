@@ -30,6 +30,7 @@ export default function PieChart({
   description,
   emptyLabel,
   className,
+  onInstance,
 }: PieChartProps) {
   const slices: PieSlice[] = data
     .map((row, index) => ({ label: category(row, index), value: value(row, index), index }))
@@ -46,9 +47,13 @@ export default function PieChart({
       tooltip: {
         trigger: 'item',
         confine: true,
+        padding: [8, 12],
+        borderWidth: 1,
+        valueFormatter: (entry) =>
+          typeof entry === 'number' ? new Intl.NumberFormat().format(entry) : String(entry ?? ''),
         ...(surfacePrimary ? { backgroundColor: surfacePrimary } : {}),
         ...(borderLight ? { borderColor: borderLight } : {}),
-        ...(textPrimary ? { textStyle: { color: textPrimary } } : {}),
+        ...(textPrimary ? { textStyle: { color: textPrimary, fontSize: 12 } } : {}),
       },
       series: [
         {
@@ -65,7 +70,7 @@ export default function PieChart({
         },
       ],
     };
-  });
+  }, onInstance);
   const descriptionId = useId();
 
   if (slices.length === 0 || total <= 0) {

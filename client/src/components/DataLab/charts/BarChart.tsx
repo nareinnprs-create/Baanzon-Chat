@@ -25,6 +25,7 @@ export default function BarChart({
   description,
   emptyLabel,
   className,
+  onInstance,
 }: BarChartProps) {
   const containerRef = useEChart(
     (container): DataLabChartOption => ({
@@ -41,6 +42,7 @@ export default function BarChart({
         data: data.map((row, index) => definition.value(row, index)),
       })),
     }),
+    onInstance,
   );
   const descriptionId = useId();
 

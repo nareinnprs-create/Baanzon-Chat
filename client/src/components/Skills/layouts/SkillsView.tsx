@@ -1,6 +1,7 @@
 import { useState, lazy, Suspense } from 'react';
 import { Spinner, useMediaQuery } from '@librechat/client';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
+import { ArrowLeft, FileText, FolderTree, Sparkles } from 'lucide-react';
 import { Navigate, useNavigate, useParams, useLocation, useSearchParams } from 'react-router-dom';
 import SkillFileViewer from '~/components/Skills/display/SkillFileViewer';
 import { CreateSkillForm, SkillForm } from '~/components/Skills/forms';
@@ -8,6 +9,7 @@ import { useHasAccess, useAuthContext, useLocalize } from '~/hooks';
 import SkillDetail from '~/components/Skills/display/SkillDetail';
 import SkillState from '~/components/Skills/display/SkillState';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
+import { WorkspaceShell } from '~/components/Workspace';
 import { useGetSkillByIdQuery } from '~/data-provider';
 
 /** Loaded on demand — the node tree and editor are heavy and only used by the Files tab. */
@@ -79,10 +81,20 @@ export default function SkillsView() {
 }
 
 function CreateView() {
+  const localize = useLocalize();
   return (
-    <div className="flex h-full w-full flex-col overflow-y-auto bg-presentation">
+    <div className="flex h-full w-full flex-col bg-presentation">
       <MobileSidebarToggle />
-      <CreateSkillForm />
+      <div className="min-h-0 flex-1">
+        <WorkspaceShell
+          title={localize('com_ui_skill_create_title')}
+          description={localize('com_ui_skill_description_field_hint')}
+          icon={<Sparkles className="size-4" aria-hidden="true" />}
+          contentClassName="mx-auto w-full max-w-4xl overflow-y-auto p-4 sm:p-6"
+        >
+          <CreateSkillForm />
+        </WorkspaceShell>
+      </div>
     </div>
   );
 }
@@ -141,60 +153,65 @@ function DetailView({ skillId }: { skillId: string }) {
 /** Edit view — the metadata form ("Details") and the node tree ("Files"). */
 function EditView({ skillId }: { skillId: string }) {
   const localize = useLocalize();
+  const navigate = useNavigate();
   const [panel, setPanel] = useState<'details' | 'files'>('details');
-
-  const tabClass = (active: boolean) =>
-    [
-      'relative -mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-      active
-        ? 'border-border-heavy text-text-primary'
-        : 'border-transparent text-text-secondary hover:text-text-primary',
-    ].join(' ');
 
   return (
     <div className="flex h-full w-full flex-col bg-presentation">
       <MobileSidebarToggle />
-      <div
-        role="tablist"
-        aria-label={localize('com_ui_skills')}
-        className="flex shrink-0 items-center gap-1 border-b border-border-light px-4"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={panel === 'details'}
-          className={tabClass(panel === 'details')}
-          onClick={() => setPanel('details')}
+      <div className="min-h-0 flex-1">
+        <WorkspaceShell
+          title={localize('com_ui_skill_edit_title')}
+          icon={<FileText className="size-4" aria-hidden="true" />}
+          actions={
+            <button
+              type="button"
+              onClick={() => navigate(`/skills/${skillId}`)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-light px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              aria-label={localize('com_ui_back')}
+            >
+              <ArrowLeft className="size-3.5" aria-hidden="true" />
+              {localize('com_ui_back')}
+            </button>
+          }
+          tabs={[
+            {
+              id: 'details',
+              label: localize('com_ui_details'),
+              icon: <FileText className="size-3.5" aria-hidden="true" />,
+            },
+            {
+              id: 'files',
+              label: localize('com_ui_files'),
+              icon: <FolderTree className="size-3.5" aria-hidden="true" />,
+            },
+          ]}
+          activeTab={panel}
+          onTabChange={(id) => setPanel(id as 'details' | 'files')}
+          contentClassName={panel === 'files' ? 'overflow-hidden' : 'overflow-y-auto'}
         >
-          {localize('com_ui_details')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={panel === 'files'}
-          className={tabClass(panel === 'files')}
-          onClick={() => setPanel('files')}
-        >
-          {localize('com_ui_files')}
-        </button>
+          {panel === 'details' ? (
+            <div className="mx-auto w-full max-w-4xl p-4 sm:p-6">
+              <SkillForm skillId={skillId} />
+            </div>
+          ) : (
+            <div className="h-full min-h-0">
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center">
+                    <Spinner
+                      className="text-text-secondary"
+                      aria-label={localize('com_ui_loading')}
+                    />
+                  </div>
+                }
+              >
+                <SkillTreeWorkspace skillId={skillId} />
+              </Suspense>
+            </div>
+          )}
+        </WorkspaceShell>
       </div>
-      {panel === 'details' ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <SkillForm skillId={skillId} />
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1">
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center">
-                <Spinner className="text-text-secondary" aria-label={localize('com_ui_loading')} />
-              </div>
-            }
-          >
-            <SkillTreeWorkspace skillId={skillId} />
-          </Suspense>
-        </div>
-      )}
     </div>
   );
 }

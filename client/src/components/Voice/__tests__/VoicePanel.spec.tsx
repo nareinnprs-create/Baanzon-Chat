@@ -10,6 +10,11 @@ jest.mock('~/hooks/AuthContext', () => ({
   useAuthToken: () => 'tok-123',
 }));
 
+jest.mock('~/components/Chat/Menus/OpenSidebar', () => ({
+  __esModule: true,
+  default: () => <button data-testid="voice-open-sidebar-button" />,
+}));
+
 /**
  * Renders the Diya Orb panel with microphone/recorder/audio fakes and mocked
  * server audio endpoints. Covers the unsupported, idle, active, turn and error

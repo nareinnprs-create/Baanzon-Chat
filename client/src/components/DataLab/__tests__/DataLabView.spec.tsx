@@ -1,7 +1,7 @@
 import { Provider } from 'jotai';
 import * as echartsCore from 'echarts/core';
 import { dataService } from 'librechat-data-provider';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import type { TOptions } from 'i18next';
 import type { DataTable } from '../types';
@@ -14,6 +14,14 @@ jest.mock('librechat-data-provider', () => {
     jest.requireActual<typeof import('librechat-data-provider')>('librechat-data-provider');
   return { ...actual, dataService: { ...actual.dataService } };
 });
+
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string, options?: Record<string, unknown>) =>
+    jest.requireActual('~/locales/i18n').default.t(key, options),
+}));
+jest.mock('~/utils', () => ({
+  cn: (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(' '),
+}));
 
 jest.mock('echarts/core', () => ({
   init: jest.fn(),
@@ -66,6 +74,7 @@ beforeEach(() => {
         setOption: jest.fn(),
         resize: jest.fn(),
         dispose: jest.fn(),
+        getDataURL: jest.fn(() => 'data:image/png;base64,AAAA'),
       }) as unknown as ReturnType<typeof echartsCore.init>,
   );
   jest.spyOn(dataService, 'listDataLabDashboards').mockResolvedValue({ dashboards: [] });
@@ -203,5 +212,161 @@ describe('DataLabView', () => {
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(L.deleteViewFailed);
+  });
+
+  it('shows a load error for saved views and retries', async () => {
+    const list = jest
+      .spyOn(dataService, 'listDataLabDashboards')
+      .mockRejectedValueOnce(new Error('nope'))
+      .mockResolvedValue({ dashboards: [savedViewSummary] });
+
+    renderView(<DataLabView dataset={{ columns: [], rows: [] }} />);
+
+    expect(await screen.findByText(L.savedViewsLoadFailed)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: L.retry }));
+
+    expect(await screen.findByRole('button', { name: 'Sales' })).toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('validates the save dialog name and saves the current view', async () => {
+    const saveDashboard = jest
+      .spyOn(dataService, 'saveDataLabDashboard')
+      .mockResolvedValue({ dashboard: savedViewSummary });
+
+    renderView(<DataLabView dataset={dataset} />);
+
+    fireEvent.click(screen.getByTestId('datalab-save-view'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('datalab-save-view-confirm'));
+    expect(await screen.findByText(L.saveViewNameRequired)).toBeInTheDocument();
+    expect(saveDashboard).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole('textbox', { name: L.saveViewName }), {
+      target: { value: '  Q1 Sales  ' },
+    });
+    fireEvent.click(screen.getByTestId('datalab-save-view-confirm'));
+
+    await waitFor(() => expect(saveDashboard).toHaveBeenCalledTimes(1));
+    expect(saveDashboard).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Q1 Sales', chartKind: 'line' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows a save error inside the dialog when saving fails', async () => {
+    jest.spyOn(dataService, 'saveDataLabDashboard').mockRejectedValue(new Error('nope'));
+
+    renderView(<DataLabView dataset={dataset} />);
+
+    fireEvent.click(screen.getByTestId('datalab-save-view'));
+    fireEvent.change(screen.getByRole('textbox', { name: L.saveViewName }), {
+      target: { value: 'Sales' },
+    });
+    fireEvent.click(screen.getByTestId('datalab-save-view-confirm'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(L.saveViewFailed);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('renders an import dropzone in the empty state and forwards dropped files and pasted text', () => {
+    const onImportFile = jest.fn();
+    const onImportText = jest.fn();
+    renderView(
+      <DataLabView
+        dataset={{ columns: [], rows: [] }}
+        onImportFile={onImportFile}
+        onImportText={onImportText}
+      />,
+    );
+
+    const dropzone = screen.getByTestId('datalab-dropzone');
+    const file = new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv' });
+    fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
+    expect(onImportFile).toHaveBeenCalledWith(file);
+
+    fireEvent.paste(dropzone, {
+      clipboardData: { files: [], getData: () => 'a,b\n1,2' },
+    });
+    expect(onImportText).toHaveBeenCalledWith('a,b\n1,2');
+  });
+
+  it('shows a dismissible import error alongside the loaded data', () => {
+    const onDismissImportError = jest.fn();
+    renderView(
+      <DataLabView
+        dataset={dataset}
+        importError="Bad file"
+        onDismissImportError={onDismissImportError}
+      />,
+    );
+
+    expect(screen.getByText('Bad file')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: L.dismiss }));
+    expect(onDismissImportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('exports the chart image and csv from the chart toolbar', () => {
+    Object.defineProperty(URL, 'createObjectURL', {
+      writable: true,
+      value: jest.fn(() => 'blob:test'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      writable: true,
+      value: jest.fn(),
+    });
+    const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    renderView(<DataLabView dataset={dataset} />);
+    const chart = initMock.mock.results[0]?.value as { getDataURL: jest.Mock };
+
+    fireEvent.click(screen.getByTestId('datalab-export-chart'));
+    expect(chart.getDataURL).toHaveBeenCalledWith(expect.objectContaining({ type: 'png' }));
+    fireEvent.click(screen.getByTestId('datalab-export-csv'));
+
+    expect(clickSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows chart axis and series controls when there are multiple numeric columns', () => {
+    const multi: DataTable = {
+      columns: [...dataset.columns, { key: 'other', label: 'Other', type: 'number' }],
+      rows: dataset.rows.map((row, index) => ({ ...row, other: index + 1 })),
+    };
+    renderView(<DataLabView dataset={multi} />);
+
+    expect(screen.getByText(L.chartAxisX)).toBeInTheDocument();
+    expect(screen.getByText(L.chartSeries)).toBeInTheDocument();
+  });
+
+  it('opens saved views in a mobile drawer', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      jest
+        .spyOn(dataService, 'listDataLabDashboards')
+        .mockResolvedValue({ dashboards: [savedViewSummary] });
+
+      renderView(<DataLabView dataset={{ columns: [], rows: [] }} />);
+      fireEvent.click(await screen.findByRole('button', { name: `${L.savedViews} (1)` }));
+
+      const drawer = await screen.findByRole('dialog', { name: L.savedViews });
+      expect(within(drawer).getByRole('button', { name: 'Sales' })).toBeInTheDocument();
+      fireEvent.click(within(drawer).getByRole('button', { name: L.close }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: L.savedViews })).not.toBeInTheDocument(),
+      );
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

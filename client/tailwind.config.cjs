@@ -99,10 +99,96 @@ module.exports = {
         'reset-spin': 'reset-spin 500ms cubic-bezier(0.22, 1, 0.36, 1)',
       },
       colors: createTailwindColors(),
+      /**
+       * Design system foundation tokens (docs/UI-SYSTEM.md). Additive only —
+       * existing `text-xs/sm/base`, `rounded-sm/md/lg`, `shadow-md` utilities
+       * keep their current values. Backed by CSS variables in style.css.
+       */
+      fontSize: {
+        display: [
+          'var(--type-display-size)',
+          {
+            lineHeight: 'var(--type-display-leading)',
+            fontWeight: 'var(--type-display-weight)',
+            letterSpacing: 'var(--type-display-tracking)',
+          },
+        ],
+        h1: [
+          'var(--type-h1-size)',
+          {
+            lineHeight: 'var(--type-h1-leading)',
+            fontWeight: 'var(--type-h1-weight)',
+            letterSpacing: 'var(--type-h1-tracking)',
+          },
+        ],
+        h2: [
+          'var(--type-h2-size)',
+          {
+            lineHeight: 'var(--type-h2-leading)',
+            fontWeight: 'var(--type-h2-weight)',
+            letterSpacing: 'var(--type-h2-tracking)',
+          },
+        ],
+        h3: [
+          'var(--type-h3-size)',
+          {
+            lineHeight: 'var(--type-h3-leading)',
+            fontWeight: 'var(--type-h3-weight)',
+            letterSpacing: 'var(--type-h3-tracking)',
+          },
+        ],
+        body: [
+          'var(--type-body-size)',
+          { lineHeight: 'var(--type-body-leading)', fontWeight: 'var(--type-body-weight)' },
+        ],
+        'body-sm': [
+          'var(--type-body-sm-size)',
+          {
+            lineHeight: 'var(--type-body-sm-leading)',
+            fontWeight: 'var(--type-body-sm-weight)',
+          },
+        ],
+        caption: [
+          'var(--type-caption-size)',
+          {
+            lineHeight: 'var(--type-caption-leading)',
+            fontWeight: 'var(--type-caption-weight)',
+            letterSpacing: 'var(--type-caption-tracking)',
+          },
+        ],
+      },
+      spacing: {
+        '2xs': 'var(--space-2xs)',
+        xs: 'var(--space-xs)',
+        sm: 'var(--space-sm)',
+        md: 'var(--space-md)',
+        lg: 'var(--space-lg)',
+        xl: 'var(--space-xl)',
+        '2xl': 'var(--space-2xl)',
+        '3xl': 'var(--space-3xl)',
+      },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
+        surface: 'var(--radius-surface)',
+        'surface-lg': 'var(--radius-surface-lg)',
+        pill: 'var(--radius-full)',
+      },
+      boxShadow: {
+        card: 'var(--shadow-card)',
+        popover: 'var(--shadow-popover)',
+        dialog: 'var(--shadow-dialog)',
+      },
+      transitionDuration: {
+        fast: 'var(--dur-fast)',
+        med: 'var(--dur-med)',
+        slow: 'var(--dur-slow)',
+      },
+      transitionTimingFunction: {
+        standard: 'var(--ease-standard)',
+        enter: 'var(--ease-enter)',
+        exit: 'var(--ease-exit)',
       },
     },
   },

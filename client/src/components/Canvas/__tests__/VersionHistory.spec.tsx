@@ -94,4 +94,46 @@ describe('VersionHistory', () => {
     fireEvent.click(screen.getByRole('button', { name: L.deleteVersion }));
     expect(onDelete).toHaveBeenCalledWith('version-1');
   });
+
+  it('compares a version with the current document and toggles the detail panel', () => {
+    const version: CanvasVersion = {
+      id: 'version-1',
+      label: 'First',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      document: {
+        id: 'document-1',
+        title: 'Old title',
+        blocks: [
+          { id: 'block-1', kind: 'paragraph', text: 'before' },
+          { id: 'block-removed', kind: 'paragraph', text: 'gone' },
+        ],
+      },
+    };
+    const current: CanvasDocument = {
+      id: 'document-1',
+      title: 'New title',
+      blocks: [
+        { id: 'block-1', kind: 'paragraph', text: 'after' },
+        { id: 'block-added', kind: 'paragraph', text: 'new' },
+      ],
+    };
+    render(<VersionHistory versions={[version]} currentDocument={current} onRestore={jest.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: L.compareVersion }));
+
+    const region = screen.getByRole('region', { name: L.versionCompareHeading });
+    expect(region).toHaveTextContent(
+      t(CANVAS_LABELS.versionTitleChanged, { from: 'Old title', to: 'New title' }),
+    );
+    const changes = screen.getAllByTestId('canvas-version-change');
+    expect(changes).toHaveLength(3);
+    expect(changes.map((row) => row.textContent)).toEqual([
+      expect.stringContaining(L.versionBlockChanged),
+      expect.stringContaining(L.versionBlockAdded),
+      expect.stringContaining(L.versionBlockRemoved),
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: L.hideComparison }));
+    expect(screen.queryByRole('region', { name: L.versionCompareHeading })).not.toBeInTheDocument();
+  });
 });

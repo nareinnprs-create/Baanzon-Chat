@@ -80,7 +80,7 @@ export default function CodeApprovalMenu({
             )}`}
             className={cn(
               composerControlClasses(),
-              'px-2.5 md:px-theme-normal',
+              'min-h-11 min-w-11 px-2.5 md:px-theme-normal',
               isOpen && 'bg-surface-hover',
               disabled && 'cursor-not-allowed opacity-50',
             )}

@@ -108,6 +108,17 @@ function handle(req, res) {
     return;
   }
 
+  /* Legal pages are plain HTML served by the real server; mirror that here. */
+  const legalPages = {
+    '/privacy': 'privacy.html',
+    '/terms': 'terms.html',
+    '/data-deletion': 'data-deletion.html',
+  };
+  if (legalPages[pathname]) {
+    sendFile(res, resolve(here, '..', 'api', 'server', legalPages[pathname]));
+    return;
+  }
+
   const candidate = normalize(join(distDir, pathname));
   if (!candidate.startsWith(distDir)) {
     sendJson(res, 403, { message: 'Forbidden' });

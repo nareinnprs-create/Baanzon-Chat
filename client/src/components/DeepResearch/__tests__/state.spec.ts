@@ -227,6 +227,9 @@ describe('deepResearchReducer invalid transitions', () => {
       deepResearchReducer(state, { type: 'move_step', stepId: 'step-1', direction: 'down' }),
     ).toBe(state);
     expect(deepResearchReducer(state, { type: 'update_topic', topic: 'x' })).toBe(state);
+    expect(
+      deepResearchReducer(state, { type: 'update_step_query', stepId: 'step-1', query: 'x' }),
+    ).toBe(state);
   });
 });
 
@@ -291,6 +294,27 @@ describe('deepResearchReducer plan editing', () => {
   it('updates the topic while the plan is editable', () => {
     let state = editable();
     state = deepResearchReducer(state, { type: 'update_topic', topic: 'New topic' });
+    expect(state.topic).toBe('New topic');
+    expect(state.plan?.topic).toBe('New topic');
+  });
+
+  it('updates a step query without logging every keystroke', () => {
+    let state = editable();
+    const before = state.events.length;
+    state = deepResearchReducer(state, {
+      type: 'update_step_query',
+      stepId: 'step-1',
+      query: 'Find primary sources',
+    });
+    expect(state.plan?.steps[0].query).toBe('Find primary sources');
+    expect(state.events).toHaveLength(before);
+  });
+
+  it('regenerates a ready plan by starting planning again', () => {
+    let state = editable();
+    state = deepResearchReducer(state, { type: 'start_planning', topic: 'New topic' });
+    expect(state.status).toBe('planning');
+    expect(state.plan).toBeNull();
     expect(state.topic).toBe('New topic');
   });
 });

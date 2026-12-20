@@ -17,6 +17,7 @@ import {
 } from '../SettingsTabs/Speech/STT';
 import DisplayUsernameMessages from '../SettingsTabs/Account/DisplayUsernameMessages';
 import BillingPaymentsManagement from '~/components/Admin/BillingPaymentsManagement';
+import MarketplaceAdminSettings from '~/components/Agents/MarketplaceAdminSettings';
 import ConversationModeSwitch from '../SettingsTabs/Speech/ConversationModeSwitch';
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
 import LangfuseConnection from '../SettingsTabs/Integrations/LangfuseConnection';
@@ -62,6 +63,7 @@ import { showThinkingAtom } from '~/store/showThinking';
 import ProviderKeys from '../SettingsTabs/ProviderKeys';
 import { autoScrollAtom } from '~/store/autoScroll';
 import Avatar from '../SettingsTabs/Account/Avatar';
+import { WORKSPACE_TAB, ADMIN_TAB } from './types';
 import CodeEnvironments from './CodeEnvironments';
 import About from '../SettingsTabs/About/About';
 import ApiKeys from '../SettingsTabs/ApiKeys';
@@ -71,6 +73,10 @@ import AgentEvals from './AgentEvals';
 import store from '~/store';
 
 const { GENERAL, CHAT, SPEECH, DATA, ACCOUNT, ABOUT } = SettingsTabValues;
+
+function MarketplaceAdminPanel() {
+  return <MarketplaceAdminSettings panel />;
+}
 
 export const registry: SettingEntry[] = [
   // General · Appearance
@@ -213,50 +219,6 @@ export const registry: SettingEntry[] = [
       switchId: 'keepScreenAwake',
     }),
   },
-  // General · Notifications
-  {
-    id: 'agentEvals',
-    tab: GENERAL,
-    section: 'agents',
-    labelKey: 'com_ui_agent_evals',
-    keywords: ['evals', 'agents', 'test', 'dataset', 'assertions'],
-    Component: AgentEvals,
-  },
-  {
-    id: 'notificationPreferences',
-    tab: GENERAL,
-    section: 'notifications',
-    labelKey: 'com_ui_notification_preferences',
-    keywords: ['notifications', 'mute', 'quiet hours', 'digest', 'email'],
-    Component: NotificationPreferences,
-  },
-  {
-    id: 'pushNotifications',
-    tab: GENERAL,
-    section: 'notifications',
-    labelKey: 'com_ui_push_notifications',
-    keywords: ['push', 'notifications', 'browser', 'web push'],
-    Component: PushNotificationsToggle,
-  },
-  // General · Feedback (user-facing)
-  {
-    id: 'feedback',
-    tab: GENERAL,
-    section: 'feedback',
-    labelKey: 'com_ui_feedback_entry',
-    keywords: ['feedback', 'report', 'issue', 'bug', 'suggestion', 'idea', 'improve'],
-    Component: FeedbackDialog,
-  },
-  // General · Admin
-  {
-    id: 'adminPanel',
-    tab: GENERAL,
-    section: 'admin',
-    labelKey: 'com_ui_admin_panel',
-    keywords: ['admin', 'panel', 'dashboard'],
-    Component: AdminPanel,
-    show: (ctx) => ctx.adminPanelURL !== '',
-  },
   // General · Providers (user-facing, all users)
   {
     id: 'aiProviders',
@@ -266,50 +228,41 @@ export const registry: SettingEntry[] = [
     keywords: ['providers', 'models', 'ai', 'connected', 'baanzon'],
     Component: AIProvidersView,
   },
+
+  // Workspace · Agents
   {
-    id: 'providersManagement',
-    tab: GENERAL,
-    section: 'admin',
-    labelKey: 'com_ui_providers',
-    keywords: ['providers', 'custom', 'endpoints', 'upstream'],
-    Component: ProvidersManagement,
-    show: (ctx) => ctx.isAdmin === true,
+    id: 'agentEvals',
+    tab: WORKSPACE_TAB,
+    section: 'agents',
+    labelKey: 'com_ui_agent_evals',
+    keywords: ['evals', 'agents', 'test', 'dataset', 'assertions'],
+    Component: AgentEvals,
+  },
+  // Workspace · Notifications
+  {
+    id: 'notificationPreferences',
+    tab: WORKSPACE_TAB,
+    section: 'notifications',
+    labelKey: 'com_ui_notification_preferences',
+    keywords: ['notifications', 'mute', 'quiet hours', 'digest', 'email'],
+    Component: NotificationPreferences,
   },
   {
-    id: 'billingPaymentsManagement',
-    tab: GENERAL,
-    section: 'admin',
-    labelKey: 'com_ui_billing_payments',
-    keywords: ['billing', 'dodo', 'payments', 'webhook', 'subscription'],
-    Component: BillingPaymentsManagement,
-    show: (ctx) => ctx.isAdmin === true,
+    id: 'pushNotifications',
+    tab: WORKSPACE_TAB,
+    section: 'notifications',
+    labelKey: 'com_ui_push_notifications',
+    keywords: ['push', 'notifications', 'browser', 'web push'],
+    Component: PushNotificationsToggle,
   },
+  // Workspace · Feedback (user-facing, includes My reports)
   {
-    id: 'usersManagement',
-    tab: GENERAL,
-    section: 'admin',
-    labelKey: 'com_ui_admin_users',
-    keywords: ['users', 'accounts', 'people', 'admin', 'roles'],
-    Component: UsersManagement,
-    show: (ctx) => ctx.isAdmin === true,
-  },
-  {
-    id: 'studentVerifications',
-    tab: GENERAL,
-    section: 'admin',
-    labelKey: 'com_ui_student_admin_title',
-    keywords: ['student', 'verification', 'id', 'college', 'discount', 'admin'],
-    Component: StudentVerifications,
-    show: (ctx) => ctx.isAdmin === true,
-  },
-  {
-    id: 'feedbackManagement',
-    tab: GENERAL,
-    section: 'admin',
-    labelKey: 'com_ui_feedback_admin',
-    keywords: ['feedback', 'reports', 'triage', 'admin', 'bugs'],
-    Component: FeedbackManagement,
-    show: (ctx) => ctx.isAdmin === true,
+    id: 'feedback',
+    tab: WORKSPACE_TAB,
+    section: 'feedback',
+    labelKey: 'com_ui_feedback_entry',
+    keywords: ['feedback', 'report', 'my reports', 'issue', 'bug', 'suggestion', 'idea', 'improve'],
+    Component: FeedbackDialog,
   },
 
   // Chat · Sending
@@ -904,6 +857,76 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_settings_label_delete_account',
     show: (ctx) => ctx.allowAccountDeletion,
     Component: DeleteAccount,
+  },
+
+  // Admin · Overview and account management
+  {
+    id: 'adminPanel',
+    tab: ADMIN_TAB,
+    section: 'admin',
+    labelKey: 'com_ui_admin_panel',
+    keywords: ['admin', 'panel', 'dashboard'],
+    Component: AdminPanel,
+    show: (ctx) => ctx.isAdmin === true && ctx.adminPanelURL !== '',
+  },
+  {
+    id: 'usersManagement',
+    tab: ADMIN_TAB,
+    section: 'admin',
+    labelKey: 'com_ui_admin_users',
+    keywords: ['users', 'accounts', 'people', 'admin', 'roles'],
+    Component: UsersManagement,
+    show: (ctx) => ctx.isAdmin === true,
+  },
+  // Admin · Custom providers
+  {
+    id: 'providersManagement',
+    tab: ADMIN_TAB,
+    section: 'providers',
+    labelKey: 'com_ui_providers',
+    keywords: ['providers', 'custom', 'endpoints', 'upstream', 'admin'],
+    Component: ProvidersManagement,
+    show: (ctx) => ctx.isAdmin === true,
+  },
+  // Admin · Billing payments
+  {
+    id: 'billingPaymentsManagement',
+    tab: ADMIN_TAB,
+    section: 'billing',
+    labelKey: 'com_ui_billing_payments',
+    keywords: ['billing', 'dodo', 'payments', 'webhook', 'subscription', 'admin'],
+    Component: BillingPaymentsManagement,
+    show: (ctx) => ctx.isAdmin === true,
+  },
+  // Admin · Feedback triage and content moderation
+  {
+    id: 'feedbackManagement',
+    tab: ADMIN_TAB,
+    section: 'feedback',
+    labelKey: 'com_ui_feedback_admin',
+    keywords: ['feedback', 'reports', 'triage', 'moderation', 'admin', 'bugs'],
+    Component: FeedbackManagement,
+    show: (ctx) => ctx.isAdmin === true,
+  },
+  // Admin · Student verification audit
+  {
+    id: 'studentVerifications',
+    tab: ADMIN_TAB,
+    section: 'student',
+    labelKey: 'com_ui_student_admin_title',
+    keywords: ['student', 'verification', 'id', 'college', 'discount', 'admin'],
+    Component: StudentVerifications,
+    show: (ctx) => ctx.isAdmin === true,
+  },
+  // Admin · Marketplace permissions
+  {
+    id: 'marketplaceAdmin',
+    tab: ADMIN_TAB,
+    section: 'marketplace',
+    labelKey: 'com_ui_marketplace',
+    keywords: ['marketplace', 'agents', 'permissions', 'admin'],
+    Component: MarketplaceAdminPanel,
+    show: (ctx) => ctx.isAdmin === true,
   },
 
   // About

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useMemo, memo, lazy, Suspense, useRef } from 'react';
+import { Archive } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import { useMediaQuery } from '@librechat/client';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
@@ -27,6 +28,11 @@ import SearchBar from '~/components/Nav/SearchBar';
 import store from '~/store';
 
 const BookmarkNav = lazy(() => import('~/components/Nav/Bookmarks/BookmarkNav'));
+const ArchivedChatsModal = lazy(() =>
+  import('~/components/Nav/SettingsTabs/General/ArchivedChatsModal').then((module) => ({
+    default: module.ArchivedChatsModal,
+  })),
+);
 
 const ConversationsSection = memo(() => {
   const localize = useLocalize();
@@ -37,6 +43,8 @@ const ConversationsSection = memo(() => {
 
   const [isChatsExpanded, setIsChatsExpanded] = useLocalStorage('chatsExpanded', true);
   const [tags, setTags] = useState<string[]>([]);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const archivedButtonRef = useRef<HTMLButtonElement>(null);
 
   const hasAccessToBookmarks = useHasAccess({
     permissionType: PermissionTypes.BOOKMARKS,
@@ -155,6 +163,16 @@ const ConversationsSection = memo(() => {
             </Suspense>
           )}
           {search.enabled && <SearchBar isSmallScreen={isSmallScreen} />}
+          <button
+            ref={archivedButtonRef}
+            type="button"
+            onClick={() => setArchivedOpen(true)}
+            aria-label={localize('com_nav_archived_chats')}
+            title={localize('com_nav_archived_chats')}
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+          >
+            <Archive className="size-4" aria-hidden="true" />
+          </button>
         </div>
       )}
       {!search.query && (
@@ -177,14 +195,36 @@ const ConversationsSection = memo(() => {
           setIsChatsExpanded={setIsChatsExpanded}
           showFavorites={false}
           chatsHeaderTrailing={
-            isSmallScreen && hasAccessToBookmarks ? (
-              <Suspense fallback={null}>
-                <BookmarkNav tags={tags} setTags={setTags} />
-              </Suspense>
+            isSmallScreen ? (
+              <div className="flex items-center gap-0.5">
+                {hasAccessToBookmarks && (
+                  <Suspense fallback={null}>
+                    <BookmarkNav tags={tags} setTags={setTags} />
+                  </Suspense>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setArchivedOpen(true)}
+                  aria-label={localize('com_nav_archived_chats')}
+                  title={localize('com_nav_archived_chats')}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                >
+                  <Archive className="size-4" aria-hidden="true" />
+                </button>
+              </div>
             ) : undefined
           }
         />
       </div>
+      {archivedOpen && (
+        <Suspense fallback={null}>
+          <ArchivedChatsModal
+            open={archivedOpen}
+            onOpenChange={setArchivedOpen}
+            triggerRef={archivedButtonRef}
+          />
+        </Suspense>
+      )}
     </div>
   );
 });

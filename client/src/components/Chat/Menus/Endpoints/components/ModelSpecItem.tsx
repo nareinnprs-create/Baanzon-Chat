@@ -6,8 +6,10 @@ import { VisuallyHidden } from '@ariakit/react';
 import type { TModelSpec } from 'librechat-data-provider';
 import { useFavorites, useLocalize, useIsActiveItem } from '~/hooks';
 import { useModelSelectorContext } from '../ModelSelectorContext';
+import { formatContextLimit, isAgentSpec } from '../capabilities';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
 import { cn, getSpecAgentAvatarURL } from '~/utils';
+import SpecCapabilities from './SpecCapabilities';
 import SpecDescription from './SpecDescription';
 import SpecIcon from './SpecIcon';
 
@@ -21,10 +23,13 @@ interface ModelSpecItemProps {
 
 export function ModelSpecItem({ spec, isSelected, posInSet, setSize }: ModelSpecItemProps) {
   const localize = useLocalize();
-  const { handleSelectSpec, endpointsConfig, agentsMap } = useModelSelectorContext();
+  const { handleSelectSpec, endpointsConfig, agentsMap, tokenConfig } = useModelSelectorContext();
   const { isFavoriteSpec, toggleFavoriteSpec } = useFavorites();
   const { showIconInMenu = true } = spec;
   const agentAvatarURL = getSpecAgentAvatarURL(spec, agentsMap);
+  const contextLimit = formatContextLimit(
+    tokenConfig?.[spec.preset?.endpoint ?? '']?.[spec.preset?.model ?? '']?.context,
+  );
 
   const { ref: itemRef, isActive } = useIsActiveItem<HTMLDivElement>();
 
@@ -60,8 +65,25 @@ export function ModelSpecItem({ spec, isSelected, posInSet, setSize }: ModelSpec
           </div>
         )}
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="truncate text-left">{spec.label}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-left">{spec.label}</span>
+            {isAgentSpec(spec) && (
+              <span className="shrink-0 rounded bg-surface-tertiary px-1.5 py-0.5 text-[10px] font-medium leading-4 text-text-secondary">
+                {localize('com_ui_agent')}
+              </span>
+            )}
+            {contextLimit != null && (
+              <span
+                className="ml-auto shrink-0 text-[10px] font-normal text-text-tertiary"
+                data-testid="spec-context-limit"
+                title={`${localize('com_ui_context_window')}: ${contextLimit}`}
+              >
+                {contextLimit}
+              </span>
+            )}
+          </span>
           <SpecDescription description={spec.description} />
+          <SpecCapabilities spec={spec} />
         </div>
       </div>
       <button

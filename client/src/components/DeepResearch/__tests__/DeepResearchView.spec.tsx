@@ -1,19 +1,38 @@
 import { createStore, Provider as JotaiProvider } from 'jotai';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { TOptions } from 'i18next';
 import type { ResearchPlan, ResearchReport, ResearchStep } from '../types';
 import type { DeepResearchExecutor } from '../api';
+import { DEEP_RESEARCH_FALLBACKS, DEEP_RESEARCH_LABELS } from '../labels';
 import DeepResearchView from '../DeepResearchView';
-import { DEEP_RESEARCH_LABELS } from '../labels';
+import { createInMemoryExecutor } from '../api';
 import i18n from '~/locales/i18n';
+
+jest.mock('~/utils', () => ({
+  cn: (...inputs: unknown[]) => inputs.filter(Boolean).join(' '),
+  logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), log: jest.fn(), debug: jest.fn() },
+}));
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string) => key,
+  useMediaQuery: () => false,
+  useAvatar: () => ({}),
+  useDelayedRender: () => false,
+  useCombobox: () => ({}),
+  useToast: () => ({}),
+}));
+jest.mock('~/store', () => ({ chatDirectionAtom: {}, fontSizeAtom: {}, toastState: {} }));
+jest.mock('~/common', () => ({ ESide: {}, NotificationSeverity: {} }));
 
 const t = i18n.t.bind(i18n) as (key: string, options?: TOptions) => string;
 const L = Object.fromEntries(
-  Object.entries(DEEP_RESEARCH_LABELS).map(([name, key]) => [name, t(key)]),
+  Object.entries(DEEP_RESEARCH_LABELS).map(([name, key]) => [
+    name,
+    t(key, { defaultValue: DEEP_RESEARCH_FALLBACKS[name as keyof typeof DEEP_RESEARCH_LABELS] }),
+  ]),
 ) as Record<keyof typeof DEEP_RESEARCH_LABELS, string>;
 
 function makeStep(id: string, title: string): ResearchStep {
-  return { id, title, query: title, status: 'pending', progress: 0 };
+  return { id, title, query: `${title} query`, status: 'pending', progress: 0 };
 }
 
 function makePlan(topic: string, count = 2): ResearchPlan {
@@ -214,5 +233,142 @@ describe('DeepResearchView', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Boom');
     expect(screen.getByRole('button', { name: L.retry })).toBeInTheDocument();
+  });
+
+  it('starts a new research from the workspace header', async () => {
+    const planGate = deferred<ResearchPlan>();
+    const plan = makePlan('Quantum');
+    renderView({
+      createPlan: jest.fn(() => planGate.promise),
+      runStep: jest.fn(),
+      buildReport: jest.fn(),
+      askReport: jest.fn(),
+    });
+    startPlanning();
+    await resolvePlan(planGate, plan);
+
+    fireEvent.click(screen.getByRole('button', { name: L.newResearch }));
+
+    expect(screen.getByLabelText(L.topicLabel)).toHaveValue('');
+    expect(screen.getByRole('button', { name: L.generatePlan })).toBeDisabled();
+  });
+
+  it('edits step queries and regenerates with the selected template and scope', async () => {
+    const planGate = deferred<ResearchPlan>();
+    let calls = 0;
+    const createPlan = jest.fn(() => {
+      calls += 1;
+      return calls === 1 ? planGate.promise : new Promise<ResearchPlan>(() => undefined);
+    });
+    const plan = makePlan('Quantum');
+    renderView({
+      createPlan,
+      runStep: jest.fn(),
+      buildReport: jest.fn(),
+      askReport: jest.fn(),
+    });
+    startPlanning();
+    await resolvePlan(planGate, plan);
+
+    fireEvent.change(screen.getByLabelText(`${L.stepQueryLabel} 1`), {
+      target: { value: 'Updated query' },
+    });
+    expect(screen.getByLabelText(`${L.stepQueryLabel} 1`)).toHaveValue('Updated query');
+
+    fireEvent.change(screen.getByLabelText(t('com_ui_deep_research_template')), {
+      target: { value: 'academic' },
+    });
+    fireEvent.change(screen.getByTestId('deep-research-scope-region'), {
+      target: { value: 'US' },
+    });
+    fireEvent.click(screen.getByTestId('deep-research-regenerate'));
+
+    expect(createPlan).toHaveBeenCalledTimes(2);
+    expect(createPlan).toHaveBeenLastCalledWith(
+      'Quantum',
+      expect.any(AbortSignal),
+      'academic',
+      expect.objectContaining({ region: 'US' }),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(L.planning);
+  });
+
+  it('shows search then synthesis phases and announces synthesis', async () => {
+    const planGate = deferred<ResearchPlan>();
+    const buildGate = deferred<ResearchReport>();
+    const plan = makePlan('Quantum');
+    const report = makeReport(plan);
+    renderView({
+      createPlan: jest.fn(() => planGate.promise),
+      runStep: jest.fn(async () => ({ detail: 'done' })),
+      buildReport: jest.fn(() => buildGate.promise),
+      askReport: jest.fn(),
+    });
+    startPlanning();
+    await resolvePlan(planGate, plan);
+
+    fireEvent.click(screen.getByRole('button', { name: L.runPlan }));
+    expect(screen.getByTestId('deep-research-phase-search')).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('deep-research-phase-synthesis')).toHaveAttribute(
+        'aria-current',
+        'step',
+      ),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(L.synthesisAnnouncement);
+
+    await act(async () => {
+      buildGate.resolve(report);
+    });
+    expect(await screen.findByRole('heading', { name: L.reportHeading })).toBeInTheDocument();
+  });
+
+  it('retries only the failed step and finishes the report', async () => {
+    const planGate = deferred<ResearchPlan>();
+    const plan = makePlan('Quantum', 2);
+    const report = makeReport(plan);
+    let attempts = 0;
+    const runStep = jest.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('Boom');
+      }
+      return { detail: 'done' };
+    });
+    renderView({
+      createPlan: jest.fn(() => planGate.promise),
+      runStep,
+      buildReport: jest.fn(async () => report),
+      askReport: jest.fn(),
+    });
+    startPlanning();
+    await resolvePlan(planGate, plan);
+
+    fireEvent.click(screen.getByRole('button', { name: L.runPlan }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Boom');
+
+    fireEvent.click(screen.getByTestId('deep-research-retry-step-step-1'));
+
+    expect(await screen.findByRole('heading', { name: L.reportHeading })).toBeInTheDocument();
+    expect(runStep).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows report header actions and focuses the follow-up input', async () => {
+    renderView(createInMemoryExecutor({ stepDelayMs: 0 }));
+    startPlanning();
+    await screen.findByDisplayValue('Research Quantum (step 1)');
+
+    fireEvent.click(screen.getByRole('button', { name: L.runPlan }));
+    await screen.findByRole('heading', { name: L.reportHeading });
+
+    expect(screen.getByTestId('deep-research-new')).toBeInTheDocument();
+    expect(screen.getByTestId('deep-research-header-export')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('deep-research-header-ask'));
+
+    expect(document.getElementById('deep-research-ask-input')).toHaveFocus();
   });
 });

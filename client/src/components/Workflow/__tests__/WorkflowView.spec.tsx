@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import type { WorkflowDraft } from '../types';
-import { WORKFLOW_LABELS as L } from '../labels';
+import type { WorkflowDraft, WorkflowStep } from '../types';
+import type { WorkflowExecutor } from '../api';
+import { WORKFLOW_LABELS as L, formatLabel } from '../labels';
 import { createInMemoryExecutor } from '../api';
 import WorkflowView from '../WorkflowView';
 
@@ -13,6 +14,16 @@ function documentWithSteps(): WorkflowDraft {
       steps: [{ id: 'a', type: 'custom', name: 'First step', input: {} }],
     },
   };
+}
+
+function documentWith(steps: WorkflowStep[]): WorkflowDraft {
+  return { id: 'flow-1', name: 'Flow', description: '', definition: { steps } };
+}
+
+function stepSelectLabel(step: WorkflowStep, index: number): string {
+  return formatLabel(L.selectStep, {
+    step: step.name?.trim() || step.id || `${L.stepHeader} ${index + 1}`,
+  });
 }
 
 describe('WorkflowView', () => {
@@ -188,6 +199,203 @@ describe('WorkflowView', () => {
     await waitFor(() =>
       expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusCompleted),
     );
+    expect(screen.getByTestId('workflow-progress')).toHaveTextContent('1 of 1 steps completed');
     expect(screen.getByTestId('workflow-run-history')).toBeInTheDocument();
+  });
+
+  it('shows the workflow name, slug, status and primary actions in the shell header', () => {
+    render(
+      <WorkflowView executor={createInMemoryExecutor()} initialWorkflow={documentWithSteps()} />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Flow' })).toBeInTheDocument();
+    expect(screen.getByText(`${L.slugLabel}: flow-1 · ${L.statusReady}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeEnabled();
+    expect(screen.getByRole('button', { name: L.runStart })).toBeEnabled();
+    expect(screen.getByText(L.runEmptyDescription)).toBeInTheDocument();
+  });
+
+  it('applies starter templates into a runnable draft', () => {
+    render(<WorkflowView executor={createInMemoryExecutor()} />);
+
+    fireEvent.click(screen.getByTestId('workflow-template-http-transform'));
+    expect(screen.getAllByTestId('workflow-step')).toHaveLength(2);
+    expect(screen.getByLabelText(L.workflowNameLabel)).toHaveValue(L.templateHttpTransform);
+    expect(screen.getByLabelText(L.stepIdLabel)).toHaveValue('check');
+    expect(screen.getByLabelText(L.stepTypeLabel)).toHaveValue('http');
+    expect(screen.getByLabelText(L.stepInputLabel)).toHaveValue(
+      JSON.stringify({ url: 'https://example.com/health', method: 'GET', json: true }, null, 2),
+    );
+    expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId('workflow-template-branch-demo'));
+    expect(screen.getAllByTestId('workflow-step')).toHaveLength(4);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: stepSelectLabel({ id: 'decide', type: 'branch', name: 'Healthy?' }, 1),
+      }),
+    );
+    expect(screen.getByLabelText(L.stepIdLabel)).toHaveValue('decide');
+    expect(screen.getByLabelText(L.stepOnTrueLabel)).toHaveValue('on-ok');
+    expect(screen.getByLabelText(L.stepOnFalseLabel)).toHaveValue('on-fail');
+    expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeEnabled();
+  });
+
+  it('selects, reorders, adds and removes steps in the timeline builder', () => {
+    const steps: WorkflowStep[] = [
+      { id: 'a', type: 'custom', name: 'First step', input: {} },
+      { id: 'b', type: 'custom', name: 'Second step', input: {} },
+    ];
+    render(
+      <WorkflowView executor={createInMemoryExecutor()} initialWorkflow={documentWith(steps)} />,
+    );
+
+    expect(screen.getAllByTestId('workflow-step')).toHaveLength(2);
+    expect(screen.getByLabelText(L.stepIdLabel)).toHaveValue('a');
+
+    fireEvent.click(screen.getByRole('button', { name: stepSelectLabel(steps[1], 1) }));
+    expect(screen.getByLabelText(L.stepIdLabel)).toHaveValue('b');
+
+    fireEvent.click(screen.getAllByRole('button', { name: L.moveStepUp })[1]);
+    expect(screen.getByLabelText(L.stepIdLabel)).toHaveValue('b');
+    expect(screen.getByRole('button', { name: stepSelectLabel(steps[0], 1) })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.addStep }));
+    expect(screen.getAllByTestId('workflow-step')).toHaveLength(3);
+    expect(screen.getByLabelText(L.stepIdLabel)).toHaveValue('step-2');
+
+    fireEvent.click(screen.getAllByRole('button', { name: L.removeStep })[2]);
+    expect(screen.getAllByTestId('workflow-step')).toHaveLength(2);
+    expect(screen.getByLabelText(L.stepIdLabel)).toHaveValue('a');
+  });
+
+  it('summarizes validation issues and jumps to the step with the issue', () => {
+    const steps: WorkflowStep[] = [
+      { id: 'a', type: 'custom', name: 'First step', input: {} },
+      { id: 'b', type: 'delay', name: 'Wait' },
+    ];
+    render(
+      <WorkflowView executor={createInMemoryExecutor()} initialWorkflow={documentWith(steps)} />,
+    );
+
+    const summary = screen.getByTestId('workflow-validation-summary');
+    expect(summary).toHaveTextContent(L.validationSummary);
+    expect(summary).toHaveTextContent('Step 2 (Wait): ' + L.delayNeedsValueError);
+    expect(screen.queryByText(L.delayNeedsValueError)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Step 2 \(Wait\)/ }));
+    expect(screen.getByLabelText(L.stepIdLabel)).toHaveValue('b');
+    expect(screen.getByLabelText(L.stepDelayLabel)).toBeInTheDocument();
+    expect(screen.getByText(L.delayNeedsValueError)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: L.saveWorkflow })).toBeDisabled();
+  });
+
+  it('pauses, resumes and cancels a run from the header actions', async () => {
+    render(
+      <WorkflowView
+        executor={createInMemoryExecutor({ stepDelayMs: 500 })}
+        initialWorkflow={documentWithSteps()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.runStart }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: L.runPause })).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.runPause }));
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusPaused),
+    );
+    expect(screen.getByText(L.runPausedHint)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.runResume }));
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusRunning),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.runCancel }));
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusCancelled),
+    );
+    expect(screen.queryByRole('button', { name: L.runPause })).not.toBeInTheDocument();
+  });
+
+  it('shows queued loading state, step durations, attempts and output details', async () => {
+    let capturedCallbacks: Parameters<WorkflowExecutor['startRun']>[1] | undefined;
+    const queuedExecutor: WorkflowExecutor = {
+      startRun(_workflow, callbacks) {
+        capturedCallbacks = callbacks;
+        return { pause() {}, resume() {}, cancel() {} };
+      },
+    };
+    const { unmount } = render(
+      <WorkflowView executor={queuedExecutor} initialWorkflow={documentWithSteps()} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.runStart }));
+    expect(screen.getByTestId('workflow-run-loading')).toHaveTextContent(L.runQueuedHint);
+    expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusQueued);
+    unmount();
+
+    const outputExecutor: WorkflowExecutor = {
+      startRun(_workflow, callbacks) {
+        callbacks.onStepStarted?.({ id: 'a', type: 'custom', name: 'First step', input: {} });
+        callbacks.onStepSucceeded?.({
+          stepId: 'a',
+          status: 'succeeded',
+          output: { ok: true },
+          attempts: 2,
+          startedAt: '2026-01-01T00:00:00.000Z',
+          finishedAt: '2026-01-01T00:00:01.500Z',
+          durationMs: 1500,
+        });
+        callbacks.onRunCompleted?.();
+        return { pause() {}, resume() {}, cancel() {} };
+      },
+    };
+    render(<WorkflowView executor={outputExecutor} initialWorkflow={documentWithSteps()} />);
+    fireEvent.click(screen.getByRole('button', { name: L.runStart }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusCompleted),
+    );
+    expect(screen.getByTestId('step-status-a')).toHaveTextContent(L.runStatusCompleted);
+    expect(screen.getByTestId('step-duration-a')).toHaveTextContent('1.5 s');
+    expect(screen.getByText('Attempts: 2')).toBeInTheDocument();
+    expect(screen.getByTestId('step-output-a')).toHaveTextContent('"ok": true');
+    expect(capturedCallbacks).toBeDefined();
+  });
+
+  it('shows step errors and the failed run state', async () => {
+    const failingExecutor: WorkflowExecutor = {
+      startRun(_workflow, callbacks) {
+        callbacks.onStepStarted?.({ id: 'a', type: 'custom', name: 'First step', input: {} });
+        callbacks.onStepFailed?.({
+          stepId: 'a',
+          status: 'failed',
+          error: 'boom',
+          attempts: 1,
+          startedAt: '2026-01-01T00:00:00.000Z',
+          finishedAt: '2026-01-01T00:00:00.020Z',
+          durationMs: 20,
+        });
+        callbacks.onRunFailed?.('boom');
+        return { pause() {}, resume() {}, cancel() {} };
+      },
+    };
+    render(<WorkflowView executor={failingExecutor} initialWorkflow={documentWithSteps()} />);
+    fireEvent.click(screen.getByRole('button', { name: L.runStart }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusFailed),
+    );
+    expect(screen.getByTestId('step-status-a')).toHaveTextContent(L.runStatusFailed);
+    expect(screen.getByTestId('step-duration-a')).toHaveTextContent('20 ms');
+    expect(screen.getByText('Error: boom')).toBeInTheDocument();
+    expect(screen.getByText('boom')).toBeInTheDocument();
   });
 });

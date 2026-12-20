@@ -156,7 +156,7 @@ function FileTreeNode({
         }
       }}
       className={cn(
-        'flex w-full select-none items-center gap-1.5 rounded-lg text-sm transition-colors',
+        'flex w-full select-none items-center gap-1.5 rounded-lg text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
         isFileActive
           ? 'bg-surface-active font-medium text-text-primary'
           : 'text-text-secondary hover:bg-surface-hover hover:text-text-primary',
@@ -310,7 +310,7 @@ function SkillListItem({
           }
         }}
         className={cn(
-          'flex w-full cursor-pointer select-none items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm text-text-primary transition-colors',
+          'flex w-full cursor-pointer select-none items-center gap-3 rounded-lg px-3 py-1.5 text-left text-sm text-text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
           isActive && !activeFile && 'bg-surface-active',
           !isActive && 'hover:bg-surface-hover',
         )}
@@ -337,8 +337,8 @@ function SkillListItem({
           <button
             type="button"
             onClick={handleChevronClick}
-            className="-mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-text-secondary hover:text-text-primary"
-            aria-label="Toggle files"
+            className="-mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+            aria-label={localize('com_ui_files')}
             tabIndex={-1}
           >
             <ChevronDown

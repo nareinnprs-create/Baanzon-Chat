@@ -111,19 +111,21 @@ export default function BranchTree({ readOnly = false }: { readOnly?: boolean })
     return active;
   }, [rows, selections]);
 
-  const hasBranches = useMemo(() => {
-    let found = false;
+  const branchCount = useMemo(() => {
+    let count = 0;
     const walk = (nodes: TreeRow[]) => {
-      nodes.forEach((node) => {
-        if (node.count > 1) {
-          found = true;
-        }
-        walk(node.children);
-      });
+      /** `node.count` is the sibling-group size on every row, so a branch
+       *  point is counted once per level rather than once per row. */
+      if (nodes.length > 1) {
+        count += 1;
+      }
+      nodes.forEach((node) => walk(node.children));
     };
     walk(rows);
-    return found;
+    return count;
   }, [rows]);
+
+  const hasBranches = branchCount > 0;
 
   if (readOnly || !hasBranches) {
     return null;
@@ -152,7 +154,7 @@ export default function BranchTree({ readOnly = false }: { readOnly?: boolean })
             aria-level={depth + 1}
             onClick={() => switchTo(node)}
             className={cn(
-              'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors',
+              'flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors [@media(pointer:coarse)]:min-h-11',
               'hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
               isActivePath
                 ? 'bg-surface-secondary font-medium text-text-primary'
@@ -171,7 +173,15 @@ export default function BranchTree({ readOnly = false }: { readOnly?: boolean })
             <span className="flex-shrink-0 text-xs text-text-secondary">
               {node.message.isCreatedByUser ? localize('com_ui_you') : 'AI'}
             </span>
-            <span className="truncate">{snippet(node.message)}</span>
+            <span className="min-w-0 flex-1 truncate">{snippet(node.message)}</span>
+            {node.count > 1 && (
+              <span
+                aria-hidden="true"
+                className="flex-shrink-0 rounded-full bg-surface-tertiary px-1.5 py-0.5 text-[0.6875rem] tabular-nums text-text-secondary"
+              >
+                {node.position + 1}/{node.count}
+              </span>
+            )}
           </button>
           {renderRows(node.children, depth + 1)}
         </div>
@@ -182,15 +192,27 @@ export default function BranchTree({ readOnly = false }: { readOnly?: boolean })
     <Ariakit.MenuProvider placement="bottom-start">
       <Ariakit.MenuButton
         aria-label={localize('com_ui_branch_tree')}
-        className="rounded-lg p-2 text-text-secondary transition-colors hover:bg-surface-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+        title={localize('com_ui_branch_tree')}
+        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center"
       >
         <GitBranch className="size-4" aria-hidden="true" />
+        <span aria-hidden="true" className="tabular-nums">
+          {branchCount}
+        </span>
       </Ariakit.MenuButton>
       <Ariakit.Menu
         gutter={8}
-        className="z-50 max-h-[60vh] w-80 overflow-y-auto rounded-xl border border-border-medium bg-surface-primary p-1 shadow-lg"
+        portal
+        className="z-50 max-h-[60vh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border-medium bg-surface-primary p-1 shadow-lg"
         aria-label={localize('com_ui_branch_tree')}
       >
+        <div
+          aria-hidden="true"
+          className="flex items-center justify-between px-2 py-1.5 text-xs font-medium text-text-secondary"
+        >
+          <span className="truncate">{localize('com_ui_branch_tree')}</span>
+          <span className="tabular-nums">{branchCount}</span>
+        </div>
         <div role="tree" aria-label={localize('com_ui_branch_tree')}>
           {renderRows(rows)}
         </div>

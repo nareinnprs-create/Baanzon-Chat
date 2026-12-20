@@ -6,6 +6,7 @@ import type {
   CanvasEditOperation,
   CanvasSelection,
   CanvasVersion,
+  CanvasVersionChange,
   CanvasVersionDiff,
 } from './types';
 import { clampIndex, clampRange, replaceRange } from '~/utils/canvas';
@@ -153,6 +154,42 @@ export function describeVersionDiff(
     }
   }
   return { added, removed, changed, unchanged };
+}
+
+/**
+ * Block-level changes from a saved version to the current document, matched by
+ * id and ordered like the current document (removed blocks last). Powers the
+ * version comparison panel; title changes are reported separately by callers.
+ */
+export function describeVersionChanges(
+  base: CanvasDocument | null,
+  document: CanvasDocument | null,
+): CanvasVersionChange[] {
+  if (!base || !document) {
+    return [];
+  }
+  const baseById = new Map(base.blocks.map((block) => [block.id, block]));
+  const nextById = new Map(document.blocks.map((block) => [block.id, block]));
+  const changes: CanvasVersionChange[] = [];
+  for (const block of document.blocks) {
+    const before = baseById.get(block.id);
+    if (!before) {
+      changes.push({ kind: 'added', blockId: block.id, text: block.text });
+    } else if (before.text !== block.text || before.kind !== block.kind) {
+      changes.push({
+        kind: 'changed',
+        blockId: block.id,
+        text: block.text,
+        previousText: before.text,
+      });
+    }
+  }
+  for (const block of base.blocks) {
+    if (!nextById.has(block.id)) {
+      changes.push({ kind: 'removed', blockId: block.id, text: block.text });
+    }
+  }
+  return changes;
 }
 
 /**

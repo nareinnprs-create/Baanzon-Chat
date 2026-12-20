@@ -15,34 +15,41 @@ jest.mock('~/hooks', () => ({
 describe('CapabilityCards', () => {
   beforeEach(() => mockNavigate.mockClear());
 
-  it('shows two primary cards first and reveals the rest on demand', async () => {
+  it('shows the four core mode cards without a show-more toggle', () => {
     render(<CapabilityCards />);
-    expect(screen.getByTestId('capability-card-ask')).toBeInTheDocument();
-    expect(screen.getByTestId('capability-card-create')).toBeInTheDocument();
-    expect(screen.queryByTestId('capability-card-research')).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByTestId('capability-cards-more'));
-
+    expect(screen.getByRole('heading', { name: 'com_ui_explore' })).toBeInTheDocument();
+    expect(screen.getByTestId('capability-card-chat')).toBeInTheDocument();
+    expect(screen.getByTestId('capability-card-voice')).toBeInTheDocument();
     expect(screen.getByTestId('capability-card-research')).toBeInTheDocument();
-    expect(screen.getByTestId('capability-card-talk')).toBeInTheDocument();
+    expect(screen.getByTestId('capability-card-workspace')).toBeInTheDocument();
+    expect(screen.queryByTestId('capability-cards-more')).not.toBeInTheDocument();
   });
 
   it('navigates to the surface each card names', async () => {
     render(<CapabilityCards />);
-    await userEvent.click(screen.getByTestId('capability-cards-more'));
+    await userEvent.click(screen.getByTestId('capability-card-voice'));
+    expect(mockNavigate).toHaveBeenCalledWith('/voice');
     await userEvent.click(screen.getByTestId('capability-card-research'));
     expect(mockNavigate).toHaveBeenCalledWith('/deep-research');
-    await userEvent.click(screen.getByTestId('capability-card-talk'));
-    expect(mockNavigate).toHaveBeenCalledWith('/voice');
-    await userEvent.click(screen.getByTestId('capability-card-create'));
-    expect(mockNavigate).toHaveBeenCalledWith('/canvas');
+    await userEvent.click(screen.getByTestId('capability-card-workspace'));
+    expect(mockNavigate).toHaveBeenCalledWith('/projects');
   });
 
-  it('focuses the composer for the ask card instead of sending', async () => {
+  it('focuses the composer for the chat card instead of sending', async () => {
     const onAsk = jest.fn();
     render(<CapabilityCards onAsk={onAsk} />);
-    await userEvent.click(screen.getByTestId('capability-card-ask'));
+    await userEvent.click(screen.getByTestId('capability-card-chat'));
     expect(onAsk).toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('falls back to focusing the composer textarea when no handler is passed', async () => {
+    render(<CapabilityCards />);
+    const textarea = document.createElement('textarea');
+    textarea.setAttribute('data-testid', 'text-input');
+    document.body.appendChild(textarea);
+    await userEvent.click(screen.getByTestId('capability-card-chat'));
+    expect(textarea).toHaveFocus();
+    textarea.remove();
   });
 });

@@ -582,7 +582,7 @@ const PromptForm = ({ promptId: promptIdProp }: { promptId?: string }) => {
           <div
             aria-hidden={!showSidePanel}
             className={cn(
-              'fixed inset-0 z-[100] bg-black/20 lg:hidden',
+              'fixed inset-0 z-[100] bg-surface-overlay/20 lg:hidden',
               showSidePanel ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
             )}
             style={{ transition: 'opacity 300ms cubic-bezier(0.2, 0, 0, 1)' }}

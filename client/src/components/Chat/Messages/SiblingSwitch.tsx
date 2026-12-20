@@ -32,6 +32,7 @@ export default function SiblingSwitch({
 
   const buttonStyle = cn(
     'hover-button h-auto rounded-lg p-1.5 text-text-secondary-alt',
+    '[@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:p-2.5',
     'hover:text-text-primary hover:bg-surface-hover',
     'group-hover:visible group-focus-visible:visible group-has-[:focus-visible:not(:is(input,textarea,[contenteditable]))]:visible group-[.final-completion]:visible',
     'focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:outline-none',

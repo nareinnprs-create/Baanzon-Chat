@@ -32,20 +32,25 @@ export default function ContinueCard() {
   }
 
   return (
-    <Link
-      to={`/c/${recent.conversationId}`}
-      data-testid="continue-where-left-off"
-      className="animate-fadeIn mt-4 flex w-full max-w-md items-center gap-3 rounded-2xl border border-border-light bg-surface-secondary px-4 py-3 text-left transition-colors hover:border-border-heavy hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+    <section
+      aria-label={localize('com_ui_continue_where_left_off')}
+      className="animate-fadeIn mt-4 w-full max-w-md motion-reduce:animate-none"
     >
-      <History className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
-      <span className="flex min-w-0 flex-col">
-        <span className="text-xs text-text-secondary">
-          {localize('com_ui_continue_where_left_off')}
+      <Link
+        to={`/c/${recent.conversationId}`}
+        data-testid="continue-where-left-off"
+        className="flex w-full items-center gap-3 rounded-2xl border border-border-light bg-surface-secondary px-4 py-3 text-left transition-colors hover:border-border-heavy hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+      >
+        <History className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+        <span className="flex min-w-0 flex-col">
+          <span className="text-xs text-text-secondary">
+            {localize('com_ui_continue_where_left_off')}
+          </span>
+          <span className="truncate text-sm font-medium text-text-primary">
+            {recent.title?.trim() || localize('com_ui_new_chat')}
+          </span>
         </span>
-        <span className="truncate text-sm font-medium text-text-primary">
-          {recent.title?.trim() || localize('com_ui_new_chat')}
-        </span>
-      </span>
-    </Link>
+      </Link>
+    </section>
   );
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, FileText, Settings2 } from 'lucide-react';
 import { useForm, Controller, FormProvider } from 'react-hook-form';
 import { Input, Label, Button, TextareaAutosize, useToastContext } from '@librechat/client';
 import {
@@ -59,6 +59,8 @@ interface CreateSkillFormProps {
   onCancel?: () => void;
   onSuccess?: (skill: TSkill) => void;
 }
+
+const FIELD_LABEL_CLASS = 'mb-1.5 block text-xs font-medium text-text-secondary';
 
 export default function CreateSkillForm({
   defaultValues,
@@ -141,68 +143,73 @@ export default function CreateSkillForm({
     <FormProvider {...methods}>
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className="w-full px-4 py-2"
+        className="flex w-full flex-col gap-4"
         aria-label={localize('com_ui_skill_create_title')}
       >
         <h1 className="sr-only">{localize('com_ui_skill_create_title')}</h1>
-        <div className="mb-1 flex flex-col items-center justify-between font-bold sm:text-xl md:mb-0 md:text-2xl">
-          <div className="flex w-full flex-col items-center justify-between sm:flex-row">
-            <Controller
-              name="name"
-              control={control}
-              rules={{
-                required: localize('com_ui_skill_name_required'),
-                pattern: {
-                  value: SKILL_NAME_PATTERN,
-                  message: localize('com_ui_skill_name_invalid'),
-                },
-                maxLength: {
-                  value: SKILL_NAME_MAX_LENGTH,
-                  message: localize('com_ui_skill_name_too_long', {
-                    0: String(SKILL_NAME_MAX_LENGTH),
-                  }),
-                },
-              }}
-              render={({ field }) => (
-                <div className="relative mb-1 flex w-full flex-col sm:w-auto md:mb-0">
-                  <Input
-                    {...field}
-                    id="skill-name"
-                    type="text"
-                    className="peer mr-2 w-full border border-border-medium p-2 text-2xl text-text-primary"
-                    placeholder=" "
-                    tabIndex={0}
-                    aria-label={localize('com_ui_name')}
-                    aria-required="true"
-                    aria-invalid={errors.name ? 'true' : 'false'}
-                    aria-describedby={errors.name ? 'skill-name-error' : undefined}
-                  />
-                  <Label
-                    htmlFor="skill-name"
-                    className="pointer-events-none absolute -top-1 left-3 origin-[0] translate-y-3 scale-100 rounded bg-presentation px-1 text-base text-text-secondary transition-transform duration-200 peer-placeholder-shown:translate-y-3 peer-placeholder-shown:scale-100 peer-focus:-translate-y-2 peer-focus:scale-75 peer-focus:text-text-primary peer-[:not(:placeholder-shown)]:-translate-y-2 peer-[:not(:placeholder-shown)]:scale-75"
-                  >
-                    {localize('com_ui_name')}*
-                  </Label>
-                  <div
-                    id="skill-name-error"
-                    className={cn(
-                      'mt-1 w-56 text-sm text-text-destructive',
-                      errors.name ? 'visible h-auto' : 'invisible h-0',
-                    )}
-                    role={errors.name ? 'alert' : undefined}
-                  >
-                    {errors.name ? errors.name.message : ' '}
-                  </div>
+
+        {/* Header */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <Controller
+            name="name"
+            control={control}
+            rules={{
+              required: localize('com_ui_skill_name_required'),
+              pattern: {
+                value: SKILL_NAME_PATTERN,
+                message: localize('com_ui_skill_name_invalid'),
+              },
+              maxLength: {
+                value: SKILL_NAME_MAX_LENGTH,
+                message: localize('com_ui_skill_name_too_long', {
+                  0: String(SKILL_NAME_MAX_LENGTH),
+                }),
+              },
+            }}
+            render={({ field }) => (
+              <div className="relative flex w-full min-w-0 flex-1 flex-col">
+                <Input
+                  {...field}
+                  id="skill-name"
+                  type="text"
+                  className="peer w-full border border-border-medium p-2 text-2xl font-semibold text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                  placeholder=" "
+                  tabIndex={0}
+                  aria-label={localize('com_ui_name')}
+                  aria-required="true"
+                  aria-invalid={errors.name ? 'true' : 'false'}
+                  aria-describedby={errors.name ? 'skill-name-error' : undefined}
+                />
+                <Label
+                  htmlFor="skill-name"
+                  className="pointer-events-none absolute -top-1 left-3 origin-[0] translate-y-3 scale-100 rounded bg-presentation px-1 text-base text-text-secondary transition-transform duration-200 peer-placeholder-shown:translate-y-3 peer-placeholder-shown:scale-100 peer-focus:-translate-y-2 peer-focus:scale-75 peer-focus:text-text-primary peer-[:not(:placeholder-shown)]:-translate-y-2 peer-[:not(:placeholder-shown)]:scale-75"
+                >
+                  {localize('com_ui_name')}*
+                </Label>
+                <div
+                  id="skill-name-error"
+                  className={cn(
+                    'mt-1 w-56 text-sm text-text-destructive',
+                    errors.name ? 'visible h-auto' : 'invisible h-0',
+                  )}
+                  role={errors.name ? 'alert' : undefined}
+                >
+                  {errors.name ? errors.name.message : ' '}
                 </div>
-              )}
-            />
-            <div className="flex items-center gap-2">
-              <CategorySelector />
-            </div>
+              </div>
+            )}
+          />
+          <div className="flex shrink-0 items-center gap-2 pb-1">
+            <CategorySelector />
           </div>
         </div>
 
-        <div className="flex w-full flex-col gap-4 md:mt-[1.075rem]">
+        {/* Basics card */}
+        <section className="flex flex-col gap-4 rounded-xl border border-border-light bg-surface-primary p-4">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+            <Settings2 className="size-3.5" aria-hidden="true" />
+            {localize('com_ui_details')}
+          </div>
           <Controller
             name="description"
             control={control}
@@ -217,10 +224,7 @@ export default function CreateSkillForm({
             }}
             render={({ field }) => (
               <div className="flex flex-col">
-                <Label
-                  htmlFor="skill-description"
-                  className="mb-1 text-sm font-medium text-text-secondary"
-                >
+                <Label htmlFor="skill-description" className={FIELD_LABEL_CLASS}>
                   {localize('com_ui_description')}
                   <span className="ml-0.5 text-text-destructive">*</span>
                 </Label>
@@ -233,7 +237,7 @@ export default function CreateSkillForm({
                   aria-label={localize('com_ui_description')}
                   aria-invalid={errors.description ? 'true' : 'false'}
                   aria-describedby={errors.description ? 'skill-description-error' : undefined}
-                  className="w-full resize-none rounded-xl border border-border-medium bg-transparent p-3 text-sm text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                  className="w-full resize-none rounded-xl border border-border-medium bg-surface-primary p-3 text-sm text-text-primary placeholder:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
                 />
                 <p className="mt-1 text-xs text-text-secondary">
                   {localize('com_ui_skill_description_field_hint')}
@@ -250,37 +254,44 @@ export default function CreateSkillForm({
               </div>
             )}
           />
+        </section>
 
+        {/* Instructions card */}
+        <section className="flex flex-col gap-2 rounded-xl border border-border-light bg-surface-primary p-4">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+            <FileText className="size-3.5" aria-hidden="true" />
+            {localize('com_ui_skill_instructions')}
+          </div>
           <SkillContentEditor
             name="body"
             isEditing={isEditingContent}
             setIsEditing={setIsEditingContent}
           />
+        </section>
 
-          {createSkill.error != null && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-md border border-status-error-border bg-status-error-subtle p-3 text-sm text-text-destructive"
-            >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{localize('com_ui_skill_create_error')}</span>
-            </div>
-          )}
-
-          <div className="mt-4 flex items-center justify-end gap-2">
-            <Button type="button" variant="outline" onClick={handleCancel}>
-              {localize('com_ui_cancel')}
-            </Button>
-            <Button
-              aria-label={localize('com_ui_skill_create_title')}
-              type="submit"
-              disabled={createDisabled}
-              aria-disabled={createDisabled || undefined}
-              className={cn('w-full sm:w-auto', createDisabled && 'opacity-50')}
-            >
-              {localize('com_ui_skill_create_title')}
-            </Button>
+        {createSkill.error != null && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-status-error-border bg-status-error-subtle p-3 text-sm text-text-destructive"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{localize('com_ui_skill_create_error')}</span>
           </div>
+        )}
+
+        <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-border-light bg-presentation/95 py-3 backdrop-blur">
+          <Button type="button" variant="outline" onClick={handleCancel}>
+            {localize('com_ui_cancel')}
+          </Button>
+          <Button
+            aria-label={localize('com_ui_skill_create_title')}
+            type="submit"
+            disabled={createDisabled}
+            aria-disabled={createDisabled || undefined}
+            className={cn('w-full sm:w-auto', createDisabled && 'opacity-50')}
+          >
+            {localize('com_ui_skill_create_title')}
+          </Button>
         </div>
       </form>
     </FormProvider>

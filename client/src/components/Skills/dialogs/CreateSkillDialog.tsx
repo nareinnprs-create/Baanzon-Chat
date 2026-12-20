@@ -160,14 +160,22 @@ export default function CreateSkillDialog({
 
   return (
     <OGDialog open={isOpen} onOpenChange={setIsOpen}>
-      <OGDialogContent className="w-11/12 max-w-5xl overflow-hidden" showCloseButton={false}>
+      <OGDialogContent
+        className="w-[calc(100vw-1.5rem)] max-w-2xl overflow-hidden rounded-2xl border border-border-light bg-surface-dialog"
+        showCloseButton={false}
+      >
         <form
           onSubmit={handleFormSubmit}
-          className="flex max-h-[80vh] min-w-0 flex-col gap-3 overflow-hidden p-1 sm:gap-4 sm:p-2"
+          className="flex max-h-[85vh] min-w-0 flex-col gap-4 overflow-y-auto p-4 sm:p-5"
         >
-          <h2 className="text-lg font-bold text-text-primary">
-            {localize('com_ui_skill_write_instructions')}
-          </h2>
+          <div className="flex flex-col gap-1">
+            <h2 className="text-lg font-semibold text-text-primary">
+              {localize('com_ui_skill_write_instructions')}
+            </h2>
+            <p className="text-xs text-text-secondary">
+              {localize('com_ui_skill_description_field_hint')}
+            </p>
+          </div>
 
           {/* Skill name */}
           <div className="flex flex-col gap-1.5">
@@ -252,7 +260,7 @@ export default function CreateSkillDialog({
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-border-light bg-surface-dialog pt-3">
             <Button type="button" variant="outline" onClick={handleClose}>
               {localize('com_ui_cancel')}
             </Button>

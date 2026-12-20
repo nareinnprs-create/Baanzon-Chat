@@ -6,6 +6,8 @@ import {
   exportPdfDialogOpenAtom,
   exportPdfDocumentAtom,
   exportPdfErrorAtom,
+  exportPdfIncludeBrandingAtom,
+  exportPdfIncludeCitationsAtom,
   exportPdfScopeAtom,
   exportPdfSelectedMessageIdAtom,
   exportPdfSelectedMessageIdsAtom,
@@ -126,8 +128,11 @@ function ExportPdfDialogContainer({
   const [status, setStatus] = useAtom(exportPdfStatusAtom);
   const [error, setError] = useAtom(exportPdfErrorAtom);
   const [template, setTemplate] = useAtom(exportPdfTemplateAtom);
+  const [includeCitations, setIncludeCitations] = useAtom(exportPdfIncludeCitationsAtom);
+  const [includeBranding, setIncludeBranding] = useAtom(exportPdfIncludeBrandingAtom);
   const setDocument = useSetAtom(exportPdfDocumentAtom);
   const [shareLinkCopied, setShareLinkCopied] = useState(false);
+  const [shareLinkError, setShareLinkError] = useState<string | null>(null);
   const createShareLink = useCreateSharedLinkMutation();
   const canCreateSharedLinks = useHasAccess({
     permissionType: PermissionTypes.SHARED_LINKS,
@@ -148,6 +153,8 @@ function ExportPdfDialogContainer({
         selectedMessageIds,
         title: conversation?.title || localize('com_ui_export_pdf_document_title'),
         template,
+        includeCitations,
+        includeBranding,
         localize,
       });
       if (builtDocument.messages.length === 0) {
@@ -173,6 +180,8 @@ function ExportPdfDialogContainer({
     selectedMessageIds,
     conversation?.title,
     template,
+    includeCitations,
+    includeBranding,
     localize,
     setStatus,
     setError,
@@ -180,6 +189,8 @@ function ExportPdfDialogContainer({
   ]);
 
   const handleCopyShareLink = useCallback(() => {
+    setShareLinkCopied(false);
+    setShareLinkError(null);
     createShareLink.mutate(
       { conversationId },
       {
@@ -195,9 +206,12 @@ function ExportPdfDialogContainer({
           }
           setShareLinkCopied(true);
         },
+        onError: () => {
+          setShareLinkError(localize('com_ui_share_error'));
+        },
       },
     );
-  }, [createShareLink, conversationId]);
+  }, [createShareLink, conversationId, localize]);
 
   return (
     <ExportPdfDialog
@@ -213,9 +227,14 @@ function ExportPdfDialogContainer({
       onSelectedMessageIdsChange={setSelectedMessageIds}
       canShareLink={canCreateSharedLinks && conversationId !== Constants.NEW_CONVO}
       shareLinkCopied={shareLinkCopied}
+      shareLinkError={shareLinkError}
       onCopyShareLink={handleCopyShareLink}
       template={template}
       onTemplateChange={setTemplate}
+      includeCitations={includeCitations}
+      onIncludeCitationsChange={setIncludeCitations}
+      includeBranding={includeBranding}
+      onIncludeBrandingChange={setIncludeBranding}
       status={status}
       error={error}
       onExport={handleExport}

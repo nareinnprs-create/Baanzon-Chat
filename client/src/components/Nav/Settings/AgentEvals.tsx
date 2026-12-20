@@ -1,10 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Button, useToastContext } from '@librechat/client';
+import { format } from 'date-fns';
+import { Button, Spinner, useToastContext } from '@librechat/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EVAL_ASSERTION_TYPES, PermissionBits, dataService } from 'librechat-data-provider';
+import { AlertTriangle, CheckCircle2, FlaskConical, RotateCcw, XCircle } from 'lucide-react';
 import type { TEvalAssertion, TEvalCase, TEvalRun } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
+import type { TranslationKeys } from '~/hooks';
 import { useEvalRuns } from '~/data-provider';
 import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
 
 const ASSERTION_PREFIX = /^([a-z_]+)\s*:\s*([\s\S]*)$/;
 
@@ -57,6 +62,13 @@ export function parseCases(text: string): TEvalCase[] | null {
   return cases.length > 0 ? cases : null;
 }
 
+const STATUS_CLASS: Record<string, string> = {
+  passed: 'bg-status-success-subtle text-status-success border-status-success-border',
+  failed: 'bg-status-error-subtle text-text-destructive border-status-error-border',
+  running: 'bg-status-info-subtle text-status-info border-status-info-border',
+  queued: 'bg-status-neutral-subtle text-status-neutral border-status-neutral-border',
+};
+
 export default function AgentEvals() {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -102,20 +114,81 @@ export default function AgentEvals() {
   const agentOptions = useMemo(() => agents.data?.data ?? [], [agents.data]);
   const workflowOptions = useMemo(() => workflows.data?.workflows ?? [], [workflows.data]);
 
+  const parsedCases = useMemo(() => parseCases(casesText), [casesText]);
+  const casesTouched = casesText.trim() !== '';
+  const targetChosen = target === 'agent' ? agentId !== '' : workflowId !== '';
+
+  let casesStatus: ReactNode = null;
+  if (casesTouched && parsedCases == null) {
+    casesStatus = (
+      <p className="flex items-center gap-1.5 text-xs text-text-destructive" role="alert">
+        <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+        {localize('com_ui_eval_cases_invalid' as TranslationKeys)}
+      </p>
+    );
+  } else if (parsedCases != null) {
+    casesStatus = (
+      <p className="text-xs text-text-secondary">
+        {localize('com_ui_eval_cases_count' as TranslationKeys, {
+          0: String(parsedCases.length),
+        })}
+      </p>
+    );
+  }
+
   const renderHistory = () => {
     if (runs.isLoading) {
-      return <p className="text-xs text-text-secondary">{localize('com_ui_loading')}</p>;
+      return (
+        <div
+          className="flex items-center gap-2 rounded-xl border border-border-light bg-surface-secondary/40 px-3 py-4 text-xs text-text-secondary"
+          role="status"
+          aria-live="polite"
+        >
+          <Spinner className="size-4" aria-hidden="true" />
+          {localize('com_ui_loading')}
+        </div>
+      );
+    }
+    if (runs.isError) {
+      return (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-light bg-surface-secondary/40 px-3 py-3 text-xs text-text-secondary"
+        >
+          <span className="flex items-center gap-2 text-text-destructive">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+            {localize('com_ui_error')}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 px-2.5 text-xs"
+            onClick={() => void runs.refetch?.()}
+            disabled={runs.isFetching}
+          >
+            <RotateCcw
+              className={cn('size-3.5', runs.isFetching && 'animate-spin')}
+              aria-hidden="true"
+            />
+            {localize('com_ui_retry')}
+          </Button>
+        </div>
+      );
     }
     const history = runs.data?.runs ?? [];
     if (history.length === 0) {
-      return <p className="text-xs text-text-secondary">{localize('com_ui_eval_no_runs')}</p>;
+      return (
+        <div className="rounded-xl border border-dashed border-border-medium bg-surface-primary/60 px-3 py-6 text-center text-xs text-text-secondary">
+          {localize('com_ui_eval_no_runs')}
+        </div>
+      );
     }
     return <ul className="flex flex-col gap-2">{history.slice(0, 10).map(renderRun)}</ul>;
   };
 
   const submit = () => {
-    const targetChosen = target === 'agent' ? agentId !== '' : workflowId !== '';
-    if (!targetChosen || parseCases(casesText) == null) {
+    if (!targetChosen || parsedCases == null) {
       showToast({ message: localize('com_ui_eval_invalid_input'), status: 'warning' });
       return;
     }
@@ -125,23 +198,52 @@ export default function AgentEvals() {
   const renderRun = (run: TEvalRun) => {
     const scores = run.scores ?? [];
     const passed = scores.filter((score) => score.passed).length;
+    const allPassed = run.status === 'passed';
+    const failed = run.status === 'failed';
+    const createdLabel = run.createdAt ? format(new Date(run.createdAt), 'MMM d, HH:mm') : null;
     return (
-      <li key={run.id} className="rounded-md border border-border-light p-2 text-sm">
+      <li
+        key={run.id}
+        className="rounded-xl border border-border-light bg-surface-primary p-3 text-sm"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-medium text-text-primary">{run.datasetName}</span>
-          <span className={run.status === 'passed' ? 'text-text-primary' : 'text-text-destructive'}>
+          <div className="min-w-0">
+            <span className="block truncate font-medium text-text-primary">{run.datasetName}</span>
+            {createdLabel && (
+              <span className="text-[11px] text-text-secondary">{createdLabel}</span>
+            )}
+          </div>
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium',
+              STATUS_CLASS[run.status] ?? STATUS_CLASS.queued,
+            )}
+          >
+            {allPassed && <CheckCircle2 className="size-3" aria-hidden="true" />}
+            {failed && <XCircle className="size-3" aria-hidden="true" />}
             {run.status}
             {scores.length > 0 ? ` · ${passed}/${scores.length}` : ''}
           </span>
         </div>
-        {run.error != null && <p className="mt-1 text-xs text-text-destructive">{run.error}</p>}
+        {run.error != null && (
+          <p className="mt-2 rounded-lg border border-status-error-border bg-status-error-subtle px-2.5 py-1.5 text-xs text-text-destructive">
+            {run.error}
+          </p>
+        )}
         {scores.some((score) => !score.passed) && (
-          <ul className="mt-1 space-y-1 text-xs text-text-secondary">
+          <ul className="mt-2 space-y-1 rounded-lg border border-border-light bg-surface-secondary/40 p-2 text-xs text-text-secondary">
             {scores
               .filter((score) => !score.passed)
               .map((score, index) => (
-                <li key={`${run.id}-${index}`}>
-                  {score.name}: {score.failures.join('; ')}
+                <li key={`${run.id}-${index}`} className="flex items-start gap-1.5">
+                  <XCircle
+                    className="mt-0.5 size-3 shrink-0 text-text-destructive"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <span className="font-medium text-text-primary">{score.name}</span>:{' '}
+                    {score.failures.join('; ')}
+                  </span>
                 </li>
               ))}
           </ul>
@@ -151,114 +253,166 @@ export default function AgentEvals() {
   };
 
   return (
-    <div className="flex flex-col gap-3 text-sm">
-      <div
-        className="flex items-center gap-2"
-        role="group"
-        aria-label={localize('com_ui_eval_target')}
-      >
-        {(['agent', 'workflow'] as const).map((value) => (
-          <button
-            key={value}
+    <div className="flex flex-col gap-4 text-sm">
+      {/* Run form */}
+      <section className="flex flex-col gap-4 rounded-2xl border border-border-light bg-surface-primary p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div
+            className="inline-flex rounded-lg border border-border-light bg-surface-secondary p-0.5"
+            role="group"
+            aria-label={localize('com_ui_eval_target')}
+          >
+            {(['agent', 'workflow'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={target === value}
+                onClick={() => setTarget(value)}
+                className={cn(
+                  'rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
+                  target === value
+                    ? 'bg-surface-primary text-text-primary shadow-sm'
+                    : 'text-text-secondary hover:text-text-primary',
+                )}
+              >
+                {localize(value === 'agent' ? 'com_ui_eval_agent' : 'com_ui_eval_workflow')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {target === 'agent' ? (
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs font-medium text-text-secondary">
+                {localize('com_ui_eval_agent')}
+              </span>
+              <select
+                value={agentId}
+                onChange={(event) => setAgentId(event.target.value)}
+                data-testid="eval-agent-select"
+                className="w-full rounded-lg border border-border-medium bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              >
+                <option value="">{localize('com_ui_eval_agent_placeholder')}</option>
+                {agentOptions.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs font-medium text-text-secondary">
+                {localize('com_ui_eval_workflow')}
+              </span>
+              <select
+                value={workflowId}
+                onChange={(event) => setWorkflowId(event.target.value)}
+                data-testid="eval-workflow-select"
+                className="w-full rounded-lg border border-border-medium bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              >
+                <option value="">{localize('com_ui_eval_workflow_placeholder')}</option>
+                {workflowOptions.map((workflow) => (
+                  <option key={workflow._id} value={workflow._id}>
+                    {workflow.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="flex min-w-0 flex-col gap-1">
+            <span className="text-xs font-medium text-text-secondary">
+              {localize('com_ui_eval_dataset_name')}
+            </span>
+            <input
+              type="text"
+              value={datasetName}
+              onChange={(event) => setDatasetName(event.target.value)}
+              className="w-full rounded-lg border border-border-medium bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+            />
+          </label>
+        </div>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-text-secondary">
+            {localize('com_ui_eval_cases')}
+          </span>
+          <span className="text-xs leading-relaxed text-text-secondary">
+            {localize('com_ui_eval_cases_hint_assertions')}
+          </span>
+          <textarea
+            value={casesText}
+            onChange={(event) => setCasesText(event.target.value)}
+            rows={5}
+            data-testid="eval-cases-input"
+            placeholder="What is 2+2? => exact: 4"
+            aria-invalid={casesTouched && parsedCases == null ? 'true' : 'false'}
+            aria-describedby="eval-cases-status"
+            className={cn(
+              'w-full resize-y rounded-lg border bg-surface-primary px-3 py-2 font-mono text-xs text-text-primary placeholder:text-text-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
+              casesTouched && parsedCases == null
+                ? 'border-border-destructive'
+                : 'border-border-medium',
+            )}
+          />
+          <div id="eval-cases-status" aria-live="polite">
+            {casesStatus}
+          </div>
+        </label>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium uppercase tracking-wide text-text-tertiary">
+            {localize('com_ui_eval_assertion_types' as TranslationKeys)}
+          </span>
+          {EVAL_ASSERTION_TYPES.map((type) => (
+            <code
+              key={type}
+              className="rounded-md border border-border-light bg-surface-secondary px-1.5 py-0.5 font-mono text-[11px] text-text-secondary"
+            >
+              {type}
+            </code>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-end">
+          <Button
             type="button"
-            aria-pressed={target === value}
-            onClick={() => setTarget(value)}
-            className={
-              target === value
-                ? 'rounded-md border border-border-heavy bg-surface-hover px-3 py-1 text-text-primary'
-                : 'rounded-md border border-border-light px-3 py-1 text-text-secondary'
-            }
+            variant="submit"
+            size="sm"
+            className="w-full gap-1.5 sm:w-auto"
+            onClick={submit}
+            disabled={createRun.isLoading}
+            data-testid="eval-run-button"
           >
-            {localize(value === 'agent' ? 'com_ui_eval_agent' : 'com_ui_eval_workflow')}
-          </button>
-        ))}
-      </div>
-
-      {target === 'agent' ? (
-        <label className="flex flex-col gap-1">
-          <span className="font-medium text-text-primary">{localize('com_ui_eval_agent')}</span>
-          <select
-            value={agentId}
-            onChange={(event) => setAgentId(event.target.value)}
-            data-testid="eval-agent-select"
-            className="w-fit rounded-md border border-border-light bg-surface-primary px-2 py-1 text-text-primary"
-          >
-            <option value="">{localize('com_ui_eval_agent_placeholder')}</option>
-            {agentOptions.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <label className="flex flex-col gap-1">
-          <span className="font-medium text-text-primary">{localize('com_ui_eval_workflow')}</span>
-          <select
-            value={workflowId}
-            onChange={(event) => setWorkflowId(event.target.value)}
-            data-testid="eval-workflow-select"
-            className="w-fit rounded-md border border-border-light bg-surface-primary px-2 py-1 text-text-primary"
-          >
-            <option value="">{localize('com_ui_eval_workflow_placeholder')}</option>
-            {workflowOptions.map((workflow) => (
-              <option key={workflow._id} value={workflow._id}>
-                {workflow.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      <label className="flex flex-col gap-1">
-        <span className="font-medium text-text-primary">
-          {localize('com_ui_eval_dataset_name')}
-        </span>
-        <input
-          type="text"
-          value={datasetName}
-          onChange={(event) => setDatasetName(event.target.value)}
-          className="w-full max-w-sm rounded-md border border-border-light bg-surface-primary px-2 py-1 text-text-primary"
-        />
-      </label>
-
-      <label className="flex flex-col gap-1">
-        <span className="font-medium text-text-primary">{localize('com_ui_eval_cases')}</span>
-        <span className="text-xs text-text-secondary">
-          {localize('com_ui_eval_cases_hint_assertions')}
-        </span>
-        <textarea
-          value={casesText}
-          onChange={(event) => setCasesText(event.target.value)}
-          rows={4}
-          data-testid="eval-cases-input"
-          placeholder="What is 2+2? => exact: 4"
-          className="w-full rounded-md border border-border-light bg-surface-primary px-2 py-1 font-mono text-xs text-text-primary"
-        />
-      </label>
-
-      <Button
-        type="button"
-        variant="submit"
-        size="sm"
-        className="w-fit"
-        onClick={submit}
-        disabled={createRun.isLoading}
-        data-testid="eval-run-button"
-      >
-        {localize('com_ui_eval_run')}
-      </Button>
+            {createRun.isLoading ? (
+              <Spinner className="size-3.5" aria-hidden="true" />
+            ) : (
+              <FlaskConical className="size-3.5" aria-hidden="true" />
+            )}
+            {localize('com_ui_eval_run')}
+          </Button>
+        </div>
+      </section>
 
       {lastRun != null && (
-        <ul className="flex flex-col gap-2" data-testid="eval-last-run">
-          {renderRun(lastRun)}
-        </ul>
+        <section className="flex flex-col gap-2">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+            {localize('com_ui_eval_latest_result' as TranslationKeys)}
+          </h4>
+          <ul className="flex flex-col gap-2" data-testid="eval-last-run">
+            {renderRun(lastRun)}
+          </ul>
+        </section>
       )}
 
-      <div>
-        <h4 className="mb-1 font-medium text-text-primary">{localize('com_ui_eval_history')}</h4>
+      <section className="flex flex-col gap-2">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+          {localize('com_ui_eval_history')}
+        </h4>
         {renderHistory()}
-      </div>
+      </section>
     </div>
   );
 }

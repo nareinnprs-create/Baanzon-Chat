@@ -2,8 +2,8 @@ import { useMemo, useState, useEffect, useCallback } from 'react';
 import { useAtom } from 'jotai';
 import { QueryKeys } from 'librechat-data-provider';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { Button, Spinner, useToastContext } from '@librechat/client';
+import { AlertTriangle, FileText, FolderTree, RotateCcw } from 'lucide-react';
 import type { TSkillFile, TSkillNode } from 'librechat-data-provider';
 import {
   useGetSkillQuery,
@@ -289,7 +289,7 @@ export default function SkillTreeWorkspace({ skillId }: SkillTreeWorkspaceProps)
   let treeBody: React.ReactNode;
   if (treeQuery.isLoading) {
     treeBody = (
-      <div className="flex h-24 items-center justify-center">
+      <div className="flex h-24 items-center justify-center" role="status">
         <Spinner className="text-text-tertiary" aria-label={localize('com_ui_loading')} />
       </div>
     );
@@ -316,7 +316,10 @@ export default function SkillTreeWorkspace({ skillId }: SkillTreeWorkspaceProps)
     );
   } else if (nodes.length === 0) {
     treeBody = (
-      <p className="p-4 text-xs text-text-secondary">{localize(SKILL_TREE_LABELS.noFiles)}</p>
+      <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-xs text-text-secondary">
+        <FolderTree className="size-6 text-text-tertiary" aria-hidden="true" />
+        <p>{localize(SKILL_TREE_LABELS.noFiles)}</p>
+      </div>
     );
   } else {
     treeBody = (
@@ -334,8 +337,14 @@ export default function SkillTreeWorkspace({ skillId }: SkillTreeWorkspaceProps)
   }
 
   return (
-    <div className="flex h-full w-full overflow-hidden">
-      <div className="flex w-64 shrink-0 flex-col border-r border-border-light bg-surface-secondary">
+    <div className="flex h-full w-full overflow-hidden bg-presentation">
+      <aside
+        aria-label={localize('com_ui_files')}
+        className={cn(
+          'flex shrink-0 flex-col border-r border-border-light bg-surface-secondary',
+          selectedNode ? 'hidden w-full md:flex md:w-64 lg:w-72' : 'flex w-full md:w-64 lg:w-72',
+        )}
+      >
         <TreeToolbar
           canEdit={canEdit}
           isRefreshing={treeQuery.isFetching}
@@ -344,9 +353,9 @@ export default function SkillTreeWorkspace({ skillId }: SkillTreeWorkspaceProps)
           onRefresh={() => treeQuery.refetch()}
         />
         <div className="min-h-0 flex-1 overflow-y-auto">{treeBody}</div>
-      </div>
+      </aside>
 
-      <div className="min-w-0 flex-1">
+      <div className={cn('min-w-0 flex-1', selectedNode ? 'block' : 'hidden md:block')}>
         {selectedNode ? (
           <SkillFileEditor
             key={selectedNode._id}
@@ -354,10 +363,14 @@ export default function SkillTreeWorkspace({ skillId }: SkillTreeWorkspaceProps)
             nodeId={selectedNode._id}
             fileName={selectedNode.name}
             canEdit={canEdit}
+            onBack={() => setSelectedId(null)}
           />
         ) : (
-          <div className="flex h-full items-center justify-center bg-presentation p-8 text-center text-sm text-text-secondary">
-            {localize(SKILL_TREE_LABELS.selectHint)}
+          <div className="flex h-full flex-col items-center justify-center gap-3 bg-presentation p-8 text-center text-sm text-text-secondary">
+            <div className="flex size-12 items-center justify-center rounded-xl bg-surface-secondary">
+              <FileText className="size-6 text-text-tertiary" aria-hidden="true" />
+            </div>
+            <p>{localize(SKILL_TREE_LABELS.selectHint)}</p>
           </div>
         )}
       </div>

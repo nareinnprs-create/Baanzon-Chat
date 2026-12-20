@@ -4,6 +4,11 @@ import {
 } from 'librechat-data-provider';
 import type { FilterQuery, Model, SortOrder, Types, UpdateQuery } from 'mongoose';
 import type { IChatProject, IChatProjectDocument, IConversation } from '~/types';
+import {
+  MAX_CHAT_PROJECT_INSTRUCTIONS_LENGTH,
+  MAX_CHAT_PROJECT_LINKED_ID_LENGTH,
+  MAX_CHAT_PROJECT_LINKED_IDS,
+} from '~/types';
 import { buildRetentionVisibilityFilter } from '~/utils/retention';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { escapeRegExp } from '~/utils/string';
@@ -15,6 +20,14 @@ export type ChatProjectSortDirection = 'asc' | 'desc';
 export type CreateChatProjectInput = {
   name: string;
   description?: string | null;
+  /** Standing instructions new chats in this project inherit. Bounded. */
+  instructions?: string | null;
+  /** Pinned projects sort first in the project list. */
+  pinned?: boolean | null;
+  /** Knowledge collection ids linked to this project. Bounded, deduplicated. */
+  knowledgeCollectionIds?: string[] | null;
+  /** File ids linked to this project. Bounded, deduplicated. */
+  fileIds?: string[] | null;
   /**
    * Owning workspace as its ObjectId hex string. Optional — a project may live
    * outside any workspace, and every project created before this field existed
@@ -162,11 +175,52 @@ function normalizeWorkspaceId(workspaceId: string | null | undefined): string | 
   return workspaceId;
 }
 
+function sanitizeInstructions(instructions: string | null | undefined): string {
+  return typeof instructions === 'string'
+    ? instructions.trim().slice(0, MAX_CHAT_PROJECT_INSTRUCTIONS_LENGTH)
+    : '';
+}
+
+/**
+ * Trims, deduplicates, drops non-strings/empties, and bounds both the item length
+ * and the item count so a malformed patch can never store an unbounded array.
+ */
+function sanitizeLinkedIds(ids: string[] | null | undefined): string[] {
+  if (!Array.isArray(ids)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of ids) {
+    if (typeof raw !== 'string') {
+      continue;
+    }
+    const id = raw.trim().slice(0, MAX_CHAT_PROJECT_LINKED_ID_LENGTH);
+    if (!id || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    result.push(id);
+    if (result.length >= MAX_CHAT_PROJECT_LINKED_IDS) {
+      break;
+    }
+  }
+  return result;
+}
+
 function sanitizeProjectInput(input: CreateChatProjectInput): CreateChatProjectInput {
   const workspaceId = normalizeWorkspaceId(input.workspaceId);
   return {
     name: input.name.trim().slice(0, MAX_CHAT_PROJECT_NAME_LENGTH),
     description: input.description?.trim().slice(0, MAX_CHAT_PROJECT_DESCRIPTION_LENGTH) ?? '',
+    ...(input.instructions !== undefined
+      ? { instructions: sanitizeInstructions(input.instructions) }
+      : {}),
+    ...(typeof input.pinned === 'boolean' ? { pinned: input.pinned } : {}),
+    ...(input.knowledgeCollectionIds !== undefined
+      ? { knowledgeCollectionIds: sanitizeLinkedIds(input.knowledgeCollectionIds) }
+      : {}),
+    ...(input.fileIds !== undefined ? { fileIds: sanitizeLinkedIds(input.fileIds) } : {}),
     ...(workspaceId != null ? { workspaceId } : {}),
   };
 }
@@ -543,7 +597,18 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
 
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const update: Partial<
-      Pick<IChatProject, 'name' | 'description' | 'workspaceId' | 'isArchived' | 'archivedAt'>
+      Pick<
+        IChatProject,
+        | 'name'
+        | 'description'
+        | 'instructions'
+        | 'pinned'
+        | 'knowledgeCollectionIds'
+        | 'fileIds'
+        | 'workspaceId'
+        | 'isArchived'
+        | 'archivedAt'
+      >
     > = {};
     const unset: { workspaceId?: '' } = {};
     if (typeof input.name === 'string') {
@@ -556,6 +621,18 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (input.description !== undefined) {
       update.description =
         input.description?.trim().slice(0, MAX_CHAT_PROJECT_DESCRIPTION_LENGTH) ?? '';
+    }
+    if (input.instructions !== undefined) {
+      update.instructions = sanitizeInstructions(input.instructions);
+    }
+    if (input.pinned !== undefined) {
+      update.pinned = input.pinned === true;
+    }
+    if (input.knowledgeCollectionIds !== undefined) {
+      update.knowledgeCollectionIds = sanitizeLinkedIds(input.knowledgeCollectionIds);
+    }
+    if (input.fileIds !== undefined) {
+      update.fileIds = sanitizeLinkedIds(input.fileIds);
     }
     /** Filing away is reversible; `archivedAt` records when, for the list order. */
     if (input.isArchived !== undefined) {

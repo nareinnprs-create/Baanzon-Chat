@@ -44,9 +44,13 @@ export function cartesianBase({
       trigger: 'axis',
       axisPointer: { type: pointer },
       confine: true,
+      padding: [8, 12],
+      borderWidth: 1,
+      valueFormatter: (value) =>
+        typeof value === 'number' ? new Intl.NumberFormat().format(value) : String(value ?? ''),
       ...(surfacePrimary ? { backgroundColor: surfacePrimary } : {}),
       ...(borderLight ? { borderColor: borderLight } : {}),
-      ...(textPrimary ? { textStyle: { color: textPrimary } } : {}),
+      ...(textPrimary ? { textStyle: { color: textPrimary, fontSize: 12 } } : {}),
     },
     xAxis: {
       type: 'category',

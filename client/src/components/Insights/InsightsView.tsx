@@ -113,7 +113,7 @@ function Panel({ children, className }: { children: React.ReactNode; className?:
   return (
     <section
       className={cn(
-        'min-w-0 rounded-lg border border-border-light bg-surface-primary p-5',
+        'min-w-0 rounded-xl border border-border-light bg-surface-primary p-5',
         /** Dark mode only: Click UI gives dashboard widgets their own surface and
          *  stroke, a step lighter than the page behind them. Light mode keeps the
          *  shared surface/border tokens. */

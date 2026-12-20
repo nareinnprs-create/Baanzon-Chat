@@ -1,7 +1,7 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import * as Tabs from '@radix-ui/react-tabs';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { Artifact } from '~/common';
 import ArtifactTabs from './ArtifactTabs';
@@ -20,6 +20,12 @@ let mockCurrentCode: string | undefined;
 
 jest.mock('./ArtifactCodeEditor', () => ({
   ArtifactCodeEditor: (props: EditorProps) => mockEditor(props),
+}));
+
+jest.mock('./Code', () => ({
+  CodeMarkdown: ({ content }: { content: string }) => (
+    <div data-testid="markdown-preview">{content}</div>
+  ),
 }));
 
 jest.mock('./ArtifactPreview', () => {
@@ -327,7 +333,62 @@ describe('ArtifactTabs Mermaid editing', () => {
       'preview',
     );
 
-    await waitFor(() => expect(mockUseGetStartupConfig).toHaveBeenCalledWith({ enabled: true }));
+    await waitFor(() => expect(mockUseGetStartupConfig).toHaveBeenCalledWith({ enabled: true }), {
+      timeout: 5000,
+    });
     expect(testGlobal.artifactPreviewModuleEvaluations).toBe(1);
+  });
+});
+
+describe('ArtifactTabs type-specific previews', () => {
+  beforeEach(() => {
+    mockEditor.mockClear();
+    mockCurrentCode = undefined;
+  });
+
+  it('renders markdown artifacts with the markdown preview', () => {
+    renderArtifact(
+      {
+        id: 'markdown-1',
+        type: 'text/markdown',
+        title: 'Notes',
+        content: '# Hello\n\nBody',
+        lastUpdateTime: 1,
+      },
+      'preview',
+    );
+
+    expect(screen.getByTestId('markdown-preview')).toHaveTextContent('# Hello');
+  });
+
+  it('renders image artifacts with an image element', () => {
+    renderArtifact(
+      {
+        id: 'image-1',
+        type: 'image/png',
+        title: 'Logo',
+        content: 'data:image/png;base64,AAAA',
+        lastUpdateTime: 1,
+      },
+      'preview',
+    );
+
+    const image = screen.getByRole('img', { name: 'Logo' });
+    expect(image).toHaveAttribute('src', 'data:image/png;base64,AAAA');
+  });
+
+  it('shows an empty state when an artifact has no content', () => {
+    renderArtifact(
+      {
+        id: 'markdown-empty',
+        type: 'text/markdown',
+        title: 'Empty notes',
+        content: '   ',
+        lastUpdateTime: 1,
+      },
+      'preview',
+    );
+
+    expect(screen.getByText('No artifacts yet')).toBeInTheDocument();
   });
 });

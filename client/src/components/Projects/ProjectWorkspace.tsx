@@ -4,22 +4,56 @@ import * as Ariakit from '@ariakit/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Constants, QueryKeys } from 'librechat-data-provider';
-import { ArrowLeft, ArrowUpDown, Check, Folder, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Button, Spinner, DropdownPopup, TooltipAnchor, useMediaQuery } from '@librechat/client';
+import {
+  Button,
+  DropdownPopup,
+  TooltipAnchor,
+  useMediaQuery,
+  useToastContext,
+} from '@librechat/client';
+import {
+  Activity,
+  ArrowLeft,
+  ArrowUpDown,
+  Check,
+  CheckCircle2,
+  FileText,
+  Folder,
+  LibraryBig,
+  MessageSquare,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import type { ConversationListResponse } from 'librechat-data-provider';
+import type { WorkspaceTab } from '~/components/Workspace';
 import type { MenuItemProps, RenderProp } from '~/common';
-import { useConversationsInfiniteQuery, useProjectQuery } from '~/data-provider';
+import {
+  useConversationsInfiniteQuery,
+  useProjectQuery,
+  useUpdateProjectMutation,
+} from '~/data-provider';
+import { canEditProject, toUpdateProjectRequest, type ProjectWithContext } from './projectContext';
 import { useLocalize, useNewConvo, useAuthContext } from '~/hooks';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
+import { WorkspaceShell } from '~/components/Workspace';
+import ProjectInstructions from './ProjectInstructions';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
+import ProjectKnowledge from './ProjectKnowledge';
 import ProjectDecisions from './ProjectDecisions';
 import { cn, clearMessagesCache } from '~/utils';
+import ProjectActivity from './ProjectActivity';
 import ProjectChatList from './ProjectChatList';
+import { NotificationSeverity } from '~/common';
 import ProjectMembers from './ProjectMembers';
 import store from '~/store';
 
 type ChatSortField = 'updatedAt' | 'createdAt';
+type ProjectTab = 'chats' | 'instructions' | 'knowledge' | 'decisions' | 'members' | 'activity';
 
 function renderSortMenuItem(label: string, isSelected: boolean): RenderProp {
   return function SortMenuItem({ className, ...props }) {
@@ -41,16 +75,26 @@ export default function ProjectWorkspace() {
   const { user } = useAuthContext();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { showToast } = useToastContext();
   const { projectId = '' } = useParams();
   const [sortBy, setSortBy] = useState<ChatSortField>('updatedAt');
+  const [activeTab, setActiveTab] = useState<ProjectTab>('chats');
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const sortMenuId = useId();
   const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
-  const { data: project, isLoading: isProjectLoading } = useProjectQuery(projectId);
+  const {
+    data: projectData,
+    isLoading: isProjectLoading,
+    isError: isProjectError,
+    refetch: refetchProject,
+  } = useProjectQuery(projectId);
+  const project = projectData as ProjectWithContext | undefined;
+  const updateProject = useUpdateProjectMutation();
   const conversation = useRecoilValue(store.conversationByIndex(0));
   const { newConversation } = useNewConvo();
   const activeProjectId = project?._id;
+  const canEdit = canEditProject(project, user?.id);
   const isSmallScreen = useMediaQuery('(max-width: 768px)');
 
   const sortOptions = useMemo(
@@ -75,6 +119,42 @@ export default function ProjectWorkspace() {
         };
       }),
     [sortBy, sortOptions],
+  );
+
+  const tabs = useMemo<WorkspaceTab[]>(
+    () => [
+      {
+        id: 'chats',
+        label: localize('com_ui_chats'),
+        icon: <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />,
+      },
+      {
+        id: 'instructions',
+        label: localize('com_ui_instructions'),
+        icon: <FileText className="h-3.5 w-3.5" aria-hidden="true" />,
+      },
+      {
+        id: 'knowledge',
+        label: localize('com_ui_project_knowledge_and_files'),
+        icon: <LibraryBig className="h-3.5 w-3.5" aria-hidden="true" />,
+      },
+      {
+        id: 'decisions',
+        label: localize('com_ui_project_decisions'),
+        icon: <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />,
+      },
+      {
+        id: 'members',
+        label: localize('com_ui_project_members'),
+        icon: <Users className="h-3.5 w-3.5" aria-hidden="true" />,
+      },
+      {
+        id: 'activity',
+        label: localize('com_ui_project_activity'),
+        icon: <Activity className="h-3.5 w-3.5" aria-hidden="true" />,
+      },
+    ],
+    [localize],
   );
 
   const {
@@ -119,168 +199,297 @@ export default function ProjectWorkspace() {
     newConversation({ template: { chatProjectId: activeProjectId } });
   }, [activeProjectId, conversation?.conversationId, navigate, newConversation, queryClient]);
 
-  if (isProjectLoading) {
+  const togglePinned = useCallback(() => {
+    if (!project || !canEdit || updateProject.isLoading) {
+      return;
+    }
+    updateProject.mutate(toUpdateProjectRequest(project._id, { pinned: !project.pinned }), {
+      onSuccess: () =>
+        showToast({
+          message: localize('com_ui_project_pin_updated'),
+          severity: NotificationSeverity.SUCCESS,
+          showIcon: true,
+        }),
+      onError: () =>
+        showToast({
+          message: localize('com_ui_project_pin_error'),
+          severity: NotificationSeverity.ERROR,
+          showIcon: true,
+        }),
+    });
+  }, [canEdit, localize, project, showToast, updateProject]);
+
+  if (isProjectLoading && !project) {
     return (
-      <div className="flex h-full items-center justify-center bg-presentation">
-        <Spinner className="text-text-primary" />
-      </div>
+      <WorkspaceShell
+        title={localize('com_ui_projects')}
+        loading={true}
+        loadingLabel={localize('com_ui_loading')}
+      >
+        {null}
+      </WorkspaceShell>
+    );
+  }
+
+  if (isProjectError && !project) {
+    return (
+      <WorkspaceShell
+        title={localize('com_ui_projects')}
+        error={localize('com_ui_project_load_error')}
+        onRetry={() => void refetchProject()}
+      >
+        {null}
+      </WorkspaceShell>
     );
   }
 
   if (!project) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-presentation px-6 text-center">
-        <p className="text-sm text-text-secondary">{localize('com_ui_project_not_found')}</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => navigate('/projects')}>
-          {localize('com_ui_all_projects')}
-        </Button>
-      </div>
+      <WorkspaceShell
+        title={localize('com_ui_project_not_found')}
+        empty={true}
+        emptyTitle={localize('com_ui_project_not_found')}
+        emptyDescription={localize('com_ui_project_not_found_description')}
+        emptyIcon={Folder}
+        emptyAction={
+          <Button type="button" variant="outline" size="sm" onClick={() => navigate('/projects')}>
+            {localize('com_ui_all_projects')}
+          </Button>
+        }
+      >
+        {null}
+      </WorkspaceShell>
     );
   }
 
-  return (
-    <main className="flex h-full min-h-0 flex-col overflow-y-auto bg-presentation text-text-primary">
-      <header className="sticky top-0 z-10 border-b border-border-light bg-presentation">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-4 md:h-16 md:px-6">
-          {isSmallScreen ? <OpenSidebar className="size-9 shrink-0" /> : null}
+  const memberCount = (project.members?.length ?? 0) + 1;
+  const isOwner = project.user != null && project.user === user?.id;
+  const activeTabLabel = tabs.find((tab) => tab.id === activeTab)?.label ?? '';
+  const instructions = project.instructions?.trim() ?? '';
+
+  const actions = (
+    <>
+      {isSmallScreen ? <OpenSidebar className="size-9 shrink-0" /> : null}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => navigate('/projects')}
+        className="-ml-1.5 text-text-secondary hover:text-text-primary"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        {localize('com_ui_all_projects')}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={
+          project.pinned ? localize('com_ui_project_unpin') : localize('com_ui_project_pin')
+        }
+        aria-pressed={Boolean(project.pinned)}
+        disabled={!canEdit || updateProject.isLoading}
+        onClick={togglePinned}
+        className={cn(
+          'size-8 shrink-0 text-text-secondary hover:text-text-primary',
+          project.pinned && 'text-text-primary',
+        )}
+      >
+        {project.pinned ? (
+          <PinOff className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Pin className="h-4 w-4" aria-hidden="true" />
+        )}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={() => setActiveTab('members')}
+        aria-label={localize('com_ui_project_members_count', { count: memberCount })}
+        className="text-text-secondary hover:text-text-primary"
+      >
+        <Users className="h-4 w-4" aria-hidden="true" />
+        <span className="tabular-nums">{memberCount}</span>
+      </Button>
+      <Button
+        type="button"
+        variant="default"
+        size="sm"
+        onClick={startProjectChat}
+        aria-label={localize('com_ui_new_chat_in_project', { name: project.name })}
+      >
+        <Plus className="h-4 w-4" aria-hidden="true" />
+        <span className="hidden sm:inline">{localize('com_ui_new_chat')}</span>
+      </Button>
+      <TooltipAnchor
+        description={localize('com_ui_edit_project')}
+        render={
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            onClick={() => navigate('/projects')}
-            className="-ml-1.5 text-text-secondary hover:text-text-primary"
+            size="icon"
+            className="size-8 shrink-0 text-text-secondary hover:text-text-primary"
+            aria-label={localize('com_ui_edit_project')}
+            disabled={!canEdit}
+            onClick={() => setIsEditOpen(true)}
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            {localize('com_ui_all_projects')}
+            <Pencil className="h-4 w-4" aria-hidden="true" />
           </Button>
-        </div>
-      </header>
+        }
+      />
+      <TooltipAnchor
+        description={localize('com_ui_delete_project_action')}
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0 text-text-secondary hover:text-text-destructive"
+            aria-label={localize('com_ui_delete_project_action')}
+            disabled={!isOwner}
+            onClick={() => setIsDeleteOpen(true)}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        }
+      />
+    </>
+  );
 
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 pb-10 pt-6 md:px-6 md:pt-8">
-        <div className="flex items-start gap-3.5">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-surface-secondary text-text-secondary">
-            <Folder className="h-6 w-6" aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1 pt-0.5">
-            <h1 className="truncate text-balance text-2xl font-semibold tracking-tight text-text-primary">
-              {project.name}
-            </h1>
-            {project.description ? (
-              <p className="mt-1 text-pretty text-sm leading-relaxed text-text-secondary">
-                {project.description}
-              </p>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsEditOpen(true)}
-                className="mt-1 text-sm text-text-tertiary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
-              >
-                {localize('com_ui_add_description')}
-              </button>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5 pt-1">
-            <TooltipAnchor
-              description={localize('com_ui_edit_project')}
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0 text-text-secondary hover:text-text-primary"
-                  aria-label={localize('com_ui_edit_project')}
-                  onClick={() => setIsEditOpen(true)}
-                >
-                  <Pencil className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              }
-            />
-            <TooltipAnchor
-              description={localize('com_ui_delete_project_action')}
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0 text-text-secondary hover:text-text-destructive"
-                  aria-label={localize('com_ui_delete_project_action')}
-                  onClick={() => setIsDeleteOpen(true)}
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              }
-            />
-          </div>
-        </div>
-
-        <ProjectEditDialog open={isEditOpen} onOpenChange={setIsEditOpen} project={project} />
-        <ProjectDeleteDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen} project={project} />
-
-        <button
-          type="button"
-          onClick={startProjectChat}
-          className={cn(
-            'mt-7 flex w-full items-center gap-3 rounded-2xl border border-border-light bg-surface-secondary px-3.5 py-3 text-left',
-            'transition-colors duration-150 hover:bg-surface-hover',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary',
-          )}
-          aria-label={localize('com_ui_new_chat_in_project', { name: project.name })}
+  return (
+    <>
+      <WorkspaceShell
+        title={project.name}
+        description={project.description || undefined}
+        icon={<Folder className="h-5 w-5" aria-hidden="true" />}
+        actions={actions}
+        tabs={tabs}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as ProjectTab)}
+      >
+        <div
+          role="tabpanel"
+          aria-label={activeTabLabel}
+          className="mx-auto flex w-full max-w-5xl flex-col gap-5 p-4 sm:p-6"
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-tertiary text-text-primary">
-            <Plus className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-sm text-text-primary">
-            {localize('com_ui_new_chat_in_project', { name: project.name })}
-          </span>
-        </button>
+          {activeTab === 'chats' ? (
+            <>
+              <section
+                aria-labelledby="project-instructions-summary-heading"
+                className="rounded-2xl border border-border-light bg-surface-secondary p-4 sm:p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2
+                      id="project-instructions-summary-heading"
+                      className="text-sm font-semibold tracking-tight text-text-primary"
+                    >
+                      {localize('com_ui_project_instructions')}
+                    </h2>
+                    <p className="mt-0.5 text-xs leading-relaxed text-text-secondary">
+                      {localize('com_ui_project_instructions_description')}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setActiveTab('instructions')}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    {instructions ? localize('com_ui_edit') : localize('com_ui_add')}
+                  </Button>
+                </div>
+                <p className="mt-3 line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-text-primary">
+                  {instructions || localize('com_ui_project_instructions_empty')}
+                </p>
+              </section>
 
-        <ProjectDecisions projectId={project._id} decisions={project.decisions} />
+              <section
+                className="flex min-h-0 flex-1 flex-col"
+                aria-labelledby="project-chats-heading"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <h2
+                    id="project-chats-heading"
+                    className="flex items-baseline gap-2 text-sm font-semibold tracking-tight text-text-primary"
+                  >
+                    {localize('com_ui_chats')}
+                    <span className="text-xs font-normal tabular-nums text-text-secondary">
+                      {project.conversationCount ?? conversations.length}
+                    </span>
+                  </h2>
+                  <DropdownPopup
+                    portal={true}
+                    focusLoop={true}
+                    unmountOnHide={true}
+                    menuId={sortMenuId}
+                    isOpen={isSortMenuOpen}
+                    setIsOpen={setIsSortMenuOpen}
+                    className="z-[125] min-w-44"
+                    trigger={
+                      <Ariakit.MenuButton
+                        aria-label={localize('com_ui_sort_chats_by')}
+                        className={cn(
+                          'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary',
+                          isSortMenuOpen && 'bg-surface-hover text-text-primary',
+                        )}
+                      >
+                        <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
+                        {selectedSortLabel}
+                      </Ariakit.MenuButton>
+                    }
+                    items={sortMenuItems}
+                  />
+                </div>
+                <ProjectChatList
+                  conversations={conversations}
+                  isLoading={isConversationsLoading}
+                  isFetchingNextPage={isFetchingNextPage}
+                  hasNextPage={hasNextPage}
+                  sortBy={sortBy}
+                  emptyLabel={localize('com_ui_no_project_chats')}
+                  loadMore={() => fetchNextPage()}
+                />
+              </section>
+            </>
+          ) : null}
 
-        <ProjectMembers
-          projectId={project._id}
-          isOwner={project.user != null && project.user === user?.id}
-        />
-
-        <section className="mt-8 flex min-h-0 flex-1 flex-col">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="flex items-baseline gap-2 text-sm font-medium text-text-primary">
-              {localize('com_ui_chats')}
-              <span className="tabular-nums text-text-secondary">{project.conversationCount}</span>
-            </h2>
-            <DropdownPopup
-              portal={true}
-              focusLoop={true}
-              unmountOnHide={true}
-              menuId={sortMenuId}
-              isOpen={isSortMenuOpen}
-              setIsOpen={setIsSortMenuOpen}
-              className="z-[125] min-w-44"
-              trigger={
-                <Ariakit.MenuButton
-                  aria-label={localize('com_ui_sort_chats_by')}
-                  className={cn(
-                    'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary',
-                    isSortMenuOpen && 'bg-surface-hover text-text-primary',
-                  )}
-                >
-                  <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
-                  {selectedSortLabel}
-                </Ariakit.MenuButton>
-              }
-              items={sortMenuItems}
+          {activeTab === 'instructions' ? (
+            <ProjectInstructions
+              projectId={project._id}
+              instructions={project.instructions}
+              canEdit={canEdit}
             />
-          </div>
-          <ProjectChatList
-            conversations={conversations}
-            isLoading={isConversationsLoading}
-            isFetchingNextPage={isFetchingNextPage}
-            hasNextPage={hasNextPage}
-            sortBy={sortBy}
-            emptyLabel={localize('com_ui_no_project_chats')}
-            loadMore={() => fetchNextPage()}
-          />
-        </section>
-      </div>
-    </main>
+          ) : null}
+
+          {activeTab === 'knowledge' ? (
+            <ProjectKnowledge
+              projectId={project._id}
+              knowledgeCollectionIds={project.knowledgeCollectionIds}
+              fileIds={project.fileIds}
+              canEdit={canEdit}
+            />
+          ) : null}
+
+          {activeTab === 'decisions' ? (
+            <ProjectDecisions
+              projectId={project._id}
+              decisions={project.decisions}
+              canEdit={canEdit}
+            />
+          ) : null}
+
+          {activeTab === 'members' ? (
+            <ProjectMembers projectId={project._id} isOwner={isOwner} />
+          ) : null}
+
+          {activeTab === 'activity' ? <ProjectActivity project={project} /> : null}
+        </div>
+      </WorkspaceShell>
+      <ProjectEditDialog open={isEditOpen} onOpenChange={setIsEditOpen} project={project} />
+      <ProjectDeleteDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen} project={project} />
+    </>
   );
 }

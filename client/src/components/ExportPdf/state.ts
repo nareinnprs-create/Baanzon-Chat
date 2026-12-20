@@ -19,6 +19,12 @@ export const exportPdfSelectedMessageIdsAtom = atom<string[]>([]);
 /** Which branded layout the printed document uses. */
 export const exportPdfTemplateAtom = atom<ExportTemplate>('report');
 
+/** Whether inline citations and the source list are printed. */
+export const exportPdfIncludeCitationsAtom = atom(true);
+
+/** Whether the branded header and footer are printed. */
+export const exportPdfIncludeBrandingAtom = atom(true);
+
 /** Lifecycle of the current (or last) print run. */
 export const exportPdfStatusAtom = atom<ExportPdfStatus>('idle');
 

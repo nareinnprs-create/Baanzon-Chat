@@ -63,8 +63,13 @@ export default function HeaderLabel({ label, hoverLabel }: HeaderLabelProps) {
     return hoverLabel.includes('@') ? undefined : hoverLabel;
   }, [hoverLabel, startupConfig]);
 
-  if (!resolvedHoverLabel || resolvedHoverLabel === label) {
-    return <span className="min-w-0 truncate">{label}</span>;
+  const primaryLabel = label.trim() || resolvedHoverLabel || '';
+  const isSameModel =
+    !resolvedHoverLabel ||
+    resolvedHoverLabel.trim().toLowerCase() === primaryLabel.trim().toLowerCase();
+
+  if (isSameModel) {
+    return <span className="min-w-0 truncate">{primaryLabel}</span>;
   }
 
   return (
@@ -78,7 +83,7 @@ export default function HeaderLabel({ label, hoverLabel }: HeaderLabelProps) {
           'group-focus-visible:blur-[2px] group-has-[:focus-visible:not(:is(input,textarea,[contenteditable]))]:blur-[2px]',
         )}
       >
-        {label}
+        {primaryLabel}
       </span>
       <span
         aria-hidden="true"

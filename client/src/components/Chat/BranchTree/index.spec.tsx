@@ -101,6 +101,18 @@ describe('BranchTree', () => {
     });
   });
 
+  it('shows the branch count on the trigger and sibling position on branch rows', async () => {
+    const user = userEvent.setup();
+    renderTree();
+
+    const trigger = screen.getByRole('button', { name: 'com_ui_branch_tree' });
+    expect(trigger).toHaveTextContent('2');
+
+    await user.click(trigger);
+    const altRow = await screen.findByRole('treeitem', { name: 'AI answer one alt' });
+    expect(altRow).toHaveTextContent('2/2');
+  });
+
   it('marks the active branch path rows as selected', async () => {
     const user = userEvent.setup();
     renderTree();

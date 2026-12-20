@@ -1,7 +1,7 @@
-import { useMemo, useCallback, useState, useEffect, useRef } from 'react';
+import { useMemo, useCallback } from 'react';
+import { useRecoilValue } from 'recoil';
 import { easings } from '@react-spring/web';
 import { MessageCircleDashed } from 'lucide-react';
-import { useRecoilValue, useRecoilState } from 'recoil';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { BirthdayIcon, TooltipAnchor, SplitText } from '@librechat/client';
 import {
@@ -12,9 +12,14 @@ import {
   CONFIG_HTML_MEDIA_TAGS,
   CONFIG_HTML_MEDIA_ATTR,
 } from '~/utils';
-import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
-import LanguageFirst, { LANGUAGE_PICKED_KEY } from '~/components/Chat/LanguageFirst';
+import {
+  useChatContext,
+  useAgentsMapContext,
+  useAssistantsMapContext,
+  useChatFormContext,
+} from '~/Providers';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
+import OnboardingFlow from '~/components/Onboarding/OnboardingFlow';
 import { useLocalize, useAuthContext, useGreeting } from '~/hooks';
 import LuckyDrawCard from '~/components/LuckyDraw/LuckyDrawCard';
 import CapabilityCards from '~/components/Chat/CapabilityCards';
@@ -22,7 +27,6 @@ import AgentContact from '~/components/Agents/AgentContact';
 import ContinueCard from '~/components/Chat/ContinueCard';
 import ConvoIcon from '~/components/Endpoints/ConvoIcon';
 import temporaryStore from '~/store/temporary';
-import languageStore from '~/store/language';
 
 const containerClassName =
   'shadow-stroke relative flex h-full items-center justify-center rounded-full bg-presentation text-text-primary dark:after:shadow-none ';
@@ -59,41 +63,12 @@ export default function Landing({
   const { conversation } = useChatContext();
   const agentsMap = useAgentsMapContext();
   const assistantMap = useAssistantsMapContext();
+  const { setValue } = useChatFormContext();
   const { data: startupConfig } = useGetStartupConfig();
   const { data: endpointsConfig } = useGetEndpointsQuery();
   const { user } = useAuthContext();
   const localize = useLocalize();
   const isTemporary = useRecoilValue(temporaryStore.isTemporary);
-
-  const [textHasMultipleLines, setTextHasMultipleLines] = useState(false);
-  const [lineCount, setLineCount] = useState(1);
-  const [contentHeight, setContentHeight] = useState(0);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [lang, setLang] = useRecoilState(languageStore.lang);
-  /** Null until read on the client; the picker hides once a choice is stored. */
-  const [languagePicked, setLanguagePicked] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    try {
-      setLanguagePicked(window.localStorage.getItem(LANGUAGE_PICKED_KEY) != null);
-    } catch {
-      /** Private mode: showing the row again is harmless. */
-      setLanguagePicked(false);
-    }
-  }, []);
-
-  const handleLanguageChoose = useCallback(
-    (code: string) => {
-      setLang(code);
-      try {
-        window.localStorage.setItem(LANGUAGE_PICKED_KEY, code);
-      } catch {
-        /** Nothing to remember without storage; the switch still happens. */
-      }
-      setLanguagePicked(true);
-    },
-    [setLang],
-  );
 
   const endpointType = useMemo(() => {
     let ep = conversation?.endpoint ?? '';
@@ -146,37 +121,6 @@ export default function Landing({
 
   const scheduledGreeting = useGreeting(user?.name);
 
-  const handleLineCountChange = useCallback((count: number) => {
-    setTextHasMultipleLines(count > 1);
-    setLineCount(count);
-  }, []);
-
-  useEffect(() => {
-    if (contentRef.current) {
-      setContentHeight(contentRef.current.offsetHeight);
-    }
-  }, [lineCount, description, selectedAgent]);
-
-  const getDynamicMargin = useMemo(() => {
-    let margin = 'mb-0';
-
-    if (lineCount > 2 || (description && description.length > 100)) {
-      margin = 'mb-10';
-    } else if (lineCount > 1 || (description && description.length > 0)) {
-      margin = 'mb-6';
-    } else if (textHasMultipleLines) {
-      margin = 'mb-4';
-    }
-
-    if (contentHeight > 200) {
-      margin = 'mb-16';
-    } else if (contentHeight > 150) {
-      margin = 'mb-12';
-    }
-
-    return margin;
-  }, [lineCount, description, textHasMultipleLines, contentHeight]);
-
   const resolvedWelcome =
     customWelcome != null && user?.name
       ? customWelcome.replace(/{{user.name}}/g, user.name)
@@ -186,15 +130,23 @@ export default function Landing({
     ? localize('com_ui_temporary')
     : (resolvedWelcome ?? scheduledGreeting);
 
+  const handleTaskSelect = useCallback(
+    (text: string) => {
+      setValue('text', text);
+      document.querySelector<HTMLTextAreaElement>('[data-testid="text-input"]')?.focus();
+    },
+    [setValue],
+  );
+
   return (
     <div
-      className={`brand-surface flex w-full max-w-3xl transform-gpu flex-col items-center justify-center rounded-t-[2rem] transition-all duration-200 xl:max-w-4xl ${showOnboarding ? 'h-auto max-h-full pb-4' : 'h-full pb-16'} ${centerFormOnLanding && !showOnboarding ? 'sm:max-h-0' : ''} ${getDynamicMargin}`}
+      className={`brand-surface flex w-full max-w-3xl transform-gpu flex-col items-center justify-center rounded-t-[2rem] px-2 transition-all duration-200 xl:max-w-4xl ${
+        showOnboarding ? 'h-auto max-h-full pb-2' : 'h-full pb-12'
+      } ${centerFormOnLanding && !showOnboarding ? 'sm:max-h-0' : ''}`}
     >
-      <div ref={contentRef} className="flex flex-col items-center gap-0 p-2">
-        <div
-          className={`flex ${textHasMultipleLines ? 'flex-col' : 'flex-col md:flex-row'} items-center justify-center gap-2`}
-        >
-          <div className={`relative size-10 justify-center ${textHasMultipleLines ? 'mb-2' : ''}`}>
+      <div className="flex flex-col items-center gap-0 p-2">
+        <div className="flex flex-col items-center justify-center gap-2 md:flex-row">
+          <div className="relative size-10 justify-center">
             {isTemporary ? (
               <div className={containerClassName}>
                 <MessageCircleDashed className="h-2/3 w-2/3 text-text-primary" aria-hidden="true" />
@@ -234,7 +186,6 @@ export default function Landing({
                 easing={easings.easeOutCubic}
                 threshold={0}
                 rootMargin="0px"
-                onLineCountChange={handleLineCountChange}
               />
             </div>
           ) : (
@@ -249,7 +200,6 @@ export default function Landing({
               easing={easings.easeOutCubic}
               threshold={0}
               rootMargin="0px"
-              onLineCountChange={handleLineCountChange}
             />
           )}
         </div>
@@ -261,7 +211,9 @@ export default function Landing({
             />
           ) : (
             <div
-              className={`animate-fadeIn mt-4 max-w-md text-center text-sm font-normal ${isTemporary ? 'text-text-secondary' : 'text-text-primary'}`}
+              className={`animate-fadeIn mt-3 max-w-md text-center text-sm font-normal ${
+                isTemporary ? 'text-text-secondary' : 'text-text-primary'
+              }`}
             >
               {description}
             </div>
@@ -272,13 +224,16 @@ export default function Landing({
             className="animate-fadeIn mt-2 max-w-md justify-center text-center text-sm"
           />
         )}
-        {!isTemporary && !isAgent && !isAssistant && languagePicked === false && (
-          <LanguageFirst lang={lang} onChoose={handleLanguageChoose} />
-        )}
-        {!isTemporary && !isAgent && !isAssistant && <CapabilityCards />}
-        {!isTemporary && !isAgent && !isAssistant && <ContinueCard />}
-        {!isTemporary && !isAgent && !isAssistant && <LuckyDrawCard />}
       </div>
+
+      {!isTemporary && !isAgent && !isAssistant && (
+        <>
+          {showOnboarding && <CapabilityCards />}
+          <ContinueCard />
+          {showOnboarding && <LuckyDrawCard />}
+          {showOnboarding && <OnboardingFlow onTaskSelect={handleTaskSelect} />}
+        </>
+      )}
     </div>
   );
 }

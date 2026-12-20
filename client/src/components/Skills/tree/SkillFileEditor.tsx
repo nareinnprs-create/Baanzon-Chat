@@ -2,7 +2,7 @@ import { useRef, useState, useCallback } from 'react';
 import { QueryKeys } from 'librechat-data-provider';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Spinner, Textarea, useToastContext } from '@librechat/client';
-import { Save, FileText, Circle, AlertTriangle, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Save, FileText, Circle, AlertTriangle, RotateCcw } from 'lucide-react';
 import { useGetSkillNodeContentQuery, useUpdateSkillNodeContentMutation } from '~/data-provider';
 import SkillFilePreview from './SkillFilePreview';
 import { SKILL_TREE_LABELS } from './labels';
@@ -16,6 +16,8 @@ interface SkillFileEditorProps {
   nodeId: string;
   fileName: string;
   canEdit: boolean;
+  /** Clears the selection; shown as a back affordance on small screens. */
+  onBack?: () => void;
 }
 
 /** HTTP status of an axios rejection, without asserting the whole error shape. */
@@ -41,6 +43,7 @@ export default function SkillFileEditor({
   nodeId,
   fileName,
   canEdit,
+  onBack,
 }: SkillFileEditorProps) {
   const localize = useLocalize();
   const queryClient = useQueryClient();
@@ -181,10 +184,23 @@ export default function SkillFileEditor({
 
   return (
     <div className="flex h-full flex-col bg-presentation" onKeyDown={handleKeyDown}>
-      <div className="flex items-center gap-2 border-b border-border-light px-4 py-2">
+      <div className="flex items-center gap-2 border-b border-border-light bg-surface-primary px-3 py-2 sm:px-4">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary md:hidden"
+            aria-label={localize('com_ui_back')}
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </button>
+        )}
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <FileText className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
-          <span className="truncate text-sm font-medium text-text-primary" title={fileName}>
+          <span
+            className="truncate font-mono text-xs font-medium text-text-primary sm:text-sm"
+            title={fileName}
+          >
             {fileName}
           </span>
           <Circle
@@ -194,6 +210,11 @@ export default function SkillFileEditor({
             )}
             aria-hidden="true"
           />
+          {isDirty && (
+            <span className="hidden shrink-0 rounded-full bg-status-warning-subtle px-2 py-0.5 text-[11px] text-status-warning sm:inline">
+              {localize('com_ui_file_modified')}
+            </span>
+          )}
         </div>
         {editable && (
           <div className="flex shrink-0 items-center gap-2">
@@ -264,7 +285,7 @@ export default function SkillFileEditor({
         )}
       </div>
 
-      <div className="flex items-center justify-between border-t border-border-light px-4 py-1">
+      <div className="flex items-center justify-between border-t border-border-light bg-surface-primary px-4 py-1.5">
         <span className="text-[11px] text-text-secondary">
           {lineCount === 1
             ? localize('com_ui_line_count', { 0: String(lineCount) })

@@ -3,6 +3,7 @@ import { InfoIcon } from 'lucide-react';
 import type { CodeBarProps } from '~/common';
 import useDownloadCode from '~/components/Messages/Content/useDownloadCode';
 import DownloadButton from '~/components/Messages/Content/DownloadButton';
+import CodeWrapButton from '~/components/Messages/Content/CodeWrapButton';
 import useCopyCode from '~/components/Messages/Content/useCopyCode';
 import CopyButton from '~/components/Messages/Content/CopyButton';
 import RunCode from '~/components/Messages/Content/RunCode';
@@ -10,10 +11,22 @@ import cn from '~/utils/cn';
 
 interface FloatingCodeBarProps extends CodeBarProps {
   isVisible: boolean;
+  isWrapped?: boolean;
+  onToggleWrap?: () => void;
 }
 
 const FloatingCodeBar: React.FC<FloatingCodeBarProps> = React.memo(
-  ({ lang, error, codeRef, blockIndex, plugin = null, allowExecution = true, isVisible }) => {
+  ({
+    lang,
+    error,
+    codeRef,
+    blockIndex,
+    plugin = null,
+    allowExecution = true,
+    isVisible,
+    isWrapped = false,
+    onToggleWrap,
+  }) => {
     const { isCopied, buttonRef, handleCopy } = useCopyCode(codeRef);
     const {
       isDownloaded,
@@ -36,13 +49,22 @@ const FloatingCodeBar: React.FC<FloatingCodeBarProps> = React.memo(
               <RunCode lang={lang} codeRef={codeRef} blockIndex={blockIndex} iconOnly />
             )}
             {error !== true && (
-              <DownloadButton
-                ref={downloadButtonRef}
-                isDownloaded={isDownloaded}
-                iconOnly
-                tabIndex={isVisible ? 0 : -1}
-                onClick={handleDownload}
-              />
+              <>
+                {onToggleWrap != null && (
+                  <CodeWrapButton
+                    isWrapped={isWrapped}
+                    onToggle={onToggleWrap}
+                    tabIndex={isVisible ? 0 : -1}
+                  />
+                )}
+                <DownloadButton
+                  ref={downloadButtonRef}
+                  isDownloaded={isDownloaded}
+                  iconOnly
+                  tabIndex={isVisible ? 0 : -1}
+                  onClick={handleDownload}
+                />
+              </>
             )}
             <CopyButton
               ref={buttonRef}

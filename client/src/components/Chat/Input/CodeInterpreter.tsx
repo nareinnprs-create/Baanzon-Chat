@@ -27,6 +27,7 @@ function CodeInterpreter() {
         setValue={debouncedChange}
         label={localize('com_ui_run_code')}
         isCheckedClassName={badgeAccents.purple}
+        className="min-h-11 min-w-11"
         icon={<TerminalSquareIcon className="icon-md" aria-hidden="true" />}
       />
     )

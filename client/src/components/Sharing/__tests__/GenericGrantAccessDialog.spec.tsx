@@ -182,6 +182,18 @@ describe('GenericGrantAccessDialog - permissions load failure', () => {
     expect(screen.queryByTestId('public-toggle')).not.toBeInTheDocument();
   });
 
+  it('previews the resource link with a copy action inside the dialog', () => {
+    mockUseResourcePermissionState.mockReturnValue(baseState());
+
+    renderDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_share_var' }));
+
+    expect(screen.getByText('http://localhost/agent/1')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'com_ui_copy_url_to_clipboard' }),
+    ).toBeInTheDocument();
+  });
+
   it('discards the draft through the shared close path', () => {
     const setIsPublic = jest.fn();
     const setPublicRole = jest.fn();

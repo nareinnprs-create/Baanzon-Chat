@@ -1,6 +1,7 @@
 import { memo, useRef, useMemo, useEffect, useState, useCallback } from 'react';
-import { Plus } from 'lucide-react';
+import { useAtom } from 'jotai';
 import { useWatch } from 'react-hook-form';
+import { Clock, SlidersHorizontal, Zap } from 'lucide-react';
 import { useRecoilState, useRecoilValue, useRecoilCallback } from 'recoil';
 import { Constants, isAssistantsEndpoint, isAgentsEndpoint } from 'librechat-data-provider';
 import {
@@ -38,35 +39,46 @@ import {
   useChatFormContext,
   useAddedChatContext,
   useAssistantsMapContext,
+  BadgeRowProvider,
 } from '~/Providers';
 import {
   PendingToolApprovalButton,
   PendingToolApprovalPanel,
 } from '~/components/Chat/approval/Review';
 import { VoiceRealtimeOverlay, VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
+import PromptLab, { usePromptLabAction } from './PromptLab/PromptLab';
 import PendingManualSkillsChips from './PendingManualSkillsChips';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
+import ComposerWebSearchToggle from './ComposerWebSearchToggle';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
 import AskUserQuestionPopover from './AskUserQuestionPopover';
 import InterruptSteerButton from './InterruptSteerButton';
 import PastedTextDialog from './Files/PastedTextDialog';
 import DuringRunSendButton from './DuringRunSendButton';
 import PromptLabPanel from './PromptLab/PromptLabPanel';
+import ComposerDropOverlay from './ComposerDropOverlay';
 import ProjectLandingChip from '../ProjectLandingChip';
+import ImageGenDialog from './ImageGen/ImageGenDialog';
 import { useGetStartupConfig } from '~/data-provider';
 import ComposerToolsSheet from './ComposerToolsSheet';
+import ComposerSlashHints from './ComposerSlashHints';
 import { mainTextareaId, BadgeItem } from '~/common';
+import ComposerModelChip from './ComposerModelChip';
 import PendingSteerChips from './PendingSteerChips';
 import PendingQuoteChips from './PendingQuoteChips';
 import AttachFileChat from './Files/AttachFileChat';
 import CodeWorkspaceMenu from './CodeWorkspaceMenu';
+import { imageGenOpenAtom } from './ImageGen/state';
 import useSteering from '~/hooks/Chat/useSteering';
+import ComposerPlusMenu from './ComposerPlusMenu';
 import CodeApprovalMenu from './CodeApprovalMenu';
+import useComposerDrop from './useComposerDrop';
 import FileFormChat from './Files/FileFormChat';
+import ComposerStatus from './ComposerStatus';
 import InFlightSteers from './InFlightSteers';
 import TextareaHeader from './TextareaHeader';
 import PromptsCommand from './PromptsCommand';
-import PromptLab from './PromptLab/PromptLab';
+import ToolsDropdown from './ToolsDropdown';
 import SkillsCommand from './SkillsCommand';
 import AutoPlayAudio from './AutoPlayAudio';
 import CollapseChat from './CollapseChat';
@@ -130,6 +142,8 @@ const ChatForm = memo(function ChatForm({
 }: ChatFormProps) {
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
+  /** Opens the existing attach flow from the unified `+` menu. */
+  const attachOpenRef = useRef<(() => void) | null>(null);
   useFocusChatEffect(textAreaRef);
   const localize = useLocalize();
 
@@ -138,23 +152,20 @@ const ChatForm = memo(function ChatForm({
   const [visualRowCount, setVisualRowCount] = useState(1);
   const [isTextAreaFocused, setIsTextAreaFocused] = useState(false);
   const [backupBadges, setBackupBadges] = useState<Pick<BadgeItem, 'id'>[]>([]);
-  /** Phones park the secondary tools in a sheet; wide screens keep them inline. */
+  const [canAttach, setCanAttach] = useState(false);
+  /** Phones park the secondary tools in a bottom sheet; wide screens use a popover. */
   const isWide = useMediaQuery('(min-width: 768px)');
   const [toolsOpen, setToolsOpen] = useState(false);
-
-  // A rotate to a wide viewport renders the tools inline; drop the sheet state
-  // so rotating back does not reopen a sheet the user already left.
-  useEffect(() => {
-    if (isWide && toolsOpen) {
-      setToolsOpen(false);
-    }
-  }, [isWide, toolsOpen]);
+  const openTools = useCallback(() => setToolsOpen(true), []);
+  const closeTools = useCallback(() => setToolsOpen(false), []);
+  const [isImageGenOpen, setIsImageGenOpen] = useAtom(imageGenOpenAtom);
 
   const TextToSpeech = useRecoilValue(store.textToSpeech);
   const chatDirection = useRecoilValue(store.chatDirection);
   const automaticPlayback = useRecoilValue(store.automaticPlayback);
   const maximizeChatSpace = useRecoilValue(store.maximizeChatSpace);
   const centerFormOnLanding = useRecoilValue(store.centerFormOnLanding);
+  const enterToSend = useRecoilValue(store.enterToSend);
   const isTemporary = useRecoilValue(store.isTemporary);
 
   const [badges, setBadges] = useRecoilState(store.chatBadges);
@@ -306,6 +317,13 @@ const ChatForm = memo(function ChatForm({
 
   const { submitMessage, submitPrompt } = useSubmitMessage();
   const codeWorkspace = useCodeWorkspace(conversation, addedConvo);
+  const getComposerText = useCallback(() => methods.getValues('text'), [methods]);
+  const promptLabAction = usePromptLabAction({ conversation, getText: getComposerText });
+  const {
+    isDragging,
+    dropHandlers,
+    handlePaste: handleComposerPaste,
+  } = useComposerDrop({ disabled: disableInputs });
 
   /** Queued/steered sends carry their FULL submission context: explicit
    *  (possibly empty) overrides stop `ask` from vacuuming quotes or skill
@@ -560,9 +578,19 @@ const ChatForm = memo(function ChatForm({
 
   const isMoreThanThreeRows = visualRowCount > 3;
 
-  /** Secondary composer tools: inline on wide screens, in the sheet on phones. */
+  const showEphemeralBadges =
+    !!endpoint && !hideBadgeRow && !isAgentsEndpoint(endpoint) && !isAssistantsEndpoint(endpoint);
+
+  /** Secondary/advanced composer tools, parked in the sheet/popover. */
   const secondaryTools = (
     <>
+      {showEphemeralBadges && (
+        <ToolsDropdown
+          portal={isWide}
+          renderImageGenDialog={false}
+          disabled={disableInputs || isSubmitting}
+        />
+      )}
       {index === 0 && <VoiceRealtimeToggle />}
       <CodeApprovalMenu
         conversation={conversation}
@@ -581,11 +609,18 @@ const ChatForm = memo(function ChatForm({
       )}
       {(textValue?.trim() ?? '') !== '' && (
         <div className={`${isRTL ? 'mr-2' : 'ml-2'}`}>
-          <PromptLab conversation={conversation} getText={() => methods.getValues('text')} />
+          <PromptLab conversation={conversation} getText={getComposerText} />
         </div>
       )}
     </>
   );
+
+  const trimmedText = typeof textValue === 'string' ? textValue.trim() : '';
+  const showSlashHints =
+    !disableInputs &&
+    !answerMode.composerLocked &&
+    !composerReserved &&
+    (trimmedText === '' || trimmedText.startsWith('/'));
 
   /** One button slot while a run is generating: with composer text the send
    *  button takes over (Enter steers/queues; hover reveals all actions);
@@ -696,235 +731,305 @@ const ChatForm = memo(function ChatForm({
               conversationId={conversationId}
               agentId={conversation?.agent_id}
             />
-            <div
-              data-testid="composer-surface"
-              onClick={handleContainerClick}
-              className={cn(
-                'relative flex w-full flex-grow flex-col overflow-hidden rounded-t-2xl border border-border-light pb-4 sm:rounded-2xl sm:pb-0',
-                composerSurfaceClasses(),
-                isTextAreaFocused ? composerSurfaceShadow.focused : composerSurfaceShadow.blurred,
-                /* Temporary-chat accent is a ChatForm-only override, not part of
-                   the shared composer-surface decision. Semantic `series-6`, the
-                   same categorical slot the purple tool badge uses, so the accent
-                   follows the theme instead of the raw `violet-800/60` edge that
-                   composited to 1.48:1 on the high contrast dark canvas.
-                   Held at half alpha in the standard palettes, where series-6 is
-                   a saturated #7e23cd / #ab68fe and a full-strength edge reads as
-                   a warning rather than a quiet mode hint. The contrast modes take
-                   it opaque, because that is the only way it clears the 3:1
-                   non-text floor there. */
-                isTemporary && 'border-series-6/50 bg-series-6/10 high-contrast:border-series-6',
-              )}
+            <BadgeRowProvider
+              conversationId={conversationId}
+              specName={conversation?.spec}
+              isSubmitting={isSubmitting}
             >
-              {project ? <ProjectLandingChip project={project} /> : null}
-              {/* Quiet streaming affordance: a 2px iris filament across the top
-                  edge while a run is live. Stop stays accessible in the action row. */}
-              {isSubmitting && <span className="composer-sig-streaming" aria-hidden="true" />}
-              <TextareaHeader addedConvo={addedConvo} setAddedConvo={setAddedConvo} />
-              <PendingManualSkillsChips conversationId={conversationId} />
-              {quotesEnabled && (
-                <PendingQuoteChips conversationId={conversationId} focusComposer={focusTextArea} />
-              )}
-              {steering.enabled && (
-                <PendingSteerChips
-                  conversationId={conversationId}
-                  steering={steering}
-                  onEditToComposer={editToComposer}
-                  onRestoreToComposer={restoreReclaimedSteer}
-                />
-              )}
-              {/* WIP */}
-              <EditBadges
-                isEditingChatBadges={isEditingBadges}
-                handleCancelBadges={handleCancelBadges}
-                handleSaveBadges={handleSaveBadges}
-                setBadges={setBadges}
-              />
-              <FileFormChat
-                index={index}
-                conversation={conversation}
-                files={files}
-                setFiles={setFiles}
-                setFilesLoading={setFilesLoading}
-                isPastedTextFile={isPastedTextFile}
-                isPasteActionPending={isPasteActionPending}
-                onEditPastedText={pastedTextEdit.openEditor}
-                onMovePastedTextInline={pastedTextEdit.moveInline}
-              />
-              {!isSubmitting && (
-                <IntentChip
-                  text={typeof textValue === 'string' ? textValue : ''}
-                  hasImage={Array.from(files.values()).some((file) =>
-                    String((file as { type?: string })?.type ?? '').startsWith('image'),
-                  )}
-                />
-              )}
-              <PastedTextDialog
-                edit={pastedTextEdit.editing}
-                onClose={pastedTextEdit.closeEditor}
-                onSave={pastedTextEdit.saveEdit}
-              />
-              {endpoint && (
-                <div className={cn('flex', isRTL ? 'flex-row-reverse' : 'flex-row')}>
-                  <div
-                    className="relative flex-1"
-                    style={
-                      isCollapsed
-                        ? {
-                            WebkitMaskImage:
-                              'linear-gradient(to bottom, black 60%, transparent 90%)',
-                            maskImage: 'linear-gradient(to bottom, black 60%, transparent 90%)',
-                          }
-                        : undefined
-                    }
-                  >
-                    <TextareaAutosize
-                      {...registerProps}
-                      ref={(e) => {
-                        ref(e);
-                        (
-                          textAreaRef as React.MutableRefObject<HTMLTextAreaElement | null>
-                        ).current = e;
-                      }}
-                      disabled={disableInputs || isNotAppendable || answerMode.composerLocked}
-                      onPaste={handlePaste}
-                      onKeyDown={(e) => {
-                        // Answer mode consumes option-navigation keys from the
-                        // empty composer; everything else follows the normal path.
-                        if (answerMode.handleComposerKeyDown(e)) {
-                          return;
-                        }
-                        handleKeyDown(e);
-                      }}
-                      onKeyUp={handleKeyUp}
-                      onCompositionStart={handleCompositionStart}
-                      onCompositionEnd={handleCompositionEnd}
-                      id={mainTextareaId}
-                      tabIndex={0}
-                      data-testid="text-input"
-                      rows={1}
-                      onFocus={handleTextareaFocus}
-                      onBlur={handleTextareaBlur}
-                      aria-label={localize('com_ui_message_input')}
-                      onClick={handleFocusOrClick}
-                      style={{ height: 44, overflowY: 'auto' }}
-                      className={cn(
-                        baseClasses,
-                        removeFocusRings,
-                        'scrollbar-hover transition-[max-height] duration-200 disabled:cursor-not-allowed',
-                      )}
-                    />
-                  </div>
-                  <div className="flex flex-col items-start justify-start pr-2.5 pt-1.5">
-                    <CollapseChat
-                      isCollapsed={isCollapsed}
-                      isScrollable={isMoreThanThreeRows}
-                      setIsCollapsed={setIsCollapsed}
-                    />
-                  </div>
-                </div>
-              )}
               <div
+                data-testid="composer-surface"
+                onClick={handleContainerClick}
+                {...dropHandlers}
+                onPaste={handleComposerPaste}
+                data-dragging={isDragging || undefined}
                 className={cn(
-                  '@container items-between flex gap-2 pb-2',
-                  isRTL ? 'flex-row-reverse' : 'flex-row',
+                  'relative flex w-full flex-grow flex-col overflow-hidden rounded-t-2xl border border-border-light pb-4 sm:rounded-2xl sm:pb-0',
+                  composerSurfaceClasses(),
+                  isTextAreaFocused ? composerSurfaceShadow.focused : composerSurfaceShadow.blurred,
+                  /* Temporary-chat accent is a ChatForm-only override, not part of
+                     the shared composer-surface decision. Semantic `series-6`, the
+                     same categorical slot the purple tool badge uses, so the accent
+                     follows the theme instead of the raw `violet-800/60` edge that
+                     composited to 1.48:1 on the high contrast dark canvas.
+                     Held at half alpha in the standard palettes, where series-6 is
+                     a saturated #7e23cd / #ab68fe and a full-strength edge reads as
+                     a warning rather than a quiet mode hint. The contrast modes take
+                     it opaque, because that is the only way it clears the 3:1
+                     non-text floor there. */
+                  isTemporary && 'border-series-6/50 bg-series-6/10 high-contrast:border-series-6',
                 )}
               >
-                <div className={`${isRTL ? 'mr-2' : 'ml-2'}`}>
-                  <AttachFileChat
-                    conversation={conversation}
-                    disableInputs={disableInputs}
-                    files={files}
-                    setFiles={setFiles}
-                    setFilesLoading={setFilesLoading}
+                {project ? <ProjectLandingChip project={project} /> : null}
+                {/* Quiet streaming affordance: a 2px iris filament across the top
+                    edge while a run is live. Stop stays accessible in the action row. */}
+                {isSubmitting && <span className="composer-sig-streaming" aria-hidden="true" />}
+                <ComposerDropOverlay visible={isDragging} />
+                <TextareaHeader addedConvo={addedConvo} setAddedConvo={setAddedConvo} />
+                <PendingManualSkillsChips conversationId={conversationId} />
+                {quotesEnabled && (
+                  <PendingQuoteChips
+                    conversationId={conversationId}
+                    focusComposer={focusTextArea}
                   />
-                </div>
-                <BadgeRow
-                  showEphemeralBadges={
-                    !!endpoint &&
-                    !hideBadgeRow &&
-                    !isAgentsEndpoint(endpoint) &&
-                    !isAssistantsEndpoint(endpoint)
-                  }
-                  isSubmitting={isSubmitting}
-                  conversationId={conversationId}
-                  specName={conversation?.spec}
-                  onChange={setBadges}
-                  isInChat={
-                    Array.isArray(conversation?.messages) && conversation.messages.length >= 1
-                  }
+                )}
+                {steering.enabled && (
+                  <PendingSteerChips
+                    conversationId={conversationId}
+                    steering={steering}
+                    onEditToComposer={editToComposer}
+                    onRestoreToComposer={restoreReclaimedSteer}
+                  />
+                )}
+                {/* WIP */}
+                <EditBadges
+                  isEditingChatBadges={isEditingBadges}
+                  handleCancelBadges={handleCancelBadges}
+                  handleSaveBadges={handleSaveBadges}
+                  setBadges={setBadges}
                 />
-                {isWide ? (
-                  secondaryTools
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setToolsOpen(true)}
-                      disabled={disableInputs || isNotAppendable}
-                      aria-label={localize('com_ui_composer_tools')}
-                      aria-expanded={toolsOpen}
-                      aria-controls="composer-tools-sheet"
-                      data-testid="composer-tools-button"
-                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border-light text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary disabled:opacity-50"
+                <FileFormChat
+                  index={index}
+                  conversation={conversation}
+                  files={files}
+                  setFiles={setFiles}
+                  setFilesLoading={setFilesLoading}
+                  isPastedTextFile={isPastedTextFile}
+                  isPasteActionPending={isPasteActionPending}
+                  onEditPastedText={pastedTextEdit.openEditor}
+                  onMovePastedTextInline={pastedTextEdit.moveInline}
+                />
+                {!isSubmitting && (
+                  <IntentChip
+                    text={typeof textValue === 'string' ? textValue : ''}
+                    hasImage={Array.from(files.values()).some((file) =>
+                      String((file as { type?: string })?.type ?? '').startsWith('image'),
+                    )}
+                  />
+                )}
+                <PastedTextDialog
+                  edit={pastedTextEdit.editing}
+                  onClose={pastedTextEdit.closeEditor}
+                  onSave={pastedTextEdit.saveEdit}
+                />
+                {endpoint && (
+                  <div className={cn('flex', isRTL ? 'flex-row-reverse' : 'flex-row')}>
+                    <div
+                      className="relative flex-1"
+                      style={
+                        isCollapsed
+                          ? {
+                              WebkitMaskImage:
+                                'linear-gradient(to bottom, black 60%, transparent 90%)',
+                              maskImage: 'linear-gradient(to bottom, black 60%, transparent 90%)',
+                            }
+                          : undefined
+                      }
                     >
-                      <Plus className="size-4" aria-hidden="true" />
-                    </button>
-                    <ComposerToolsSheet open={toolsOpen} onClose={() => setToolsOpen(false)}>
-                      {secondaryTools}
-                    </ComposerToolsSheet>
-                  </>
-                )}
-                <VoiceControls
-                  textAreaRef={textAreaRef}
-                  isSubmitting={isSubmitting}
-                  conversationId={conversationId}
-                />
-                {index === 0 && <VoiceRealtimeOverlay />}
-                <div className="mx-auto flex" />
-                {isWide && (
-                  <TokenUsage
-                    index={index}
-                    conversation={conversation}
-                    isSubmitting={isSubmitting}
-                  />
-                )}
-                {steering.duringRunActive &&
-                  steering.canControlGeneration &&
-                  (textValue?.trim() ?? '') !== '' && (
-                    <div className={`${isRTL ? 'ml-2' : 'mr-2'}`}>
-                      <InterruptSteerButton
-                        steering={steering}
-                        getText={() => methods.getValues('text')}
-                        onConsumed={consumeComposer}
-                        disabled={filesLoading}
+                      <TextareaAutosize
+                        {...registerProps}
+                        ref={(e) => {
+                          ref(e);
+                          (
+                            textAreaRef as React.MutableRefObject<HTMLTextAreaElement | null>
+                          ).current = e;
+                        }}
+                        disabled={disableInputs || isNotAppendable || answerMode.composerLocked}
+                        onPaste={handlePaste}
+                        onKeyDown={(e) => {
+                          // Answer mode consumes option-navigation keys from the
+                          // empty composer; everything else follows the normal path.
+                          if (answerMode.handleComposerKeyDown(e)) {
+                            return;
+                          }
+                          handleKeyDown(e);
+                        }}
+                        onKeyUp={handleKeyUp}
+                        onCompositionStart={handleCompositionStart}
+                        onCompositionEnd={handleCompositionEnd}
+                        id={mainTextareaId}
+                        tabIndex={0}
+                        data-testid="text-input"
+                        rows={1}
+                        onFocus={handleTextareaFocus}
+                        onBlur={handleTextareaBlur}
+                        aria-label={localize('com_ui_message_input')}
+                        onClick={handleFocusOrClick}
+                        style={{ height: 44, overflowY: 'auto' }}
+                        className={cn(
+                          baseClasses,
+                          removeFocusRings,
+                          'scrollbar-hover transition-[max-height] duration-200 disabled:cursor-not-allowed',
+                        )}
                       />
                     </div>
+                    <div className="flex flex-col items-start justify-start pr-2.5 pt-1.5">
+                      <CollapseChat
+                        isCollapsed={isCollapsed}
+                        isScrollable={isMoreThanThreeRows}
+                        setIsCollapsed={setIsCollapsed}
+                      />
+                    </div>
+                  </div>
+                )}
+                <ComposerSlashHints visible={showSlashHints} enterToSend={enterToSend} />
+                <div
+                  data-testid="composer-toolbar"
+                  role="toolbar"
+                  aria-label={localize('com_ui_composer_tools')}
+                  className={cn(
+                    'flex flex-wrap items-center gap-1.5 px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:pb-2',
+                    isRTL ? 'flex-row-reverse' : 'flex-row',
                   )}
-                <div className={`${isRTL ? 'ml-2' : 'mr-2'}`}>
-                  {isSubmitting &&
-                  (showStopButton || steering.duringRunActive) &&
-                  !answerMode.composerAnswers
-                    ? duringRunSlot
-                    : endpoint && (
-                        <SendButton
-                          ref={submitButtonRef}
-                          control={methods.control}
-                          fileCount={submittableFileCount}
-                          disabled={
-                            filesLoading ||
-                            disableInputs ||
-                            (codeWorkspace.required && codeWorkspace.state !== 'ready') ||
-                            isNotAppendable ||
-                            answerMode.composerLocked ||
-                            (isSubmitting && !answerMode.composerAnswers)
-                          }
+                >
+                  <div
+                    className={cn(
+                      'flex min-w-0 flex-1 flex-wrap items-center gap-1.5',
+                      isRTL && 'flex-row-reverse',
+                    )}
+                  >
+                    <AttachFileChat
+                      conversation={conversation}
+                      disableInputs={disableInputs}
+                      files={files}
+                      setFiles={setFiles}
+                      setFilesLoading={setFilesLoading}
+                      openRef={attachOpenRef}
+                      onAvailabilityChange={setCanAttach}
+                    />
+                    <ComposerPlusMenu
+                      onAttach={() => attachOpenRef.current?.()}
+                      canAttach={canAttach && !disableInputs}
+                      onOpenTools={openTools}
+                      onPromptLab={promptLabAction.run}
+                      canPromptLab={trimmedText !== ''}
+                      onImageGen={() => setIsImageGenOpen(true)}
+                      disabled={disableInputs}
+                    />
+                    <ComposerWebSearchToggle disabled={disableInputs} />
+                    {isTemporary && (
+                      <span
+                        data-testid="composer-temporary-chip"
+                        className="inline-flex min-h-11 items-center rounded-full border border-series-6/50 bg-series-6/10 px-2.5 text-xs font-medium text-text-primary"
+                      >
+                        {localize('com_ui_temporary')}
+                      </span>
+                    )}
+                    <BadgeRow
+                      showEphemeralBadges={showEphemeralBadges}
+                      showToolsDropdown={false}
+                      showWebSearch={false}
+                      isSubmitting={isSubmitting}
+                      conversationId={conversationId}
+                      specName={conversation?.spec}
+                      onChange={setBadges}
+                      isInChat={
+                        Array.isArray(conversation?.messages) && conversation.messages.length >= 1
+                      }
+                    />
+                  </div>
+                  <div
+                    className={cn(
+                      'flex shrink-0 flex-wrap items-center justify-end gap-1.5',
+                      isRTL && 'flex-row-reverse',
+                    )}
+                  >
+                    {steering.duringRunActive && (
+                      <span
+                        data-testid="composer-during-run-mode"
+                        aria-live="polite"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border-light bg-surface-secondary px-2.5 text-xs font-medium text-text-secondary"
+                      >
+                        {steering.effectiveAction === 'steer' ? (
+                          <Zap className="size-3.5 text-status-warning" aria-hidden="true" />
+                        ) : (
+                          <Clock className="size-3.5 text-status-info" aria-hidden="true" />
+                        )}
+                        {steering.effectiveAction === 'steer'
+                          ? localize('com_ui_steer')
+                          : localize('com_ui_queue')}
+                      </span>
+                    )}
+                    <ComposerModelChip
+                      conversation={conversation}
+                      disabled={disableInputs || answerMode.composerLocked}
+                    />
+                    <div className="relative">
+                      <button
+                        type="button"
+                        data-testid="composer-tools-button"
+                        data-composer-tools-trigger
+                        onClick={() => setToolsOpen((open) => !open)}
+                        disabled={disableInputs || isNotAppendable}
+                        aria-label={localize('com_ui_composer_tools')}
+                        aria-haspopup="dialog"
+                        aria-expanded={toolsOpen}
+                        aria-controls="composer-tools-sheet"
+                        className={cn(
+                          'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-border-light text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary disabled:opacity-50',
+                          toolsOpen && 'bg-surface-hover',
+                        )}
+                      >
+                        <SlidersHorizontal className="size-4" aria-hidden="true" />
+                      </button>
+                      <ComposerToolsSheet
+                        open={toolsOpen}
+                        onClose={closeTools}
+                        variant={isWide ? 'popover' : 'sheet'}
+                      >
+                        {secondaryTools}
+                      </ComposerToolsSheet>
+                    </div>
+                    <VoiceControls
+                      textAreaRef={textAreaRef}
+                      isSubmitting={isSubmitting}
+                      conversationId={conversationId}
+                    />
+                    {index === 0 && <VoiceRealtimeOverlay />}
+                    {isWide && (
+                      <TokenUsage
+                        index={index}
+                        conversation={conversation}
+                        isSubmitting={isSubmitting}
+                      />
+                    )}
+                    {steering.duringRunActive &&
+                      steering.canControlGeneration &&
+                      trimmedText !== '' && (
+                        <InterruptSteerButton
+                          steering={steering}
+                          getText={getComposerText}
+                          onConsumed={consumeComposer}
+                          disabled={filesLoading}
                         />
                       )}
+                    <div>
+                      {isSubmitting &&
+                      (showStopButton || steering.duringRunActive) &&
+                      !answerMode.composerAnswers
+                        ? duringRunSlot
+                        : endpoint && (
+                            <SendButton
+                              ref={submitButtonRef}
+                              control={methods.control}
+                              fileCount={submittableFileCount}
+                              disabled={
+                                filesLoading ||
+                                disableInputs ||
+                                (codeWorkspace.required && codeWorkspace.state !== 'ready') ||
+                                isNotAppendable ||
+                                answerMode.composerLocked ||
+                                (isSubmitting && !answerMode.composerAnswers)
+                              }
+                            />
+                          )}
+                    </div>
+                  </div>
                 </div>
+                <ComposerStatus conversationId={conversation?.conversationId ?? null} />
+                {TextToSpeech && automaticPlayback && <AutoPlayAudio index={index} />}
               </div>
-              {TextToSpeech && automaticPlayback && <AutoPlayAudio index={index} />}
-            </div>
+            </BadgeRowProvider>
+            {isImageGenOpen && <ImageGenDialog open onClose={() => setIsImageGenOpen(false)} />}
           </div>
         </div>
       </div>

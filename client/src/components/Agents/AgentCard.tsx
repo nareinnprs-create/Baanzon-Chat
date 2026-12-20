@@ -46,10 +46,10 @@ const AgentCard: React.FC<AgentCardProps> = ({ agent, onSelect, className = '' }
       <OGDialogTrigger asChild>
         <div
           className={cn(
-            'group relative flex h-32 gap-5 overflow-hidden rounded-xl',
-            'cursor-pointer select-none px-6 py-4',
-            'bg-surface-tertiary transition-colors duration-150 hover:bg-surface-hover',
-            'md:h-36 lg:h-40',
+            'group relative flex h-full min-h-32 cursor-pointer select-none items-start gap-4 overflow-hidden rounded-2xl border border-border-light',
+            'bg-surface-primary p-4 text-left transition-all duration-150 hover:border-border-heavy hover:bg-surface-hover',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-presentation',
+            'md:min-h-36 md:gap-5 md:p-5',
             '[&_*]:cursor-pointer',
             className,
           )}
@@ -69,20 +69,20 @@ const AgentCard: React.FC<AgentCardProps> = ({ agent, onSelect, className = '' }
         >
           {/* Category badge - top right */}
           {categoryLabel && (
-            <span className="absolute right-4 top-3 rounded-md bg-surface-hover px-2 py-0.5 text-xs text-text-secondary">
+            <span className="absolute right-3 top-3 max-w-[45%] truncate rounded-full border border-border-light bg-surface-secondary px-2 py-0.5 text-[11px] font-medium text-text-secondary">
               {categoryLabel}
             </span>
           )}
 
           {/* Avatar */}
-          <div className="flex-shrink-0 self-center">
-            <div className="overflow-hidden rounded-full shadow-[0_0_15px_rgba(0,0,0,0.3)] dark:shadow-[0_0_15px_rgba(0,0,0,0.5)]">
+          <div className="flex-shrink-0 pt-1">
+            <div className="overflow-hidden rounded-full ring-1 ring-border-light">
               {renderAgentAvatar(agent, { size: 'sm', showBorder: false })}
             </div>
           </div>
 
           {/* Content */}
-          <div className="flex min-w-0 flex-1 flex-col justify-center overflow-hidden">
+          <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-hidden pr-1 pt-5">
             {/* Agent name */}
             <Label className="line-clamp-2 text-base font-semibold text-text-primary md:text-lg">
               {agent.name}
@@ -92,7 +92,7 @@ const AgentCard: React.FC<AgentCardProps> = ({ agent, onSelect, className = '' }
             {agent.description && (
               <p
                 id={`agent-${agent.id}-description`}
-                className="mt-0.5 line-clamp-2 text-sm leading-snug text-text-secondary md:line-clamp-5"
+                className="line-clamp-2 text-sm leading-snug text-text-secondary md:line-clamp-4"
                 aria-label={localize('com_agents_description_card', {
                   description: agent.description,
                 })}
@@ -103,7 +103,7 @@ const AgentCard: React.FC<AgentCardProps> = ({ agent, onSelect, className = '' }
 
             <AgentContact
               agent={agent}
-              className="mt-1 text-xs text-text-secondary [&_a]:font-normal [&_a]:text-text-secondary"
+              className="mt-auto pt-2 text-xs text-text-secondary [&_a]:font-normal [&_a]:text-text-secondary"
             />
           </div>
         </div>

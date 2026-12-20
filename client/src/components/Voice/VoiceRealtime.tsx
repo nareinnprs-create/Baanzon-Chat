@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic } from 'lucide-react';
-import { Alert, Button } from '@librechat/client';
+import { Button } from '@librechat/client';
 import { Provider, createStore, useAtomValue, useAtom } from 'jotai';
 import {
   voiceCaptionsAtom,
@@ -14,11 +14,19 @@ import {
   voiceTranscriptsAtom,
   voiceVoicesAtom,
 } from './atoms';
+import {
+  VoiceActionBar,
+  VoiceErrorAlert,
+  VoiceOrbStage,
+  VoiceStatusPill,
+  VoiceTranscript,
+} from './VoiceVisuals';
 import { CAPTURE_RATE, PLAYBACK_RATE, useVoiceRealtime } from '~/hooks/useVoiceRealtime';
 import { VOICE_LABELS as L, formatVoiceLabel } from './labels';
+import { VOICE_CONTROL_BUTTON_CLASSES } from './controlStyles';
 import { primeAudio } from '~/utils/voice/primeAudio';
+import { trapTabKey } from './focus';
 import { cn } from '~/utils';
-import Orb from './Orb';
 
 /**
  * Realtime voice overlay: the server cascade (streaming STT → LLM → streaming
@@ -67,26 +75,27 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
   const [captions, setCaptions] = useAtom(voiceCaptionsAtom);
   const [selectedVoice, setSelectedVoice] = useAtom(voiceSelectedVoiceAtom);
 
-  const active =
-    status === 'connecting' ||
-    status === 'listening' ||
-    status === 'thinking' ||
-    status === 'speaking' ||
-    status === 'muted';
-
   const showCaptions = captions && transcripts.length > 0;
-  const lastLine = transcripts[transcripts.length - 1];
   const remainingText = remainingLabel(remaining);
 
   useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialogRef.current?.focus();
+    return () => {
+      if (previous?.isConnected) {
+        previous.focus();
+      }
+    };
   }, []);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         onClose();
+        return;
       }
+      trapTabKey(event, dialogRef.current);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -96,56 +105,47 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm focus:outline-none"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-primary/80 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] backdrop-blur-sm focus:outline-none"
       data-testid="voice-realtime-overlay"
       role="dialog"
       aria-modal="true"
       aria-label={L.title}
     >
-      <div className="mx-4 w-full max-w-md rounded-2xl border border-border-light bg-surface-primary p-6 shadow-lg">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-sm font-medium text-text-secondary">
+      <div className="flex max-h-full w-full max-w-md flex-col gap-4 overflow-y-auto rounded-2xl border border-border-light bg-surface-primary p-5 text-text-primary shadow-lg sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <span className="min-h-5 text-sm font-medium text-text-secondary">
             {status === 'connecting' && remaining === 0 ? '' : remainingText}
           </span>
-          <Button type="button" variant="ghost" size="sm" onClick={session.end}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-11"
+            onClick={session.end}
+          >
             {L.endSession}
           </Button>
         </div>
 
-        <div className="flex items-center justify-center py-6">
-          <Orb
+        <div className="flex flex-col items-center gap-3 py-2">
+          <VoiceStatusPill status={status} label={HINTS[status as keyof typeof HINTS] ?? ''} />
+          <VoiceOrbStage
             status={status}
             micLevel={micLevel}
             onToggle={status === 'error' ? onRetry : session.end}
           />
         </div>
 
-        <p
-          role="status"
-          aria-live="polite"
-          className="text-center text-sm text-text-secondary"
-          data-testid="voice-status"
-        >
-          {HINTS[status as keyof typeof HINTS] ?? ''}
-        </p>
-
         {error != null ? (
-          <Alert variant="error" className="mt-3" data-testid="voice-realtime-error">
-            <div className="flex flex-col gap-2">
-              <span>{error}</span>
-              {status === 'error' ? (
-                <div>
-                  <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-                    {L.retry}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          </Alert>
+          <VoiceErrorAlert
+            error={error}
+            testId="voice-realtime-error"
+            onRetry={status === 'error' ? onRetry : undefined}
+          />
         ) : null}
 
         {voices.length > 0 && (
-          <div className="mt-4 flex items-center justify-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <label className="text-xs text-text-secondary" htmlFor="voice-picker">
               {L.voicePicker}
             </label>
@@ -156,7 +156,7 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
                 session.setVoice(e.target.value);
                 setSelectedVoice(e.target.value);
               }}
-              className="rounded-lg border border-border-light bg-surface-primary px-2 py-1 text-sm text-text-primary"
+              className="min-h-11 rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
               data-testid="voice-picker"
             >
               {voices.map((voice) => (
@@ -168,40 +168,31 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
           </div>
         )}
 
-        {showCaptions && lastLine && (
-          <div className="mt-4 min-h-16 rounded-lg bg-surface-secondary p-3 text-sm">
-            <span className="font-medium text-text-secondary">
-              {lastLine.role === 'user' ? L.speakerYou : L.speakerAssistant}
-            </span>
-            <span className={cn('ml-2 text-text-primary', !lastLine.final && 'opacity-60')}>
-              {lastLine.text}
-            </span>
-          </div>
+        {showCaptions && (
+          <VoiceTranscript
+            transcripts={transcripts}
+            heading={L.captions}
+            hideHeading
+            testId="voice-realtime-captions"
+            className="rounded-xl border border-border-light bg-surface-secondary p-3"
+            listClassName="max-h-40"
+          />
         )}
 
-        <div className="mt-5 flex items-center justify-center gap-2">
-          {active && (
-            <Button
-              type="button"
-              variant="outline"
-              aria-pressed={muted}
-              onClick={session.toggleMuted}
-            >
-              {muted ? L.unmute : L.mute}
-            </Button>
-          )}
+        <VoiceActionBar status={status} muted={muted} onToggleMute={session.toggleMuted}>
           <Button
             type="button"
             variant={captions ? 'default' : 'outline'}
+            className="min-h-11"
             onClick={() => setCaptions(!captions)}
             aria-pressed={captions}
           >
             {L.captions}
           </Button>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>
             {L.close}
           </Button>
-        </div>
+        </VoiceActionBar>
       </div>
     </div>
   );
@@ -211,23 +202,25 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
 export function VoiceRealtimeToggle() {
   const [open, setOpen] = useAtom(voiceRealtimeOpenAtom);
   return (
-    <Button
+    <button
       type="button"
-      variant="ghost"
-      size="sm"
       aria-pressed={open}
       aria-label={L.openMode}
+      title={L.openMode}
       onClick={() => {
         // The AudioContexts must be born inside this gesture on mobile or
         // their output stays suspended; the session hook adopts them.
         primeAudio(CAPTURE_RATE, PLAYBACK_RATE);
         setOpen(true);
       }}
-      className={cn(open && 'text-text-primary')}
+      className={cn(
+        VOICE_CONTROL_BUTTON_CLASSES,
+        open && 'border-accent-primary text-text-primary',
+      )}
       data-testid="voice-mode-button"
     >
       <Mic className="size-4" aria-hidden="true" />
-    </Button>
+    </button>
   );
 }
 

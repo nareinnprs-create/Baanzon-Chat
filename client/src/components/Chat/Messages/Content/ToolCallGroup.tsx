@@ -523,6 +523,35 @@ export default function ToolCallGroup({
   const searchCount = activitySummary.webSearchCount + activitySummary.fileSearchCount;
   const searchesOnly = count > 0 && searchCount === count;
 
+  /** Sum of each tool step's reported wall-clock duration, shown beside the
+   *  settled group label so the reader can gauge the run at a glance. */
+  const totalDurationMs = useMemo(() => {
+    let total = 0;
+    for (const { part } of parts) {
+      if (part.type !== ContentTypes.TOOL_CALL) {
+        continue;
+      }
+      const toolCall = part[ContentTypes.TOOL_CALL] as { runStepDurationMs?: number } | undefined;
+      if (
+        typeof toolCall?.runStepDurationMs === 'number' &&
+        Number.isFinite(toolCall.runStepDurationMs)
+      ) {
+        total += toolCall.runStepDurationMs;
+      }
+    }
+    return total;
+  }, [parts]);
+  const durationText =
+    groupDone && totalDurationMs > 0 ? `${(totalDurationMs / 1000).toFixed(1)}s` : undefined;
+  let groupStatus = 'completed';
+  if (activitySummary.failedCount > 0) {
+    groupStatus = 'failed';
+  } else if (activitySummary.cancelledCount > 0) {
+    groupStatus = 'cancelled';
+  } else if (isGroupLive) {
+    groupStatus = 'running';
+  }
+
   /** Outcome-first header verb. Homogeneous searches, subagents, and questions
    *  read as the activity the assistant performed. Mixed implementation-level
    *  tool calls fall back to the user-facing concept of "actions". */
@@ -618,7 +647,7 @@ export default function ToolCallGroup({
   }, [hasActiveToolCall, userOverride, suppressAutoExpand]);
 
   return (
-    <div className="mb-2 mt-1" ref={rootRef}>
+    <div className="mb-2 mt-1" ref={rootRef} data-status={groupStatus}>
       <Button
         variant="ghost"
         type="button"
@@ -669,6 +698,15 @@ export default function ToolCallGroup({
             title={groupDetail}
           >
             · {groupDetail}
+          </span>
+        )}
+        {durationText != null && (
+          <span
+            aria-hidden="true"
+            data-testid="tool-group-duration"
+            className="shrink-0 text-xs font-normal tabular-nums text-text-secondary"
+          >
+            {durationText}
           </span>
         )}
         <ChevronDown

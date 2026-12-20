@@ -17,6 +17,10 @@ const PROJECT_NOT_FOUND = 'Project not found';
 const CONVERSATION_NOT_FOUND = 'Conversation not found';
 const WORKSPACE_ID_INVALID = 'workspaceId must be a string';
 const WORKSPACE_ACCESS_DENIED = 'Insufficient workspace permissions';
+/** Mirrors the bounds in packages/data-schemas/src/types/chatProject.ts. */
+const MAX_PROJECT_INSTRUCTIONS_LENGTH = 4000;
+const MAX_PROJECT_LINKED_IDS = 50;
+const MAX_PROJECT_LINKED_ID_LENGTH = 128;
 
 const PROJECT_SORT_FIELDS = new Set<ChatProjectSortBy>(['name', 'createdAt', 'lastConversationAt']);
 
@@ -82,15 +86,116 @@ export function serializeChatProject(record: ChatProjectRecord): ChatProjectDTO 
   return workspaceId == null ? { ...record } : { ...record, workspaceId };
 }
 
-const createProjectInput = (req: ProjectRequest): ProjectCreateInput | null => {
+type ParsedValue<T> = { value: T } | { error: string };
+
+const parseInstructions = (value: unknown): ParsedValue<string> => {
+  if (value === null) {
+    return { value: '' };
+  }
+  if (typeof value !== 'string') {
+    return { error: 'instructions must be a string' };
+  }
+  return { value: value.trim().slice(0, MAX_PROJECT_INSTRUCTIONS_LENGTH) };
+};
+
+/** Trims and deduplicates linked ids, refusing non-strings and oversized lists. */
+const parseLinkedIds = (field: string, value: unknown): ParsedValue<string[]> => {
+  if (value === null) {
+    return { value: [] };
+  }
+  if (!Array.isArray(value)) {
+    return { error: `${field} must be an array of strings` };
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of value) {
+    if (typeof raw !== 'string') {
+      return { error: `${field} must be an array of strings` };
+    }
+    const id = raw.trim();
+    if (!id) {
+      continue;
+    }
+    if (id.length > MAX_PROJECT_LINKED_ID_LENGTH) {
+      return {
+        error: `${field} entries must be at most ${MAX_PROJECT_LINKED_ID_LENGTH} characters`,
+      };
+    }
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    result.push(id);
+  }
+  if (result.length > MAX_PROJECT_LINKED_IDS) {
+    return { error: `${field} must contain at most ${MAX_PROJECT_LINKED_IDS} items` };
+  }
+  return { value: result };
+};
+
+const parsePinned = (value: unknown): ParsedValue<boolean> => {
+  if (typeof value !== 'boolean') {
+    return { error: 'pinned must be a boolean' };
+  }
+  return { value };
+};
+
+const parseProjectContextFields = (
+  body: Record<string, unknown> | undefined,
+): ParsedValue<
+  Pick<ProjectCreateInput, 'instructions' | 'pinned' | 'knowledgeCollectionIds' | 'fileIds'>
+> => {
+  const parsed: Pick<
+    ProjectCreateInput,
+    'instructions' | 'pinned' | 'knowledgeCollectionIds' | 'fileIds'
+  > = {};
+
+  if (body?.instructions !== undefined) {
+    const instructions = parseInstructions(body.instructions);
+    if ('error' in instructions) {
+      return { error: instructions.error };
+    }
+    parsed.instructions = instructions.value;
+  }
+  if (body?.pinned !== undefined) {
+    const pinned = parsePinned(body.pinned);
+    if ('error' in pinned) {
+      return { error: pinned.error };
+    }
+    parsed.pinned = pinned.value;
+  }
+  if (body?.knowledgeCollectionIds !== undefined) {
+    const ids = parseLinkedIds('knowledgeCollectionIds', body.knowledgeCollectionIds);
+    if ('error' in ids) {
+      return { error: ids.error };
+    }
+    parsed.knowledgeCollectionIds = ids.value;
+  }
+  if (body?.fileIds !== undefined) {
+    const ids = parseLinkedIds('fileIds', body.fileIds);
+    if ('error' in ids) {
+      return { error: ids.error };
+    }
+    parsed.fileIds = ids.value;
+  }
+  return { value: parsed };
+};
+
+const createProjectInput = (req: ProjectRequest): ProjectCreateInput | { error: string } | null => {
   const name = normalizeString(req.body?.name);
   if (!name) {
     return null;
   }
 
+  const context = parseProjectContextFields(req.body);
+  if ('error' in context) {
+    return context;
+  }
+
   return {
     name,
     description: typeof req.body?.description === 'string' ? req.body.description : '',
+    ...context.value,
   };
 };
 
@@ -165,6 +270,9 @@ export function createProjectHandlers(deps: ProjectDataSource): ProjectHandlers 
     const input = createProjectInput(req);
     if (!input) {
       return res.status(400).json({ error: 'name is required' });
+    }
+    if ('error' in input) {
+      return res.status(400).json({ error: input.error });
     }
 
     const scope = resolveWorkspaceScope(req.body?.workspaceId);
@@ -303,6 +411,11 @@ export function createProjectHandlers(deps: ProjectDataSource): ProjectHandlers 
     if (req.body?.isArchived !== undefined) {
       input.isArchived = req.body.isArchived === true;
     }
+    const context = parseProjectContextFields(req.body);
+    if ('error' in context) {
+      return res.status(400).json({ error: context.error });
+    }
+    Object.assign(input, context.value);
 
     const scope = resolveWorkspaceScope(req.body?.workspaceId);
     if (!scope.valid) {

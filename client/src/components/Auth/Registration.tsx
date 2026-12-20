@@ -76,11 +76,11 @@ const Registration: React.FC = () => {
   const requireCaptcha = Boolean(startupConfig?.turnstile?.siteKey);
   const authInputClassName =
     'webkit-dark-styles transition-color peer h-auto w-full rounded-2xl border border-border-light bg-surface-primary px-3.5 pb-2.5 pt-3 text-text-primary duration-200 hover:border-border-light focus:border-accent-primary focus:outline-none focus-visible:border-accent-primary';
-  const authSecretInputClassName = `${authInputClassName} pr-12`;
+  const authSecretInputClassName = `${authInputClassName} pr-14`;
   const authLabelClassName =
     'absolute start-3 top-1.5 z-10 origin-[0] -translate-y-4 scale-75 transform bg-surface-primary px-2 text-sm text-text-secondary-alt duration-200 peer-placeholder-shown:top-1/2 peer-placeholder-shown:-translate-y-1/2 peer-placeholder-shown:scale-100 peer-focus:top-1.5 peer-focus:-translate-y-4 peer-focus:scale-75 peer-focus:px-2 peer-focus:text-accent-primary rtl:peer-focus:left-auto rtl:peer-focus:translate-x-1/4';
   const authSecretButtonClassName =
-    'size-9 rounded-xl text-text-secondary-alt hover:bg-transparent hover:text-text-primary';
+    '!size-11 rounded-xl text-text-secondary-alt hover:bg-transparent hover:text-text-primary';
   /** Native selects cannot host a floating label: the label is a normal block
    *  above the field, so the value is never covered or clipped. */
   const authSelectClassName =
@@ -119,6 +119,7 @@ const Registration: React.FC = () => {
       id as 'name' | 'email' | 'username' | 'password' | 'confirm_password',
       validation,
     );
+    const autoComplete = type === 'password' ? 'new-password' : id;
 
     return (
       <div className="mb-4">
@@ -126,7 +127,7 @@ const Registration: React.FC = () => {
           {type === 'password' ? (
             <SecretInput
               id={id}
-              autoComplete={id}
+              autoComplete={autoComplete}
               aria-label={fieldLabel}
               {...field}
               aria-invalid={!!errors[id]}
@@ -143,7 +144,7 @@ const Registration: React.FC = () => {
               <Input
                 id={id}
                 type={type}
-                autoComplete={id}
+                autoComplete={autoComplete}
                 aria-label={fieldLabel}
                 {...field}
                 aria-invalid={!!errors[id]}
@@ -332,7 +333,10 @@ const Registration: React.FC = () => {
                 aria-describedby="trainingConsentHint"
                 {...register('trainingConsentAccepted')}
               />
-              <label htmlFor="trainingConsent" className="text-xs text-text-secondary">
+              <label
+                htmlFor="trainingConsent"
+                className="inline-flex min-h-11 items-center gap-1 text-xs text-text-secondary"
+              >
                 {localize('com_auth_training_consent')}{' '}
                 <a
                   href="/privacy"

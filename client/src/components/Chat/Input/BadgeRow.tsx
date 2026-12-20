@@ -12,8 +12,8 @@ import { Badge } from '@librechat/client';
 import { useRecoilValue, useRecoilCallback } from 'recoil';
 import type { LucideIcon } from 'lucide-react';
 import type { BadgeItem } from '~/common';
+import { BadgeRowProvider, useBadgeRowContext } from '~/Providers';
 import CodeInterpreter from './CodeInterpreter';
-import { BadgeRowProvider } from '~/Providers';
 import ToolsDropdown from './ToolsDropdown';
 import { useChatBadges } from '~/hooks';
 import ToolDialogs from './ToolDialogs';
@@ -33,6 +33,9 @@ interface BadgeRowProps {
   specName?: string | null;
   isSubmitting?: boolean;
   isInChat: boolean;
+  /** The unified `+` menu now owns the tools entry and the primary web-search toggle. */
+  showToolsDropdown?: boolean;
+  showWebSearch?: boolean;
 }
 
 interface BadgeWrapperProps {
@@ -74,6 +77,7 @@ const BadgeWrapper = React.memo(
             isEditing={isEditing}
             isAvailable={badge.isAvailable}
             isInChat={isInChat}
+            className="min-h-11 min-w-11"
             onToggle={() => onToggle(badge)}
             onBadgeAction={() => onDelete(badge.id)}
           />
@@ -150,7 +154,10 @@ function BadgeRow({
   onChange,
   onToggle,
   isInChat,
+  showToolsDropdown = true,
+  showWebSearch = true,
 }: BadgeRowProps) {
+  const existingProvider = useBadgeRowContext();
   const [orderedBadges, setOrderedBadges] = useState<BadgeItem[]>([]);
   const [dragState, dispatch] = useReducer(dragReducer, {
     draggedBadge: null,
@@ -323,14 +330,10 @@ function BadgeRow({
     };
   }, [dragState.draggedBadge, handleMouseMove, handleMouseUp]);
 
-  return (
-    <BadgeRowProvider
-      conversationId={conversationId}
-      specName={specName}
-      isSubmitting={isSubmitting}
-    >
+  const content = (
+    <>
       <div ref={containerRef} className="relative flex flex-wrap items-center gap-2">
-        {showEphemeralBadges === true && <ToolsDropdown />}
+        {showEphemeralBadges === true && showToolsDropdown && <ToolsDropdown />}
         {tempBadges.map((badge, index) => (
           <React.Fragment key={badge.id}>
             {dragState.draggedBadge && dragState.insertIndex === index && ghostBadge && (
@@ -372,7 +375,7 @@ function BadgeRow({
         )}
         {showEphemeralBadges === true && (
           <>
-            <WebSearch />
+            {showWebSearch && <WebSearch />}
             <CodeInterpreter />
             <FileSearch />
             <Skills />
@@ -407,6 +410,20 @@ function BadgeRow({
         )}
       </div>
       <ToolDialogs />
+    </>
+  );
+
+  if (existingProvider) {
+    return content;
+  }
+
+  return (
+    <BadgeRowProvider
+      conversationId={conversationId}
+      specName={specName}
+      isSubmitting={isSubmitting}
+    >
+      {content}
     </BadgeRowProvider>
   );
 }

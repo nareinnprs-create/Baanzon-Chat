@@ -1,4 +1,5 @@
 import type { SettingEntry, SettingsContextValue } from './types';
+import { TABS } from './types';
 
 export function normalize(value: string): string {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
@@ -31,11 +32,21 @@ export function filterSettings(
 ): SearchResult[] {
   const results: SearchResult[] = [];
   for (const entry of entries) {
+    const tab = TABS.find((meta) => meta.id === entry.tab);
+    if (tab?.show && !tab.show(ctx)) {
+      continue;
+    }
     if (entry.show && !entry.show(ctx)) {
       continue;
     }
     const label = localize(entry.labelKey);
-    if (matchesQuery(query, { label, keywords: entry.keywords })) {
+    const section = tab?.sections.find((meta) => meta.id === entry.section);
+    const keywords = [
+      ...(entry.keywords ?? []),
+      ...(tab ? [localize(tab.labelKey)] : []),
+      ...(section ? [localize(section.labelKey)] : []),
+    ];
+    if (matchesQuery(query, { label, keywords })) {
       results.push({ entry, label });
     }
   }

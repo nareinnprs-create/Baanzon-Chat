@@ -58,7 +58,7 @@ const CategoryTabs: React.FC<CategoryTabsProps> = ({
         {[...Array(6)].map((_, i) => (
           <div
             key={i}
-            className="h-[36px] min-w-[80px] animate-pulse rounded-lg bg-surface-tertiary"
+            className="h-[36px] min-w-[80px] animate-pulse rounded-full bg-surface-tertiary"
           />
         ))}
       </div>
@@ -117,7 +117,9 @@ const CategoryTabs: React.FC<CategoryTabsProps> = ({
   // Early return if no categories available
   if (!isLoading && (!categories || categories.length === 0)) {
     return (
-      <div className="text-center text-text-secondary">{localize('com_ui_no_categories')}</div>
+      <div className="text-center text-sm text-text-secondary">
+        {localize('com_ui_no_categories')}
+      </div>
     );
   }
 
@@ -148,10 +150,12 @@ const CategoryTabs: React.FC<CategoryTabsProps> = ({
           <button
             key={category.value}
             id={`category-tab-${category.value}`}
+            type="button"
             onClick={() => onChange(category.value)}
             onKeyDown={(e) => handleKeyDown(e, category.value)}
             className={cn(
-              'relative cursor-pointer select-none whitespace-nowrap px-3 py-2 transition-all duration-200',
+              'relative cursor-pointer select-none whitespace-nowrap px-3.5 py-2 text-sm font-medium transition-all duration-200',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-1',
               isSmallScreen ? 'min-w-fit flex-shrink-0' : '',
               activeTab === category.value
                 ? 'rounded-t-lg bg-surface-hover text-text-primary'
@@ -159,7 +163,7 @@ const CategoryTabs: React.FC<CategoryTabsProps> = ({
             )}
             role="tab"
             aria-selected={activeTab === category.value}
-            aria-controls={`tabpanel-${category.value}`}
+            aria-controls={`category-panel-${category.value}`}
             tabIndex={activeTab === category.value ? 0 : -1}
             aria-label={localize('com_agents_category_tab_label', {
               category: getCategoryDisplayName(category),

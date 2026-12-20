@@ -1,39 +1,35 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { CircleSlash2, Waves, X } from 'lucide-react';
-import { Alert, Button, EmptyState, Spinner, TooltipAnchor } from '@librechat/client';
-import type { ReactNode } from 'react';
+import { Button, EmptyState, TooltipAnchor } from '@librechat/client';
 import type { VoiceHistoryTurn, VoiceOptions, VoiceStatus, VoiceTranscriptRole } from './types';
+import {
+  VoiceActionBar,
+  VoiceErrorAlert,
+  VoiceOrbStage,
+  VoiceStatusPill,
+  VoiceTranscript,
+} from './VoiceVisuals';
 import { VOICE_LANGUAGES, readVoiceLanguage, writeVoiceLanguage } from './languages';
+import WorkspaceShell from '~/components/Workspace/WorkspaceShell';
 import { VOICE_LABELS as L, formatVoiceLabel } from './labels';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import { useAuthToken } from '~/hooks/AuthContext';
 import useDiyaVoice from '~/hooks/useDiyaVoice';
+import { isVoiceActive } from './status';
 import { voiceFetch } from './authFetch';
 import { requestDiyaTurn } from './api';
 import { cn } from '~/utils';
-import Orb from './Orb';
 
 export interface VoicePanelProps extends VoiceOptions {
   title?: string;
   className?: string;
-  /** `'page'` (default) is the documented route layout; `'overlay'` is the
-   *  ChatGPT-style full-screen voice mode: no header, a centered orb and a
-   *  carded transcript pinned to the bottom. */
+  /** `'page'` (default) is the documented route workspace; `'overlay'` is the
+   *  ChatGPT-style full-screen voice mode: compact header, centered orb and a
+   *  transcript pinned above the controls. */
   variant?: 'page' | 'overlay';
   /** Renders the close control (overlay mode) and is called by it. */
   onClose?: () => void;
 }
-
-const STATUS_LABELS: Record<VoiceStatus, string> = {
-  idle: L.statusIdle,
-  connecting: L.statusConnecting,
-  listening: L.statusListening,
-  thinking: L.statusThinking,
-  speaking: L.statusSpeaking,
-  muted: L.statusMuted,
-  error: L.statusError,
-  unsupported: L.statusUnsupported,
-};
 
 const ROLE_LABELS: Record<VoiceTranscriptRole, string> = {
   user: L.speakerYou,
@@ -125,14 +121,15 @@ export default function VoicePanel({
     };
   }, [token, settled]);
 
-  const active =
-    status === 'connecting' ||
-    status === 'listening' ||
-    status === 'thinking' ||
-    status === 'speaking' ||
-    status === 'muted';
-
+  const active = isVoiceActive(status);
   const overlay = variant === 'overlay';
+  const heading = title ?? L.title;
+  const remainingLabel =
+    remainingSeconds != null
+      ? formatVoiceLabel('remaining', {
+          time: `${Math.max(0, Math.ceil(remainingSeconds / 60))}m`,
+        })
+      : null;
 
   useEffect(() => {
     if (!overlay || !onClose) {
@@ -140,6 +137,7 @@ export default function VoicePanel({
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         onClose();
       }
     };
@@ -147,206 +145,219 @@ export default function VoicePanel({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [overlay, onClose]);
 
-  let body: ReactNode = null;
-  if (status === 'unsupported') {
-    body = (
-      <div data-testid="voice-unsupported">
-        <EmptyState
-          icon={CircleSlash2}
-          title={L.unsupportedTitle}
-          description={L.unsupportedDescription}
-        />
-      </div>
-    );
-  } else {
-    body = (
-      <div className={cn('flex flex-col gap-4', overlay && 'flex-1 justify-center')}>
-        <p
-          role="status"
-          aria-live="polite"
-          className={cn(
-            'flex items-center gap-2 text-sm text-text-secondary',
-            overlay && 'justify-center',
-          )}
-          data-testid="voice-status"
-        >
-          {status === 'connecting' || status === 'thinking' ? (
-            <Spinner className="size-4" aria-hidden="true" />
-          ) : (
-            <Waves className="size-4" aria-hidden="true" />
-          )}
-          {STATUS_LABELS[status]}
-          <span className="sr-only">{statusAnnouncement(status, voice.bargeIn)}</span>
-        </p>
+  const languageSelect = (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      <label htmlFor={languageSelectId} className="text-sm text-text-secondary">
+        {L.language}
+      </label>
+      <select
+        id={languageSelectId}
+        data-testid="voice-language"
+        value={language}
+        disabled={status === 'connecting'}
+        onChange={(event) => {
+          setLanguage(event.target.value);
+          writeVoiceLanguage(event.target.value);
+        }}
+        className="min-h-11 max-w-[11rem] rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+      >
+        <option value="">{L.languageAuto}</option>
+        {VOICE_LANGUAGES.map((entry) => (
+          <option key={entry.code} value={entry.code}>
+            {entry.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 
-        {remainingSeconds != null ? (
-          <p
-            className={cn('text-xs text-text-secondary', overlay && 'text-center')}
-            data-testid="voice-remaining"
-          >
-            {formatVoiceLabel('remaining', {
-              time: `${Math.max(0, Math.ceil(remainingSeconds / 60))}m`,
-            })}
-          </p>
-        ) : null}
+  const unsupportedBody = (
+    <div data-testid="voice-unsupported" className="mx-auto w-full max-w-md">
+      <EmptyState
+        icon={CircleSlash2}
+        title={L.unsupportedTitle}
+        description={L.unsupportedDescription}
+      />
+    </div>
+  );
 
-        <div
-          className={cn('flex items-center justify-center gap-2 text-sm', overlay && 'flex-col')}
-        >
-          <label htmlFor={languageSelectId} className="text-text-secondary">
-            {L.language}
-          </label>
-          <select
-            id={languageSelectId}
-            data-testid="voice-language"
-            value={language}
-            disabled={status === 'connecting'}
-            onChange={(event) => {
-              setLanguage(event.target.value);
-              writeVoiceLanguage(event.target.value);
-            }}
-            className="max-w-[11rem] rounded-lg border border-border-light bg-surface-primary px-2 py-1 text-sm text-text-primary"
-          >
-            <option value="">{L.languageAuto}</option>
-            {VOICE_LANGUAGES.map((entry) => (
-              <option key={entry.code} value={entry.code}>
-                {entry.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {voice.error != null ? (
-          <Alert variant="error" data-testid="voice-error">
-            <div className="flex flex-col gap-2">
-              <span className="font-medium">{L.errorTitle}</span>
-              <span>{voice.error}</span>
-              {/* While the session stays active (a failed turn keeps listening)
-                  retry would be a no-op: the user just speaks again. */}
-              {!active ? (
-                <div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void voice.start()}
-                  >
-                    {L.retry}
-                  </Button>
+  if (!overlay) {
+    return (
+      <WorkspaceShell
+        title={heading}
+        description={L.description}
+        icon={<Waves className="size-5" aria-hidden="true" />}
+        actions={<OpenSidebar testId="voice-open-sidebar-button" className="md:hidden" />}
+        className={cn('pt-[env(safe-area-inset-top)]', className)}
+        contentClassName="bg-surface-primary"
+      >
+        <div className="mx-auto grid min-h-full w-full max-w-5xl gap-4 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="flex min-w-0 flex-col gap-4">
+            {status === 'unsupported' ? (
+              <div className="rounded-2xl border border-border-light bg-surface-primary-alt p-6">
+                {unsupportedBody}
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-col items-center gap-4 rounded-2xl border border-border-light bg-surface-secondary-alt p-4 sm:p-6">
+                  <VoiceStatusPill
+                    status={status}
+                    hint={statusAnnouncement(status, voice.bargeIn)}
+                  />
+                  <VoiceOrbStage
+                    status={status}
+                    micLevel={voice.micLevel}
+                    onToggle={voice.toggle}
+                  />
+                  {remainingLabel != null ? (
+                    <p className="text-xs text-text-secondary" data-testid="voice-remaining">
+                      {remainingLabel}
+                    </p>
+                  ) : null}
+                  {voice.bargeIn ? (
+                    <p role="status" className="text-xs font-medium text-text-primary">
+                      {L.bargeInActive}
+                    </p>
+                  ) : null}
+                  {voice.error != null ? (
+                    <VoiceErrorAlert
+                      error={voice.error}
+                      testId="voice-error"
+                      onRetry={!active ? () => void voice.start() : undefined}
+                      className="w-full max-w-lg"
+                    />
+                  ) : null}
+                  {languageSelect}
+                  <VoiceActionBar
+                    status={status}
+                    muted={voice.muted}
+                    onToggleMute={() => voice.setMuted(!voice.muted)}
+                    onInterrupt={voice.interrupt}
+                  />
                 </div>
-              ) : null}
-            </div>
-          </Alert>
-        ) : null}
-
-        {voice.bargeIn ? (
-          <p role="status" className="text-xs font-medium text-text-primary">
-            {L.bargeInActive}
-          </p>
-        ) : null}
-
-        <div className={cn('flex items-center justify-center py-2', overlay && 'py-8')}>
-          <Orb status={status} micLevel={voice.micLevel} onToggle={voice.toggle} />
+                <VoiceTranscript
+                  transcripts={voice.transcripts}
+                  heading={L.transcriptHeading}
+                  className="rounded-2xl border border-border-light bg-surface-primary-alt p-4"
+                  listClassName="max-h-80"
+                />
+              </>
+            )}
+          </div>
+          <aside className="flex min-w-0 flex-col gap-4" aria-label={L.helpTitle}>
+            <section className="rounded-2xl border border-border-light bg-surface-primary-alt p-4">
+              <h2 className="text-sm font-semibold text-text-primary">{L.recentHeading}</h2>
+              {voice.transcripts.length === 0 ? (
+                <p className="mt-2 text-sm text-text-secondary">{L.recentEmpty}</p>
+              ) : (
+                <ul className="mt-2 flex flex-col gap-2">
+                  {voice.transcripts
+                    .slice(-4)
+                    .reverse()
+                    .map((line) => (
+                      <li key={line.id} className="truncate text-sm text-text-secondary">
+                        <span className="font-medium">{`${ROLE_LABELS[line.role]}: ${line.text}`}</span>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </section>
+            <section className="rounded-2xl border border-border-light bg-surface-primary-alt p-4">
+              <h2 className="text-sm font-semibold text-text-primary">{L.helpTitle}</h2>
+              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-4 text-sm text-text-secondary">
+                <li>{L.tipSpeak}</li>
+                <li>{L.tipInterrupt}</li>
+                <li>{L.tipLanguage}</li>
+              </ul>
+            </section>
+          </aside>
         </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {active ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="default"
-              aria-pressed={voice.muted}
-              onClick={() => voice.setMuted(!voice.muted)}
-            >
-              {voice.muted ? L.unmute : L.mute}
-            </Button>
-          ) : null}
-          {status === 'speaking' || status === 'thinking' ? (
-            <Button type="button" variant="outline" size="default" onClick={voice.interrupt}>
-              {L.bargeIn}
-            </Button>
-          ) : null}
-        </div>
-
-        <section
-          className={cn(
-            'flex flex-col gap-2',
-            overlay && 'rounded-xl border border-border-light bg-surface-secondary-alt p-3',
-          )}
-        >
-          <h3 className={cn('text-sm font-semibold text-text-primary', overlay && 'sr-only')}>
-            {L.transcriptHeading}
-          </h3>
-          {voice.transcripts.length === 0 ? (
-            <p className="text-sm text-text-secondary" data-testid="voice-transcript-empty">
-              {L.transcriptEmpty}
-            </p>
-          ) : (
-            <ul className="flex max-h-64 flex-col gap-2 overflow-auto">
-              {voice.transcripts.map((transcript) => (
-                <li key={transcript.id} className="text-sm">
-                  <span className="font-medium text-text-secondary">
-                    {ROLE_LABELS[transcript.role]}
-                  </span>
-                  <span className="ml-1 text-text-primary">{transcript.text}</span>
-                  {transcript.final ? null : (
-                    <span className="ml-1 text-text-secondary" aria-hidden="true">
-                      {'\u2026'}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+      </WorkspaceShell>
     );
   }
 
   return (
     <section
-      aria-label={title ?? L.title}
+      aria-label={heading}
       className={cn(
-        'flex h-full min-h-0 flex-col gap-4 overflow-auto px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))]',
-        overlay &&
-          'relative overflow-hidden bg-gradient-to-b from-surface-primary to-surface-secondary',
+        'relative flex h-full min-h-0 flex-col overflow-hidden bg-gradient-to-b from-surface-primary to-surface-secondary text-text-primary',
+        'px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6',
         className,
       )}
     >
-      {overlay ? (
-        onClose && (
-          <TooltipAnchor
-            description={L.close}
-            render={
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label={L.close}
-                data-testid="voice-close-button"
-                onClick={onClose}
-                className="absolute right-3 top-3 z-10 rounded-full"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </Button>
-            }
-          />
-        )
+      <header className="flex shrink-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Waves className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+          <h2 className="truncate text-sm font-semibold text-text-primary">{heading}</h2>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {remainingLabel != null ? (
+            <span className="text-xs text-text-secondary" data-testid="voice-remaining">
+              {remainingLabel}
+            </span>
+          ) : null}
+          {onClose ? (
+            <TooltipAnchor
+              description={L.close}
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={L.close}
+                  data-testid="voice-close-button"
+                  onClick={onClose}
+                  className="min-h-11 min-w-11 rounded-full"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              }
+            />
+          ) : null}
+        </div>
+      </header>
+
+      {status === 'unsupported' ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center py-6">
+          {unsupportedBody}
+        </div>
       ) : (
-        <header className="flex flex-col gap-1">
-          <div className="flex items-center gap-2 md:hidden">
-            {/* The voice route renders no chat header; without this the
-                drawer is unreachable on narrow screens. */}
-            <OpenSidebar testId="voice-open-sidebar-button" />
+        <>
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto py-4">
+            <VoiceStatusPill status={status} hint={statusAnnouncement(status, voice.bargeIn)} />
+            <VoiceOrbStage status={status} micLevel={voice.micLevel} onToggle={voice.toggle} />
+            {voice.bargeIn ? (
+              <p role="status" className="text-xs font-medium text-text-primary">
+                {L.bargeInActive}
+              </p>
+            ) : null}
+            {voice.error != null ? (
+              <VoiceErrorAlert
+                error={voice.error}
+                testId="voice-error"
+                onRetry={!active ? () => void voice.start() : undefined}
+                className="w-full max-w-md"
+              />
+            ) : null}
+            {languageSelect}
           </div>
-          <h2 className="flex items-center gap-2 text-base font-semibold text-text-primary">
-            <Waves className="size-4 text-text-secondary" aria-hidden="true" />
-            {title ?? L.title}
-          </h2>
-          <p className="text-sm text-text-secondary">{L.description}</p>
-        </header>
+          <div className="flex shrink-0 flex-col gap-3">
+            <VoiceTranscript
+              transcripts={voice.transcripts}
+              heading={L.transcriptHeading}
+              hideHeading
+              className="max-h-40 overflow-hidden rounded-xl border border-border-light bg-surface-secondary-alt p-3"
+              listClassName="max-h-28"
+            />
+            <VoiceActionBar
+              status={status}
+              muted={voice.muted}
+              onToggleMute={() => voice.setMuted(!voice.muted)}
+              onInterrupt={voice.interrupt}
+            />
+          </div>
+        </>
       )}
-      {body}
     </section>
   );
 }

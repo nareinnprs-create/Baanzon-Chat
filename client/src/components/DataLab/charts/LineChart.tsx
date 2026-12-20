@@ -25,6 +25,7 @@ export default function LineChart({
   description,
   emptyLabel,
   className,
+  onInstance,
 }: LineChartProps) {
   const containerRef = useEChart(
     (container): DataLabChartOption => ({
@@ -45,6 +46,7 @@ export default function LineChart({
         lineStyle: { width: 2 },
       })),
     }),
+    onInstance,
   );
   const descriptionId = useId();
 

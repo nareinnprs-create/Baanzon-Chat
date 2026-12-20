@@ -1,8 +1,24 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import copy from 'copy-to-clipboard';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { Button, EmptyState, Spinner } from '@librechat/client';
-import { Layers, Plus, Redo2, TriangleAlert, Undo2 } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import { Alert, Button, Input } from '@librechat/client';
+import {
+  Download,
+  History,
+  Layers,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  PanelRightClose,
+  PanelRightOpen,
+  Plus,
+  Redo2,
+  Save,
+  Share2,
+  Sparkles,
+  Undo2,
+} from 'lucide-react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import type {
   CanvasComment,
   CanvasDocument,
@@ -25,13 +41,14 @@ import {
   canvasVersionsAtom,
   dispatchCanvasAtom,
 } from './atoms';
+import { documentExportFilename, documentToMarkdown, toErrorMessage } from './utils';
 import ReportContentButton from '~/components/Feedback/ReportContentButton';
+import { WorkspaceShell } from '~/components/Workspace';
 import { saveCanvasSnapshot } from './storage';
 import VersionHistory from './VersionHistory';
 import { CANVAS_LABELS as L } from './labels';
 import CommentsPanel from './CommentsPanel';
 import CanvasEditor from './CanvasEditor';
-import { toErrorMessage } from './utils';
 import { useLocalize } from '~/hooks';
 import SplitView from './SplitView';
 import { cn } from '~/utils';
@@ -100,10 +117,25 @@ export default function CanvasWorkspace({
   const dispatch = useSetAtom(dispatchCanvasAtom);
 
   const baseId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<RightTab>('preview');
+  const [showPanel, setShowPanel] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [promptFocusKey, setPromptFocusKey] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [announcement, setAnnouncement] = useState('');
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const hasSelection = selection != null && selection.text.trim().length > 0;
+  const unresolvedComments = comments.reduce(
+    (total, comment) => (comment.resolved ? total : total + 1),
+    0,
+  );
+  const dirty = state.dirty;
+  const fullscreenSupported =
+    typeof window !== 'undefined' &&
+    typeof window.document !== 'undefined' &&
+    Boolean(window.document.fullscreenEnabled);
 
   /**
    * Roving-tabindex tablist: inactive tabs are `tabIndex={-1}`, so without
@@ -124,6 +156,7 @@ export default function CanvasWorkspace({
       return;
     }
     event.preventDefault();
+    setShowPanel(true);
     setTab(RIGHT_TABS[nextIndex].id);
     tabRefs.current[nextIndex]?.focus();
   }, []);
@@ -179,6 +212,18 @@ export default function CanvasWorkspace({
     return () => controller.abort();
   }, [dispatch, documentProp, reloadKey]);
 
+  useEffect(() => {
+    const dom = typeof window !== 'undefined' ? window.document : null;
+    if (!dom) {
+      return undefined;
+    }
+    const handleFullscreenChange = () => {
+      setIsFullscreen(dom.fullscreenElement === rootRef.current);
+    };
+    dom.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => dom.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
   const handleSelectionChange = useCallback(
     (next: CanvasSelection | null) => dispatch({ type: 'set_selection', selection: next }),
     [dispatch],
@@ -233,6 +278,62 @@ export default function CanvasWorkspace({
     [dispatch],
   );
 
+  const handleExport = useCallback(() => {
+    if (!document) {
+      return;
+    }
+    const dom = window.document;
+    const blob = new Blob([documentToMarkdown(document)], { type: 'text/markdown' });
+    const url = window.URL.createObjectURL(blob);
+    const link = dom.createElement('a');
+    link.href = url;
+    link.download = documentExportFilename(document.title);
+    dom.body.appendChild(link);
+    link.click();
+    dom.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
+    setAnnouncement(localize(L.exported));
+  }, [document, localize]);
+
+  const handleShare = useCallback(async () => {
+    if (!document) {
+      return;
+    }
+    const text = documentToMarkdown(document);
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({ title: document.title || localize(L.featureTitle), text });
+        return;
+      }
+      const copied = copy(text);
+      setAnnouncement(localize(copied ? L.shareCopied : L.shareFailed));
+    } catch (caught) {
+      if (caught instanceof Error && caught.name === 'AbortError') {
+        return;
+      }
+      setAnnouncement(localize(L.shareFailed));
+    }
+  }, [document, localize]);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const container = rootRef.current;
+    const dom = typeof window !== 'undefined' ? window.document : null;
+    if (!container || !dom) {
+      return;
+    }
+    try {
+      if (dom.fullscreenElement === container) {
+        await dom.exitFullscreen();
+        return;
+      }
+      if (typeof container.requestFullscreen === 'function') {
+        await container.requestFullscreen();
+      }
+    } catch (caught) {
+      setAnnouncement(toErrorMessage(caught, localize(L.failureDescription)));
+    }
+  }, [localize]);
+
   useEffect(() => {
     if (!persistKey || !document) {
       return undefined;
@@ -273,22 +374,32 @@ export default function CanvasWorkspace({
     [dispatch, localize],
   );
 
-  let body;
-  if (status === 'loading') {
-    body = (
-      <p role="status" className="flex items-center gap-2 p-6 text-sm text-text-secondary">
-        <Spinner className="size-4" aria-hidden="true" />
-        {localize(L.loading)}
-      </p>
-    );
-  } else if (status === 'error') {
-    body = (
-      <div role="alert" className="p-4">
-        <EmptyState
-          icon={TriangleAlert}
-          title={localize(L.failureTitle)}
-          description={error ?? localize(L.failureDescription)}
-          action={
+  const openComments = useCallback(() => {
+    setShowPanel(true);
+    setTab('comments');
+  }, []);
+
+  const openVersions = useCallback(() => {
+    setShowPanel(true);
+    setTab('versions');
+  }, []);
+
+  const handleCommentSelection = useCallback(() => {
+    openComments();
+  }, [openComments]);
+
+  const hasDocument = document != null;
+  const showError = status === 'error';
+  const showEmpty = status !== 'loading' && !showError && !hasDocument;
+
+  let content: ReactNode = null;
+  if (showError) {
+    content = (
+      <div className="p-4 sm:p-6">
+        <Alert variant="error">
+          <div className="flex flex-col items-start gap-2">
+            <span className="text-sm font-medium">{localize(L.failureTitle)}</span>
+            <span className="text-sm">{error ?? localize(L.failureDescription)}</span>
             <Button
               type="button"
               variant="outline"
@@ -297,161 +408,40 @@ export default function CanvasWorkspace({
             >
               {localize(L.retry)}
             </Button>
-          }
-        />
-      </div>
-    );
-  } else if (!document) {
-    body = (
-      <div className="p-4">
-        <EmptyState
-          icon={Layers}
-          title={localize(L.emptyTitle)}
-          description={localize(L.emptyDescription)}
-          action={
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              onClick={() => dispatch({ type: 'insert_block' })}
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              {localize(L.addFirstBlock)}
-            </Button>
-          }
-        />
-      </div>
-    );
-  } else {
-    body = (
-      <SplitView
-        leftLabel={localize(L.leftPane)}
-        rightLabel={localize(L.rightPane)}
-        left={
-          <CanvasEditor
-            document={document}
-            selection={selection}
-            editSelection={editSelection}
-            onTitleChange={(next) => dispatch({ type: 'set_title', title: next })}
-            onBlockTextChange={(blockId, text) =>
-              dispatch({ type: 'set_block_text', blockId, text })
-            }
-            onSelectionChange={handleSelectionChange}
-            onMoveBlock={handleMoveBlock}
-            onRemoveBlock={handleRemoveBlock}
-            onOperations={handleOperations}
-          />
-        }
-        right={
-          <div className="flex h-full min-h-0 flex-col">
-            <div
-              role="tablist"
-              aria-label={localize(L.sidePanelLabel)}
-              className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border-light p-2"
-            >
-              {RIGHT_TABS.map((entry, index) => (
-                <Button
-                  key={entry.id}
-                  id={`${baseId}-tab-${entry.id}`}
-                  ref={(node) => {
-                    tabRefs.current[index] = node;
-                  }}
-                  role="tab"
-                  aria-selected={tab === entry.id}
-                  aria-controls={`${baseId}-panel-${entry.id}`}
-                  tabIndex={tab === entry.id ? 0 : -1}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className={cn(
-                    'shrink-0 max-md:min-h-11',
-                    tab === entry.id && 'bg-surface-active-alt',
-                  )}
-                  onClick={() => setTab(entry.id)}
-                  onKeyDown={(event) => handleTabKeyDown(event, index)}
-                >
-                  {localize(entry.labelKey)}
-                </Button>
-              ))}
-            </div>
-            <div
-              role="tabpanel"
-              id={`${baseId}-panel-${tab}`}
-              aria-labelledby={`${baseId}-tab-${tab}`}
-              className="min-h-0 flex-1 overflow-hidden"
-            >
-              {tab === 'preview' ? (
-                <div className="flex h-full flex-col gap-3 overflow-auto p-4">
-                  <h3 className="text-sm font-semibold text-text-primary">
-                    {localize(L.previewHeading)}
-                  </h3>
-                  {document.blocks.length === 0 ? (
-                    <p className="text-sm text-text-secondary">{localize(L.previewEmpty)}</p>
-                  ) : (
-                    document.blocks.map((block) => (
-                      <p
-                        key={block.id}
-                        className={cn(
-                          'text-text-primary',
-                          block.kind !== 'code' && 'whitespace-pre-wrap break-words',
-                          block.kind === 'heading' && 'text-base font-semibold',
-                          block.kind === 'paragraph' && 'text-sm',
-                          block.kind === 'quote' &&
-                            'border-l-2 border-border-medium pl-3 text-sm italic',
-                          // Code must scroll, not wrap: wrapping mangles the
-                          // indentation on a narrow screen.
-                          block.kind === 'code' &&
-                            'overflow-x-auto whitespace-pre rounded-lg bg-surface-secondary p-2 font-mono text-xs',
-                        )}
-                      >
-                        {block.text}
-                      </p>
-                    ))
-                  )}
-                </div>
-              ) : null}
-              {tab === 'comments' ? (
-                <CommentsPanel
-                  comments={comments}
-                  selection={selection}
-                  onAdd={handleAddComment}
-                  onResolve={(commentId) => dispatch({ type: 'resolve_comment', commentId })}
-                  onReopen={(commentId) => dispatch({ type: 'reopen_comment', commentId })}
-                  onDelete={(commentId) => dispatch({ type: 'delete_comment', commentId })}
-                />
-              ) : null}
-              {tab === 'versions' ? (
-                <VersionHistory
-                  versions={versions}
-                  currentDocument={document}
-                  onCreate={handleCreateVersion}
-                  onRestore={handleRestoreVersion}
-                  onDelete={(versionId) => dispatch({ type: 'delete_version', versionId })}
-                />
-              ) : null}
-            </div>
           </div>
-        }
-      />
+        </Alert>
+      </div>
     );
-  }
+  } else if (document) {
+    content = (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div
+          aria-label={localize(L.editorLabel)}
+          role="toolbar"
+          className="flex flex-wrap items-center gap-2 border-b border-border-light bg-surface-primary-alt px-3 py-2 sm:px-4"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Input
+              aria-label={localize(L.titleLabel)}
+              value={document.title}
+              placeholder={localize(L.titlePlaceholder)}
+              onChange={(event) => dispatch({ type: 'set_title', title: event.target.value })}
+              className="h-8 min-w-0 flex-1 sm:max-w-xs"
+            />
+            <span
+              aria-live="polite"
+              className={cn(
+                'hidden shrink-0 rounded-full px-2 py-0.5 text-xs sm:inline-block',
+                dirty
+                  ? 'bg-status-warning-subtle text-status-warning'
+                  : 'bg-surface-secondary text-text-secondary',
+              )}
+            >
+              {dirty ? localize(L.unsavedChanges) : localize(L.savedStatus)}
+            </span>
+          </div>
 
-  return (
-    <section
-      aria-label={title ?? localize(L.featureTitle)}
-      className={cn('flex h-full min-h-0 flex-col gap-4 p-4', className)}
-    >
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-text-primary">
-            <Layers className="size-4 text-text-secondary" aria-hidden="true" />
-            {title ?? localize(L.featureTitle)}
-          </h2>
-          <p className="text-sm text-text-secondary">{localize(L.featureDescription)}</p>
-        </div>
-
-        {document ? (
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <Button
               type="button"
               variant="ghost"
@@ -486,12 +476,82 @@ export default function CanvasWorkspace({
             </Button>
             <Button
               type="button"
+              variant="ghost"
+              size="sm"
+              className="max-md:min-h-11"
+              aria-label={localize(L.aiEdit)}
+              disabled={!hasSelection}
+              onClick={() => setPromptFocusKey((key) => key + 1)}
+            >
+              <Sparkles className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">{localize(L.aiEdit)}</span>
+            </Button>
+            <Button
+              type="button"
+              variant={showPanel && tab === 'comments' ? 'secondary' : 'ghost'}
+              size="sm"
+              className="max-md:min-h-11"
+              aria-label={localize(L.commentsTab)}
+              aria-pressed={showPanel && tab === 'comments'}
+              onClick={openComments}
+            >
+              <MessageSquare className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">{localize(L.commentsTab)}</span>
+              {unresolvedComments > 0 ? (
+                <span aria-hidden="true" className="text-xs text-text-secondary">
+                  {unresolvedComments}
+                </span>
+              ) : null}
+            </Button>
+            <Button
+              type="button"
+              variant={showPanel && tab === 'versions' ? 'secondary' : 'ghost'}
+              size="sm"
+              className="max-md:min-h-11"
+              aria-label={localize(L.versionsTab)}
+              aria-pressed={showPanel && tab === 'versions'}
+              onClick={openVersions}
+            >
+              <History className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">{localize(L.versionsTab)}</span>
+              {versions.length > 0 ? (
+                <span aria-hidden="true" className="text-xs text-text-secondary">
+                  {versions.length}
+                </span>
+              ) : null}
+            </Button>
+            <Button
+              type="button"
               variant="default"
               size="sm"
               className="max-md:min-h-11"
               onClick={handleCreateVersion}
             >
+              <Save className="size-4" aria-hidden="true" />
               {localize(L.createVersion)}
+            </Button>
+            <span className="mx-1 hidden h-4 w-px bg-border-light sm:inline-block" aria-hidden />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="max-md:min-h-11 max-md:min-w-11"
+              aria-label={localize(L.exportDocument)}
+              onClick={handleExport}
+            >
+              <Download className="size-4" aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="max-md:min-h-11 max-md:min-w-11"
+              aria-label={localize(L.shareDocument)}
+              onClick={() => {
+                void handleShare();
+              }}
+            >
+              <Share2 className="size-4" aria-hidden="true" />
             </Button>
             <ReportContentButton
               targetType="other"
@@ -503,15 +563,214 @@ export default function CanvasWorkspace({
               size="icon-sm"
               className="max-md:min-h-11 max-md:min-w-11"
             />
+            <span className="mx-1 hidden h-4 w-px bg-border-light sm:inline-block" aria-hidden />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="max-md:min-h-11 max-md:min-w-11"
+              aria-label={localize(showPanel ? L.hidePanel : L.showPanel)}
+              aria-pressed={showPanel}
+              onClick={() => setShowPanel((visible) => !visible)}
+            >
+              {showPanel ? (
+                <PanelRightClose className="size-4" aria-hidden="true" />
+              ) : (
+                <PanelRightOpen className="size-4" aria-hidden="true" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="max-md:min-h-11 max-md:min-w-11"
+              aria-label={localize(isFullscreen ? L.exitFullscreen : L.enterFullscreen)}
+              disabled={!fullscreenSupported}
+              onClick={() => {
+                void handleToggleFullscreen();
+              }}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="size-4" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="size-4" aria-hidden="true" />
+              )}
+            </Button>
           </div>
-        ) : null}
-      </header>
+        </div>
 
-      <div className="min-h-0 flex-1">{body}</div>
+        <div className="min-h-0 flex-1">
+          {showPanel ? (
+            <SplitView
+              leftLabel={localize(L.leftPane)}
+              rightLabel={localize(L.rightPane)}
+              left={
+                <CanvasEditor
+                  document={document}
+                  selection={selection}
+                  showTitle={false}
+                  editSelection={editSelection}
+                  focusPromptKey={promptFocusKey}
+                  onCommentSelection={handleCommentSelection}
+                  onTitleChange={(next) => dispatch({ type: 'set_title', title: next })}
+                  onBlockTextChange={(blockId, text) =>
+                    dispatch({ type: 'set_block_text', blockId, text })
+                  }
+                  onSelectionChange={handleSelectionChange}
+                  onMoveBlock={handleMoveBlock}
+                  onRemoveBlock={handleRemoveBlock}
+                  onOperations={handleOperations}
+                />
+              }
+              right={
+                <div className="flex h-full min-h-0 flex-col">
+                  <div
+                    role="tablist"
+                    aria-label={localize(L.sidePanelLabel)}
+                    className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border-light p-2"
+                  >
+                    {RIGHT_TABS.map((entry, index) => (
+                      <Button
+                        key={entry.id}
+                        id={`${baseId}-tab-${entry.id}`}
+                        ref={(node) => {
+                          tabRefs.current[index] = node;
+                        }}
+                        role="tab"
+                        aria-selected={tab === entry.id}
+                        aria-controls={`${baseId}-panel-${entry.id}`}
+                        tabIndex={tab === entry.id ? 0 : -1}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={cn(
+                          'shrink-0 max-md:min-h-11',
+                          tab === entry.id && 'bg-surface-active-alt',
+                        )}
+                        onClick={() => setTab(entry.id)}
+                        onKeyDown={(event) => handleTabKeyDown(event, index)}
+                      >
+                        {localize(entry.labelKey)}
+                      </Button>
+                    ))}
+                  </div>
+                  <div
+                    role="tabpanel"
+                    id={`${baseId}-panel-${tab}`}
+                    aria-labelledby={`${baseId}-tab-${tab}`}
+                    className="min-h-0 flex-1 overflow-hidden"
+                  >
+                    {tab === 'preview' ? (
+                      <div className="flex h-full flex-col gap-3 overflow-auto p-4">
+                        <h3 className="text-sm font-semibold text-text-primary">
+                          {localize(L.previewHeading)}
+                        </h3>
+                        {document.blocks.length === 0 ? (
+                          <p className="text-sm text-text-secondary">{localize(L.previewEmpty)}</p>
+                        ) : (
+                          document.blocks.map((block) => (
+                            <p
+                              key={block.id}
+                              className={cn(
+                                'text-text-primary',
+                                block.kind !== 'code' && 'whitespace-pre-wrap break-words',
+                                block.kind === 'heading' && 'text-base font-semibold',
+                                block.kind === 'paragraph' && 'text-sm',
+                                block.kind === 'quote' &&
+                                  'border-l-2 border-border-medium pl-3 text-sm italic',
+                                // Code must scroll, not wrap: wrapping mangles the
+                                // indentation on a narrow screen.
+                                block.kind === 'code' &&
+                                  'overflow-x-auto whitespace-pre rounded-lg bg-surface-secondary p-2 font-mono text-xs',
+                              )}
+                            >
+                              {block.text}
+                            </p>
+                          ))
+                        )}
+                      </div>
+                    ) : null}
+                    {tab === 'comments' ? (
+                      <CommentsPanel
+                        comments={comments}
+                        selection={selection}
+                        onAdd={handleAddComment}
+                        onResolve={(commentId) => dispatch({ type: 'resolve_comment', commentId })}
+                        onReopen={(commentId) => dispatch({ type: 'reopen_comment', commentId })}
+                        onDelete={(commentId) => dispatch({ type: 'delete_comment', commentId })}
+                      />
+                    ) : null}
+                    {tab === 'versions' ? (
+                      <VersionHistory
+                        versions={versions}
+                        currentDocument={document}
+                        onCreate={handleCreateVersion}
+                        onRestore={handleRestoreVersion}
+                        onDelete={(versionId) => dispatch({ type: 'delete_version', versionId })}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              }
+            />
+          ) : (
+            <CanvasEditor
+              document={document}
+              selection={selection}
+              showTitle={false}
+              editSelection={editSelection}
+              focusPromptKey={promptFocusKey}
+              onCommentSelection={handleCommentSelection}
+              onTitleChange={(next) => dispatch({ type: 'set_title', title: next })}
+              onBlockTextChange={(blockId, text) =>
+                dispatch({ type: 'set_block_text', blockId, text })
+              }
+              onSelectionChange={handleSelectionChange}
+              onMoveBlock={handleMoveBlock}
+              onRemoveBlock={handleRemoveBlock}
+              onOperations={handleOperations}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={rootRef} className={cn('h-full min-h-0 w-full', className)}>
+      <WorkspaceShell
+        title={title ?? localize(L.featureTitle)}
+        description={localize(L.featureDescription)}
+        icon={<Layers className="size-4" aria-hidden="true" />}
+        className="h-full"
+        contentClassName={cn(
+          'flex min-h-0 flex-col',
+          hasDocument && !showError ? 'overflow-hidden' : '',
+        )}
+        loading={status === 'loading'}
+        loadingLabel={localize(L.loading)}
+        empty={showEmpty}
+        emptyTitle={localize(L.emptyTitle)}
+        emptyDescription={localize(L.emptyDescription)}
+        emptyIcon={Layers}
+        emptyAction={
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={() => dispatch({ type: 'insert_block' })}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            {localize(L.addFirstBlock)}
+          </Button>
+        }
+      >
+        {content}
+      </WorkspaceShell>
 
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
-    </section>
+    </div>
   );
 }

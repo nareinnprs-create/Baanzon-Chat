@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { TOptions } from 'i18next';
 import type { CanvasDocument, CanvasEditOperation, CanvasSelection } from '../types';
+import type { CanvasEditorProps } from '../CanvasEditor';
 import type { EditSelectionFn } from '../api';
 import CanvasEditor from '../CanvasEditor';
 import { CANVAS_LABELS } from '../labels';
@@ -33,7 +34,11 @@ function _makeTwoBlockDocument(): CanvasDocument {
 
 const selection: CanvasSelection = { blockId: 'block-1', start: 0, end: 5, text: 'Hello' };
 
-function renderEditor(editSelection: EditSelectionFn, current: CanvasSelection | null = null) {
+function renderEditor(
+  editSelection: EditSelectionFn,
+  current: CanvasSelection | null = null,
+  extra: Partial<CanvasEditorProps> = {},
+) {
   const handlers = {
     onTitleChange: jest.fn(),
     onBlockTextChange: jest.fn(),
@@ -46,6 +51,7 @@ function renderEditor(editSelection: EditSelectionFn, current: CanvasSelection |
       selection={current}
       editSelection={editSelection}
       {...handlers}
+      {...extra}
     />,
   );
   return handlers;
@@ -100,5 +106,29 @@ describe('CanvasEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: L.aiEditApply }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Nope');
+  });
+
+  it('shows the selected quote and fills the instruction from quick prompts', () => {
+    renderEditor(jest.fn(), selection);
+
+    expect(
+      screen.getByText(t(CANVAS_LABELS.aiEditSelection, { quote: 'Hello' })),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.aiEditQuickShorter }));
+    expect(screen.getByLabelText(L.aiEditInstructionLabel)).toHaveValue(L.aiEditQuickShorter);
+  });
+
+  it('offers a comment action for the current selection', () => {
+    const onCommentSelection = jest.fn();
+    renderEditor(jest.fn(), selection, { onCommentSelection });
+
+    fireEvent.click(screen.getByRole('button', { name: L.commentSelection }));
+    expect(onCommentSelection).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the title field when the workspace toolbar owns it', () => {
+    renderEditor(jest.fn(), null, { showTitle: false });
+    expect(screen.queryByLabelText(L.titleLabel)).not.toBeInTheDocument();
   });
 });

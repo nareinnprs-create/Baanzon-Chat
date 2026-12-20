@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import MessageRow from '../MessageRow';
 
 jest.mock('../MessageTimestamp', () => ({
@@ -23,12 +24,14 @@ const renderRow = ({
   fullWidth = false,
   isEditing = false,
   plain = false,
+  followUp,
 }: {
   isCreatedByUser: boolean;
   hasParallelContent?: boolean;
   fullWidth?: boolean;
   isEditing?: boolean;
   plain?: boolean;
+  followUp?: ReactNode;
 }) =>
   render(
     <MessageRow
@@ -44,6 +47,7 @@ const renderRow = ({
       fullWidth={fullWidth}
       isEditing={isEditing}
       plain={plain}
+      followUp={followUp}
     >
       <p>{MESSAGE_BODY}</p>
     </MessageRow>,
@@ -186,5 +190,17 @@ describe('MessageRow', () => {
     renderRow({ isCreatedByUser: false, fullWidth: true });
 
     expect(screen.getByLabelText('Assistant message')).toHaveClass('max-w-full');
+  });
+
+  it('renders follow-up suggestions below the footer when supplied', () => {
+    renderRow({
+      isCreatedByUser: false,
+      followUp: <div data-testid="follow-up-chips" />,
+    });
+
+    const footer = screen.getByTestId('message-actions');
+    const chips = screen.getByTestId('follow-up-chips');
+    expect(chips).toBeInTheDocument();
+    expect(footer.compareDocumentPosition(chips) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

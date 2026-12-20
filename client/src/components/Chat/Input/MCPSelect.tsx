@@ -96,7 +96,7 @@ function MCPSelectContent() {
             <Ariakit.MenuButton
               className={cn(
                 composerControlClasses(),
-                'min-w-theme-control px-2.5 md:w-fit md:justify-start md:px-theme-normal',
+                'min-h-11 min-w-11 min-w-theme-control px-2.5 md:w-fit md:justify-start md:px-theme-normal',
                 isOpen && 'bg-surface-hover',
               )}
             />

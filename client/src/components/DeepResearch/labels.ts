@@ -1,3 +1,6 @@
+import type { TOptions } from 'i18next';
+import type { TranslationKeys } from '~/hooks/useLocalize';
+
 /**
  * i18n key registry for the Deep Research flow. Every value is a
  * `com_ui_deep_research_*` key in `client/src/locales/en/translation.json`;
@@ -68,6 +71,83 @@ export const DEEP_RESEARCH_LABELS = {
   noStepsError: 'com_ui_deep_research_no_steps_error',
   noPlanError: 'com_ui_deep_research_no_plan_error',
   unavailableError: 'com_ui_deep_research_unavailable_error',
+  // Added with the U15/P3 workspace UX. English fallbacks keep the flow usable
+  // until the locale files pick these keys up.
+  newResearch: 'com_ui_deep_research_new_research',
+  askFollowUp: 'com_ui_deep_research_ask_follow_up',
+  regeneratePlan: 'com_ui_deep_research_regenerate_plan',
+  stepQueryLabel: 'com_ui_deep_research_step_query_label',
+  stepQueryPlaceholder: 'com_ui_deep_research_step_query_placeholder',
+  validationSummary: 'com_ui_deep_research_validation_summary',
+  phaseSearch: 'com_ui_deep_research_phase_search',
+  phaseSynthesis: 'com_ui_deep_research_phase_synthesis',
+  synthesisAnnouncement: 'com_ui_deep_research_synthesis_announcement',
+  retryStep: 'com_ui_deep_research_retry_step',
+  reportOutline: 'com_ui_deep_research_report_outline',
 } as const;
 
 export type DeepResearchLabelKey = keyof typeof DEEP_RESEARCH_LABELS;
+
+/** English fallbacks for keys not yet present in every locale file. */
+export const DEEP_RESEARCH_FALLBACKS: Partial<Record<DeepResearchLabelKey, string>> = {
+  newResearch: 'New research',
+  askFollowUp: 'Ask follow-up',
+  regeneratePlan: 'Regenerate plan',
+  stepQueryLabel: 'Step query',
+  stepQueryPlaceholder: 'What should this step find out?',
+  validationSummary: '{{count}} step(s) still need a title.',
+  phaseSearch: 'Search',
+  phaseSynthesis: 'Synthesis',
+  synthesisAnnouncement: 'All steps complete. Synthesizing the report.',
+  retryStep: 'Retry step',
+  reportOutline: 'Outline',
+};
+
+type Localize = (key: TranslationKeys, options?: TOptions) => string;
+
+/** Localizes a Deep Research label, falling back to English for new keys. */
+export function localizeDeepResearch(
+  localize: Localize,
+  key: DeepResearchLabelKey,
+  options?: TOptions,
+): string {
+  const fallback = DEEP_RESEARCH_FALLBACKS[key];
+  const translationKey = DEEP_RESEARCH_LABELS[key] as unknown as TranslationKeys;
+  return localize(
+    translationKey,
+    fallback != null ? { defaultValue: fallback, ...options } : options,
+  );
+}
+
+export const RESEARCH_TEMPLATE_IDS = ['market', 'competitor', 'academic', 'policy'] as const;
+
+export const RESEARCH_TEMPLATE_LABEL_KEYS: Record<string, TranslationKeys> = {
+  market: 'com_ui_research_template_market',
+  competitor: 'com_ui_research_template_competitor',
+  academic: 'com_ui_research_template_academic',
+  policy: 'com_ui_research_template_policy',
+};
+
+export const RESEARCH_SCOPE_REGION_LABEL_KEYS: Record<string, TranslationKeys> = {
+  global: 'com_ui_deep_research_scope_region_global',
+  IN: 'com_ui_deep_research_scope_region_in',
+  US: 'com_ui_deep_research_scope_region_us',
+  EU: 'com_ui_deep_research_scope_region_eu',
+};
+
+export const RESEARCH_SCOPE_DATE_LABEL_KEYS: Record<string, TranslationKeys> = {
+  any: 'com_ui_deep_research_scope_date_any',
+  year: 'com_ui_deep_research_scope_date_year',
+  month: 'com_ui_deep_research_scope_date_month',
+};
+
+export const RESEARCH_SCOPE_DEPTH_LABEL_KEYS: Record<string, TranslationKeys> = {
+  quick: 'com_ui_deep_research_scope_depth_quick',
+  standard: 'com_ui_deep_research_scope_depth_standard',
+  deep: 'com_ui_deep_research_scope_depth_deep',
+};
+
+export const RESEARCH_SCOPE_LANGUAGE_LABEL_KEYS: Record<string, TranslationKeys> = {
+  en: 'com_ui_deep_research_scope_language_en',
+  hi: 'com_ui_deep_research_scope_language_hi',
+};

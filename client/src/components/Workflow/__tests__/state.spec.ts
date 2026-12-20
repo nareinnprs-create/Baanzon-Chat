@@ -10,6 +10,8 @@ import {
   validateTools,
   workflowReducer,
 } from '../state';
+import { WORKFLOW_TEMPLATES, findWorkflowTemplate } from '../templates';
+import { formatLabel } from '../labels';
 
 function step(overrides: Partial<WorkflowStep> = {}): WorkflowStep {
   return { id: 'a', type: 'custom', name: '', input: {}, ...overrides };
@@ -321,5 +323,41 @@ describe('workflow state', () => {
       state = workflowReducer(state, { type: 'reset' });
       expect(state).toEqual(createInitialState());
     });
+  });
+
+  describe('starter templates', () => {
+    it('each template produces a valid, non-empty draft', () => {
+      expect(WORKFLOW_TEMPLATES.map((template) => template.id)).toEqual([
+        'http-transform',
+        'delay-transform',
+        'branch-demo',
+      ]);
+      for (const template of WORKFLOW_TEMPLATES) {
+        const draft = createDraftState({
+          id: 'draft-1',
+          name: template.nameKey,
+          description: '',
+          definition: template.definition,
+        });
+        expect(draft.definition.steps.length).toBeGreaterThan(0);
+        expect(draft.issues).toEqual([]);
+        expect(draft.toolIssues).toEqual([]);
+        expect(isDraftValid(draft)).toBe(true);
+        expect(draft.inputTexts).toBeDefined();
+      }
+      expect(findWorkflowTemplate('branch-demo').definition.steps.map((s) => s.id)).toEqual([
+        'check',
+        'decide',
+        'on-ok',
+        'on-fail',
+      ]);
+    });
+  });
+
+  it('formatLabel resolves both single and double brace placeholders', () => {
+    expect(formatLabel('{{completed}} of {{total}} steps', { completed: 1, total: 2 })).toBe(
+      '1 of 2 steps',
+    );
+    expect(formatLabel('Error: {error}', { error: 'boom' })).toBe('Error: boom');
   });
 });

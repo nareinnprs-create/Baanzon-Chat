@@ -6,6 +6,7 @@ import useDiyaChatTurn from '~/components/Voice/useDiyaChatTurn';
 import { VOICE_LABELS as L } from '~/components/Voice/labels';
 import { announceDiyaOpen } from '~/components/Voice/events';
 import VoicePanel from '~/components/Voice/VoicePanel';
+import { trapTabKey } from '~/components/Voice/focus';
 import { primeOutput } from '~/utils/voice/output';
 import { cn } from '~/utils';
 
@@ -33,8 +34,11 @@ export default function HeaderVoiceButton({ className }: { className?: string })
     dialogRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         setOpen(false);
+        return;
       }
+      trapTabKey(event, dialogRef.current);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -54,6 +58,7 @@ export default function HeaderVoiceButton({ className }: { className?: string })
             variant="outline"
             aria-label={L.title}
             aria-pressed={open}
+            aria-haspopup="dialog"
             data-testid="header-voice-button"
             onClick={() => {
               // Unlock audio inside the tap: the panel auto-starts from an
@@ -63,7 +68,7 @@ export default function HeaderVoiceButton({ className }: { className?: string })
               setOpen((value) => !value);
             }}
             className={cn(
-              'size-9 flex-shrink-0 rounded-xl bg-presentation hover:bg-surface-active-alt',
+              "relative size-9 flex-shrink-0 rounded-xl bg-presentation after:absolute after:-inset-1 after:content-[''] hover:bg-surface-active-alt",
               className,
             )}
           >

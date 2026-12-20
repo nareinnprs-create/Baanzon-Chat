@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@librechat/client';
-import { dataService } from 'librechat-data-provider';
+import { useQueryClient } from '@tanstack/react-query';
+import { QueryKeys, dataService } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 
 export type ProjectDecision = { _id?: string; text: string; decidedAt?: string };
@@ -14,24 +15,32 @@ export type ProjectDecision = { _id?: string; text: string; decidedAt?: string }
 export default function ProjectDecisions({
   projectId,
   decisions,
+  canEdit = true,
 }: {
   projectId: string;
   decisions?: ProjectDecision[];
+  canEdit?: boolean;
 }) {
   const localize = useLocalize();
+  const queryClient = useQueryClient();
   const [items, setItems] = useState<ProjectDecision[]>(decisions ?? []);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  useEffect(() => {
+    setItems(decisions ?? []);
+  }, [decisions]);
+
   const apply = (project: { decisions?: ProjectDecision[] }) => {
     setItems(project.decisions ?? []);
     setFailed(false);
+    void queryClient.invalidateQueries([QueryKeys.project, projectId]);
   };
 
   const add = async () => {
     const trimmed = text.trim();
-    if (!trimmed || busy) {
+    if (!trimmed || busy || !canEdit) {
       return;
     }
     setBusy(true);
@@ -48,7 +57,7 @@ export default function ProjectDecisions({
   };
 
   const remove = async (decisionId?: string) => {
-    if (!decisionId || busy) {
+    if (!decisionId || busy || !canEdit) {
       return;
     }
     setBusy(true);
@@ -63,71 +72,83 @@ export default function ProjectDecisions({
   };
 
   return (
-    <section className="mt-8" aria-labelledby="project-decisions-heading">
+    <section
+      aria-labelledby="project-decisions-heading"
+      className="rounded-2xl border border-border-light bg-surface-secondary p-4 sm:p-5"
+    >
       <h2
         id="project-decisions-heading"
-        className="mb-3 flex items-baseline gap-2 text-sm font-medium text-text-primary"
+        className="mb-1 flex items-baseline gap-2 text-sm font-semibold tracking-tight text-text-primary"
       >
         {localize('com_ui_project_decisions')}
-        <span className="tabular-nums text-text-secondary">{items.length}</span>
+        <span className="text-xs font-normal tabular-nums text-text-secondary">{items.length}</span>
       </h2>
+      <p className="mb-3 text-xs leading-relaxed text-text-secondary">
+        {localize('com_ui_project_decisions_description')}
+      </p>
 
       {items.length === 0 ? (
-        <p className="text-xs text-text-secondary">{localize('com_ui_project_decisions_empty')}</p>
+        <p className="text-sm text-text-secondary">{localize('com_ui_project_decisions_empty')}</p>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {items.map((decision, index) => (
             <li
               key={decision._id ?? `${index}-${decision.text}`}
-              className="group flex items-start gap-2 rounded-lg border border-border-light bg-surface-secondary px-3 py-2"
+              className="group flex items-start gap-2 rounded-lg border border-border-light bg-surface-primary px-3 py-2"
             >
               <span className="mt-0.5 text-xs tabular-nums text-text-tertiary" aria-hidden="true">
                 {index + 1}
               </span>
               <span className="min-w-0 flex-1 text-sm text-text-primary">{decision.text}</span>
-              <button
-                type="button"
-                onClick={() => remove(decision._id)}
-                disabled={busy}
-                className="shrink-0 rounded p-0.5 text-xs text-text-tertiary opacity-0 transition-opacity hover:text-text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary group-hover:opacity-100"
-                aria-label={localize('com_ui_project_decision_remove')}
-              >
-                ×
-              </button>
+              {canEdit ? (
+                <button
+                  type="button"
+                  onClick={() => remove(decision._id)}
+                  disabled={busy}
+                  className="shrink-0 rounded p-0.5 text-xs text-text-tertiary opacity-0 transition-opacity hover:text-text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary group-hover:opacity-100"
+                  aria-label={localize('com_ui_project_decision_remove')}
+                >
+                  ×
+                </button>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
 
-      <div className="mt-2 flex items-center gap-2">
-        <input
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              void add();
-            }
-          }}
-          maxLength={500}
-          placeholder={localize('com_ui_project_decision_placeholder')}
-          className="h-9 min-w-0 flex-1 rounded-lg border border-border-light bg-surface-primary px-3 text-sm text-text-primary"
-          aria-label={localize('com_ui_project_decision_placeholder')}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void add()}
-          disabled={busy || text.trim().length === 0}
-        >
-          {localize('com_ui_add')}
-        </Button>
-      </div>
-      {failed ? (
-        <p className="mt-1 text-xs text-text-destructive">
-          {localize('com_ui_project_decision_error')}
-        </p>
+      {canEdit ? (
+        <>
+          <div className="mt-3 flex items-center gap-2">
+            <input
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void add();
+                }
+              }}
+              maxLength={500}
+              placeholder={localize('com_ui_project_decision_placeholder')}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-border-light bg-surface-primary px-3 text-sm text-text-primary"
+              aria-label={localize('com_ui_project_decision_placeholder')}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void add()}
+              disabled={busy || text.trim().length === 0}
+            >
+              {localize('com_ui_add')}
+            </Button>
+          </div>
+          {failed ? (
+            <p role="alert" className="mt-1 text-xs text-text-destructive">
+              {localize('com_ui_project_decision_error')}
+            </p>
+          ) : null}
+        </>
       ) : null}
     </section>
   );

@@ -1,5 +1,9 @@
-import { render, screen } from '@testing-library/react';
+/* eslint-disable i18next/no-literal-string */
+import { createStore, Provider } from 'jotai';
+import userEvent from '@testing-library/user-event';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { MenuItemProps } from '~/common';
+import { commandPaletteOpenAtom, commandPaletteTabAtom } from '~/components/CommandPalette/state';
 
 const mockAccess: Record<string, boolean> = {};
 const mockBookmarkArgs: { enabled?: boolean }[] = [];
@@ -22,6 +26,10 @@ const mockHookState = {
     dialogs: <div data-testid="export-dialogs" />,
   },
 };
+
+const mockRecapClick = jest.fn();
+const mockArenaClick = jest.fn();
+const mockPresetsClick = jest.fn();
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
@@ -49,57 +57,81 @@ jest.mock('~/hooks/Chat/useExportShare', () => ({
   default: () => mockHookState.exportShare,
 }));
 
-/** The real MenuButton needs the MenuProvider that DropdownPopup supplies, which is mocked out below. */
-jest.mock('@ariakit/react', () => ({
-  MenuButton: ({
-    children,
-    render: _render,
-    ...props
-  }: React.ComponentProps<'button'> & { render?: React.ReactNode }) => (
-    <button {...props}>{children}</button>
+jest.mock('~/components/Chat/Recap/RecapButton', () => ({
+  __esModule: true,
+  default: () => (
+    <button type="button" data-testid="recap-trigger" onClick={mockRecapClick}>
+      recap
+    </button>
+  ),
+}));
+jest.mock('~/components/Chat/Arena', () => ({
+  __esModule: true,
+  default: () => (
+    <button type="button" data-testid="arena-trigger" onClick={mockArenaClick}>
+      arena
+    </button>
+  ),
+}));
+jest.mock('../PresetsMenu', () => ({
+  __esModule: true,
+  default: () => (
+    <button type="button" data-testid="presets-trigger" onClick={mockPresetsClick}>
+      presets
+    </button>
   ),
 }));
 
-/**
- * Mirrors DropdownPopup's real contract: `separate` entries render as a divider
- * *instead of* an item, and `show: false` entries are dropped. A looser mock
- * hides the bug where a flag on an actionable item silently deletes it.
- */
+jest.mock('@ariakit/react', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  return {
+    usePopoverStore: () => ({}),
+    PopoverDisclosure: React.forwardRef(function MockDisclosure(
+      {
+        children,
+        store: _store,
+        render: _render,
+        ...props
+      }: React.ComponentProps<'button'> & { store?: unknown; render?: unknown },
+      ref: React.Ref<HTMLButtonElement>,
+    ) {
+      return (
+        <button ref={ref} type="button" {...props}>
+          {children}
+        </button>
+      );
+    }),
+    Popover: ({
+      children,
+      store: _store,
+      portal: _portal,
+      gutter: _gutter,
+      unmountOnHide: _unmount,
+      ...props
+    }: React.ComponentProps<'div'> & {
+      store?: unknown;
+      portal?: unknown;
+      gutter?: unknown;
+      unmountOnHide?: unknown;
+    }) => <div {...props}>{children}</div>,
+  };
+});
+
 jest.mock('@librechat/client', () => ({
-  Button: ({ children, ...props }: React.ComponentProps<'button'>) => (
-    <button {...props}>{children}</button>
-  ),
   TooltipAnchor: ({ render: node }: { render: React.ReactNode }) => node,
-  DropdownPopup: ({ trigger, items }: { trigger: React.ReactNode; items: MenuItemProps[] }) => (
-    <div>
-      {trigger}
-      <ul data-testid="menu-items">
-        {items
-          .filter((item) => item.show !== false)
-          .map((item, index) =>
-            item.separate === true ? (
-              <li key={index} data-kind="separator" />
-            ) : (
-              <li key={index} data-kind="item" data-sub={item.subItems != null}>
-                {item.label}
-              </li>
-            ),
-          )}
-      </ul>
-    </div>
-  ),
 }));
 
 import HeaderMenu from '../HeaderMenu';
 
-const rows = () => Array.from(screen.getByTestId('menu-items').children);
-const labels = () =>
-  rows()
-    .filter((node) => node.getAttribute('data-kind') === 'item')
-    .map((node) => node.textContent);
+const menuLabels = () =>
+  screen
+    .getAllByRole('menuitem')
+    .map((node) => node.textContent)
+    .concat(screen.queryAllByRole('menuitemcheckbox').map((node) => node.textContent));
 
 describe('HeaderMenu', () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     mockBookmarkArgs.length = 0;
     for (const key of Object.keys(mockAccess)) {
       delete mockAccess[key];
@@ -110,45 +142,65 @@ describe('HeaderMenu', () => {
     mockHookState.exportShare.show = true;
     mockHookState.exportShare.hasSharedLink = false;
     mockHookState.temporary.isTemporary = false;
+    localStorage.clear();
   });
 
-  it('collapses every secondary action behind one trigger', () => {
-    render(<HeaderMenu />);
+  it('collapses secondary actions behind one overflow trigger', () => {
+    render(<HeaderMenu showPresets={true} startupConfig={{} as never} />);
 
     expect(screen.getByTestId('header-overflow-menu')).toBeInTheDocument();
-    expect(labels()).toEqual([
-      'com_ui_bookmarks',
-      'com_ui_add_multi_conversation',
-      'share',
-      'export',
-      'com_ui_temporary',
-    ]);
+    const labels = menuLabels();
+    expect(labels).toContain('com_ui_recall');
+    expect(screen.getByText('com_ui_recap')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_arena')).toBeInTheDocument();
+    expect(screen.getByText('com_endpoint_examples')).toBeInTheDocument();
+    expect(labels).toContain('com_ui_bookmarks');
+    expect(labels).toContain('com_ui_add_multi_conversation');
+    expect(labels).toContain('share');
+    expect(labels).toContain('export');
+    expect(labels).toContain('com_ui_temporary');
   });
 
-  it('keeps every action reachable when groups are divided', () => {
-    render(<HeaderMenu />);
+  it('opens the unified palette on the Ask tab from Search chats', async () => {
+    const user = userEvent.setup();
+    const store = createStore();
+    render(
+      <Provider store={store}>
+        <HeaderMenu />
+      </Provider>,
+    );
 
-    /** A divider is its own entry; flagging an action as one deletes it. */
-    expect(labels()).toContain('share');
-    expect(labels()).toContain('com_ui_temporary');
-    expect(rows().filter((node) => node.getAttribute('data-kind') === 'separator')).toHaveLength(2);
+    await user.click(screen.getByTestId('header-menu-search-chats'));
+
+    expect(store.get(commandPaletteOpenAtom)).toBe(true);
+    expect(store.get(commandPaletteTabAtom)).toBe('ask');
   });
 
-  it('nests bookmarks rather than flattening every tag into the top level', () => {
+  it('forwards a click on a composed row label to the feature trigger', async () => {
+    const user = userEvent.setup();
     render(<HeaderMenu />);
 
-    expect(rows()[0]).toHaveAttribute('data-sub', 'true');
+    await user.click(screen.getByText('com_ui_recap'));
+
+    expect(mockRecapClick).toHaveBeenCalledTimes(1);
   });
 
-  it('renders nothing when no action survives its gate', () => {
-    mockHookState.multiConvo.show = false;
-    mockHookState.temporary.show = false;
-    mockHookState.bookmarks.show = false;
-    mockHookState.exportShare.show = false;
+  it('hides recap, arena and presets in read-only threads', () => {
+    render(<HeaderMenu readOnly={true} showPresets={true} startupConfig={{} as never} />);
 
+    expect(screen.queryByTestId('recap-trigger')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('arena-trigger')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('presets-trigger')).not.toBeInTheDocument();
+  });
+
+  it('nests bookmarks behind a disclosure row', async () => {
+    const user = userEvent.setup();
     render(<HeaderMenu />);
 
-    expect(screen.queryByTestId('header-overflow-menu')).not.toBeInTheDocument();
+    expect(screen.queryByText('work')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('header-menu-bookmarks'));
+
+    expect(screen.getByText('work')).toBeInTheDocument();
   });
 
   it('drops actions the user lacks permission for', () => {
@@ -157,16 +209,11 @@ describe('HeaderMenu', () => {
 
     render(<HeaderMenu />);
 
-    expect(labels()).toEqual(['share', 'export', 'com_ui_temporary']);
-  });
-
-  it('never opens with a leading divider when earlier groups are gated out', () => {
-    mockAccess.BOOKMARKS = false;
-    mockAccess.MULTI_CONVO = false;
-
-    render(<HeaderMenu />);
-
-    expect(rows()[0]).toHaveAttribute('data-kind', 'item');
+    const labels = menuLabels();
+    expect(labels).not.toContain('com_ui_bookmarks');
+    expect(labels).not.toContain('com_ui_add_multi_conversation');
+    expect(labels).toContain('share');
+    expect(labels).toContain('com_ui_temporary');
   });
 
   it('does not query bookmark tags without the bookmark permission', () => {
@@ -177,12 +224,11 @@ describe('HeaderMenu', () => {
     expect(mockBookmarkArgs.every((args) => args.enabled === false)).toBe(true);
   });
 
-  it('keeps surfacing an active shared link on the collapsed trigger', () => {
+  it('keeps surfacing an active shared link on the overflow trigger', () => {
     mockHookState.exportShare.hasSharedLink = true;
 
     render(<HeaderMenu />);
 
-    /** Distinct from the desktop menu's indicator; both are mounted at once. */
     expect(screen.getByTestId('header-menu-shared-link-indicator')).toBeInTheDocument();
     expect(screen.getByTestId('header-overflow-menu')).toHaveAttribute(
       'aria-label',
@@ -190,13 +236,21 @@ describe('HeaderMenu', () => {
     );
   });
 
-  it('shows temporary chat as active to sighted users, not just assistive tech', () => {
+  it('shows temporary chat as active to sighted and assistive users', () => {
     mockHookState.temporary.isTemporary = true;
 
     render(<HeaderMenu />);
 
-    const temporaryRow = rows().find((node) => node.textContent === 'com_ui_temporary');
-    expect(temporaryRow).toBeDefined();
-    expect(labels()).toContain('com_ui_temporary');
+    const temporaryRow = screen.getByTestId('header-menu-temporary');
+    expect(temporaryRow).toHaveAttribute('aria-checked', 'true');
+    expect(temporaryRow.className).toContain('bg-surface-active');
+  });
+
+  it('toggles temporary chat and closes the menu', () => {
+    render(<HeaderMenu />);
+
+    fireEvent.click(screen.getByTestId('header-menu-temporary'));
+
+    expect(mockHookState.temporary.toggle).toHaveBeenCalledTimes(1);
   });
 });

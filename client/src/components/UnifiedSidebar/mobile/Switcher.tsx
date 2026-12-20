@@ -1,17 +1,24 @@
 import { memo, useId, useMemo, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
-import { ChevronDown } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ChevronDown, Settings, Wrench } from 'lucide-react';
 import { DropdownPopup, buttonVariants } from '@librechat/client';
 import type { NavLink } from '~/common';
 import type * as t from '~/common';
+import {
+  buildSidebarGroups,
+  isSidebarDestinationActive,
+  openSettingsDialog,
+  type SidebarDestination,
+} from '../sidebarNav';
 import { useActivePanel, resolveActivePanel } from '~/Providers';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 /**
  * Doubles as the drawer's title: it names the panel you are in and is also how
- * you leave it. Replaces the icon rail's ten unlabelled glyphs with labelled
- * rows, and costs no standing width.
+ * you leave it. Primary destinations stay at the top; the long tail of tools
+ * lives under one labelled submenu so the drawer mirrors the desktop rail.
  */
 function Switcher({
   links,
@@ -28,21 +35,34 @@ function Switcher({
   const menuId = useId();
   const [isOpen, setIsOpen] = useState(false);
   const { active, setActive } = useActivePanel();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const activeId = routeActiveId ?? resolveActivePanel(active, links);
-  const activeLink = links.find((link) => link.id === activeId);
+  const { primary, tools } = useMemo(() => buildSidebarGroups(links), [links]);
+  const activeLink =
+    [...primary, ...tools].find((link) =>
+      isSidebarDestinationActive(link, activeId, location.pathname),
+    ) ?? links.find((link) => link.id === activeId);
 
-  const items = useMemo<t.MenuItemProps[]>(
-    () =>
-      links.map((link) => ({
+  const items = useMemo<t.MenuItemProps[]>(() => {
+    const toItem = (link: SidebarDestination): t.MenuItemProps => {
+      const checked = isSidebarDestinationActive(link, activeId, location.pathname);
+      return {
         id: `nav-panel-${link.id}`,
         label: localize(link.title),
-        ariaChecked: link.id === activeId,
-        className: link.id === activeId ? 'bg-surface-active-alt' : undefined,
+        ariaChecked: checked,
+        disabled: link.disabled,
+        className: checked ? 'bg-surface-active-alt' : undefined,
         icon: <link.icon className="size-5 text-text-primary" aria-hidden="true" />,
         onClick: () => {
           if (link.onClick) {
             link.onClick();
+            onNavigate?.();
+            return;
+          }
+          if (link.route != null) {
+            navigate(link.route);
             onNavigate?.();
             return;
           }
@@ -51,9 +71,49 @@ function Switcher({
             onLeaveInsights?.();
           }
         },
-      })),
-    [links, activeId, localize, onLeaveInsights, onNavigate, routeActiveId, setActive],
-  );
+      };
+    };
+
+    const primaryItems = primary.map(toItem);
+    const toolItems: t.MenuItemProps[] = [
+      ...tools.map(toItem),
+      {
+        id: 'nav-panel-settings',
+        label: localize('com_nav_settings'),
+        icon: <Settings className="size-5 text-text-primary" aria-hidden="true" />,
+        onClick: () => {
+          openSettingsDialog();
+          onNavigate?.();
+        },
+      },
+    ];
+
+    if (toolItems.length === 0) {
+      return primaryItems;
+    }
+
+    return [
+      ...primaryItems,
+      { separate: true },
+      {
+        id: 'nav-tools-menu',
+        label: localize('com_ui_tools'),
+        icon: <Wrench className="size-5 text-text-primary" aria-hidden="true" />,
+        subItems: toolItems,
+      },
+    ];
+  }, [
+    primary,
+    tools,
+    activeId,
+    location.pathname,
+    localize,
+    navigate,
+    onNavigate,
+    onLeaveInsights,
+    routeActiveId,
+    setActive,
+  ]);
 
   if (!activeLink) {
     return null;

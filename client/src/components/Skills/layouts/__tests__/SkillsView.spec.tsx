@@ -21,6 +21,10 @@ jest.mock('~/components/Chat/Menus/OpenSidebar', () => ({
   default: () => <div data-testid="open-sidebar" />,
 }));
 
+jest.mock('~/utils', () => ({
+  cn: (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(' '),
+}));
+
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
   useHasAccess: (...args: unknown[]) => mockUseHasAccess(...args),

@@ -32,6 +32,14 @@ export { default as VoicePanel } from './VoicePanel';
 export { default as Orb } from './Orb';
 export { VOICE_LABELS, formatVoiceLabel } from './labels';
 export {
+  VoiceActionBar,
+  VoiceErrorAlert,
+  VoiceOrbStage,
+  VoiceStatusPill,
+  VoiceWaveform,
+} from './VoiceVisuals';
+export { isQuotaError, isVoiceActive, VOICE_STATUS_LABELS, voiceStatusTone } from './status';
+export {
   appendVoiceTranscriptAtom,
   resetVoiceSessionAtom,
   upsertVoiceTranscriptAtom,
@@ -44,6 +52,13 @@ export {
   voiceTranscriptsAtom,
 } from './atoms';
 export type { VoicePanelProps } from './VoicePanel';
+export type {
+  VoiceActionBarProps,
+  VoiceErrorAlertProps,
+  VoiceOrbStageProps,
+  VoiceStatusPillProps,
+  VoiceWaveformProps,
+} from './VoiceVisuals';
 export type { VoiceLabelKey } from './labels';
 export type {
   VoiceHistoryTurn,

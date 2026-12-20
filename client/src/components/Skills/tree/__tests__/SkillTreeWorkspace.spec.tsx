@@ -1,6 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within, fireEvent } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import type { TSkillNode } from 'librechat-data-provider';
 import SkillTreeWorkspace from '../SkillTreeWorkspace';
 import { SKILL_TREE_LABELS } from '../labels';
@@ -197,5 +198,19 @@ describe('SkillTreeWorkspace', () => {
 
     expect(mockContentQuery).toHaveBeenCalledWith('skill-1', 'notes.txt', { retry: false });
     expect(screen.getByDisplayValue('hello')).toBeInTheDocument();
+  });
+
+  it('clears the editor when the mobile back button is pressed', () => {
+    mockTreeQuery.mockReturnValue(loadedTree([node({ _id: 'notes.txt', name: 'notes.txt' })]));
+
+    renderWorkspace();
+
+    fireEvent.click(within(screen.getByRole('treeitem')).getByRole('button'));
+    expect(screen.getByDisplayValue('hello')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: t('com_ui_back') }));
+
+    expect(screen.queryByDisplayValue('hello')).not.toBeInTheDocument();
+    expect(screen.getByText(t(SKILL_TREE_LABELS.selectHint))).toBeInTheDocument();
   });
 });

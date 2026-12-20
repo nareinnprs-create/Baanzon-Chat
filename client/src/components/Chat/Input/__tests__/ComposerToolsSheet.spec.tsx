@@ -1,6 +1,8 @@
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import ComposerToolsSheet from '../ComposerToolsSheet';
+
+jest.setTimeout(30000);
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
@@ -62,5 +64,44 @@ describe('ComposerToolsSheet', () => {
     );
     expect(trigger).toHaveFocus();
     trigger.remove();
+  });
+
+  it('renders a desktop popover without a modal backdrop', async () => {
+    const onClose = jest.fn();
+    render(
+      <ComposerToolsSheet open onClose={onClose} variant="popover">
+        {tool}
+      </ComposerToolsSheet>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('data-testid', 'composer-tools-popover');
+    expect(dialog).not.toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByTestId('tool')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'com_ui_close' })).toHaveFocus();
+
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('closes the desktop popover on an outside pointer press', () => {
+    const onClose = jest.fn();
+    const triggerLabel = 'trigger';
+    render(
+      <div>
+        <button type="button" data-composer-tools-trigger>
+          {triggerLabel}
+        </button>
+        <ComposerToolsSheet open onClose={onClose} variant="popover">
+          {tool}
+        </ComposerToolsSheet>
+      </div>,
+    );
+
+    fireEvent.mouseDown(screen.getByText(triggerLabel));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(document.body);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

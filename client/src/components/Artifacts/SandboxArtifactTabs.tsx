@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRecoilValue } from 'recoil';
-import { GitCompare } from 'lucide-react';
 import * as Tabs from '@radix-ui/react-tabs';
-import { TooltipAnchor, Button } from '@librechat/client';
+import { FileText, GitCompare } from 'lucide-react';
+import { EmptyState, TooltipAnchor, Button } from '@librechat/client';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { editor } from 'monaco-editor';
 import type { Artifact } from '~/common';
@@ -11,6 +11,7 @@ import useArtifactProps from '~/hooks/Artifacts/useArtifactProps';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
 import { ArtifactCodeEditor } from './ArtifactCodeEditor';
 import { useCodeState } from '~/Providers/EditorContext';
+import { pendingArtifactLabel } from './artifactKind';
 import { ArtifactPreview } from './ArtifactPreview';
 import { useShareContext } from '~/Providers';
 import ArtifactDiff from './ArtifactDiff';
@@ -106,15 +107,25 @@ export default function SandboxArtifactTabs({
         className="h-full w-full flex-grow overflow-hidden"
         tabIndex={-1}
       >
-        <ArtifactPreview
-          files={files}
-          fileKey={fileKey}
-          template={template}
-          previewRef={previewRef}
-          sharedProps={sharedProps}
-          currentCode={hasCurrentArtifactCode ? currentCode : undefined}
-          startupConfig={resolvedStartupConfig}
-        />
+        {(artifact.content ?? '').trim().length === 0 ? (
+          <div className="flex h-full w-full items-center justify-center p-4">
+            <EmptyState
+              icon={FileText}
+              title={localize(pendingArtifactLabel('com_ui_artifact_empty_title'))}
+              description={localize(pendingArtifactLabel('com_ui_artifact_empty_description'))}
+            />
+          </div>
+        ) : (
+          <ArtifactPreview
+            files={files}
+            fileKey={fileKey}
+            template={template}
+            previewRef={previewRef}
+            sharedProps={sharedProps}
+            currentCode={hasCurrentArtifactCode ? currentCode : undefined}
+            startupConfig={resolvedStartupConfig}
+          />
+        )}
       </Tabs.Content>
     </div>
   );

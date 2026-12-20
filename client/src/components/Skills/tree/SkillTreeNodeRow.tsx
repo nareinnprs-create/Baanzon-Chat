@@ -78,7 +78,7 @@ function SkillTreeNodeRow({
       aria-selected={isFolder ? undefined : isSelected}
       aria-expanded={isFolder ? isExpanded : undefined}
       className={cn(
-        'group flex items-center gap-0.5 rounded-lg pr-1',
+        'group flex items-center gap-0.5 rounded-lg pr-1 transition-colors',
         isSelected && !isFolder ? 'bg-surface-active' : 'hover:bg-surface-hover',
       )}
     >
@@ -87,7 +87,7 @@ function SkillTreeNodeRow({
         onClick={() => (isFolder ? onToggle(node._id) : onActivate(node))}
         style={{ paddingLeft: `${depth * INDENT_PX + 6}px` }}
         className={cn(
-          'flex min-w-0 flex-1 select-none items-center gap-1.5 rounded-lg py-1.5 text-left text-sm',
+          'flex min-w-0 flex-1 select-none items-center gap-1.5 rounded-lg py-1.5 pr-1 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
           isSelected && !isFolder
             ? 'font-medium text-text-primary'
             : 'text-text-secondary hover:text-text-primary',
@@ -116,7 +116,7 @@ function SkillTreeNodeRow({
           items={items}
           trigger={
             <Ariakit.MenuButton
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary opacity-0 transition-opacity hover:bg-surface-hover hover:text-text-primary focus:outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring-primary group-hover:opacity-100"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-text-tertiary opacity-100 transition-opacity hover:bg-surface-hover hover:text-text-primary focus:outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring-primary sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100"
               aria-label={`${localize('com_ui_edit')} ${node.name}`}
             >
               <MoreHorizontal className="size-4" aria-hidden="true" />

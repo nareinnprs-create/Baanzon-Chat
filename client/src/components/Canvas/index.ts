@@ -58,9 +58,11 @@ export {
   canvasReducer,
   countUnresolvedComments,
   createInitialState,
+  describeVersionChanges,
   describeVersionDiff,
   selectVersion,
 } from './state';
+export { documentExportFilename, documentToMarkdown } from './utils';
 export { CANVAS_LABELS } from './labels';
 export type { CanvasLabelKey } from './labels';
 export type { CanvasWorkspaceProps } from './CanvasWorkspace';
@@ -79,5 +81,6 @@ export type {
   CanvasEditOperation,
   CanvasSelection,
   CanvasVersion,
+  CanvasVersionChange,
   CanvasVersionDiff,
 } from './types';

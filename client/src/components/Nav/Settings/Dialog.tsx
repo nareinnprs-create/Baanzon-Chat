@@ -7,10 +7,10 @@ import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@
 import type { TDialogProps } from '~/common';
 import type { SettingsTab } from './types';
 import { useSettingsContext } from './context';
+import { GROUPS, TABS } from './types';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import Content from './Content';
-import { TABS } from './types';
 import { cn } from '~/utils';
 
 export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
@@ -31,6 +31,7 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
     ? activeTab
     : SettingsTabValues.GENERAL;
   const activeMeta = TABS.find((t) => t.id === effectiveTab);
+  const activeGroup = GROUPS.find((g) => g.id === activeMeta?.group);
 
   const selectTab = (tab: SettingsTab) => {
     setActiveTab(tab);
@@ -72,18 +73,30 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
             >
               <DialogTitle
                 as="div"
-                className="flex items-center justify-between border-b border-border-light p-5"
+                className="flex items-center justify-between gap-3 border-b border-border-light p-5"
               >
                 {inDetail ? (
                   <button
                     type="button"
                     onClick={() => setMobileDetail(false)}
-                    className="-ml-1 flex items-center gap-1 rounded-lg p-1 text-text-primary transition-colors hover:bg-surface-hover focus:outline-none focus:ring-2 focus:ring-border-xheavy"
+                    className="-ml-1 flex min-w-0 items-center gap-2 rounded-lg p-1 text-text-primary transition-colors hover:bg-surface-hover focus:outline-none focus:ring-2 focus:ring-border-xheavy"
                     aria-label={localize('com_ui_back')}
                   >
-                    <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                    <span className="text-lg font-medium">
-                      {activeMeta ? localize(activeMeta.labelKey) : localize('com_nav_settings')}
+                    <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    <span className="flex min-w-0 flex-col items-start text-left">
+                      {activeGroup != null && (
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">
+                          {localize(activeGroup.labelKey)}
+                        </span>
+                      )}
+                      <span className="flex min-w-0 items-center gap-2 text-lg font-medium">
+                        {activeMeta?.icon}
+                        <span className="truncate">
+                          {activeMeta
+                            ? localize(activeMeta.labelKey)
+                            : localize('com_nav_settings')}
+                        </span>
+                      </span>
                     </span>
                   </button>
                 ) : (
@@ -96,16 +109,16 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
                   size="icon"
                   onClick={() => onOpenChange(false)}
                   aria-label={localize('com_ui_close_settings')}
-                  className="h-auto w-auto rounded-lg p-1 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus:outline-none focus:ring-2 focus:ring-border-xheavy"
+                  className="h-auto w-auto shrink-0 rounded-lg p-1 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus:outline-none focus:ring-2 focus:ring-border-xheavy"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </Button>
               </DialogTitle>
               <Tabs.Root
                 value={effectiveTab}
-                onValueChange={(v) => setActiveTab(v as SettingsTab)}
+                onValueChange={(v) => selectTab(v as SettingsTab)}
                 orientation="vertical"
-                className="flex flex-1 flex-col gap-4 overflow-hidden p-5 md:flex-row md:gap-6"
+                className="flex flex-1 flex-col gap-4 overflow-hidden p-4 sm:p-5 md:flex-row md:gap-6"
               >
                 {showSidebar && (
                   <Sidebar
@@ -118,7 +131,7 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
                   />
                 )}
                 {showContent && (
-                  <div className="flex-1 overflow-y-auto md:pr-1">
+                  <div className="min-h-0 flex-1 overflow-y-auto md:pr-1">
                     {searching ? (
                       <Content activeTab={effectiveTab} query={query} ctx={ctx} />
                     ) : (

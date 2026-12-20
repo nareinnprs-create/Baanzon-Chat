@@ -90,6 +90,7 @@ export default function CodeWorkspaceMenu({
             aria-label={`${localize('com_ui_code_workspace')}: ${label}`}
             className={cn(
               composerControlClasses(),
+              'min-h-11 min-w-11',
               'px-2.5 md:px-theme-normal',
               isOpen && 'bg-surface-hover',
               (disabled || !canChoose) && 'cursor-not-allowed opacity-50',

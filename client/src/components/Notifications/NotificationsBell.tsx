@@ -1,18 +1,21 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { Button, EmptyState, IconButton, Skeleton } from '@librechat/client';
 import {
-  Bell,
-  Bot,
   AtSign,
-  Share2,
-  CalendarClock,
+  Bell,
   BookOpen,
-  Trash2,
+  Bot,
+  CalendarClock,
   Check,
+  CheckCheck,
+  Inbox,
+  Share2,
+  Trash2,
   X,
   AlertTriangle,
+  ArrowUpRight,
 } from 'lucide-react';
 import type { TNotification, TNotificationType } from 'librechat-data-provider';
 import type { LucideIcon } from 'lucide-react';
@@ -43,6 +46,17 @@ const TYPE_LABEL_KEYS: Record<TNotificationType, TranslationKeys> = {
   knowledge: 'com_ui_notification_type_knowledge',
 };
 
+const TYPE_ORDER: TNotificationType[] = [
+  'agent_run',
+  'mention',
+  'share',
+  'schedule',
+  'knowledge',
+  'system',
+];
+
+type NotificationFilter = 'all' | 'unread' | TNotificationType;
+
 function LoadingState() {
   const localize = useLocalize();
   return (
@@ -64,59 +78,81 @@ function LoadingState() {
 function ErrorState({ onRetry }: { onRetry: () => void }) {
   const localize = useLocalize();
   return (
-    <EmptyState
-      icon={AlertTriangle}
-      title={localize('com_ui_activity_center_error')}
-      action={
-        <Button variant="secondary" size="sm" onClick={onRetry}>
-          {localize('com_ui_activity_center_retry')}
-        </Button>
-      }
-      className="m-3"
-    />
+    <div role="alert">
+      <EmptyState
+        icon={AlertTriangle}
+        title={localize('com_ui_activity_center_error')}
+        action={
+          <Button variant="secondary" size="sm" onClick={onRetry}>
+            {localize('com_ui_activity_center_retry')}
+          </Button>
+        }
+        className="m-3"
+      />
+    </div>
   );
 }
 
 interface NotificationRowProps {
   notification: TNotification;
   onOpen: (notification: TNotification) => void;
+  onMarkRead: (id: string) => void;
   onRemove: (id: string) => void;
 }
 
-function NotificationRow({ notification, onOpen, onRemove }: NotificationRowProps) {
+function NotificationRow({ notification, onOpen, onMarkRead, onRemove }: NotificationRowProps) {
   const localize = useLocalize();
   const Icon = TYPE_ICONS[notification.type];
   const unread = !notification.read;
 
   return (
-    <li className={cn('flex items-start gap-3 px-3 py-2', unread && 'bg-surface-secondary-alt')}>
-      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-tertiary text-text-secondary">
+    <li
+      className={cn(
+        'flex items-start gap-3 border-l-2 px-3 py-3 transition-colors',
+        unread
+          ? 'border-accent-primary bg-surface-secondary'
+          : 'border-transparent bg-surface-primary hover:bg-surface-hover',
+      )}
+    >
+      <span
+        className={cn(
+          'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
+          unread
+            ? 'bg-status-info-subtle text-status-info'
+            : 'bg-surface-tertiary text-text-secondary',
+        )}
+      >
         <Icon className="size-4" aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
         <button
           type="button"
           onClick={() => onOpen(notification)}
-          className="block w-full rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
+          className="block w-full rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
         >
           <span className="flex items-center gap-1.5">
             {unread && (
-              <span
-                className="size-2 shrink-0 rounded-full bg-surface-destructive"
-                aria-hidden="true"
-              />
+              <span className="size-2 shrink-0 rounded-full bg-status-info" aria-hidden="true" />
             )}
-            <span className="truncate text-sm font-medium text-text-primary">
+            <span
+              className={cn(
+                'truncate text-sm text-text-primary',
+                unread ? 'font-semibold' : 'font-medium',
+              )}
+            >
               {notification.title}
             </span>
             {unread && <span className="sr-only">{localize('com_ui_notification_unread')}</span>}
+            {notification.link != null && notification.link !== '' && (
+              <ArrowUpRight className="size-3.5 shrink-0 text-text-tertiary" aria-hidden="true" />
+            )}
           </span>
           {notification.body != null && (
             <span className="mt-0.5 block text-xs text-text-secondary">{notification.body}</span>
           )}
         </button>
-        <div className="mt-1 flex items-center gap-2">
-          <span className="text-[11px] uppercase tracking-wide text-text-tertiary">
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-surface-tertiary px-1.5 py-0.5 text-[11px] uppercase tracking-wide text-text-tertiary">
             {localize(TYPE_LABEL_KEYS[notification.type])}
           </span>
           <time dateTime={notification.createdAt} className="text-[11px] text-text-tertiary">
@@ -131,7 +167,7 @@ function NotificationRow({ notification, onOpen, onRemove }: NotificationRowProp
             size="xs"
             shape="round"
             label={localize('com_ui_notification_mark_read')}
-            onClick={() => onOpen(notification)}
+            onClick={() => onMarkRead(notification.id)}
           >
             <Check className="size-3.5" aria-hidden="true" />
           </IconButton>
@@ -159,6 +195,7 @@ export default function NotificationsBell() {
   const localize = useLocalize();
   const navigate = useNavigate();
   const [open, setOpen] = useAtom(notificationsPanelOpenAtom);
+  const [filter, setFilter] = useState<NotificationFilter>('all');
   const panelRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), [setOpen]);
   useFocusTrap(panelRef, open, close);
@@ -175,6 +212,47 @@ export default function NotificationsBell() {
     remove,
   } = useNotifications();
 
+  const presentTypes = useMemo(() => {
+    const seen = new Set<TNotificationType>();
+    notifications.forEach((notification) => seen.add(notification.type));
+    return TYPE_ORDER.filter((type) => seen.has(type));
+  }, [notifications]);
+
+  const filtered = useMemo(() => {
+    if (filter === 'all') {
+      return notifications;
+    }
+    if (filter === 'unread') {
+      return notifications.filter((notification) => !notification.read);
+    }
+    return notifications.filter((notification) => notification.type === filter);
+  }, [notifications, filter]);
+
+  const groups = useMemo(() => {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const today: TNotification[] = [];
+    const earlier: TNotification[] = [];
+    filtered.forEach((notification) => {
+      const created = new Date(notification.createdAt);
+      if (!Number.isNaN(created.getTime()) && created.getTime() >= startOfToday.getTime()) {
+        today.push(notification);
+      } else {
+        earlier.push(notification);
+      }
+    });
+    return [
+      { key: 'today', label: localize('com_ui_date_today'), items: today },
+      {
+        key: 'earlier',
+        label: localize('com_ui_activity_center_earlier' as TranslationKeys, {
+          defaultValue: 'Earlier',
+        }),
+        items: earlier,
+      },
+    ].filter((group) => group.items.length > 0);
+  }, [filtered, localize]);
+
   if (isDisabled) {
     return null;
   }
@@ -184,14 +262,37 @@ export default function NotificationsBell() {
     unreadCount > 0
       ? localize('com_ui_activity_center_unread', { 0: unreadCount })
       : localize('com_ui_activity_center');
+  const liveMessage =
+    unreadCount > 0
+      ? localize('com_ui_activity_center_unread', { 0: unreadCount })
+      : localize('com_ui_activity_center_no_unread' as TranslationKeys, {
+          defaultValue: 'No unread notifications',
+        });
 
   const handleOpen = (notification: TNotification) => {
-    markRead(notification.id);
-    if (notification.link) {
+    if (!notification.read) {
+      markRead(notification.id);
+    }
+    if (notification.link != null && notification.link !== '') {
       setOpen(false);
       navigate(notification.link);
     }
   };
+
+  const handleMarkRead = (id: string) => {
+    markRead(id);
+  };
+
+  const handleMarkAllRead = () => {
+    markAllRead();
+    setFilter('all');
+  };
+
+  const chips: { key: NotificationFilter; label: string }[] = [
+    { key: 'all', label: localize('com_ui_all_proper') },
+    { key: 'unread', label: localize('com_ui_notification_unread') },
+    ...presentTypes.map((type) => ({ key: type, label: localize(TYPE_LABEL_KEYS[type]) })),
+  ];
 
   let panelContent: ReactNode;
   if (isLoading) {
@@ -202,57 +303,137 @@ export default function NotificationsBell() {
     panelContent = (
       <EmptyState icon={Bell} title={localize('com_ui_activity_center_empty')} className="m-3" />
     );
+  } else if (filtered.length === 0) {
+    panelContent = (
+      <EmptyState
+        icon={Inbox}
+        description={localize('com_ui_activity_center_filter_empty' as TranslationKeys, {
+          defaultValue: 'No notifications match this filter.',
+        })}
+        action={
+          <Button variant="ghost" size="sm" onClick={() => setFilter('all')}>
+            {localize('com_ui_clear')}
+          </Button>
+        }
+        className="m-3"
+      />
+    );
   } else {
     panelContent = (
-      <ul className="divide-y divide-border-light">
-        {notifications.map((notification) => (
-          <NotificationRow
-            key={notification.id}
-            notification={notification}
-            onOpen={handleOpen}
-            onRemove={remove}
-          />
-        ))}
-      </ul>
+      <div>
+        {groups.map((group) => {
+          const headingId = `${PANEL_ID}-${group.key}`;
+          return (
+            <section key={group.key} aria-labelledby={headingId}>
+              <h3
+                id={headingId}
+                className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-text-tertiary"
+              >
+                {group.label}
+              </h3>
+              <ul className="divide-y divide-border-light">
+                {group.items.map((notification) => (
+                  <NotificationRow
+                    key={notification.id}
+                    notification={notification}
+                    onOpen={handleOpen}
+                    onMarkRead={handleMarkRead}
+                    onRemove={remove}
+                  />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
     );
   }
 
   return (
     <div className="fixed bottom-4 right-4 z-40">
+      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {liveMessage}
+      </span>
       {open && (
-        <div
-          ref={panelRef}
-          id={PANEL_ID}
-          role="dialog"
-          aria-label={localize('com_ui_activity_center_title')}
-          className="absolute bottom-16 right-0 flex max-h-[70vh] w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border-light bg-surface-primary shadow-lg"
-        >
-          <header className="flex items-center justify-between gap-2 border-b border-border-light px-3 py-2">
-            <h2 className="text-sm font-semibold text-text-primary">
-              {localize('com_ui_activity_center_title')}
-            </h2>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => markAllRead()}
-                disabled={unreadCount === 0}
+        <>
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-40 bg-surface-overlay/40 sm:hidden"
+            onClick={close}
+          />
+          <div
+            ref={panelRef}
+            id={PANEL_ID}
+            role="dialog"
+            aria-modal="true"
+            aria-label={localize('com_ui_activity_center_title')}
+            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-border-light bg-surface-primary shadow-lg sm:absolute sm:inset-x-auto sm:bottom-16 sm:right-0 sm:max-h-[min(75dvh,36rem)] sm:w-96 sm:max-w-[calc(100vw-2rem)] sm:rounded-2xl"
+          >
+            <header className="flex items-center justify-between gap-2 border-b border-border-light px-3 py-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 className="truncate text-sm font-semibold text-text-primary">
+                  {localize('com_ui_activity_center_title')}
+                </h2>
+                {unreadCount > 0 && (
+                  <span className="rounded-full bg-status-info-subtle px-1.5 py-0.5 text-[11px] font-medium text-status-info">
+                    {badge}
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleMarkAllRead}
+                  disabled={unreadCount === 0}
+                  className="gap-1.5"
+                >
+                  <CheckCheck className="size-4" aria-hidden="true" />
+                  {localize('com_ui_activity_center_mark_all_read')}
+                </Button>
+                <IconButton
+                  variant="ghost"
+                  size="sm"
+                  shape="round"
+                  label={localize('com_ui_activity_center_close')}
+                  onClick={close}
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </IconButton>
+              </div>
+            </header>
+            {!isLoading && !isError && notifications.length > 0 && (
+              <div
+                role="group"
+                aria-label={localize('com_ui_activity_center_filter_label' as TranslationKeys, {
+                  defaultValue: 'Filter notifications',
+                })}
+                className="flex gap-1.5 overflow-x-auto border-b border-border-light px-3 py-2"
               >
-                {localize('com_ui_activity_center_mark_all_read')}
-              </Button>
-              <IconButton
-                variant="ghost"
-                size="sm"
-                shape="round"
-                label={localize('com_ui_activity_center_close')}
-                onClick={close}
-              >
-                <X className="size-4" aria-hidden="true" />
-              </IconButton>
-            </div>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto">{panelContent}</div>
-        </div>
+                {chips.map((chip) => {
+                  const active = filter === chip.key;
+                  return (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setFilter(chip.key)}
+                      className={cn(
+                        'shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
+                        active
+                          ? 'border-accent-primary bg-accent-primary text-text-inverted'
+                          : 'border-border-light bg-surface-primary text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+                      )}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="min-h-0 flex-1 overflow-y-auto">{panelContent}</div>
+          </div>
+        </>
       )}
       <IconButton
         variant="secondary"

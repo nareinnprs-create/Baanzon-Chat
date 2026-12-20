@@ -1,4 +1,4 @@
-import React, { useRef, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { useRecoilState } from 'recoil';
 import * as Ariakit from '@ariakit/react';
 import {
@@ -84,6 +84,7 @@ interface AttachFileMenuProps {
   setFiles: FileSetter;
   setFilesLoading: React.Dispatch<React.SetStateAction<boolean>>;
   conversation: TConversation | null;
+  openRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 const AttachFileMenu = ({
@@ -99,6 +100,7 @@ const AttachFileMenu = ({
   setFiles,
   setFilesLoading,
   conversation,
+  openRef,
 }: AttachFileMenuProps) => {
   const localize = useLocalize();
   const isUploadDisabled = disabled ?? false;
@@ -177,6 +179,24 @@ const AttachFileMenu = ({
     toolResourceRef.current = undefined;
     handleUploadClick();
   }, [handleUploadClick]);
+
+  useEffect(() => {
+    if (!openRef) {
+      return;
+    }
+    openRef.current = isUploadDisabled
+      ? null
+      : () => {
+          if (isUnifiedMode && sharePointEnabled !== true) {
+            handleUnifiedUpload();
+            return;
+          }
+          setIsPopoverActive(true);
+        };
+    return () => {
+      openRef.current = null;
+    };
+  }, [openRef, isUploadDisabled, isUnifiedMode, sharePointEnabled, handleUnifiedUpload]);
 
   /** Unified mode removed the destination chooser, not the source chooser. SharePoint has
    *  no trigger of its own, so without this the picker becomes unreachable whenever the
@@ -338,7 +358,7 @@ const AttachFileMenu = ({
           aria-label="Attach File Options"
           aria-keyshortcuts={uploadFileAriaKey}
           className={cn(
-            'flex size-theme-control items-center justify-center rounded-theme-control-round p-1 transition-colors duration-theme-fast hover:bg-surface-composer-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-opacity-50',
+            'flex size-theme-control min-h-11 min-w-11 items-center justify-center rounded-theme-control-round p-1 transition-colors duration-theme-fast hover:bg-surface-composer-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-opacity-50',
             isPopoverActive && 'bg-surface-composer-hover',
           )}
         >
@@ -395,7 +415,7 @@ const AttachFileMenu = ({
                   label={localize('com_sidepanel_attach_files')}
                   onClick={handleUnifiedUpload}
                   aria-keyshortcuts={uploadFileAriaKey}
-                  className="p-1 hover:bg-surface-composer-hover"
+                  className="min-h-11 min-w-11 p-1 hover:bg-surface-composer-hover"
                 >
                   <AttachmentIcon />
                 </IconButton>

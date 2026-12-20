@@ -1,7 +1,8 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { RecoilRoot, type MutableSnapshot } from 'recoil';
+import { cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   ContentTypes,
@@ -216,6 +217,77 @@ describe('HoverButtons edit affordance', () => {
   });
 });
 
+describe('HoverButtons overflow menu', () => {
+  const assistantMessage = {
+    ...userMessage,
+    messageId: 'assistant-1',
+    isCreatedByUser: false,
+    text: 'Here is the answer',
+  } as TMessage;
+
+  it('keeps copy, feedback and regenerate inline and opens secondary actions in a menu', async () => {
+    const user = userEvent.setup();
+    renderHoverButtons({
+      isSubmitting: false,
+      message: assistantMessage,
+      isLast: true,
+      latestMessageId: 'assistant-2',
+      handleFeedback: jest.fn(),
+    });
+
+    expect(screen.getByTestId('copy-response-button')).toBeInTheDocument();
+    expect(screen.getByTitle('Love this')).toBeInTheDocument();
+    expect(screen.getByTestId('regenerate-generation-button')).toBeInTheDocument();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+    const trigger = screen.getByTestId('message-actions-menu');
+    expect(trigger).toHaveAttribute('aria-label', 'More options');
+
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const menu = await screen.findByRole('menu');
+    expect(menu).toBeInTheDocument();
+    expect(screen.getByTestId('copy-menuitem')).toBeInTheDocument();
+    expect(screen.getByTestId('edit-menuitem')).toBeInTheDocument();
+    expect(screen.getByTestId('fork-menuitem')).toBeInTheDocument();
+    expect(screen.getByTestId('regenerate-menuitem')).toBeInTheDocument();
+    expect(screen.getByTestId('feedback-positive-menuitem')).toBeInTheDocument();
+    expect(screen.getByTestId('feedback-negative-menuitem')).toBeInTheDocument();
+    expect(screen.getByTestId('report-response-button')).toBeInTheDocument();
+  });
+
+  it('supports keyboard navigation and closes on Escape', async () => {
+    const user = userEvent.setup();
+    renderHoverButtons({
+      isSubmitting: false,
+      message: assistantMessage,
+      isLast: true,
+      latestMessageId: 'assistant-2',
+    });
+
+    await user.click(screen.getByTestId('message-actions-menu'));
+    await screen.findByRole('menu');
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toHaveAttribute('role', 'menuitem');
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('keeps user edit inline and exposes copy in the menu', async () => {
+    const user = userEvent.setup();
+    const container = renderHoverButtons({ isSubmitting: false });
+
+    expect(container.querySelector(`#edit-${userMessage.messageId}`)).not.toBeNull();
+    await user.click(screen.getByTestId('message-actions-menu'));
+    expect(await screen.findByTestId('copy-menuitem')).toBeInTheDocument();
+    expect(screen.getByTestId('edit-menuitem')).toBeInTheDocument();
+    expect(screen.queryByTestId('report-response-button')).toBeNull();
+  });
+});
+
 describe('HoverButtons feedback affordance', () => {
   const assistantMessage = {
     ...userMessage,
@@ -250,24 +322,37 @@ describe('HoverButtons feedback affordance', () => {
     expect(screen.getByTestId('copy-response-button')).toBeInTheDocument();
   });
 
-  it('offers report on a settled assistant response but not on user, streaming or error messages', () => {
+  it('offers report on a settled assistant response but not on user, streaming or error messages', async () => {
+    const user = userEvent.setup();
+    const openOverflowMenu = async (container: HTMLElement) => {
+      const trigger = container.querySelector<HTMLButtonElement>(
+        '[data-testid="message-actions-menu"]',
+      );
+      if (trigger != null) {
+        await user.click(trigger);
+      }
+      return trigger;
+    };
+
     const settled = renderHoverButtons({
       isSubmitting: false,
       message: assistantMessage,
       isLast: true,
       latestMessageId: 'assistant-2',
     });
-    expect(settled.querySelector('[data-testid="report-response-button"]')).not.toBeNull();
-    settled.remove();
+    expect(await openOverflowMenu(settled)).not.toBeNull();
+    expect(await screen.findByTestId('report-response-button')).toBeInTheDocument();
+    cleanup();
 
-    const user = renderHoverButtons({
+    const userTurn = renderHoverButtons({
       isSubmitting: false,
       message: userMessage,
       isLast: true,
       latestMessageId: userMessage.messageId,
     });
-    expect(user.querySelector('[data-testid="report-response-button"]')).toBeNull();
-    user.remove();
+    await openOverflowMenu(userTurn);
+    expect(screen.queryByTestId('report-response-button')).toBeNull();
+    cleanup();
 
     const streaming = renderHoverButtons({
       isSubmitting: true,
@@ -275,8 +360,9 @@ describe('HoverButtons feedback affordance', () => {
       isLast: true,
       latestMessageId: assistantMessage.messageId,
     });
-    expect(streaming.querySelector('[data-testid="report-response-button"]')).toBeNull();
-    streaming.remove();
+    expect(await openOverflowMenu(streaming)).toBeNull();
+    expect(screen.queryByTestId('report-response-button')).toBeNull();
+    cleanup();
 
     const errorMessage = {
       ...assistantMessage,
@@ -289,6 +375,7 @@ describe('HoverButtons feedback affordance', () => {
       isLast: true,
       latestMessageId: errorMessage.messageId,
     });
-    expect(error.querySelector('[data-testid="report-response-button"]')).toBeNull();
+    await openOverflowMenu(error);
+    expect(screen.queryByTestId('report-response-button')).toBeNull();
   });
 });

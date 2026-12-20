@@ -73,7 +73,7 @@ describe('CommentsPanel', () => {
 
   it('reopens a resolved comment', () => {
     const handlers = renderPanel([makeComment({ resolved: true })]);
-    expect(screen.getByText(L.commentResolved)).toBeInTheDocument();
+    expect(screen.getAllByText(L.commentResolved).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: L.reopenComment }));
     expect(handlers.onReopen).toHaveBeenCalledWith('comment-1');
   });
@@ -89,5 +89,37 @@ describe('CommentsPanel', () => {
     renderPanel([makeComment({ anchor: null })], selection);
     expect(screen.getByText(L.commentNoAnchor)).toBeInTheDocument();
     expect(screen.getByText(anchored('Hello'))).toBeInTheDocument();
+  });
+
+  it('filters comments by open and resolved state', () => {
+    renderPanel([
+      makeComment({ id: 'comment-open', body: 'Open note', resolved: false }),
+      makeComment({ id: 'comment-resolved', body: 'Resolved note', resolved: true }),
+    ]);
+
+    expect(screen.getByText('Open note')).toBeInTheDocument();
+    expect(screen.getByText('Resolved note')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.commentsFilterOpen }));
+    expect(screen.getByText('Open note')).toBeInTheDocument();
+    expect(screen.queryByText('Resolved note')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.commentsFilterResolved }));
+    expect(screen.queryByText('Open note')).not.toBeInTheDocument();
+    expect(screen.getByText('Resolved note')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.commentsFilterAll }));
+    expect(screen.getByText('Open note')).toBeInTheDocument();
+    expect(screen.getByText('Resolved note')).toBeInTheDocument();
+  });
+
+  it('submits the composer with Ctrl+Enter', () => {
+    const handlers = renderPanel([]);
+    const composer = screen.getByLabelText(L.commentComposerLabel);
+
+    fireEvent.change(composer, { target: { value: 'Keyboard note' } });
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+
+    expect(handlers.onAdd).toHaveBeenCalledWith('Keyboard note', null);
   });
 });

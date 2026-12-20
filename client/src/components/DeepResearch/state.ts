@@ -44,6 +44,7 @@ export type DeepResearchAction =
   | { type: 'add_step' }
   | { type: 'remove_step'; stepId: string }
   | { type: 'rename_step'; stepId: string; title: string }
+  | { type: 'update_step_query'; stepId: string; query: string }
   | { type: 'move_step'; stepId: string; direction: MoveStepDirection };
 
 export type DeepResearchState = {
@@ -137,7 +138,12 @@ export function deepResearchReducer(
 ): DeepResearchState {
   switch (action.type) {
     case 'start_planning': {
-      if (state.status !== 'idle' && state.status !== 'failed' && state.status !== 'cancelled') {
+      if (
+        state.status !== 'idle' &&
+        state.status !== 'failed' &&
+        state.status !== 'cancelled' &&
+        state.status !== 'plan_ready'
+      ) {
         return state;
       }
       const next: DeepResearchState = {
@@ -402,7 +408,8 @@ export function deepResearchReducer(
       if (state.status !== 'idle' && !isPlanEditable(state.status)) {
         return state;
       }
-      return { ...state, topic: action.topic };
+      const plan = state.plan ? { ...state.plan, topic: action.topic } : state.plan;
+      return { ...state, topic: action.topic, plan };
     }
 
     case 'add_step': {
@@ -438,6 +445,13 @@ export function deepResearchReducer(
       // Not logged: a keystroke per character would swamp the event log, and
       // the title itself is the interesting state.
       return { ...state, plan: markStep(state.plan, action.stepId, { title: action.title }) };
+    }
+
+    case 'update_step_query': {
+      if (!state.plan || !isPlanEditable(state.status)) {
+        return state;
+      }
+      return { ...state, plan: markStep(state.plan, action.stepId, { query: action.query }) };
     }
 
     case 'move_step': {

@@ -82,6 +82,10 @@ const loadPublicPricing = () =>
 const loadPublicDrawRules = () =>
   import('~/components/Marketing/PublicDrawRules').then((m) => ({ Component: m.default }));
 
+const loadUiKit = () => import('~/components/UiKit').then((m) => ({ Component: m.default }));
+
+const loadLibraryRoute = () => import('./LibraryRoute').then((m) => ({ Component: m.default }));
+
 const loadWorkflowRoute = () =>
   import('./WorkflowRoute').then((m) => ({
     Component: m.default,
@@ -128,6 +132,11 @@ export const router = createBrowserRouter(
     {
       path: '/lucky-draw-rules',
       lazy: loadPublicDrawRules,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/ui-kit',
+      lazy: loadUiKit,
       errorElement: <RouteErrorBoundary />,
     },
     {
@@ -294,6 +303,10 @@ export const router = createBrowserRouter(
             {
               path: 'knowledge/:collectionId',
               lazy: loadKnowledgeCollectionWorkspace,
+            },
+            {
+              path: 'library',
+              lazy: loadLibraryRoute,
             },
             {
               path: 'agents',

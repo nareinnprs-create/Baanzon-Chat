@@ -696,6 +696,99 @@ describe('ChatProject workspace link', () => {
     expect(persisted?.tenantId).toBe(tenantA);
   });
 
+  describe('project context fields', () => {
+    it('creates a project with defaults and sanitized context fields', async () => {
+      const defaults = await methods.createChatProject(user, { name: 'Defaults' });
+      expect(defaults.instructions).toBe('');
+      expect(defaults.pinned).toBe(false);
+      expect(defaults.knowledgeCollectionIds).toEqual([]);
+      expect(defaults.fileIds).toEqual([]);
+
+      const project = await methods.createChatProject(user, {
+        name: 'Contextual',
+        instructions: `  ${'i'.repeat(5000)}  `,
+        pinned: true,
+        knowledgeCollectionIds: ['  k1  ', 'k1', '', 'k2', 42 as unknown as string],
+        fileIds: [' f1 ', 'f1', 'f2'],
+      });
+
+      expect(project.instructions).toHaveLength(4000);
+      expect(project.instructions?.endsWith('i')).toBe(true);
+      expect(project.pinned).toBe(true);
+      expect(project.knowledgeCollectionIds).toEqual(['k1', 'k2']);
+      expect(project.fileIds).toEqual(['f1', 'f2']);
+
+      const persisted = await ChatProject.findById(project._id).lean<IChatProject>();
+      expect(persisted?.instructions).toHaveLength(4000);
+      expect(persisted?.pinned).toBe(true);
+      expect(persisted?.knowledgeCollectionIds).toEqual(['k1', 'k2']);
+      expect(persisted?.fileIds).toEqual(['f1', 'f2']);
+    });
+
+    it('bounds linked id arrays to the maximum item count and id length', async () => {
+      const ids = Array.from({ length: 80 }, (_, index) => ` id-${index} `.trim());
+      const project = await methods.createChatProject(user, {
+        name: 'Bounded links',
+        knowledgeCollectionIds: ids,
+        fileIds: ['x'.repeat(500)],
+      });
+
+      expect(project.knowledgeCollectionIds).toHaveLength(50);
+      expect(project.knowledgeCollectionIds?.[0]).toBe('id-0');
+      expect(project.fileIds?.[0]).toHaveLength(128);
+    });
+
+    it('updates and clears instructions, pinned state and linked ids', async () => {
+      const project = await methods.createChatProject(user, {
+        name: 'Editable context',
+        knowledgeCollectionIds: ['k1'],
+      });
+      const projectId = project._id!.toString();
+
+      const updated = await methods.updateChatProject(user, projectId, {
+        instructions: '  Ship small.  ',
+        pinned: true,
+        knowledgeCollectionIds: ['k2', 'k2', 'k3'],
+        fileIds: ['f1'],
+      });
+      expect(updated?.instructions).toBe('Ship small.');
+      expect(updated?.pinned).toBe(true);
+      expect(updated?.knowledgeCollectionIds).toEqual(['k2', 'k3']);
+      expect(updated?.fileIds).toEqual(['f1']);
+
+      const cleared = await methods.updateChatProject(user, projectId, {
+        instructions: null,
+        pinned: false,
+        knowledgeCollectionIds: null,
+        fileIds: [],
+      });
+      expect(cleared?.instructions).toBe('');
+      expect(cleared?.pinned).toBe(false);
+      expect(cleared?.knowledgeCollectionIds).toEqual([]);
+      expect(cleared?.fileIds).toEqual([]);
+    });
+
+    it('only lets the owner or an editor member change context fields', async () => {
+      const project = await methods.createChatProject(user, { name: 'Role gated' });
+      const projectId = project._id!.toString();
+      const viewer = 'viewer-user';
+      const editor = 'editor-user';
+
+      await methods.addChatProjectMember(user, projectId, viewer, 'viewer');
+      await methods.addChatProjectMember(user, projectId, editor, 'editor');
+
+      const viewerUpdate = await methods.updateChatProject(viewer, projectId, {
+        instructions: 'not allowed',
+      });
+      expect(viewerUpdate).toBeNull();
+
+      const editorUpdate = await methods.updateChatProject(editor, projectId, {
+        instructions: 'editor allowed',
+      });
+      expect(editorUpdate?.instructions).toBe('editor allowed');
+    });
+  });
+
   describe('searchChatProjectsByTitle', () => {
     it('returns bounded user-scoped hits for name and description matches', async () => {
       await methods.createChatProject(user, {

@@ -27,6 +27,7 @@ function FileSearch() {
           setValue={debouncedChange}
           label={localize('com_assistants_file_search')}
           isCheckedClassName={badgeAccents.green}
+          className="min-h-11 min-w-11"
           icon={<VectorIcon className="icon-md" />}
         />
       )}

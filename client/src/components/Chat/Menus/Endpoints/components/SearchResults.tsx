@@ -9,6 +9,7 @@ import { useModelSelectorContext } from '../ModelSelectorContext';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
 import { shouldRenderEndpointOption } from '../utils';
 import { cn, getSpecAgentAvatarURL } from '~/utils';
+import SpecCapabilities from './SpecCapabilities';
 import SpecDescription from './SpecDescription';
 import SpecIcon from './SpecIcon';
 
@@ -89,6 +90,7 @@ export function SearchResults({ results, localize, searchValue }: SearchResultsP
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="truncate text-left">{spec.label}</span>
                   <SpecDescription description={spec.description} />
+                  <SpecCapabilities spec={spec} />
                 </div>
               </div>
               {selectedSpec === spec.name && (

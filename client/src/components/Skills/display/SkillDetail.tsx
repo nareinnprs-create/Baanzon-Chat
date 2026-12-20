@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { format } from 'date-fns';
 import { Button, TooltipAnchor } from '@librechat/client';
-import { User, Pencil, Calendar, EarthIcon } from 'lucide-react';
+import { User, Pencil, Calendar, EarthIcon, FileText } from 'lucide-react';
 import type { TSkill } from 'librechat-data-provider';
 import { useLocalize, useAuthContext, useSkillPermissions, useSkillActiveState } from '~/hooks';
 import SkillMarkdownRenderer from './SkillMarkdownRenderer';
 import { ShareSkill, SkillToggle } from '../buttons';
 import DeleteSkill from '../dialogs/DeleteSkill';
+import SkillTools from '../buttons/SkillTools';
 import { parseFrontmatter } from '../utils';
 import ViewToggle from './ViewToggle';
 
@@ -40,14 +41,17 @@ export default function SkillDetail({ skill, onEdit, onDelete }: SkillDetailProp
 
   return (
     <article
-      className="flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-5 pb-5"
+      className="mx-auto flex h-full w-full min-w-0 max-w-5xl flex-col gap-4 overflow-y-auto px-4 pb-8 sm:px-6"
       aria-label={skill.name}
     >
-      {/* Header row */}
-      <div className="flex flex-col gap-3 pb-1 sm:flex-row sm:items-start sm:gap-4">
-        <div className="min-w-0 flex-1 overflow-hidden sm:pt-3">
+      {/* Header card */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-border-light bg-surface-primary p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+        <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-xl font-bold text-text-primary" title={skill.name}>
+            <h2
+              className="truncate text-xl font-semibold tracking-tight text-text-primary"
+              title={skill.name}
+            >
               {skill.name}
             </h2>
             {isPublic && (
@@ -63,7 +67,7 @@ export default function SkillDetail({ skill, onEdit, onDelete }: SkillDetailProp
               />
             )}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-text-secondary">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
             <span className="flex items-center gap-1">
               <User className="size-3" aria-hidden="true" />
               {addedBy}
@@ -75,11 +79,15 @@ export default function SkillDetail({ skill, onEdit, onDelete }: SkillDetailProp
               </span>
             )}
           </div>
+          <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
+            {skill.description}
+          </p>
         </div>
 
         {/* Actions */}
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pt-1">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <SkillToggle enabled={skillEnabled} onChange={() => toggle(skill)} />
+          <SkillTools skillId={skill._id} skill={skill} canRestore={permissions.canEdit} />
           <ShareSkill skill={skill} />
           {permissions.canEdit && onEdit && (
             <TooltipAnchor
@@ -104,43 +112,40 @@ export default function SkillDetail({ skill, onEdit, onDelete }: SkillDetailProp
         </div>
       </div>
 
-      {/* Description */}
-      <div className="flex flex-col gap-1">
-        <h3 className="text-xs leading-4 text-text-secondary">{localize('com_ui_description')}</h3>
-        <p className="whitespace-pre-wrap text-sm text-text-secondary">{skill.description}</p>
-      </div>
-
-      {/* Divider with view toggle */}
-      <div className="flex items-center gap-3 py-1">
-        <hr className="flex-1 border-border-medium" />
-        <ViewToggle viewMode={viewMode} setViewMode={setViewMode} />
-      </div>
-
-      {/* Frontmatter metadata */}
-      {viewMode === 'rendered' && frontmatterFields.length > 0 && (
-        <div className="grid grid-cols-[max-content_1fr] items-baseline gap-x-8 gap-y-2 pb-2">
-          {frontmatterFields.map(({ key, value }) => (
-            <React.Fragment key={key}>
-              <span className="text-xs text-text-secondary">{key}</span>
-              <span className="text-sm text-text-primary">{value}</span>
-            </React.Fragment>
-          ))}
+      {/* Description / content card */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 rounded-2xl border border-border-light bg-surface-primary p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+            <FileText className="size-3.5" aria-hidden="true" />
+            {localize('com_ui_description')}
+          </h3>
+          <ViewToggle viewMode={viewMode} setViewMode={setViewMode} />
         </div>
-      )}
 
-      {/* Content — fills remaining space, no card wrapper */}
-      <div className="min-h-0 flex-1 overflow-auto">
-        {viewMode === 'rendered' ? (
-          <SkillMarkdownRenderer
-            content={cleanBody}
-            skillId={skill._id}
-            currentFilePath="SKILL.md"
-          />
-        ) : (
-          <pre className="whitespace-pre-wrap font-mono text-sm leading-relaxed text-text-primary">
-            {skill.body ?? ''}
-          </pre>
+        {viewMode === 'rendered' && frontmatterFields.length > 0 && (
+          <div className="grid grid-cols-[max-content_1fr] items-baseline gap-x-6 gap-y-1.5 rounded-xl border border-border-light bg-surface-secondary/50 px-3 py-2">
+            {frontmatterFields.map(({ key, value }) => (
+              <React.Fragment key={key}>
+                <span className="text-xs text-text-secondary">{key}</span>
+                <span className="break-words text-sm text-text-primary">{value}</span>
+              </React.Fragment>
+            ))}
+          </div>
         )}
+
+        <div className="min-h-0 flex-1 overflow-auto">
+          {viewMode === 'rendered' ? (
+            <SkillMarkdownRenderer
+              content={cleanBody}
+              skillId={skill._id}
+              currentFilePath="SKILL.md"
+            />
+          ) : (
+            <pre className="whitespace-pre-wrap rounded-xl border border-border-light bg-surface-secondary/40 p-3 font-mono text-sm leading-relaxed text-text-primary">
+              {skill.body ?? ''}
+            </pre>
+          )}
+        </div>
       </div>
     </article>
   );

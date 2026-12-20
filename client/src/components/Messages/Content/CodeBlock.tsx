@@ -32,6 +32,8 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
   const codeBarRef = useRef<HTMLDivElement>(null);
   const [isHovered, setIsHovered] = useState(false);
   const [isCodeBarVisible, setIsCodeBarVisible] = useState(true);
+  const [isWrapped, setIsWrapped] = useState(false);
+  const toggleWrap = useCallback(() => setIsWrapped((prev) => !prev), []);
 
   const toolCallsMap = useToolCallsMapContext();
   const { messageId, partIndex } = useMessageContext();
@@ -115,15 +117,21 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
           blockIndex={blockIndex}
           plugin={plugin === true}
           allowExecution={allowExecution}
+          isWrapped={isWrapped}
+          onToggleWrap={toggleWrap}
         />
       </div>
       <div
+        data-testid="code-block"
+        data-wrapped={isWrapped ? 'true' : 'false'}
         className={cn(classProp, 'overflow-y-auto bg-surface-chat p-4 dark:bg-surface-primary-alt')}
       >
         <code
           ref={codeRef}
           className={cn(
-            isNonCode ? '!whitespace-pre-wrap' : `hljs language-${language} !whitespace-pre`,
+            isNonCode
+              ? '!whitespace-pre-wrap'
+              : `hljs language-${language} ${isWrapped ? 'whitespace-pre-wrap break-words' : '!whitespace-pre'}`,
           )}
         >
           {codeChildren}
@@ -137,6 +145,8 @@ const CodeBlock: React.FC<CodeBlockProps> = ({
         plugin={plugin === true}
         allowExecution={allowExecution}
         isVisible={showFloating}
+        isWrapped={isWrapped}
+        onToggleWrap={toggleWrap}
       />
       {allowExecution === true && toolCalls && toolCalls.length > 0 && (
         <>

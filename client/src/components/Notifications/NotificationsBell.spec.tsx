@@ -134,4 +134,102 @@ describe('NotificationsBell', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(refetch).toHaveBeenCalled();
   });
+
+  it('groups notifications into Today and Earlier', () => {
+    mockNotifications({
+      notifications: [
+        notification({
+          id: 'today',
+          title: 'Today item',
+          createdAt: new Date().toISOString(),
+        }),
+        notification({ id: 'old', title: 'Earlier item', createdAt: '2024-01-01T00:00:00.000Z' }),
+      ],
+      unreadCount: 2,
+    });
+    renderBell(true);
+
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Earlier' })).toBeInTheDocument();
+    expect(screen.getByText('Today item')).toBeInTheDocument();
+    expect(screen.getByText('Earlier item')).toBeInTheDocument();
+  });
+
+  it('filters by unread and by notification type, with a clear path back', async () => {
+    const user = userEvent.setup();
+    mockNotifications({
+      notifications: [
+        notification({ id: 'u', title: 'Unread agent run', read: false, type: 'agent_run' }),
+        notification({ id: 'r', title: 'Read mention', read: true, type: 'mention' }),
+      ],
+      unreadCount: 1,
+    });
+    renderBell(true);
+
+    await user.click(screen.getByRole('button', { name: 'Unread' }));
+    expect(screen.getByText('Unread agent run')).toBeInTheDocument();
+    expect(screen.queryByText('Read mention')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Mentions' }));
+    expect(screen.getByText('Read mention')).toBeInTheDocument();
+    expect(screen.queryByText('Unread agent run')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(screen.getByText('Unread agent run')).toBeInTheDocument();
+    expect(screen.getByText('Read mention')).toBeInTheDocument();
+  });
+
+  it('shows a filtered empty state and lets the reader clear the filter', async () => {
+    const user = userEvent.setup();
+    mockNotifications({
+      notifications: [notification({ id: 'r', title: 'Already read', read: true })],
+      unreadCount: 0,
+    });
+    renderBell(true);
+
+    await user.click(screen.getByRole('button', { name: 'Unread' }));
+    expect(screen.getByText('No notifications match this filter.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByText('Already read')).toBeInTheDocument();
+  });
+
+  it('marks a notification read from the row action without navigating away', async () => {
+    const markRead = jest.fn();
+    const user = userEvent.setup();
+    mockNotifications({
+      notifications: [notification({ link: '/c/abc' })],
+      unreadCount: 1,
+      markRead,
+    });
+    renderBell(true);
+
+    await user.click(screen.getByRole('button', { name: 'Mark as read' }));
+    expect(markRead).toHaveBeenCalledWith('n-1');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('follows a deep link and closes the panel', async () => {
+    const markRead = jest.fn();
+    const user = userEvent.setup();
+    mockNotifications({
+      notifications: [notification({ link: '/c/abc' })],
+      unreadCount: 1,
+      markRead,
+    });
+    renderBell(true);
+
+    await user.click(screen.getByRole('button', { name: /Run finished/ }));
+    expect(markRead).toHaveBeenCalledWith('n-1');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('announces the unread count through a polite live region', () => {
+    mockNotifications({ notifications: [notification()], unreadCount: 2 });
+    renderBell(true);
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveTextContent('Activity Center, 2 unread');
+  });
 });

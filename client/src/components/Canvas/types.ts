@@ -81,3 +81,11 @@ export type CanvasVersionDiff = {
   changed: number;
   unchanged: number;
 };
+
+/** One block-level change between a saved version and the current document. */
+export type CanvasVersionChange = {
+  kind: 'added' | 'removed' | 'changed';
+  blockId: string;
+  text: string;
+  previousText?: string;
+};

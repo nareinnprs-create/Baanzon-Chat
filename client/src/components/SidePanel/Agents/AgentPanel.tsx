@@ -704,7 +704,7 @@ export default function AgentPanel() {
         aria-label="Agent configuration form"
       >
         <div className="flex-1">
-          <div className="flex w-full flex-wrap gap-2">
+          <div className="mb-2 flex w-full flex-wrap gap-2 rounded-xl border border-border-light bg-surface-secondary/50 p-2">
             <div className="w-full">
               <AgentSelect
                 createMutation={create}
@@ -715,8 +715,11 @@ export default function AgentPanel() {
               />
             </div>
             {!agent_id && (
-              <div className="w-full">
-                <label className="sr-only" htmlFor="agent-template-select">
+              <div className="flex w-full flex-col gap-1">
+                <label
+                  className="text-[11px] font-medium uppercase tracking-wide text-text-secondary"
+                  htmlFor="agent-template-select"
+                >
                   {localize('com_ui_agent_template')}
                 </label>
                 <select
@@ -732,7 +735,7 @@ export default function AgentPanel() {
                     setValue('description', template.description, { shouldDirty: true });
                     setValue('instructions', template.instructions, { shouldDirty: true });
                   }}
-                  className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                  className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary transition-colors hover:border-border-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
                 >
                   <option value="">{localize('com_ui_agent_template')}</option>
                   {AGENT_TEMPLATES.map((template) => (
@@ -741,6 +744,9 @@ export default function AgentPanel() {
                     </option>
                   ))}
                 </select>
+                <p className="text-[11px] leading-4 text-text-secondary">
+                  {localize('com_ui_agent_template_hint' as TranslationKeys)}
+                </p>
               </div>
             )}
             {agent_id && (

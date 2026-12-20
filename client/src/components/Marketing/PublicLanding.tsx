@@ -125,6 +125,9 @@ const PREVIEW_PLANS: Array<{
   },
 ];
 
+const focusRing =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary';
+
 export default function PublicLanding() {
   const t = useLocalize();
   useDocumentTitle(t('com_marketing_home_doc_title'));
@@ -132,36 +135,39 @@ export default function PublicLanding() {
   return (
     <MarketingLayout>
       {/* Hero */}
-      <section className="relative overflow-hidden">
+      <section aria-labelledby="hero-title" className="relative overflow-hidden">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 -top-40 h-[34rem] bg-[radial-gradient(60%_60%_at_50%_20%,rgb(var(--brand-celadon)/0.22),transparent_70%)]"
         />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 py-16 lg:grid-cols-[1.05fr_0.95fr] lg:py-24">
-          <div>
+        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:gap-14 sm:px-5 sm:py-16 lg:grid-cols-[1.05fr_0.95fr] lg:py-24">
+          <div className="min-w-0">
             <span className="inline-flex items-center gap-2 rounded-full border border-border-light bg-surface-secondary px-3 py-1 text-xs font-medium text-text-secondary">
               <span className="size-1.5 rounded-full bg-brand-celadon" aria-hidden="true" />
               {t('com_marketing_eyebrow')}
             </span>
-            <h1 className="font-display mt-6 text-5xl leading-[1.02] tracking-tight text-text-primary sm:text-6xl lg:text-7xl">
+            <h1
+              id="hero-title"
+              className="font-display mt-5 text-4xl leading-[1.05] tracking-tight text-text-primary sm:mt-6 sm:text-6xl lg:text-7xl"
+            >
               {t('com_marketing_hero_title_1')}
               <br />
               {t('com_marketing_hero_title_2')}
             </h1>
-            <p className="mt-6 max-w-xl text-lg leading-8 text-text-secondary">
+            <p className="mt-5 max-w-xl text-base leading-7 text-text-secondary sm:mt-6 sm:text-lg sm:leading-8">
               {t('com_marketing_hero_sub')}
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+            <div className="mt-7 flex flex-wrap items-center gap-3 sm:mt-8">
               <Link
                 to="/register"
-                className="inline-flex items-center gap-2 rounded-full bg-surface-submit px-6 py-3 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover"
+                className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-surface-submit px-6 py-3 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover ${focusRing}`}
               >
                 {t('com_marketing_start_free')}
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
               <Link
                 to="/plans"
-                className="inline-flex items-center gap-2 rounded-full border border-border-medium px-6 py-3 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover"
+                className={`inline-flex min-h-11 items-center gap-2 rounded-full border border-border-medium px-6 py-3 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover ${focusRing}`}
               >
                 {t('com_marketing_see_pricing')}
               </Link>
@@ -170,20 +176,20 @@ export default function PublicLanding() {
           </div>
 
           {/* Product preview */}
-          <div className="relative">
+          <div className="relative min-w-0">
             <div
               aria-hidden="true"
-              className="absolute -inset-6 rounded-[2.5rem] bg-[radial-gradient(70%_70%_at_60%_30%,rgb(var(--brand-celadon)/0.18),transparent_70%)]"
+              className="absolute -inset-4 rounded-[2.5rem] bg-[radial-gradient(70%_70%_at_60%_30%,rgb(var(--brand-celadon)/0.18),transparent_70%)] sm:-inset-6"
             />
-            <div className="relative rounded-[1.75rem] border border-border-light bg-surface-secondary p-4 shadow-[var(--shadow-card)] sm:p-5">
-              <div className="flex items-center justify-between border-b border-border-light pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="grid size-7 place-items-center rounded-full bg-brand-celadon/20">
+            <div className="relative mx-auto w-full max-w-md rounded-[1.75rem] border border-border-light bg-surface-secondary p-4 shadow-[var(--shadow-card)] sm:p-5 lg:max-w-none">
+              <div className="flex items-center justify-between gap-3 border-b border-border-light pb-3">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-celadon/20">
                     <span className="size-2 rounded-full bg-brand-celadon" aria-hidden="true" />
                   </span>
-                  <span className="text-sm font-medium">{t('com_marketing_diya')}</span>
+                  <span className="truncate text-sm font-medium">{t('com_marketing_diya')}</span>
                 </div>
-                <span className="rounded-full border border-border-light px-2 py-0.5 text-[11px] text-text-secondary">
+                <span className="shrink-0 rounded-full border border-border-light px-2 py-0.5 text-[11px] text-text-secondary">
                   {t('com_marketing_demo_badge')}
                 </span>
               </div>
@@ -209,46 +215,58 @@ export default function PublicLanding() {
       </section>
 
       {/* Languages */}
-      <section className="border-y border-border-light bg-surface-primary-alt">
-        <div className="mx-auto max-w-6xl px-5 py-8">
-          <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-text-secondary">
+      <section
+        aria-labelledby="languages-title"
+        className="border-y border-border-light bg-surface-primary-alt"
+      >
+        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-5 sm:py-10">
+          <h2
+            id="languages-title"
+            className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-text-secondary"
+          >
             <Languages className="size-4" aria-hidden="true" />
             {t('com_marketing_languages_label')}
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          </h2>
+          <ul className="mt-4 flex flex-wrap gap-2">
             {LANGUAGES.map((language) => (
-              <span
+              <li
                 key={language}
                 className="rounded-full border border-border-light bg-surface-primary px-3 py-1.5 text-sm text-text-primary"
               >
                 {language}
-              </span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
 
       {/* Lucky draw */}
-      <section className="border-b border-border-light bg-surface-primary">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6">
-          <div>
+      <section
+        aria-labelledby="lucky-title"
+        className="border-b border-border-light bg-surface-primary"
+      >
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-7 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-secondary">
               {t('com_lucky_public_eyebrow')}
             </p>
-            <p className="font-display mt-1 text-2xl tracking-tight text-text-primary">
+            <h2
+              id="lucky-title"
+              className="font-display mt-1 text-2xl tracking-tight text-text-primary"
+            >
               {t('com_lucky_public_title')}
-            </p>
+            </h2>
           </div>
           <div className="flex flex-wrap items-center gap-4">
             <Link
               to="/lucky-draw-rules"
-              className="text-sm text-text-secondary hover:text-text-primary"
+              className={`rounded text-sm text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
             >
               {t('com_lucky_rules_title')}
             </Link>
             <Link
               to="/register"
-              className="inline-flex items-center gap-2 rounded-full bg-surface-submit px-5 py-2.5 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover"
+              className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-surface-submit px-5 py-2.5 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover ${focusRing}`}
             >
               {t('com_lucky_public_cta')}
               <ArrowRight className="size-4" aria-hidden="true" />
@@ -258,20 +276,27 @@ export default function PublicLanding() {
       </section>
 
       {/* Capabilities */}
-      <section id="capabilities" className="mx-auto max-w-6xl px-5 py-20">
+      <section
+        id="capabilities"
+        aria-labelledby="capabilities-title"
+        className="mx-auto max-w-6xl scroll-mt-20 px-4 py-14 sm:px-5 sm:py-20"
+      >
         <div className="max-w-2xl">
           <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-secondary">
             {t('com_marketing_cap_eyebrow')}
           </p>
-          <h2 className="font-display mt-3 text-4xl tracking-tight sm:text-5xl">
+          <h2
+            id="capabilities-title"
+            className="font-display mt-3 text-3xl tracking-tight sm:text-5xl"
+          >
             {t('com_marketing_cap_title')}
           </h2>
         </div>
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2 lg:grid-cols-3">
           {CAPABILITIES.map(({ icon: Icon, title, body }) => (
             <div
               key={title}
-              className="rounded-2xl border border-border-light bg-surface-secondary p-6 transition-colors hover:border-border-medium"
+              className="rounded-2xl border border-border-light bg-surface-secondary p-5 transition-colors hover:border-border-medium sm:p-6"
             >
               <Icon className="size-5 text-text-secondary" aria-hidden="true" />
               <h3 className="mt-4 text-base font-medium">{t(title)}</h3>
@@ -282,8 +307,11 @@ export default function PublicLanding() {
       </section>
 
       {/* Why it feels different */}
-      <section className="border-y border-border-light bg-surface-primary-alt">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 lg:grid-cols-3">
+      <section
+        aria-label={t('com_marketing_cap_eyebrow')}
+        className="border-y border-border-light bg-surface-primary-alt"
+      >
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-14 sm:px-5 sm:py-16 lg:grid-cols-3 lg:gap-10">
           {WHY.map(({ icon: Icon, title, body }) => (
             <div key={title}>
               <Icon className="size-5 text-brand-celadon" aria-hidden="true" />
@@ -295,19 +323,25 @@ export default function PublicLanding() {
       </section>
 
       {/* Pricing preview */}
-      <section className="mx-auto max-w-6xl px-5 py-20">
+      <section
+        aria-labelledby="pricing-preview-title"
+        className="mx-auto max-w-6xl px-4 py-14 sm:px-5 sm:py-20"
+      >
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
+          <div className="max-w-2xl">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-secondary">
               {t('com_marketing_simple_pricing')}
             </p>
-            <h2 className="font-display mt-3 text-4xl tracking-tight sm:text-5xl">
+            <h2
+              id="pricing-preview-title"
+              className="font-display mt-3 text-3xl tracking-tight sm:text-5xl"
+            >
               {t('com_marketing_pricing_preview_title')}
             </h2>
           </div>
           <Link
             to="/plans"
-            className="inline-flex items-center gap-1 text-sm font-medium text-accent-primary hover:underline"
+            className={`inline-flex items-center gap-1 rounded text-sm font-medium text-accent-primary hover:underline ${focusRing}`}
           >
             {t('com_marketing_compare_plans')}
             <ArrowRight className="size-4" aria-hidden="true" />
@@ -319,11 +353,11 @@ export default function PublicLanding() {
               key={plan.name}
               className={
                 plan.featured
-                  ? 'rounded-2xl border border-accent-primary bg-surface-primary p-6 shadow-[var(--shadow-card)]'
-                  : 'rounded-2xl border border-border-light bg-surface-secondary p-6'
+                  ? 'flex flex-col rounded-2xl border border-accent-primary bg-surface-primary p-5 shadow-[var(--shadow-card)] sm:p-6'
+                  : 'flex flex-col rounded-2xl border border-border-light bg-surface-secondary p-5 sm:p-6'
               }
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-medium">{plan.name}</h3>
                 {plan.featured && (
                   <span className="rounded-full bg-accent-primary/10 px-2 py-0.5 text-[11px] font-medium text-accent-primary">
@@ -335,10 +369,10 @@ export default function PublicLanding() {
                 {plan.price}
                 <span className="ml-1 text-sm font-normal text-text-secondary">{t(plan.note)}</span>
               </p>
-              <p className="mt-3 text-sm leading-6 text-text-secondary">{t(plan.body)}</p>
+              <p className="mt-3 flex-1 text-sm leading-6 text-text-secondary">{t(plan.body)}</p>
               <Link
                 to={plan.name === 'Free' ? '/register' : '/plans'}
-                className="mt-6 inline-flex w-full items-center justify-center rounded-full border border-border-medium px-4 py-2.5 text-sm font-medium transition-colors hover:bg-surface-hover"
+                className={`mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-full border border-border-medium px-4 py-2.5 text-sm font-medium transition-colors hover:bg-surface-hover ${focusRing}`}
               >
                 {plan.name === 'Free'
                   ? t('com_marketing_start_free')
@@ -350,13 +384,21 @@ export default function PublicLanding() {
       </section>
 
       {/* FAQ */}
-      <section id="faq" className="border-t border-border-light bg-surface-primary-alt">
-        <div className="mx-auto max-w-3xl px-5 py-20">
-          <h2 className="font-display text-4xl tracking-tight">{t('com_marketing_faq_title')}</h2>
+      <section
+        id="faq"
+        aria-labelledby="faq-title"
+        className="scroll-mt-20 border-t border-border-light bg-surface-primary-alt"
+      >
+        <div className="mx-auto max-w-3xl px-4 py-14 sm:px-5 sm:py-20">
+          <h2 id="faq-title" className="font-display text-3xl tracking-tight sm:text-4xl">
+            {t('com_marketing_faq_title')}
+          </h2>
           <div className="mt-8 divide-y divide-border-light">
             {FAQ.map((item) => (
               <details key={item.q} className="group py-5">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-base font-medium">
+                <summary
+                  className={`flex cursor-pointer list-none items-center justify-between gap-4 rounded text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary-alt`}
+                >
                   {t(item.q)}
                   <Plus
                     className="size-4 shrink-0 text-text-secondary transition-transform group-open:rotate-45"
@@ -371,9 +413,12 @@ export default function PublicLanding() {
       </section>
 
       {/* Final CTA */}
-      <section className="mx-auto max-w-6xl px-5 py-20">
-        <div className="rounded-[2rem] border border-border-light bg-surface-secondary px-6 py-12 text-center sm:px-12">
-          <h2 className="font-display text-4xl tracking-tight sm:text-5xl">
+      <section
+        aria-labelledby="cta-title"
+        className="mx-auto max-w-6xl px-4 py-14 sm:px-5 sm:py-20"
+      >
+        <div className="rounded-[2rem] border border-border-light bg-surface-secondary px-5 py-10 text-center sm:px-12 sm:py-16">
+          <h2 id="cta-title" className="font-display text-3xl tracking-tight sm:text-5xl">
             {t('com_marketing_cta_title')}
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-text-secondary">
@@ -381,7 +426,7 @@ export default function PublicLanding() {
           </p>
           <Link
             to="/register"
-            className="mt-8 inline-flex items-center gap-2 rounded-full bg-surface-submit px-6 py-3 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover"
+            className={`mt-8 inline-flex min-h-11 items-center gap-2 rounded-full bg-surface-submit px-6 py-3 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover ${focusRing}`}
           >
             {t('com_marketing_start_free')}
             <ArrowRight className="size-4" aria-hidden="true" />

@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
+import { MessageSquareWarning } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -6,8 +7,6 @@ import {
   SelectTrigger,
   SelectValue,
   Button,
-  Label,
-  Spinner,
   useToastContext,
 } from '@librechat/client';
 import type { TFeedbackReport, TFeedbackReportStatus } from 'librechat-data-provider';
@@ -18,6 +17,7 @@ import {
   useModerateFeedbackReportMutation,
   useUpdateFeedbackStatusMutation,
 } from '~/data-provider';
+import { AdminEmptyState, AdminLayout, AdminToolbar, localizeKey, useIsAdmin } from './index';
 import { useLocalize } from '~/hooks';
 
 type ModeratedFeedbackReport = TFeedbackReport & {
@@ -75,21 +75,34 @@ function FeedbackRow({ report }: { report: ModeratedFeedbackReport }) {
     );
   };
 
+  const handleStatusChange = (status: TFeedbackReportStatus) => {
+    updateStatus(
+      { id: report.id, patch: { status } },
+      {
+        onSuccess: () =>
+          showToast({
+            message: localize('com_ui_feedback_moderation_success' as TranslationKeys),
+            status: 'success',
+          }),
+        onError: () =>
+          showToast({
+            message: localize('com_ui_feedback_moderation_error' as TranslationKeys),
+            status: 'error',
+          }),
+      },
+    );
+  };
+
   return (
-    <li className="rounded-lg border border-border-light bg-surface-secondary px-3 py-2">
-      <div className="flex items-center justify-between gap-3">
+    <li className="rounded-xl border border-border-light bg-surface-secondary px-3 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
+          <span className="shrink-0 rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
             {localize(`com_ui_feedback_type_${report.type}` as TranslationKeys)}
           </span>
           <span className="truncate text-sm font-medium text-text-primary">{report.subject}</span>
         </div>
-        <Select
-          value={report.status}
-          onValueChange={(status: TFeedbackReportStatus) =>
-            updateStatus({ id: report.id, patch: { status } })
-          }
-        >
+        <Select value={report.status} onValueChange={handleStatusChange}>
           <SelectTrigger
             className="h-8 w-36 shrink-0 text-xs"
             aria-label={localize('com_ui_feedback_status_label')}
@@ -219,61 +232,62 @@ function FeedbackRow({ report }: { report: ModeratedFeedbackReport }) {
  */
 export default function FeedbackManagement() {
   const localize = useLocalize();
+  const isAdmin = useIsAdmin();
   const [statusFilter, setStatusFilter] = useState<TFeedbackReportStatus | 'all'>('open');
 
   const params = statusFilter === 'all' ? {} : { status: statusFilter };
-  const { data, isLoading, error } = useAllFeedbackReportsQuery(params);
+  const { data, isLoading, error, refetch } = useAllFeedbackReportsQuery(
+    isAdmin ? params : undefined,
+  );
   const reports = (data?.feedback ?? []) as ModeratedFeedbackReport[];
 
-  let body: ReactNode;
-  if (isLoading) {
-    body = (
-      <div className="flex justify-center py-4" role="status">
-        <Spinner aria-label={localize('com_ui_feedback_admin')} />
-      </div>
-    );
-  } else if (reports.length === 0) {
-    body = (
-      <p className="rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-secondary">
-        {localize('com_ui_feedback_empty')}
-      </p>
-    );
-  } else {
-    body = (
+  if (!isAdmin) {
+    return null;
+  }
+
+  return (
+    <AdminLayout
+      title={localize('com_ui_feedback_admin')}
+      description={localizeKey(localize, 'com_ui_feedback_admin_desc')}
+      icon={MessageSquareWarning}
+      isLoading={isLoading}
+      loadingLabel={localize('com_ui_feedback_admin')}
+      error={error != null ? localize('com_ui_feedback_error') : null}
+      onRetry={typeof refetch === 'function' ? () => void refetch() : undefined}
+      isEmpty={!isLoading && error == null && reports.length === 0}
+      empty={
+        <AdminEmptyState
+          icon={MessageSquareWarning}
+          description={localize('com_ui_feedback_empty')}
+        />
+      }
+      toolbar={
+        <AdminToolbar ariaLabel={localize('com_ui_feedback_status_label')}>
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label={localize('com_ui_feedback_status_label')}
+          >
+            {STATUS_FILTERS.map((filter) => (
+              <Button
+                key={filter}
+                variant={statusFilter === filter ? 'default' : 'outline'}
+                aria-pressed={statusFilter === filter}
+                onClick={() => setStatusFilter(filter)}
+                className="h-8 px-3 text-xs"
+              >
+                {localize(statusFilterKey(filter))}
+              </Button>
+            ))}
+          </div>
+        </AdminToolbar>
+      }
+    >
       <ul className="flex flex-col gap-2">
         {reports.map((report) => (
           <FeedbackRow key={report.id} report={report} />
         ))}
       </ul>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <Label id="admin-feedback-label">{localize('com_ui_feedback_admin')}</Label>
-      <div
-        className="flex flex-wrap gap-2"
-        role="group"
-        aria-label={localize('com_ui_feedback_status_label')}
-      >
-        {STATUS_FILTERS.map((filter) => (
-          <Button
-            key={filter}
-            variant={statusFilter === filter ? 'default' : 'outline'}
-            aria-pressed={statusFilter === filter}
-            onClick={() => setStatusFilter(filter)}
-            className="h-8 px-3 text-xs"
-          >
-            {localize(statusFilterKey(filter))}
-          </Button>
-        ))}
-      </div>
-      {error != null && (
-        <p className="text-sm text-text-destructive" role="alert">
-          {localize('com_ui_feedback_error')}
-        </p>
-      )}
-      {body}
-    </div>
+    </AdminLayout>
   );
 }

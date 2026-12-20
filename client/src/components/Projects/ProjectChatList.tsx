@@ -9,6 +9,7 @@ import {
   type FC,
   type ReactNode,
 } from 'react';
+import { Pin } from 'lucide-react';
 import throttle from 'lodash/throttle';
 import { Spinner } from '@librechat/client';
 import { AutoSizer, CellMeasurer, CellMeasurerCache, List } from 'react-virtualized';
@@ -105,7 +106,15 @@ const ConversationRow = memo(
             <ConversationEndpointIcon conversation={conversation} size={40} context="landing" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-text-primary">{title}</span>
+            <span className="flex items-center gap-1.5">
+              <span className="truncate text-sm font-medium text-text-primary">{title}</span>
+              {conversation.pinned === true ? (
+                <Pin
+                  className="h-3 w-3 shrink-0 text-text-secondary"
+                  aria-label={localize('com_ui_pinned')}
+                />
+              ) : null}
+            </span>
             <span className="block truncate text-xs tabular-nums text-text-secondary">
               {formattedDate}
             </span>
@@ -159,7 +168,17 @@ const ProjectChatList = ({
     }
 
     const items: FlattenedItem[] = [];
-    groupConversationsByDate(conversations, sortBy).forEach(([groupName, convos]) => {
+    /** `groupConversationsByDate` leaves pinned chats out of the date groups, so
+     *  they get their own section at the top instead of disappearing. */
+    const pinned = conversations.filter((convo) => convo.pinned === true);
+    if (pinned.length > 0) {
+      items.push({ type: 'date', groupName: 'com_ui_pinned' });
+      pinned.forEach((convo) => items.push({ type: 'convo', convo }));
+    }
+    const unpinned = pinned.length
+      ? conversations.filter((convo) => convo.pinned !== true)
+      : conversations;
+    groupConversationsByDate(unpinned, sortBy).forEach(([groupName, convos]) => {
       items.push({ type: 'date', groupName });
       convos.forEach((convo) => items.push({ type: 'convo', convo }));
     });

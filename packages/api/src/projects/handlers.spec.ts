@@ -540,6 +540,226 @@ describe('createProjectHandlers', () => {
     });
   });
 
+  describe('project context fields', () => {
+    it('forwards context fields on create after trimming and deduplicating', async () => {
+      const createChatProject = jest.fn().mockResolvedValue(
+        project({
+          instructions: 'Be brief.',
+          pinned: true,
+          knowledgeCollectionIds: ['k1', 'k2'],
+          fileIds: ['f1'],
+        }),
+      );
+      const handlers = createProjectHandlers({ ...dataSource(), createChatProject });
+      const response = mockResponse();
+
+      await handlers.createProject(
+        projectRequest({
+          body: {
+            name: 'Roadmap',
+            instructions: '  Be brief.  ',
+            pinned: true,
+            knowledgeCollectionIds: [' k1 ', 'k1', '', 'k2'],
+            fileIds: ['f1', 'f1'],
+          },
+        }),
+        response.res,
+      );
+
+      expect(createChatProject).toHaveBeenCalledWith(USER_ID, {
+        name: 'Roadmap',
+        description: '',
+        instructions: 'Be brief.',
+        pinned: true,
+        knowledgeCollectionIds: ['k1', 'k2'],
+        fileIds: ['f1'],
+      });
+      expect(response.statusCode).toBe(201);
+      expect(response.body).toMatchObject({
+        instructions: 'Be brief.',
+        pinned: true,
+        knowledgeCollectionIds: ['k1', 'k2'],
+        fileIds: ['f1'],
+      });
+    });
+
+    it('omits context fields on create when the body does not send them', async () => {
+      const createChatProject = jest.fn().mockResolvedValue(project());
+      const handlers = createProjectHandlers({ ...dataSource(), createChatProject });
+      const response = mockResponse();
+
+      await handlers.createProject(projectRequest({ body: { name: 'Roadmap' } }), response.res);
+
+      const input = createChatProject.mock.calls[0][1];
+      expect(input).not.toHaveProperty('instructions');
+      expect(input).not.toHaveProperty('pinned');
+      expect(input).not.toHaveProperty('knowledgeCollectionIds');
+      expect(input).not.toHaveProperty('fileIds');
+    });
+
+    it.each<[Record<string, unknown>, string]>([
+      [{ instructions: 42 }, 'instructions must be a string'],
+      [{ pinned: 'yes' }, 'pinned must be a boolean'],
+      [{ knowledgeCollectionIds: 'k1' }, 'knowledgeCollectionIds must be an array of strings'],
+      [{ knowledgeCollectionIds: ['k1', 7] }, 'knowledgeCollectionIds must be an array of strings'],
+      [{ fileIds: ['x'.repeat(129)] }, 'fileIds entries must be at most 128 characters'],
+      [
+        { knowledgeCollectionIds: Array.from({ length: 51 }, (_, i) => `k${i}`) },
+        'knowledgeCollectionIds must contain at most 50 items',
+      ],
+    ])('refuses invalid context payload %j without writing', async (body, error) => {
+      const createChatProject = jest.fn();
+      const handlers = createProjectHandlers({ ...dataSource(), createChatProject });
+      const response = mockResponse();
+
+      await handlers.createProject(
+        projectRequest({ body: { name: 'Roadmap', ...body } }),
+        response.res,
+      );
+
+      expect(response.statusCode).toBe(400);
+      expect(response.body).toEqual({ error });
+      expect(createChatProject).not.toHaveBeenCalled();
+    });
+
+    it('truncates oversized instructions on create and update', async () => {
+      const createChatProject = jest.fn().mockResolvedValue(project());
+      const updateChatProject = jest.fn().mockResolvedValue(project());
+      const handlers = createProjectHandlers({
+        ...dataSource(),
+        createChatProject,
+        updateChatProject,
+      });
+
+      await handlers.createProject(
+        projectRequest({ body: { name: 'Roadmap', instructions: 'x'.repeat(5000) } }),
+        mockResponse().res,
+      );
+      await handlers.updateProject(
+        projectRequest({
+          params: { projectId: PROJECT_ID },
+          body: { instructions: 'y'.repeat(5000) },
+        }),
+        mockResponse().res,
+      );
+
+      expect(createChatProject.mock.calls[0][1].instructions).toHaveLength(4000);
+      expect(updateChatProject.mock.calls[0][2].instructions).toHaveLength(4000);
+    });
+
+    it('forwards context fields on update, including null clearing', async () => {
+      const updateChatProject = jest
+        .fn()
+        .mockResolvedValue(project({ instructions: '', pinned: false }));
+      const handlers = createProjectHandlers({ ...dataSource(), updateChatProject });
+      const response = mockResponse();
+
+      await handlers.updateProject(
+        projectRequest({
+          params: { projectId: PROJECT_ID },
+          body: {
+            instructions: '  Keep answers short.  ',
+            pinned: true,
+            knowledgeCollectionIds: [' k1 ', 'k1'],
+            fileIds: [],
+          },
+        }),
+        response.res,
+      );
+      expect(updateChatProject).toHaveBeenLastCalledWith(USER_ID, PROJECT_ID, {
+        instructions: 'Keep answers short.',
+        pinned: true,
+        knowledgeCollectionIds: ['k1'],
+        fileIds: [],
+      });
+
+      await handlers.updateProject(
+        projectRequest({
+          params: { projectId: PROJECT_ID },
+          body: {
+            instructions: null,
+            pinned: false,
+            knowledgeCollectionIds: null,
+            fileIds: null,
+          },
+        }),
+        response.res,
+      );
+      expect(updateChatProject).toHaveBeenLastCalledWith(USER_ID, PROJECT_ID, {
+        instructions: '',
+        pinned: false,
+        knowledgeCollectionIds: [],
+        fileIds: [],
+      });
+      expect(response.statusCode).toBe(200);
+    });
+
+    it('refuses invalid context fields on update without writing', async () => {
+      const updateChatProject = jest.fn();
+      const handlers = createProjectHandlers({ ...dataSource(), updateChatProject });
+
+      const invalidPinned = mockResponse();
+      await handlers.updateProject(
+        projectRequest({
+          params: { projectId: PROJECT_ID },
+          body: { pinned: 1, instructions: 'ignored because validation fails' },
+        }),
+        invalidPinned.res,
+      );
+      expect(invalidPinned.statusCode).toBe(400);
+      expect(invalidPinned.body).toEqual({ error: 'pinned must be a boolean' });
+
+      const invalidIds = mockResponse();
+      await handlers.updateProject(
+        projectRequest({
+          params: { projectId: PROJECT_ID },
+          body: { fileIds: 'f1' },
+        }),
+        invalidIds.res,
+      );
+      expect(invalidIds.statusCode).toBe(400);
+      expect(invalidIds.body).toEqual({ error: 'fileIds must be an array of strings' });
+      expect(updateChatProject).not.toHaveBeenCalled();
+    });
+
+    it('exposes stored context fields on get and list without altering them', async () => {
+      const stored = project({
+        instructions: 'Cite sources.',
+        pinned: true,
+        knowledgeCollectionIds: ['k1'],
+        fileIds: ['f1'],
+      });
+      const getChatProject = jest.fn().mockResolvedValue(stored);
+      const listChatProjects = jest.fn().mockResolvedValue(listResult([stored]));
+      const handlers = createProjectHandlers({
+        ...dataSource(),
+        getChatProject,
+        listChatProjects,
+      });
+
+      const getResponse = mockResponse();
+      await handlers.getProject(
+        projectRequest({ params: { projectId: PROJECT_ID } }),
+        getResponse.res,
+      );
+      expect(getResponse.body).toMatchObject({
+        instructions: 'Cite sources.',
+        pinned: true,
+        knowledgeCollectionIds: ['k1'],
+        fileIds: ['f1'],
+      });
+
+      const listResponse = mockResponse();
+      await handlers.listProjects(projectRequest(), listResponse.res);
+      expect(projectsOf(listResponse.body)[0]).toMatchObject({
+        instructions: 'Cite sources.',
+        pinned: true,
+        knowledgeCollectionIds: ['k1'],
+        fileIds: ['f1'],
+      });
+    });
+  });
+
   describe('unscoped behavior that must not change', () => {
     it('keeps the pre-existing sort, search and pagination options', async () => {
       const listChatProjects = jest.fn().mockResolvedValue(listResult([]));

@@ -4,8 +4,9 @@ import { useMediaQuery } from '@librechat/client';
 import { useSearchParams, useParams, useNavigate } from 'react-router-dom';
 import { QueryKeys, dataService, PermissionTypes, Permissions } from 'librechat-data-provider';
 import type t from 'librechat-data-provider';
-import { useDocumentTitle, useHasAccess, useLocalize, TranslationKeys } from '~/hooks';
+import type { TranslationKeys } from '~/hooks';
 import { useGetEndpointsQuery, useGetAgentCategoriesQuery } from '~/data-provider';
+import { useDocumentTitle, useHasAccess, useLocalize } from '~/hooks';
 import MarketplaceAdminSettings from './MarketplaceAdminSettings';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import { SidePanelGroup } from '~/components/SidePanel';
@@ -159,8 +160,6 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
     }
   }, [category, displayCategory, isTransitioning]);
 
-  // No longer needed with keyframes
-
   /**
    * Handle search query changes
    *
@@ -205,8 +204,71 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
   if (!hasAccessToMarketplace) {
     return null;
   }
+
+  const getCategoryData = (categoryValue: string) => {
+    if (categoryValue === 'promoted') {
+      return {
+        name: localize('com_agents_top_picks'),
+        description: localize('com_agents_recommended'),
+      };
+    }
+    if (categoryValue === 'all') {
+      return {
+        name: localize('com_agents_all'),
+        description: localize('com_agents_all_description'),
+      };
+    }
+
+    const categoryData = categoriesQuery.data?.find((cat) => cat.value === categoryValue);
+    if (categoryData) {
+      return {
+        name: categoryData.label?.startsWith('com_')
+          ? localize(categoryData.label as TranslationKeys)
+          : categoryData.label,
+        description: categoryData.description?.startsWith('com_')
+          ? localize(categoryData.description as TranslationKeys)
+          : categoryData.description || '',
+      };
+    }
+
+    return {
+      name: categoryValue.charAt(0).toUpperCase() + categoryValue.slice(1),
+      description: '',
+    };
+  };
+
+  const renderCategoryHeader = (categoryValue: string) => {
+    if (searchQuery) {
+      return (
+        <div className="mb-5 mt-5 sm:mb-6 sm:mt-6">
+          <p className="text-xs font-medium uppercase tracking-wide text-text-secondary">
+            {localize('com_agents_search_results_label' as TranslationKeys)}
+          </p>
+          <h2 className="mt-1 text-xl font-bold text-text-primary sm:text-2xl">
+            {localize('com_agents_results_for', { query: searchQuery })}
+          </h2>
+        </div>
+      );
+    }
+
+    const { name, description } = getCategoryData(categoryValue);
+    return (
+      <div className="mb-5 mt-5 sm:mb-6 sm:mt-6">
+        <h2 className="text-xl font-bold tracking-tight text-text-primary sm:text-2xl">{name}</h2>
+        {description && (
+          <p className="mt-1.5 text-sm text-text-secondary sm:text-base">{description}</p>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className={`relative flex w-full grow overflow-hidden bg-presentation ${className}`}>
+    <div
+      className={cn(
+        'relative flex w-full grow overflow-hidden bg-presentation text-text-primary',
+        className,
+      )}
+    >
       <SidePanelGroup>
         <main className="flex h-full flex-col overflow-hidden" role="main">
           {/* Scrollable container */}
@@ -216,28 +278,33 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
           >
             {/* Hero Section - scrolls away */}
             {!isSmallScreen && (
-              <div className="container mx-auto max-w-4xl">
-                <div className={cn('mb-8 text-center', 'mt-12')}>
+              <div className="container mx-auto max-w-4xl px-4">
+                <div className="mb-6 mt-10 text-center sm:mt-12">
                   <h1 className="mb-3 text-3xl font-bold tracking-tight text-text-primary md:text-5xl">
                     {localize('com_agents_marketplace')}
                   </h1>
-                  <p className="mx-auto mb-6 max-w-2xl text-lg text-text-secondary">
+                  <p className="mx-auto mb-2 max-w-2xl text-base text-text-secondary sm:text-lg">
                     {localize('com_agents_marketplace_subtitle')}
                   </p>
                 </div>
               </div>
             )}
             {/* Sticky wrapper for search bar and categories */}
-            <div className="sticky top-0 z-10 mt-4 bg-presentation pb-4 md:mt-0">
+            <div className="sticky top-0 z-10 border-b border-border-light/70 bg-presentation/95 pb-3 backdrop-blur supports-[backdrop-filter]:bg-presentation/80">
               <div className="container mx-auto max-w-4xl px-4">
                 {isSmallScreen ? (
-                  <div className="mx-auto mb-3 flex max-w-2xl items-center justify-between gap-2">
+                  <div className="mx-auto mb-3 flex max-w-2xl items-center justify-between gap-2 pt-3">
                     <OpenSidebar />
                     <MarketplaceAdminSettings compact />
                   </div>
                 ) : null}
                 {/* Search bar */}
-                <div className="mx-auto flex max-w-2xl gap-2 pb-6">
+                <div
+                  className={cn(
+                    'mx-auto flex max-w-2xl items-center gap-2',
+                    isSmallScreen ? 'pb-3' : 'pb-4 pt-3',
+                  )}
+                >
                   <SearchBar value={searchQuery} onSearch={handleSearch} />
                   {/* TODO: Remove this once we have a better way to handle admin settings */}
                   {!isSmallScreen && <MarketplaceAdminSettings />}
@@ -253,7 +320,7 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
               </div>
             </div>
             {/* Scrollable content area */}
-            <div className="container mx-auto max-w-4xl px-4 pb-8">
+            <div className="container mx-auto max-w-4xl px-4 pb-10">
               {/* Two-pane animated container wrapping category header + grid */}
               <div className="relative overflow-hidden">
                 {/* Current content pane */}
@@ -266,61 +333,7 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
                   )}
                   key={`pane-current-${displayCategory}`}
                 >
-                  {/* Category header - only show when not searching */}
-                  {!searchQuery && (
-                    <div className="mb-6 mt-6">
-                      {(() => {
-                        // Get category data for display
-                        const getCategoryData = () => {
-                          if (displayCategory === 'promoted') {
-                            return {
-                              name: localize('com_agents_top_picks'),
-                              description: localize('com_agents_recommended'),
-                            };
-                          }
-                          if (displayCategory === 'all') {
-                            return {
-                              name: localize('com_agents_all'),
-                              description: localize('com_agents_all_description'),
-                            };
-                          }
-
-                          // Find the category in the API data
-                          const categoryData = categoriesQuery.data?.find(
-                            (cat) => cat.value === displayCategory,
-                          );
-                          if (categoryData) {
-                            return {
-                              name: categoryData.label?.startsWith('com_')
-                                ? localize(categoryData.label as TranslationKeys)
-                                : categoryData.label,
-                              description: categoryData.description?.startsWith('com_')
-                                ? localize(categoryData.description as TranslationKeys)
-                                : categoryData.description || '',
-                            };
-                          }
-
-                          // Fallback for unknown categories
-                          return {
-                            name:
-                              displayCategory.charAt(0).toUpperCase() + displayCategory.slice(1),
-                            description: '',
-                          };
-                        };
-
-                        const { name, description } = getCategoryData();
-
-                        return (
-                          <div className="text-left">
-                            <h2 className="text-2xl font-bold text-text-primary">{name}</h2>
-                            {description && (
-                              <p className="mt-2 text-text-secondary">{description}</p>
-                            )}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  )}
+                  {renderCategoryHeader(displayCategory)}
 
                   {/* Agent grid */}
                   <AgentGrid
@@ -344,64 +357,7 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
                     )}
                     key={`pane-next-${nextCategory}-${animationDirection}`}
                   >
-                    {/* Category header - only show when not searching */}
-                    {!searchQuery && (
-                      <div className="mb-6 mt-6">
-                        {(() => {
-                          // Get category data for display
-                          const getCategoryData = () => {
-                            if (nextCategory === 'promoted') {
-                              return {
-                                name: localize('com_agents_top_picks'),
-                                description: localize('com_agents_recommended'),
-                              };
-                            }
-                            if (nextCategory === 'all') {
-                              return {
-                                name: localize('com_agents_all'),
-                                description: localize('com_agents_all_description'),
-                              };
-                            }
-
-                            // Find the category in the API data
-                            const categoryData = categoriesQuery.data?.find(
-                              (cat) => cat.value === nextCategory,
-                            );
-                            if (categoryData) {
-                              return {
-                                name: categoryData.label?.startsWith('com_')
-                                  ? localize(categoryData.label as TranslationKeys)
-                                  : categoryData.label,
-                                description: categoryData.description?.startsWith('com_')
-                                  ? localize(
-                                      categoryData.description as Parameters<typeof localize>[0],
-                                    )
-                                  : categoryData.description || '',
-                              };
-                            }
-
-                            // Fallback for unknown categories
-                            return {
-                              name:
-                                (nextCategory || '').charAt(0).toUpperCase() +
-                                (nextCategory || '').slice(1),
-                              description: '',
-                            };
-                          };
-
-                          const { name, description } = getCategoryData();
-
-                          return (
-                            <div className="text-left">
-                              <h2 className="text-2xl font-bold text-text-primary">{name}</h2>
-                              {description && (
-                                <p className="mt-2 text-text-secondary">{description}</p>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
+                    {renderCategoryHeader(nextCategory)}
 
                     {/* Agent grid */}
                     <AgentGrid
@@ -414,8 +370,6 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
                     />
                   </div>
                 )}
-
-                {/* Note: Using Tailwind keyframes for slide in/out animations */}
               </div>
             </div>
           </div>

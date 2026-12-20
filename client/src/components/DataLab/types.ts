@@ -1,3 +1,5 @@
+import type { ChartInstance } from './charts/echarts';
+
 /**
  * Shared types for the Data Lab feature. Everything here is plain data so the
  * parsing, charting and table helpers can be exercised without React or a
@@ -86,6 +88,8 @@ export interface ChartCommonProps {
   /** Shown when there is nothing to plot. */
   emptyLabel?: string;
   className?: string;
+  /** Receives the live ECharts instance (or null on unmount) for export actions. */
+  onInstance?: (chart: ChartInstance | null) => void;
 }
 
 export interface LineChartProps extends ChartCommonProps {

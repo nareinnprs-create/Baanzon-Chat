@@ -105,17 +105,129 @@ const KEYS = {
   announceCompleted: 'com_ui_workflow_announce_completed',
   announceFailed: 'com_ui_workflow_announce_failed',
   announceCancelled: 'com_ui_workflow_announce_cancelled',
+  templatesHeading: 'com_ui_workflow_templates_heading',
+  templatesDescription: 'com_ui_workflow_templates_description',
+  templateHttpTransform: 'com_ui_workflow_template_http_transform',
+  templateHttpTransformDesc: 'com_ui_workflow_template_http_transform_desc',
+  templateDelayTransform: 'com_ui_workflow_template_delay_transform',
+  templateDelayTransformDesc: 'com_ui_workflow_template_delay_transform_desc',
+  templateBranchDemo: 'com_ui_workflow_template_branch_demo',
+  templateBranchDemoDesc: 'com_ui_workflow_template_branch_demo_desc',
+  useTemplate: 'com_ui_workflow_use_template',
+  untitledWorkflow: 'com_ui_workflow_untitled',
+  slugLabel: 'com_ui_workflow_slug_label',
+  statusReady: 'com_ui_workflow_status_ready',
+  statusNeedsName: 'com_ui_workflow_status_needs_name',
+  statusNoSteps: 'com_ui_workflow_status_no_steps',
+  statusNeedsFixes: 'com_ui_workflow_status_needs_fixes',
+  validationSummary: 'com_ui_workflow_validation_summary',
+  validationSummaryCount: 'com_ui_workflow_validation_summary_count',
+  stepInspectorHeading: 'com_ui_workflow_step_inspector_heading',
+  noStepSelected: 'com_ui_workflow_no_step_selected',
+  selectStep: 'com_ui_workflow_select_step',
+  stepInputAdvancedHint: 'com_ui_workflow_step_input_advanced_hint',
+  inputPlaceholderHttp: 'com_ui_workflow_input_placeholder_http',
+  inputPlaceholderTransform: 'com_ui_workflow_input_placeholder_transform',
+  inputPlaceholderTool: 'com_ui_workflow_input_placeholder_tool',
+  inputPlaceholderBranch: 'com_ui_workflow_input_placeholder_branch',
+  inputPlaceholderDelay: 'com_ui_workflow_input_placeholder_delay',
+  inputPlaceholderCustom: 'com_ui_workflow_input_placeholder_custom',
+  stepTimeoutPlaceholder: 'com_ui_workflow_step_timeout_placeholder',
+  stepRetryPlaceholder: 'com_ui_workflow_step_retry_placeholder',
+  stepBackoffPlaceholder: 'com_ui_workflow_step_backoff_placeholder',
+  stepDelayPlaceholder: 'com_ui_workflow_step_delay_placeholder',
+  stepOnTruePlaceholder: 'com_ui_workflow_step_on_true_placeholder',
+  stepOnFalsePlaceholder: 'com_ui_workflow_step_on_false_placeholder',
+  runEmptyDescription: 'com_ui_workflow_run_empty_description',
+  runQueuedHint: 'com_ui_workflow_run_queued_hint',
+  runPausedHint: 'com_ui_workflow_run_paused_hint',
+  stepDurationMs: 'com_ui_workflow_step_duration_ms',
+  stepDurationSeconds: 'com_ui_workflow_step_duration_seconds',
+  stepAttemptsLabel: 'com_ui_workflow_step_attempts_label',
+  stepBranchLabel: 'com_ui_workflow_step_branch_label',
+  stepErrorLabel: 'com_ui_workflow_step_error_label',
+  stepOutputLabel: 'com_ui_workflow_step_output_label',
+  stepNoOutput: 'com_ui_workflow_step_no_output',
+  stepStatusLabel: 'com_ui_workflow_step_status_label',
 } as const satisfies Record<string, string>;
 
 export type WorkflowLabelKey = keyof typeof KEYS;
 
+/**
+ * English defaults for labels added ahead of the shared locale file. Used only
+ * while `translation.json` has no entry for the key, so promoting a key there
+ * takes over without touching the components.
+ */
+const FALLBACKS: Partial<Record<WorkflowLabelKey, string>> = {
+  templatesHeading: 'Starter templates',
+  templatesDescription: 'Start from a template, then customize the steps.',
+  templateHttpTransform: 'HTTP check → transform',
+  templateHttpTransformDesc: 'Call an endpoint, then shape the response.',
+  templateDelayTransform: 'Delay → transform',
+  templateDelayTransformDesc: 'Wait briefly, then transform the payload.',
+  templateBranchDemo: 'Branch demo',
+  templateBranchDemoDesc: 'Route on a condition to one of two follow-up steps.',
+  useTemplate: 'Use template {{name}}',
+  untitledWorkflow: 'Untitled workflow',
+  slugLabel: 'Slug',
+  statusReady: 'Ready',
+  statusNeedsName: 'Name required',
+  statusNoSteps: 'No steps',
+  statusNeedsFixes: 'Needs fixes',
+  validationSummary: 'Validation',
+  validationSummaryCount: '{{count}} issues to fix',
+  stepInspectorHeading: 'Step details',
+  noStepSelected: 'Select a step to edit its settings.',
+  selectStep: 'Select step {{step}}',
+  stepInputAdvancedHint: 'Advanced JSON configuration passed to the executor.',
+  inputPlaceholderHttp: '{ "url": "https://example.com", "method": "GET", "json": true }',
+  inputPlaceholderTransform: '{ "set": { "key": "value" } }',
+  inputPlaceholderTool: '{ "name": "calculator", "args": { "expression": "2 + 2" } }',
+  inputPlaceholderBranch: '{ "variable": "ok", "equals": true }',
+  inputPlaceholderDelay: '{} (delay is set with Delay (ms))',
+  inputPlaceholderCustom: '{ "handler": "template", "template": "Hello" }',
+  stepTimeoutPlaceholder: 'e.g. 5000',
+  stepRetryPlaceholder: 'e.g. 3',
+  stepBackoffPlaceholder: 'e.g. 500',
+  stepDelayPlaceholder: 'e.g. 1000',
+  stepOnTruePlaceholder: 'Step ID when true',
+  stepOnFalsePlaceholder: 'Step ID when false',
+  runEmptyDescription: 'Start a run to see step-by-step progress, timing and output.',
+  runQueuedHint: 'Preparing run…',
+  runPausedHint: 'Run paused. Resume to continue.',
+  stepDurationMs: '{{ms}} ms',
+  stepDurationSeconds: '{{s}} s',
+  stepAttemptsLabel: 'Attempts: {{attempts}}',
+  stepBranchLabel: 'Branch: {{branch}}',
+  stepErrorLabel: 'Error: {{error}}',
+  stepOutputLabel: 'Output & logs',
+  stepNoOutput: 'No output recorded',
+  stepStatusLabel: 'Step status',
+};
+
+// New labels may not be in the shared locale file yet, so the key is widened
+// past i18next's generated key union.
+const translateKey = i18n.t.bind(i18n) as unknown as (key: string) => string;
+
 export const WORKFLOW_LABELS: Record<WorkflowLabelKey, string> = new Proxy(KEYS, {
-  get: (_, key: string) => i18n.t(KEYS[key as WorkflowLabelKey]),
+  get: (_, key: string) => {
+    const labelKey = key as WorkflowLabelKey;
+    const keyPath: string = KEYS[labelKey];
+    const translated = translateKey(keyPath);
+    if (translated === keyPath) {
+      return FALLBACKS[labelKey] ?? translated;
+    }
+    return translated;
+  },
 });
 
 /** Replaces i18next `{{name}}` placeholders in a label with the supplied values. */
 export function formatLabel(template: string, params: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
-    key in params ? String(params[key]) : match,
+  return template.replace(
+    /\{\{(\w+)\}\}|\{(\w+)\}/g,
+    (match, doubleKey: string | undefined, singleKey: string | undefined) => {
+      const key = doubleKey ?? singleKey ?? '';
+      return key in params ? String(params[key]) : match;
+    },
   );
 }

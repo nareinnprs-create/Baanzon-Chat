@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { FileUpload, TooltipAnchor, AttachmentIcon } from '@librechat/client';
 import type { TConversation } from 'librechat-data-provider';
 import type { ExtendedFile, FileSetter } from '~/common';
@@ -12,12 +12,14 @@ const AttachFile = ({
   setFiles,
   setFilesLoading,
   conversation,
+  openRef,
 }: {
   disabled?: boolean | null;
   files: Map<string, ExtendedFile>;
   setFiles: FileSetter;
   setFilesLoading: React.Dispatch<React.SetStateAction<boolean>>;
   conversation: TConversation | null;
+  openRef?: React.MutableRefObject<(() => void) | null>;
 }) => {
   const localize = useLocalize();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -32,6 +34,26 @@ const AttachFile = ({
     conversation,
   });
 
+  const openPicker = useCallback(() => {
+    if (!inputRef.current) {
+      return;
+    }
+    inputRef.current.value = '';
+    inputRef.current.click();
+  }, []);
+
+  useEffect(() => {
+    if (!openRef) {
+      return;
+    }
+    openRef.current = isUploadDisabled ? null : openPicker;
+    return () => {
+      if (openRef.current === openPicker) {
+        openRef.current = null;
+      }
+    };
+  }, [openRef, openPicker, isUploadDisabled]);
+
   return (
     <FileUpload ref={inputRef} handleFileChange={handleFileChange}>
       <TooltipAnchor
@@ -45,24 +67,14 @@ const AttachFile = ({
             aria-keyshortcuts={ariaKey}
             disabled={isUploadDisabled}
             className={cn(
-              'flex size-theme-control items-center justify-center rounded-theme-control-round p-1 transition-colors duration-theme-fast hover:bg-surface-composer-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-opacity-50',
+              'flex size-theme-control min-h-11 min-w-11 items-center justify-center rounded-theme-control-round p-1 transition-colors duration-theme-fast hover:bg-surface-composer-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-opacity-50',
             )}
             onKeyDownCapture={(e) => {
-              if (!inputRef.current) {
-                return;
-              }
               if (e.key === 'Enter' || e.key === ' ') {
-                inputRef.current.value = '';
-                inputRef.current.click();
+                openPicker();
               }
             }}
-            onClick={() => {
-              if (!inputRef.current) {
-                return;
-              }
-              inputRef.current.value = '';
-              inputRef.current.click();
-            }}
+            onClick={openPicker}
           >
             <div className="flex w-full items-center justify-center gap-2">
               <AttachmentIcon />

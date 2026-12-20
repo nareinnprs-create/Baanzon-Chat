@@ -183,7 +183,11 @@ function formatTimestamp(value?: string): string | undefined {
  * numbered against a de-duplicated source list, so a reader can match the text
  * to the citations that follow it.
  */
-export function buildExportMessage(message: TMessage, localize: Localize): ExportMessage {
+export function buildExportMessage(
+  message: TMessage,
+  localize: Localize,
+  includeCitations = true,
+): ExportMessage {
   const results = buildSearchResultsByTurn(message.attachments, localize);
   const citations: ExportCitation[] = [];
   const numberBySource = new Map<string, number>();
@@ -192,6 +196,9 @@ export function buildExportMessage(message: TMessage, localize: Localize): Expor
   for (const segment of tokenizeMessageText(message.text ?? '')) {
     if (segment.kind === 'text') {
       text += segment.value;
+      continue;
+    }
+    if (!includeCitations) {
       continue;
     }
     const citation = resolveCitationAnchor(segment.anchor, results);
@@ -283,6 +290,10 @@ export type BuildExportDocumentParams = {
   selectedMessageIds?: string[];
   title: string;
   template?: ExportTemplate;
+  /** Include inline citation markers and the numbered source list. */
+  includeCitations?: boolean;
+  /** Include the branded header and footer in the printed document. */
+  includeBranding?: boolean;
   localize: Localize;
   now?: Date;
 };
@@ -295,6 +306,8 @@ export function buildExportDocument({
   selectedMessageIds = [],
   title,
   template = 'report',
+  includeCitations = true,
+  includeBranding = true,
   localize,
   now = new Date(),
 }: BuildExportDocumentParams): ExportDocument {
@@ -315,6 +328,8 @@ export function buildExportDocument({
     exportedAt: now.toLocaleString(),
     scope,
     template,
-    messages: selected.map((message) => buildExportMessage(message, localize)),
+    includeCitations,
+    includeBranding,
+    messages: selected.map((message) => buildExportMessage(message, localize, includeCitations)),
   };
 }

@@ -5,7 +5,7 @@ export const ErrorMessage = ({ children }: { children: React.ReactNode }) => (
     variant="error"
     icon={false}
     aria-live="assertive"
-    className="mt-6 px-6 py-4 shadow-sm transition-all motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
+    className="mb-4 w-full px-4 py-3 text-sm motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
   >
     {children}
   </Alert>

@@ -47,6 +47,10 @@ export type ExportDocument = {
   scope: ExportPdfScope;
   template: ExportTemplate;
   messages: ExportMessage[];
+  /** Whether inline `[n]` markers and the numbered source list are printed. */
+  includeCitations?: boolean;
+  /** Whether the branded header and footer are printed. */
+  includeBranding?: boolean;
 };
 
 /** A parsed `\ue202turn{n}{type}{index}` reference before it is resolved. */

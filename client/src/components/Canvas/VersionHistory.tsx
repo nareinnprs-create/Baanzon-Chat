@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { Button, EmptyState } from '@librechat/client';
-import { History, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { GitCompare, History, RotateCcw, Save, Trash2 } from 'lucide-react';
 import type { CanvasDocument, CanvasVersion } from './types';
+import { describeVersionChanges, describeVersionDiff } from './state';
 import { formatTimestamp } from '~/utils/canvas';
 import { CANVAS_LABELS as L } from './labels';
-import { describeVersionDiff } from './state';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -20,8 +21,9 @@ export type VersionHistoryProps = {
 
 /**
  * The version list: each snapshot shows its label, when it was saved, and a
- * block-level diff against the current document, with a restore action and an
- * optional delete. Purely presentational; the workspace owns the collection.
+ * block-level diff against the current document, with compare, restore and
+ * optional delete actions. Purely presentational; the workspace owns the
+ * collection.
  */
 export default function VersionHistory({
   versions,
@@ -32,7 +34,17 @@ export default function VersionHistory({
   onDelete,
 }: VersionHistoryProps) {
   const localize = useLocalize();
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const ordered = [...versions].reverse();
+  const versionChangeLabel = (kind: 'added' | 'removed' | 'changed') => {
+    if (kind === 'added') {
+      return localize(L.versionBlockAdded);
+    }
+    if (kind === 'removed') {
+      return localize(L.versionBlockRemoved);
+    }
+    return localize(L.versionBlockChanged);
+  };
 
   return (
     <div className={cn('flex h-full min-h-0 flex-col gap-4 overflow-auto p-4', className)}>
@@ -57,11 +69,19 @@ export default function VersionHistory({
           {ordered.map((version) => {
             const diff = describeVersionDiff(version.document, currentDocument);
             const changed = diff.added + diff.removed + diff.changed > 0;
-            const isCurrent = !changed && version.document.title === currentDocument?.title;
+            const titleChanged = version.document.title !== currentDocument?.title;
+            const isCurrent = !changed && !titleChanged;
+            const isComparing = expandedId === version.id;
+            const changes = isComparing
+              ? describeVersionChanges(version.document, currentDocument)
+              : [];
             return (
               <li
                 key={version.id}
-                className="flex flex-col gap-1.5 rounded-xl border border-border-light bg-surface-primary p-3"
+                className={cn(
+                  'flex flex-col gap-1.5 rounded-xl border border-border-light bg-surface-primary p-3',
+                  isComparing && 'border-border-medium',
+                )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="min-w-0 flex-1 break-words text-sm font-medium text-text-primary">
@@ -85,7 +105,17 @@ export default function VersionHistory({
                       })
                     : localize(L.versionDiffUnchanged)}
                 </p>
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={isComparing}
+                    onClick={() => setExpandedId(isComparing ? null : version.id)}
+                  >
+                    <GitCompare className="size-4" aria-hidden="true" />
+                    {localize(isComparing ? L.hideComparison : L.compareVersion)}
+                  </Button>
                   <Button
                     type="button"
                     variant="ghost"
@@ -109,6 +139,65 @@ export default function VersionHistory({
                     </Button>
                   ) : null}
                 </div>
+
+                {isComparing ? (
+                  <div
+                    role="region"
+                    aria-label={localize(L.versionCompareHeading)}
+                    className="flex flex-col gap-2 rounded-lg border border-border-light bg-surface-secondary p-2"
+                  >
+                    <p className="text-xs font-medium text-text-primary">
+                      {localize(L.versionCompareHeading)}
+                    </p>
+                    {titleChanged ? (
+                      <p className="break-words text-xs text-status-warning">
+                        {localize(L.versionTitleChanged, {
+                          from: version.document.title,
+                          to: currentDocument?.title ?? '',
+                        })}
+                      </p>
+                    ) : null}
+                    {changes.length === 0 && !titleChanged ? (
+                      <p className="text-xs text-text-secondary">
+                        {localize(L.versionCompareEmpty)}
+                      </p>
+                    ) : (
+                      <ul className="flex list-none flex-col gap-1.5 p-0">
+                        {changes.map((change) => (
+                          <li
+                            key={`${change.kind}-${change.blockId}`}
+                            data-testid="canvas-version-change"
+                            className="flex flex-col gap-1 rounded-md border border-border-light bg-surface-primary p-2 text-xs"
+                          >
+                            <span
+                              className={cn(
+                                'font-medium',
+                                change.kind === 'added' && 'text-status-success',
+                                change.kind === 'removed' && 'text-status-error',
+                                change.kind === 'changed' && 'text-status-warning',
+                              )}
+                            >
+                              {versionChangeLabel(change.kind)}
+                            </span>
+                            {change.kind === 'changed' && change.previousText != null ? (
+                              <span className="whitespace-pre-wrap break-words text-text-secondary line-through">
+                                {change.previousText}
+                              </span>
+                            ) : null}
+                            <span
+                              className={cn(
+                                'whitespace-pre-wrap break-words text-text-primary',
+                                change.kind === 'removed' && 'line-through',
+                              )}
+                            >
+                              {change.text}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
               </li>
             );
           })}

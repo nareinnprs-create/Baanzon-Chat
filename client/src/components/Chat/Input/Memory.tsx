@@ -31,6 +31,7 @@ function Memory() {
         setValue={debouncedChange}
         label={localize('com_ui_memory')}
         isCheckedClassName={badgeAccents.purple}
+        className="min-h-11 min-w-11"
         icon={<Brain className="icon-md" aria-hidden="true" />}
       />
     )

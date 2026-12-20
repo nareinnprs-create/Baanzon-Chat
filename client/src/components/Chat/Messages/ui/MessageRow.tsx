@@ -20,6 +20,8 @@ type MessageRowProps = {
   /** Full-width block without the author header or user bubble — for rows
    *  whose body carries its own header (e.g. wake-up task cards). */
   plain?: boolean;
+  /** Follow-up suggestion chips rendered below the footer on the latest turn. */
+  followUp?: ReactNode;
   className?: string;
 };
 
@@ -51,6 +53,7 @@ export default function MessageRow({
   fullWidth = false,
   isEditing = false,
   plain = false,
+  followUp,
 }: MessageRowProps) {
   // Same column as ChatForm: max-width plus `sm:px-2`, so the body lines
   // up with the composer surface rather than the form's outer box.
@@ -90,10 +93,12 @@ export default function MessageRow({
               <MessageTimestamp value={timestamp} />
             </h2>
           ) : (
-            /** `mb-1` keeps the name off its own first line of body text. Batch D:
-             *  the author header reads as a quiet small-caps role chip over the
-             *  graphite so the answer's typography carries the hierarchy. */
-            <h2 className="mb-1 flex min-h-7 w-full select-none items-center gap-2 text-xs font-medium uppercase tracking-wider text-text-secondary">
+            /** A quiet role/model header: sentence-case, no tracking tricks, so the
+             *  answer's typography carries the hierarchy. */
+            <h2
+              data-testid="message-header"
+              className="mb-1.5 flex min-h-7 w-full select-none items-center gap-2 text-xs font-medium text-text-secondary"
+            >
               <span
                 aria-hidden="true"
                 className="flex size-6 flex-shrink-0 items-center justify-center overflow-hidden rounded-full"
@@ -121,6 +126,7 @@ export default function MessageRow({
           <div className={cn('w-full', isCreatedByUser && !plain && 'flex justify-end')}>
             {footer}
           </div>
+          {followUp}
         </div>
       </div>
     </div>

@@ -17,6 +17,7 @@ import AuthorHeader from '~/components/Chat/Messages/Content/Parts/AuthorHeader'
 import Elapsed, { shouldShowElapsed } from '~/components/Chat/Messages/Elapsed';
 import { getHeaderModelName } from '~/components/Chat/Messages/ui/HeaderLabel';
 import ContentParts from '~/components/Chat/Messages/Content/ContentParts';
+import FollowUpChips from '~/components/Chat/Messages/FollowUpChips';
 import SiblingSwitch from '~/components/Chat/Messages/SiblingSwitch';
 import HoverButtons from '~/components/Chat/Messages/HoverButtons';
 import MessageRow from '~/components/Chat/Messages/ui/MessageRow';
@@ -171,6 +172,11 @@ const ContentRender = memo(function ContentRender({
       hasParallelContent={hasParallelContent}
       fullWidth={maximizeChatSpace}
       isEditing={edit}
+      followUp={
+        isLast && !isSubmitting && !msg.error && !msg.isCreatedByUser && !edit ? (
+          <FollowUpChips messageId={msg.messageId} />
+        ) : null
+      }
       footer={
         <SubRow classes={cn(messageFooterClasses, msg.isCreatedByUser && 'justify-end')}>
           {/* The reading holds the column start: it takes over the slot the streaming

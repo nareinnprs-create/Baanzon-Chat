@@ -15,11 +15,14 @@ import { initChart } from './echarts';
  */
 export default function useEChart(
   buildOption: (container: HTMLDivElement) => DataLabChartOption,
+  onInstance?: (chart: ChartInstance | null) => void,
 ): RefObject<HTMLDivElement> {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ChartInstance | null>(null);
   const buildRef = useRef(buildOption);
+  const onInstanceRef = useRef(onInstance);
   buildRef.current = buildOption;
+  onInstanceRef.current = onInstance;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -28,6 +31,7 @@ export default function useEChart(
     }
     const chart = initChart(container);
     chartRef.current = chart;
+    onInstanceRef.current?.(chart);
 
     const resizeObserver = new ResizeObserver(() => chart.resize());
     resizeObserver.observe(container);
@@ -46,6 +50,7 @@ export default function useEChart(
       resizeObserver.disconnect();
       chart.dispose();
       chartRef.current = null;
+      onInstanceRef.current?.(null);
     };
   }, []);
 

@@ -35,6 +35,7 @@ export { default as DeepResearchView } from './DeepResearchView';
 export { default as PlanEditor } from './PlanEditor';
 export { default as ProgressTimeline } from './ProgressTimeline';
 export { default as ReportView } from './ReportView';
+export { default as SetupFields } from './SetupFields';
 export { createInMemoryExecutor } from './api';
 export { createBackendDeepResearchExecutor } from './backend';
 export {
@@ -47,7 +48,8 @@ export {
 export type { DeepResearchViewProps } from './DeepResearchView';
 export type { PlanEditorProps } from './PlanEditor';
 export type { ProgressTimelineProps } from './ProgressTimeline';
-export type { ReportViewProps } from './ReportView';
+export type { ReportViewHandle, ReportViewProps } from './ReportView';
+export type { SetupFieldsProps } from './SetupFields';
 export type { DeepResearchExecutor, ResearchStepResult, StepProgressCallback } from './api';
 export type { DeepResearchAction, DeepResearchState } from './state';
 export type {

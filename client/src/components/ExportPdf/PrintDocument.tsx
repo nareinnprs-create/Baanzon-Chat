@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { BrandKit } from 'librechat-data-provider';
 import type { ExportDocument } from './types';
+import { DEFAULT_APP_TITLE } from '~/utils';
 import { useLocalize } from '~/hooks';
 
 /** Fonts that can actually draw Indic scripts; a brand font alone cannot. */
@@ -36,6 +37,28 @@ const PRINT_STYLES = `
     font-family: var(--brand-font, Georgia, 'Times New Roman', serif);
     font-size: 11pt;
     line-height: 1.45;
+  }
+  .librechat-export-print .librechat-export-brand-header {
+    display: flex;
+    align-items: center;
+    gap: 6pt;
+    margin: 0 0 10pt;
+    padding-bottom: 4pt;
+    border-bottom: 0.5pt solid var(--brand-accent, #999);
+    font-size: 9pt;
+    color: #444;
+  }
+  .librechat-export-print .librechat-export-logo { max-height: 18pt; width: auto; }
+  .librechat-export-print .librechat-export-brand-name { font-weight: 700; letter-spacing: 0.02em; }
+  .librechat-export-print .librechat-export-footer {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding-top: 3pt;
+    border-top: 0.5pt solid #999;
+    font-size: 8pt;
+    color: #555;
   }
   .librechat-export-print .librechat-export-title { font-size: 18pt; margin: 0 0 2pt; color: var(--brand-primary, #000); }
   /* Brief: tighter, smaller heading, no accent rules - one page where possible. */
@@ -83,7 +106,7 @@ const PRINT_STYLES = `
   .librechat-export-print .librechat-export-sources-list li { margin: 0 0 2pt; }
   .librechat-export-print a { color: #000; text-decoration: underline; overflow-wrap: anywhere; }
   .librechat-export-print .librechat-export-snippet { color: #444; }
-  @page { margin: 16mm; }
+  @page { margin: 16mm 16mm 20mm; }
 }
 `;
 
@@ -121,6 +144,9 @@ export default function PrintDocument({ document }: { document: ExportDocument }
     '--brand-font': brand != null ? `'${brand.font}', ${SCRIPT_FALLBACKS}` : undefined,
   } as React.CSSProperties;
 
+  const includeCitations = document.includeCitations !== false;
+  const includeBranding = document.includeBranding !== false;
+
   return createPortal(
     <div
       className="librechat-export-print"
@@ -129,6 +155,14 @@ export default function PrintDocument({ document }: { document: ExportDocument }
       style={brandStyle}
     >
       <style>{PRINT_STYLES}</style>
+      {includeBranding && (
+        <header className="librechat-export-brand-header" data-testid="export-print-branding">
+          {brand?.logoUrl != null && brand.logoUrl !== '' && (
+            <img className="librechat-export-logo" src={brand.logoUrl} alt="" />
+          )}
+          <span className="librechat-export-brand-name">{DEFAULT_APP_TITLE}</span>
+        </header>
+      )}
       <h1 className="librechat-export-title">{document.title}</h1>
       <p className="librechat-export-meta">
         {localize('com_ui_export_pdf_exported_at', { date: document.exportedAt })}
@@ -158,7 +192,7 @@ export default function PrintDocument({ document }: { document: ExportDocument }
           {message.error && (
             <p className="librechat-export-note">{localize('com_ui_export_pdf_error_message')}</p>
           )}
-          {message.citations.length > 0 && (
+          {includeCitations && message.citations.length > 0 && (
             <section
               className="librechat-export-sources"
               aria-label={localize('com_ui_export_pdf_sources')}
@@ -186,6 +220,11 @@ export default function PrintDocument({ document }: { document: ExportDocument }
           )}
         </article>
       ))}
+      {includeBranding && (
+        <footer className="librechat-export-footer" data-testid="export-print-footer">
+          {localize('com_ui_export_pdf_exported_at', { date: document.exportedAt })}
+        </footer>
+      )}
     </div>,
     window.document.body,
   );

@@ -68,12 +68,51 @@ const KEYS = {
   errorHint: 'com_ui_voice_rt_error',
   connectionLost: 'com_ui_voice_connection_lost',
   connectionFailed: 'com_ui_voice_connection_failed',
+  /* Unified workspace and shared voice surface */
+  controls: 'com_ui_voice_controls',
+  quotaTitle: 'com_ui_voice_quota_title',
+  recentHeading: 'com_ui_voice_recent_heading',
+  recentEmpty: 'com_ui_voice_recent_empty',
+  helpTitle: 'com_ui_voice_help_title',
+  tipSpeak: 'com_ui_voice_tip_speak',
+  tipInterrupt: 'com_ui_voice_tip_interrupt',
+  tipLanguage: 'com_ui_voice_tip_language',
 } as const satisfies Record<string, string>;
 
 export type VoiceLabelKey = keyof typeof KEYS;
 
+/**
+ * English fallbacks for strings added after the locale files shipped. Once the
+ * keys land in `translation.json` the locale value wins; until then the UI
+ * still shows readable copy instead of raw keys.
+ */
+const DEFAULTS: Partial<Record<VoiceLabelKey, string>> = {
+  controls: 'Voice controls',
+  quotaTitle: 'Daily voice minutes used',
+  recentHeading: 'Recent',
+  recentEmpty: 'Your recent exchanges will appear here.',
+  helpTitle: 'How it works',
+  tipSpeak: 'Tap the orb and speak naturally. Diya replies out loud.',
+  tipInterrupt: 'Speak over Diya or press Interrupt to cut in.',
+  tipLanguage: 'Pin a language if auto-detect misses yours.',
+};
+
+/** i18next's typed resources only know keys already present in translation.json. */
+const untypedTranslate = i18n.t as unknown as (
+  key: string,
+  options?: Record<string, unknown>,
+) => string;
+
+function translate(key: VoiceLabelKey, values?: Record<string, string | number>): string {
+  const fallback = DEFAULTS[key];
+  if (fallback != null) {
+    return untypedTranslate(KEYS[key], { ...(values ?? {}), defaultValue: fallback });
+  }
+  return untypedTranslate(KEYS[key], values);
+}
+
 export const VOICE_LABELS: Record<VoiceLabelKey, string> = new Proxy(KEYS, {
-  get: (_, key: string) => i18n.t(KEYS[key as VoiceLabelKey]),
+  get: (_, key: string) => translate(key as VoiceLabelKey),
 });
 
 /** Interpolates i18next `{{token}}` placeholders declared in the resource strings. */
@@ -81,5 +120,5 @@ export function formatVoiceLabel(
   key: VoiceLabelKey,
   values?: Record<string, string | number>,
 ): string {
-  return i18n.t(KEYS[key], values ?? undefined);
+  return translate(key, values);
 }

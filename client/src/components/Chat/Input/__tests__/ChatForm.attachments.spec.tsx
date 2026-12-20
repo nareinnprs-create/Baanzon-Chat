@@ -377,4 +377,78 @@ describe('ChatForm attachments', () => {
 
     expect(commits).toBeLessThanOrEqual('hello there'.length * 3);
   }, 20000);
+
+  test('opens the unified + menu with attach, tools, prompt lab and image gen', async () => {
+    renderComposer();
+    await screen.findByTestId('text-input');
+
+    fireEvent.click(screen.getByTestId('composer-plus-button'));
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
+    expect(screen.getByTestId('composer-plus-attach')).toBeInTheDocument();
+    expect(screen.getByTestId('composer-plus-tools')).toBeInTheDocument();
+    expect(screen.getByTestId('composer-plus-prompt-lab')).toBeInTheDocument();
+    expect(screen.getByTestId('composer-plus-image-gen')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('composer-plus-tools'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  }, 60000);
+
+  test('shows slash-command and keyboard hints while empty and hides them once typing', async () => {
+    renderComposer();
+    const textarea = await screen.findByTestId('text-input');
+
+    const hints = screen.getByTestId('composer-slash-hints');
+    expect(hints).toHaveTextContent('Enter');
+    expect(hints).toHaveTextContent('/');
+    expect(hints).toHaveTextContent('@');
+
+    await userEvent.type(textarea, 'hello');
+    await waitFor(() =>
+      expect(screen.queryByTestId('composer-slash-hints')).not.toBeInTheDocument(),
+    );
+  }, 60000);
+
+  test('shows a drop overlay while files are dragged over the composer', async () => {
+    renderComposer();
+    const surface = await screen.findByTestId('composer-surface');
+    const dataTransfer = { types: ['Files'], files: [image()], dropEffect: '' };
+
+    fireEvent.dragEnter(surface, { dataTransfer });
+    expect(await screen.findByTestId('composer-drop-overlay')).toBeInTheDocument();
+
+    fireEvent.dragLeave(surface, { dataTransfer });
+    await waitFor(() =>
+      expect(screen.queryByTestId('composer-drop-overlay')).not.toBeInTheDocument(),
+    );
+  }, 60000);
+
+  test('delegates the composer model chip to the existing model selector', async () => {
+    const selector = document.createElement('button');
+    selector.setAttribute('data-testid', 'model-selector-button');
+    const onClick = jest.fn();
+    selector.addEventListener('click', onClick);
+    document.body.appendChild(selector);
+
+    try {
+      renderComposer();
+      const chip = await screen.findByTestId('composer-model-chip');
+      expect(chip).toHaveTextContent('gpt-4o');
+      fireEvent.click(chip);
+      expect(onClick).toHaveBeenCalledTimes(1);
+    } finally {
+      selector.remove();
+    }
+  }, 60000);
+
+  test('renders an attachment tray with a remove control after upload', async () => {
+    const { container } = renderComposer();
+    await screen.findByTestId('text-input');
+
+    await attach(container, image());
+    await waitFor(() => expect(mockUpload).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('composer-attachment-tray')).toBeInTheDocument());
+    expect(
+      within(screen.getByTestId('composer-attachment-tray')).getByLabelText('Remove file'),
+    ).toBeInTheDocument();
+  }, 60000);
 });

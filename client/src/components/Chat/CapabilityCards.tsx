@@ -1,25 +1,21 @@
-import { useCallback, useState } from 'react';
-import { useAtom } from 'jotai';
+import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, ImagePlus, MessageSquare, Sparkles, Telescope, Waves } from 'lucide-react';
-import { imageGenOpenAtom } from '~/components/Chat/Input/ImageGen/state';
+import { FolderKanban, MessageSquare, Telescope, Waves } from 'lucide-react';
 import { useLocalize } from '~/hooks';
 
 interface CapabilityCardsProps {
-  /** Focuses the composer for the "ask" card; omitted where no composer exists. */
+  /** Focuses the composer for the Chat card; omitted where no composer exists. */
   onAsk?: () => void;
 }
 
 /**
- * Capability-led landing: four cards that open surfaces that actually exist.
- * They never send a message on the user's behalf - "ask" focuses the composer,
- * the rest navigate.
+ * Four mode cards for the landing surface: Chat, Voice, Research and Workspace.
+ * They never send a message on the user's behalf - Chat focuses the composer,
+ * the rest navigate to surfaces that already exist.
  */
 export default function CapabilityCards({ onAsk }: CapabilityCardsProps) {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const [, setImageGenOpen] = useAtom(imageGenOpenAtom);
-  const [showAll, setShowAll] = useState(false);
 
   const ask = useCallback(() => {
     if (onAsk) {
@@ -32,18 +28,18 @@ export default function CapabilityCards({ onAsk }: CapabilityCardsProps) {
 
   const cards = [
     {
-      id: 'ask',
+      id: 'chat',
       icon: MessageSquare,
-      title: localize('com_ui_cap_ask'),
+      title: localize('com_ui_chat'),
       hint: localize('com_ui_cap_ask_hint'),
       onClick: ask,
     },
     {
-      id: 'create',
-      icon: Sparkles,
-      title: localize('com_ui_cap_create'),
-      hint: localize('com_ui_cap_create_hint'),
-      onClick: () => navigate('/canvas'),
+      id: 'voice',
+      icon: Waves,
+      title: localize('com_ui_cap_talk'),
+      hint: localize('com_ui_cap_talk_hint'),
+      onClick: () => navigate('/voice'),
     },
     {
       id: 'research',
@@ -53,33 +49,30 @@ export default function CapabilityCards({ onAsk }: CapabilityCardsProps) {
       onClick: () => navigate('/deep-research'),
     },
     {
-      id: 'talk',
-      icon: Waves,
-      title: localize('com_ui_cap_talk'),
-      hint: localize('com_ui_cap_talk_hint'),
-      onClick: () => navigate('/voice'),
-    },
-    {
-      id: 'image',
-      icon: ImagePlus,
-      title: localize('com_ui_cap_image'),
-      hint: localize('com_ui_cap_image_hint'),
-      onClick: () => setImageGenOpen(true),
+      id: 'workspace',
+      icon: FolderKanban,
+      title: localize('com_ui_project_workspace'),
+      hint: localize('com_ui_add_first_project'),
+      onClick: () => navigate('/projects'),
     },
   ];
 
-  const visibleCards = showAll ? cards : cards.slice(0, 2);
-
   return (
-    <div className="animate-fadeIn mt-6 flex w-full max-w-2xl flex-col items-center gap-2 px-4">
-      <div className="grid w-full grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-5">
-        {visibleCards.map(({ id, icon: Icon, title, hint, onClick }) => (
+    <section
+      aria-labelledby="landing-capabilities-heading"
+      className="animate-fadeIn mt-5 flex w-full max-w-2xl flex-col items-center gap-2 px-4 motion-reduce:animate-none"
+    >
+      <h2 id="landing-capabilities-heading" className="sr-only">
+        {localize('com_ui_explore')}
+      </h2>
+      <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        {cards.map(({ id, icon: Icon, title, hint, onClick }) => (
           <button
             key={id}
             type="button"
             onClick={onClick}
             data-testid={`capability-card-${id}`}
-            className="group flex flex-col items-start gap-1 rounded-2xl border border-border-light bg-surface-secondary p-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-border-heavy hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary motion-reduce:transform-none motion-reduce:transition-none"
+            className="group flex min-h-20 flex-col items-start gap-1 rounded-2xl border border-border-light bg-surface-secondary p-3 text-left transition-colors hover:border-border-heavy hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary motion-reduce:transition-none sm:p-4"
           >
             <Icon
               className="size-4 text-text-secondary transition-colors group-hover:text-text-primary"
@@ -90,21 +83,6 @@ export default function CapabilityCards({ onAsk }: CapabilityCardsProps) {
           </button>
         ))}
       </div>
-      {cards.length > 2 && (
-        <button
-          type="button"
-          onClick={() => setShowAll((prev) => !prev)}
-          aria-expanded={showAll}
-          data-testid="capability-cards-more"
-          className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs text-text-secondary transition-colors hover:bg-surface-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
-        >
-          {showAll ? localize('com_ui_cap_less') : localize('com_ui_cap_more')}
-          <ChevronDown
-            className={`size-3.5 transition-transform ${showAll ? 'rotate-180' : ''}`}
-            aria-hidden="true"
-          />
-        </button>
-      )}
-    </div>
+    </section>
   );
 }

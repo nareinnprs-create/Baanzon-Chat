@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import { useRecoilState } from 'recoil';
 import * as Ariakit from '@ariakit/react';
 import { VisuallyHidden } from '@ariakit/react';
@@ -29,6 +29,76 @@ const optionLabels: Record<ForkOptions, TranslationKeys> = {
   [ForkOptions.TARGET_LEVEL]: 'com_ui_fork_all_target',
   [ForkOptions.DEFAULT]: 'com_ui_fork_from_message',
 };
+
+/** Shared fork mutation used by the inline fork popover and the message action
+ *  menu, so both create a branch with the user's stored fork preference. */
+export function useForkMessage({
+  messageId,
+  conversationId: _convoId,
+  forkingSupported = false,
+  latestMessageId,
+}: {
+  messageId: string;
+  conversationId: string | null;
+  forkingSupported?: boolean;
+  latestMessageId?: string;
+}) {
+  const localize = useLocalize();
+  const { showToast } = useToastContext();
+  const { navigateToConvo } = useNavigateToConvo();
+  const [forkSetting] = useRecoilState(store.forkSetting);
+  const [splitAtTarget] = useRecoilState(store.splitAtTarget);
+  const conversationId = _convoId ?? '';
+  const canFork = Boolean(forkingSupported && conversationId && messageId);
+
+  const forkConvo = useForkConvoMutation({
+    onSuccess: (data) => {
+      navigateToConvo(data.conversation);
+      showToast({
+        message: localize('com_ui_fork_success'),
+        status: 'success',
+      });
+    },
+    onMutate: () => {
+      showToast({
+        message: localize('com_ui_fork_processing'),
+        status: 'info',
+      });
+    },
+    onError: (error) => {
+      /** Rate limit error (429 status code) */
+      const isRateLimitError =
+        (error as any)?.response?.status === 429 ||
+        (error as any)?.status === 429 ||
+        (error as any)?.statusCode === 429;
+
+      showToast({
+        message: isRateLimitError
+          ? localize('com_ui_fork_error_rate_limit')
+          : localize('com_ui_fork_error'),
+        status: 'error',
+      });
+    },
+  });
+
+  const fork = useCallback(
+    (option?: string) => {
+      if (!canFork) {
+        return;
+      }
+      forkConvo.mutate({
+        messageId,
+        conversationId,
+        option: option ?? forkSetting,
+        splitAtTarget,
+        latestMessageId,
+      });
+    },
+    [canFork, conversationId, forkConvo, forkSetting, latestMessageId, messageId, splitAtTarget],
+  );
+
+  return { canFork, fork };
+}
 
 const chevronDown = (
   <svg width="1em" height="1em" viewBox="0 0 20 20" fill="currentColor">
@@ -215,9 +285,8 @@ export default function Fork({
   const localize = useLocalize();
   const { showToast } = useToastContext();
   const [remember, setRemember] = useState(false);
-  const { navigateToConvo } = useNavigateToConvo();
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const [forkSetting, setForkSetting] = useRecoilState(store.forkSetting);
+  const [, setForkSetting] = useRecoilState(store.forkSetting);
   const [activeSetting, setActiveSetting] = useState(optionLabels.default);
   const [splitAtTarget, setSplitAtTarget] = useRecoilState(store.splitAtTarget);
   const [rememberGlobal, setRememberGlobal] = useRecoilState(store.rememberDefaultFork);
@@ -231,38 +300,14 @@ export default function Fork({
 
   const buttonStyle = hoverButtonClasses({ isActive, isLast });
 
-  const forkConvo = useForkConvoMutation({
-    onSuccess: (data) => {
-      navigateToConvo(data.conversation);
-      showToast({
-        message: localize('com_ui_fork_success'),
-        status: 'success',
-      });
-    },
-    onMutate: () => {
-      showToast({
-        message: localize('com_ui_fork_processing'),
-        status: 'info',
-      });
-    },
-    onError: (error) => {
-      /** Rate limit error (429 status code) */
-      const isRateLimitError =
-        (error as any)?.response?.status === 429 ||
-        (error as any)?.status === 429 ||
-        (error as any)?.statusCode === 429;
-
-      showToast({
-        message: isRateLimitError
-          ? localize('com_ui_fork_error_rate_limit')
-          : localize('com_ui_fork_error'),
-        status: 'error',
-      });
-    },
+  const { canFork, fork } = useForkMessage({
+    messageId,
+    conversationId: _convoId,
+    forkingSupported,
+    latestMessageId,
   });
 
-  const conversationId = _convoId ?? '';
-  if (!forkingSupported || !conversationId || !messageId) {
+  if (!canFork) {
     return null;
   }
 
@@ -272,13 +317,7 @@ export default function Fork({
       setForkSetting(option);
     }
 
-    forkConvo.mutate({
-      messageId,
-      conversationId,
-      option,
-      splitAtTarget,
-      latestMessageId,
-    });
+    fork(option);
   };
 
   const forkOptionsConfig = [
@@ -332,13 +371,7 @@ export default function Fork({
             onClick={(e) => {
               if (rememberGlobal) {
                 e.preventDefault();
-                forkConvo.mutate({
-                  messageId,
-                  splitAtTarget,
-                  conversationId,
-                  option: forkSetting,
-                  latestMessageId,
-                });
+                fork();
               } else {
                 popoverStore.toggle();
               }

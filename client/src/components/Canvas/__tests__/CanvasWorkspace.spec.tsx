@@ -1,5 +1,6 @@
+import copy from 'copy-to-clipboard';
 import { createStore, Provider as JotaiProvider } from 'jotai';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import type { TOptions } from 'i18next';
 import type { CanvasWorkspaceProps } from '../CanvasWorkspace';
 import type { CanvasBlock, CanvasDocument } from '../types';
@@ -9,6 +10,8 @@ import { CANVAS_LABELS } from '../labels';
 import i18n from '~/locales/i18n';
 
 const mockSubmitReport = jest.fn();
+
+jest.mock('copy-to-clipboard', () => jest.fn(() => true));
 
 jest.mock('~/data-provider/Feedback', () => ({
   useCreateFeedbackReportMutation: () => ({ mutate: mockSubmitReport, isLoading: false }),
@@ -193,5 +196,179 @@ describe('CanvasWorkspace', () => {
 
     const stored = JSON.parse(localStorage.getItem('canvas-unmount-test') ?? '{}');
     expect(stored.document.blocks[0].text).toBe('Bye');
+  });
+
+  it('edits the document title from the toolbar and tracks save status', () => {
+    renderWorkspace({ document: makeDocument([makeBlock('block-1', 'Hello')]) });
+
+    const titleInput = screen.getByLabelText(L.titleLabel);
+    expect(titleInput).toHaveValue('Doc');
+    expect(screen.getByText(L.savedStatus)).toBeInTheDocument();
+
+    fireEvent.change(titleInput, { target: { value: 'Renamed' } });
+    expect(titleInput).toHaveValue('Renamed');
+    expect(screen.getByText(L.unsavedChanges)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.createVersion }));
+    expect(screen.getByText(L.savedStatus)).toBeInTheDocument();
+  });
+
+  it('switches the side panel from the toolbar and hides it in focus mode', () => {
+    renderWorkspace({ document: makeDocument([makeBlock('block-1', 'Hello')]) });
+
+    fireEvent.click(screen.getByRole('button', { name: L.commentsTab }));
+    expect(screen.getByLabelText(L.commentComposerLabel)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.versionsTab }));
+    expect(screen.getByText(L.versionsEmptyTitle)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.hidePanel }));
+    expect(screen.queryByRole('tab', { name: L.previewTab })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(blockName(1))).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.showPanel }));
+    expect(screen.getByRole('tab', { name: L.previewTab })).toBeInTheDocument();
+  });
+
+  it('opens the comments panel anchored to the editor selection', () => {
+    renderWorkspace({ document: makeDocument([makeBlock('block-1', 'Hello world')]) });
+
+    const block = screen.getByLabelText(blockName(1)) as HTMLTextAreaElement;
+    block.setSelectionRange(0, 5);
+    fireEvent.select(block);
+    expect(screen.getByRole('group', { name: L.aiEdit })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.commentSelection }));
+    expect(screen.getByLabelText(L.commentComposerLabel)).toBeInTheDocument();
+    expect(screen.getByText(t(L.commentAnchored, { quote: 'Hello' }))).toBeInTheDocument();
+  });
+
+  it('exports the document as markdown from the toolbar', () => {
+    const createObjectURL = jest.fn(() => 'blob:canvas');
+    const revokeObjectURL = jest.fn();
+    const originalCreate = Object.getOwnPropertyDescriptor(window.URL, 'createObjectURL');
+    const originalRevoke = Object.getOwnPropertyDescriptor(window.URL, 'revokeObjectURL');
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(window.URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    });
+    const anchorClick = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    try {
+      renderWorkspace({ document: makeDocument([makeBlock('block-1', 'Hello')]) });
+      fireEvent.click(screen.getByRole('button', { name: L.exportDocument }));
+
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:canvas');
+      expect(anchorClick).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(L.exported)).toBeInTheDocument();
+    } finally {
+      anchorClick.mockRestore();
+      if (originalCreate) {
+        Object.defineProperty(window.URL, 'createObjectURL', originalCreate);
+      } else {
+        Reflect.deleteProperty(window.URL, 'createObjectURL');
+      }
+      if (originalRevoke) {
+        Object.defineProperty(window.URL, 'revokeObjectURL', originalRevoke);
+      } else {
+        Reflect.deleteProperty(window.URL, 'revokeObjectURL');
+      }
+    }
+  });
+
+  it('shares the document by copying markdown when Web Share is unavailable', async () => {
+    const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+
+    try {
+      renderWorkspace({ document: makeDocument([makeBlock('block-1', 'Hello')]) });
+      fireEvent.click(screen.getByRole('button', { name: L.shareDocument }));
+
+      await waitFor(() => expect(copy).toHaveBeenCalledWith(expect.stringContaining('# Doc')));
+      expect(screen.getByText(L.shareCopied)).toBeInTheDocument();
+    } finally {
+      if (originalShare) {
+        Object.defineProperty(navigator, 'share', originalShare);
+      } else {
+        Reflect.deleteProperty(navigator, 'share');
+      }
+    }
+  });
+
+  it('toggles fullscreen from the toolbar', async () => {
+    const originalEnabled = Object.getOwnPropertyDescriptor(document, 'fullscreenEnabled');
+    const originalElement = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+    const originalExit = Object.getOwnPropertyDescriptor(document, 'exitFullscreen');
+    const originalRequest = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'requestFullscreen',
+    );
+    let fullscreenElement: Element | null = null;
+    const requestFullscreen = jest.fn(() => {
+      fullscreenElement = document.querySelector('section')?.parentElement ?? null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    });
+    const exitFullscreen = jest.fn(() => {
+      fullscreenElement = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    });
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => fullscreenElement,
+    });
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: exitFullscreen,
+    });
+    Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+      configurable: true,
+      value: requestFullscreen,
+    });
+
+    try {
+      renderWorkspace({ document: makeDocument([makeBlock('block-1', 'Hello')]) });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: L.enterFullscreen }));
+      });
+      expect(requestFullscreen).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: L.exitFullscreen })).toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: L.exitFullscreen }));
+      });
+      expect(exitFullscreen).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalEnabled) {
+        Object.defineProperty(document, 'fullscreenEnabled', originalEnabled);
+      } else {
+        Reflect.deleteProperty(document, 'fullscreenEnabled');
+      }
+      if (originalElement) {
+        Object.defineProperty(document, 'fullscreenElement', originalElement);
+      } else {
+        Reflect.deleteProperty(document, 'fullscreenElement');
+      }
+      if (originalExit) {
+        Object.defineProperty(document, 'exitFullscreen', originalExit);
+      } else {
+        Reflect.deleteProperty(document, 'exitFullscreen');
+      }
+      if (originalRequest) {
+        Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', originalRequest);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen');
+      }
+    }
   });
 });

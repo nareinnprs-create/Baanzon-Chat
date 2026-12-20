@@ -111,6 +111,7 @@ function renderPanel({
   onNavigate,
   initialPanel = DEFAULT_PANEL,
   initializeState,
+  initialPath = '/',
 }: {
   expanded?: boolean;
   links?: NavLink[];
@@ -119,13 +120,14 @@ function renderPanel({
   onNavigate?: jest.Mock;
   initialPanel?: string;
   initializeState?: (snapshot: MutableSnapshot) => void;
+  initialPath?: string;
 } = {}) {
   if (initialPanel !== DEFAULT_PANEL) {
     localStorage.setItem('side:active-panel', initialPanel);
   }
 
   const result = render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialPath]}>
       <QueryClientProvider client={createQueryClient()}>
         <RecoilRoot initializeState={initializeState}>
           <ActivePanelProvider>
@@ -200,6 +202,62 @@ describe('ExpandedPanel', () => {
 
       expect(onClick).toHaveBeenCalledTimes(1);
       expect(onNavigate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('primary destinations and Tools group', () => {
+    it('shows Chats, Projects, Agents and Library as primary destinations', () => {
+      const links: NavLink[] = [
+        ...createLinks(),
+        {
+          title: 'com_ui_knowledge' as const,
+          icon: NotebookPen,
+          id: 'knowledge',
+          onClick: jest.fn(),
+        },
+      ];
+      renderPanel({ links });
+
+      expect(screen.getByTestId('sidebar-primary-group')).toContainElement(
+        screen.getByRole('button', { name: 'com_ui_chat_history' }),
+      );
+      expect(screen.getByRole('button', { name: 'com_ui_projects' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'com_ui_agents' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'com_ui_knowledge' })).toBeInTheDocument();
+    });
+
+    it('collapses and expands the Tools group while keeping primary icons visible', () => {
+      renderPanel();
+
+      const toggle = screen.getByTestId('nav-tools-toggle');
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toBeInTheDocument();
+
+      fireEvent.click(toggle);
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('button', { name: 'com_ui_prompts' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'com_ui_chat_history' })).toBeInTheDocument();
+      expect(localStorage.getItem('side:tools-expanded')).toBe('false');
+
+      fireEvent.click(toggle);
+      expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toBeInTheDocument();
+    });
+
+    it('marks the current route destination as active', () => {
+      renderPanel({ initialPath: '/projects/abc' });
+
+      const projects = screen.getByRole('button', { name: 'com_ui_projects' });
+      expect(projects).toHaveAttribute('aria-current', 'page');
+      expect(projects).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('exposes a settings action inside Tools', () => {
+      renderPanel();
+      expect(screen.getByTestId('sidebar-settings-button')).toHaveAttribute(
+        'aria-label',
+        'com_nav_settings',
+      );
     });
   });
 

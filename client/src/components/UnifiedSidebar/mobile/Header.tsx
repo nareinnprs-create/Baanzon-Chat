@@ -1,6 +1,9 @@
 import { memo, lazy, Suspense, useEffect, useRef } from 'react';
+import { useSetAtom } from 'jotai';
+import { Search } from 'lucide-react';
 import { Button, Sidebar, Skeleton } from '@librechat/client';
 import type { NavLink } from '~/common';
+import { commandPaletteOpenAtom, commandPaletteTabAtom } from '~/components/CommandPalette/state';
 import { CLOSE_SIDEBAR_ID } from '~/components/Chat/Menus/OpenSidebar';
 import { useShortcutAriaKey } from '~/hooks/useKeyboardShortcuts';
 import { useLocalize } from '~/hooks';
@@ -32,6 +35,8 @@ function Header({
   const localize = useLocalize();
   const toggleSidebarAriaKey = useShortcutAriaKey('toggleSidebar');
   const closeRef = useRef<HTMLButtonElement>(null);
+  const setPaletteOpen = useSetAtom(commandPaletteOpenAtom);
+  const setPaletteTab = useSetAtom(commandPaletteTabAtom);
 
   /** Opening makes the chat pane inert, so keyboard/AT focus must move into
    * the drawer. The commit itself drives the handoff — every opener (button,
@@ -74,6 +79,19 @@ function Header({
         onNavigate={onClose}
         routeActiveId={routeActiveId}
       />
+      <button
+        type="button"
+        data-testid="mobile-drawer-search-button"
+        aria-label={localize('com_ui_search')}
+        tabIndex={expanded ? 0 : -1}
+        onClick={() => {
+          setPaletteTab('all');
+          setPaletteOpen(true);
+        }}
+        className="flex size-9 flex-shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+      >
+        <Search className="size-4" aria-hidden="true" />
+      </button>
       <Suspense fallback={<Skeleton className="size-9 rounded-lg" />}>
         <AccountSettings collapsed />
       </Suspense>

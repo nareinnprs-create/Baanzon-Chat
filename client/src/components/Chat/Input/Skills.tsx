@@ -31,6 +31,7 @@ function Skills() {
         setValue={debouncedChange}
         label={localize('com_ui_skills')}
         isCheckedClassName={badgeAccents.cyan}
+        className="min-h-11 min-w-11"
         icon={<ScrollText className="icon-md" aria-hidden="true" />}
       />
     )

@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Input, Button, Skeleton, DropdownPopup } from '@librechat/client';
+import { Input, Button, Skeleton, DropdownPopup, useToastContext } from '@librechat/client';
 import {
   ArrowUpDown,
   Check,
@@ -9,15 +9,19 @@ import {
   Folder,
   FolderPlus,
   Pencil,
+  Pin,
+  PinOff,
   Search,
   Trash2,
 } from 'lucide-react';
 import type { TChatProject } from 'librechat-data-provider';
 import type { LocalizeFunction, MenuItemProps, RenderProp } from '~/common';
-import { useProjectsInfiniteQuery } from '~/data-provider';
+import { useProjectsInfiniteQuery, useUpdateProjectMutation } from '~/data-provider';
+import { toUpdateProjectRequest, type ProjectWithContext } from './projectContext';
 import ProjectCreateDialog from './ProjectCreateDialog';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
+import { NotificationSeverity } from '~/common';
 import ProjectsNavBar from './ProjectsNavBar';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -66,11 +70,13 @@ function ProjectCard({
   index,
   onOpen,
 }: {
-  project: TChatProject;
+  project: ProjectWithContext;
   index: number;
   onOpen: (projectId: string) => void;
 }) {
   const localize = useLocalize();
+  const { showToast } = useToastContext();
+  const updateProject = useUpdateProjectMutation();
   const menuId = useId();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -78,6 +84,30 @@ function ProjectCard({
   const activity = formatActivity(project);
   const menuItems = useMemo<MenuItemProps[]>(
     () => [
+      {
+        id: `${menuId}-pin`,
+        label: project.pinned ? localize('com_ui_project_unpin') : localize('com_ui_project_pin'),
+        icon: project.pinned ? (
+          <PinOff className="size-4 text-text-secondary" aria-hidden="true" />
+        ) : (
+          <Pin className="size-4 text-text-secondary" aria-hidden="true" />
+        ),
+        onClick: () =>
+          updateProject.mutate(toUpdateProjectRequest(project._id, { pinned: !project.pinned }), {
+            onSuccess: () =>
+              showToast({
+                message: localize('com_ui_project_pin_updated'),
+                severity: NotificationSeverity.SUCCESS,
+                showIcon: true,
+              }),
+            onError: () =>
+              showToast({
+                message: localize('com_ui_project_pin_error'),
+                severity: NotificationSeverity.ERROR,
+                showIcon: true,
+              }),
+          }),
+      },
       {
         id: `${menuId}-edit`,
         label: localize('com_ui_edit_project'),
@@ -91,7 +121,7 @@ function ProjectCard({
         onClick: () => setIsDeleteOpen(true),
       },
     ],
-    [localize, menuId],
+    [localize, menuId, project._id, project.pinned, showToast, updateProject],
   );
 
   return (
@@ -120,6 +150,13 @@ function ProjectCard({
           </span>
         ) : null}
         <span className="mt-auto flex items-center gap-2 pt-4 text-xs tabular-nums text-text-secondary">
+          {project.pinned ? (
+            <span className="inline-flex items-center gap-1 text-text-primary">
+              <Pin className="h-3 w-3" aria-hidden="true" />
+              {localize('com_ui_pinned')}
+            </span>
+          ) : null}
+          {project.pinned ? <span aria-hidden="true">·</span> : null}
           <span>
             {project.conversationCount === 1
               ? localize('com_ui_project_chat_count_single')
@@ -204,7 +241,11 @@ export default function ProjectsView() {
     sortDirection: sortBy === 'name' ? 'asc' : 'desc',
   });
 
-  const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
+  const projects = useMemo(() => {
+    const loaded = (data?.pages.flatMap((page) => page.projects) ?? []) as ProjectWithContext[];
+    /** Pinned projects stay on top of the loaded pages; the server order is otherwise untouched. */
+    return [...loaded].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  }, [data?.pages]);
   const hasNextPage = data?.pages[data.pages.length - 1]?.nextCursor != null;
   const sortOptions = useMemo(
     () => [

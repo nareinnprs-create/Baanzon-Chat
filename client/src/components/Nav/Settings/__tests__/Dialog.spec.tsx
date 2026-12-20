@@ -35,4 +35,9 @@ describe('SettingsDialog', () => {
     await userEvent.type(screen.getByRole('textbox'), 'language');
     expect(await screen.findByLabelText('Search results')).toBeInTheDocument();
   });
+
+  it('does not expose the Admin tab to regular users', () => {
+    render(<SettingsDialog open onOpenChange={jest.fn()} />);
+    expect(screen.queryByRole('tab', { name: 'Admin' })).not.toBeInTheDocument();
+  });
 });

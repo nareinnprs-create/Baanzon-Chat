@@ -7,31 +7,25 @@ import {
   PermissionTypes,
   Permissions,
 } from 'librechat-data-provider';
-import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
-import { TemporaryChat, TemporaryChatIndicator } from './TemporaryChat';
 import HeaderVoiceButton from '~/components/Voice/HeaderVoiceButton';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
+import { OpenSidebar, NewChat, HeaderMenu } from './Menus';
+import { TemporaryChatIndicator } from './TemporaryChat';
 import { useGetStartupConfig } from '~/data-provider';
-import ExportAndShareMenu from './ExportAndShareMenu';
 import SubagentThreadLink from './SubagentThreadLink';
 import { AuroraPulse } from '~/components/Aurora';
-import RecallButton from './Recall/RecallButton';
-import BookmarkMenu from './Menus/BookmarkMenu';
-import RecapButton from './Recap/RecapButton';
-import AddMultiConvo from './AddMultiConvo';
 import { useHasAccess } from '~/hooks';
 import BranchTree from './BranchTree';
-import ArenaButton from './Arena';
 import { cn } from '~/utils';
 import store from '~/store';
 
 const defaultInterface = getConfigDefaults().interface;
 
 /**
- * Three zones in a single DOM order that serves both layouts: hidden items
- * generate no flex gap, so each breakpoint collapses to the right row without
- * reordering. Branching is CSS-only — `useMediaQuery` resolves after paint and
- * would pop the row a frame late on every mount.
+ * Minimal chat header: sidebar toggle (mobile), compact activity + branch tree,
+ * model/mode selector, voice, new chat (mobile) and one overflow menu for every
+ * secondary action. Secondary actions live in `HeaderMenu` so the bar keeps a
+ * predictable footprint on both breakpoints.
  */
 function Header({
   parentConversationId,
@@ -55,16 +49,6 @@ function Header({
     [startupConfig],
   );
 
-  const hasAccessToBookmarks = useHasAccess({
-    permissionType: PermissionTypes.BOOKMARKS,
-    permission: Permissions.USE,
-  });
-
-  const hasAccessToMultiConvo = useHasAccess({
-    permissionType: PermissionTypes.MULTI_CONVO,
-    permission: Permissions.USE,
-  });
-
   const hasAccessToTemporaryChat = useHasAccess({
     permissionType: PermissionTypes.TEMPORARY_CHAT,
     permission: Permissions.USE,
@@ -76,7 +60,7 @@ function Header({
   return (
     <div
       data-chat-header="true"
-      className="absolute top-0 z-10 flex h-[52px] w-full items-center gap-2 border-b border-border-light bg-surface-primary/85 p-2 font-semibold text-text-primary backdrop-blur-md"
+      className="absolute top-0 z-10 flex h-[52px] w-full items-center gap-1.5 border-b border-border-light bg-surface-primary/85 p-2 font-semibold text-text-primary backdrop-blur-md md:gap-2"
     >
       <div className="flex flex-shrink-0 items-center md:hidden">
         <OpenSidebar testId="header-open-sidebar-button" />
@@ -84,7 +68,7 @@ function Header({
 
       <div
         className={cn(
-          'flex min-w-0 flex-1 items-center gap-2 md:pl-3 md:transition-all md:duration-200 md:ease-in-out',
+          'flex min-w-0 flex-1 items-center gap-1.5 md:gap-2 md:pl-3 md:transition-all md:duration-200 md:ease-in-out',
           hiddenBehindNav,
         )}
       >
@@ -92,35 +76,23 @@ function Header({
           <SubagentThreadLink threadId={parentConversationId} labelClassName="hidden lg:inline" />
         )}
         <AuroraPulse />
-        <BranchTree readOnly={readOnly} />
-        {!readOnly && <RecallButton />}
-        {!readOnly && <RecapButton />}
-        {!readOnly && <ArenaButton startupConfig={startupConfig} />}
+        <div className="hidden items-center sm:flex">
+          <BranchTree readOnly={readOnly} />
+        </div>
         {!readOnly && <ModelSelector startupConfig={startupConfig} />}
-        {!readOnly && interfaceConfig.presets === true && interfaceConfig.modelSelect === true && (
-          <PresetsMenu />
-        )}
-        {hasAccessToBookmarks === true && (
-          <div className="hidden items-center md:flex">
-            <BookmarkMenu />
-          </div>
-        )}
-        {hasAccessToMultiConvo === true && (
-          <div className="hidden items-center md:flex">
-            <AddMultiConvo />
-          </div>
-        )}
       </div>
 
-      <div className={cn('flex flex-shrink-0 items-center gap-2', hiddenBehindNav)}>
+      <div className={cn('flex flex-shrink-0 items-center gap-1.5 md:gap-2', hiddenBehindNav)}>
         {hasAccessToTemporaryChat === true && <TemporaryChatIndicator />}
         {!readOnly && <HeaderVoiceButton />}
         {!isNewChat && <NewChat className="md:hidden" />}
-        <HeaderMenu startupConfig={startupConfig} className="md:hidden" />
-        <div className="hidden items-center gap-2 md:flex">
-          <ExportAndShareMenu isSharedButtonEnabled={startupConfig?.sharedLinksEnabled ?? false} />
-          {hasAccessToTemporaryChat === true && <TemporaryChat />}
-        </div>
+        <HeaderMenu
+          startupConfig={startupConfig}
+          readOnly={readOnly}
+          showPresets={
+            !readOnly && interfaceConfig.presets === true && interfaceConfig.modelSelect === true
+          }
+        />
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
-import React, { memo, useMemo, useRef, useEffect } from 'react';
+import React, { memo, useMemo, useRef, useEffect, useState, useCallback } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useToastContext } from '@librechat/client';
+import { Download, ExternalLink, X } from 'lucide-react';
 import { PermissionTypes, Permissions, apiBaseUrl } from 'librechat-data-provider';
 import {
   handleDoubleClick,
@@ -11,10 +12,10 @@ import {
 import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mermaid';
 import { useCodeBlockContext, useMediaContext } from '~/Providers';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
+import { useLocalize, type TranslationKeys } from '~/hooks';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { useFileDownload } from '~/data-provider';
 import DataLabFence from './Parts/DataLabFence';
-import { useLocalize } from '~/hooks';
 import store from '~/store';
 
 type TCodeProps = {
@@ -219,8 +220,17 @@ type TTableProps = {
 };
 
 export const table: React.ElementType = memo(function MarkdownTable({ children }: TTableProps) {
+  const localize = useLocalize();
+  const key = 'com_ui_table_scroll_region' as TranslationKeys;
+  const localized = localize(key);
+  const label = localized === key ? 'Scrollable table' : localized;
   return (
-    <div className="markdown-table-wrapper w-full max-w-full">
+    <div
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+      className="markdown-table-wrapper w-full max-w-full overflow-x-auto rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
+    >
       <table>{children}</table>
     </div>
   );
@@ -256,6 +266,100 @@ export const img: React.ElementType = memo(function MarkdownImage({
     return toAbsoluteFilePath(resolved, baseURL);
   }, [src, baseURL, attachmentsByName]);
 
-  return <img src={fixedSrc} alt={alt} title={title} className={className} style={style} />;
+  const localize = useLocalize();
+  const [isOpen, setIsOpen] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setIsOpen(false), []);
+  const fallbackLabel = (key: string, english: string) => {
+    const localized = localize(key as TranslationKeys);
+    return localized === key ? english : localized;
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    closeButtonRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        close();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, close]);
+
+  const image = <img src={fixedSrc} alt={alt} title={title} className={className} style={style} />;
+
+  if (!fixedSrc) {
+    return image;
+  }
+
+  const viewLabel = fallbackLabel('com_ui_image_open_viewer', 'Open image in viewer');
+  const dialogLabel = alt || title || viewLabel;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setIsOpen(true)}
+        aria-label={viewLabel}
+        aria-haspopup="dialog"
+        className="group/image relative my-2 inline-block max-w-full cursor-zoom-in overflow-hidden rounded-lg border border-border-light align-top focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary"
+      >
+        {image}
+      </button>
+      {isOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={dialogLabel}
+          data-testid="image-lightbox"
+          onClick={close}
+          className="fixed inset-0 z-[999] flex items-center justify-center bg-surface-overlay/85 p-4 backdrop-blur-sm"
+        >
+          <div
+            className="relative flex max-h-full w-full max-w-5xl flex-col gap-2"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-end gap-1">
+              <a
+                href={fixedSrc}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={fallbackLabel('com_ui_image_open_new_tab', 'Open in new tab')}
+                className="inline-flex size-9 items-center justify-center rounded-lg bg-surface-secondary/90 text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
+              >
+                <ExternalLink size={18} aria-hidden="true" />
+              </a>
+              <a
+                href={fixedSrc}
+                download={alt || 'image'}
+                aria-label={localize('com_ui_download')}
+                className="inline-flex size-9 items-center justify-center rounded-lg bg-surface-secondary/90 text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
+              >
+                <Download size={18} aria-hidden="true" />
+              </a>
+              <button
+                type="button"
+                ref={closeButtonRef}
+                onClick={close}
+                aria-label={localize('com_ui_close')}
+                className="inline-flex size-9 items-center justify-center rounded-lg bg-surface-secondary/90 text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+            <img
+              src={fixedSrc}
+              alt={alt ?? ''}
+              title={title}
+              className="max-h-[80vh] w-auto max-w-full self-center rounded-lg object-contain shadow-lg"
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
 });
 img.displayName = 'MarkdownImage';

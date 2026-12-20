@@ -192,4 +192,63 @@ describe('PricingView', () => {
     expect(screen.getByText('1 of 75 images')).toBeInTheDocument();
     expect(screen.queryByText('com_ui_pricing_usage_upgrade')).not.toBeInTheDocument();
   });
+
+  it('shows the yearly per-month equivalent and savings hint', () => {
+    renderView();
+
+    expect(screen.getByText('com_marketing_save_yearly')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'com_ui_pricing_yearly' }));
+
+    expect(screen.getAllByText('com_marketing_billed_yearly')).toHaveLength(2);
+  });
+
+  it('opens student verification from the student plan CTA', () => {
+    renderView();
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_student_verify_cta' }));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_student_verify_title')).toBeInTheDocument();
+  });
+
+  it('shows a catalog error with retry when products fail to load', () => {
+    const refetch = jest.fn();
+    useBillingProducts.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch,
+    });
+    renderView();
+
+    expect(screen.getByText('com_ui_pricing_catalog_error')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_retry' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('surfaces a checkout failure without leaving the page', () => {
+    checkoutApi.mutate.mockImplementation(
+      (_payload: unknown, options?: { onError?: () => void }) => {
+        options?.onError?.();
+      },
+    );
+    renderView();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'com_ui_pricing_subscribe' })[0]);
+
+    expect(screen.getByText('com_ui_checkout_error')).toBeInTheDocument();
+  });
+
+  it('shows the plan name alongside usage when the meter payload includes it', () => {
+    useUsageMetersQuery.mockReturnValue({
+      data: {
+        plan: 'pro',
+        day: '2026-12-06',
+        meters: [{ resource: 'images', used: 1, limit: 75, unit: 'images' }],
+      },
+    });
+    renderView();
+
+    expect(screen.getByText('com_nav_plan: pro')).toBeInTheDocument();
+  });
 });

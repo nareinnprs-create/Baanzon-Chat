@@ -1,6 +1,9 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { Button, Input, Label, Spinner } from '@librechat/client';
+import { useMemo, useState } from 'react';
+import { Users } from 'lucide-react';
+import { Input, Label } from '@librechat/client';
 import type { TAdminUser } from 'librechat-data-provider';
+import type { AdminColumn } from './AdminDataTable';
+import { AdminDataTable, AdminEmptyState, AdminLayout, AdminToolbar, useIsAdmin } from './index';
 import { useAdminUsersQuery, useAdminUsersSearchQuery } from '~/data-provider/Admin/Users';
 import { useLocalize } from '~/hooks';
 
@@ -11,26 +14,6 @@ function formatDate(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
 }
 
-function UserRow({ user }: { user: TAdminUser }) {
-  return (
-    <li className="flex items-center justify-between gap-3 rounded-lg border border-border-light bg-surface-secondary px-3 py-2">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium text-text-primary">
-            {user.name || user.username || user.email}
-          </span>
-          <span className="rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
-            {user.role}
-          </span>
-        </div>
-        <p className="truncate text-xs text-text-secondary">
-          {`${user.email} · ${formatDate(user.createdAt)}`}
-        </p>
-      </div>
-    </li>
-  );
-}
-
 /**
  * Admin view of every account (`GET /api/admin/users`, offset-paged) with
  * server-side search (`GET /api/admin/users/search?q`). Role management lives
@@ -38,96 +21,107 @@ function UserRow({ user }: { user: TAdminUser }) {
  */
 export default function UsersManagement() {
   const localize = useLocalize();
+  const isAdmin = useIsAdmin();
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
 
   const trimmed = search.trim();
+  const searching = trimmed.length >= 2;
   const listQuery = useAdminUsersQuery(
-    trimmed.length >= 2 ? undefined : { limit: PAGE_SIZE, offset },
+    !isAdmin || searching ? undefined : { limit: PAGE_SIZE, offset },
   );
-  const searchQuery = useAdminUsersSearchQuery(trimmed);
+  const searchQuery = useAdminUsersSearchQuery(isAdmin ? trimmed : '');
 
   const { users, total } = useMemo(() => {
-    if (trimmed.length >= 2) {
+    if (searching) {
       const data = searchQuery.data;
-      return { users: data?.users ?? [], total: data?.total ?? 0, offset: 0 };
+      return { users: data?.users ?? [], total: data?.total ?? 0 };
     }
     const data = listQuery.data;
-    return { users: data?.users ?? [], total: data?.total ?? 0, offset: data?.offset ?? 0 };
-  }, [trimmed, searchQuery.data, listQuery.data]);
+    return { users: data?.users ?? [], total: data?.total ?? 0 };
+  }, [searching, searchQuery.data, listQuery.data]);
 
-  const isLoading = trimmed.length >= 2 ? searchQuery.isLoading : listQuery.isLoading;
-  const error = trimmed.length >= 2 ? searchQuery.error : listQuery.error;
+  const activeQuery = searching ? searchQuery : listQuery;
+  const isLoading = activeQuery.isLoading;
+  const error = activeQuery.error;
 
-  let body: ReactNode;
-  if (isLoading) {
-    body = (
-      <div className="flex justify-center py-4" role="status">
-        <Spinner aria-label={localize('com_ui_admin_users')} />
-      </div>
-    );
-  } else if (users.length === 0) {
-    body = (
-      <p className="rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-secondary">
-        {localize('com_ui_admin_users_empty')}
-      </p>
-    );
-  } else {
-    body = (
-      <>
-        <ul className="flex flex-col gap-2">
-          {users.map((user) => (
-            <UserRow key={user.id} user={user} />
-          ))}
-        </ul>
-        {trimmed.length < 2 && total > PAGE_SIZE && (
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-text-secondary">
-              {`${offset + 1}–${Math.min(offset + users.length, total)} / ${total}`}
-            </span>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-              >
-                {localize('com_ui_prev')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={offset + PAGE_SIZE >= total}
-                onClick={() => setOffset(offset + PAGE_SIZE)}
-              >
-                {localize('com_ui_next')}
-              </Button>
-            </div>
-          </div>
-        )}
-      </>
-    );
+  const columns: AdminColumn<TAdminUser>[] = [
+    {
+      id: 'name',
+      header: localize('com_ui_name'),
+      cell: (user) => (
+        <span className="truncate font-medium text-text-primary">
+          {user.name || user.username || user.email}
+        </span>
+      ),
+    },
+    {
+      id: 'email',
+      header: localize('com_auth_email'),
+      cell: (user) => <span className="truncate text-text-secondary">{user.email}</span>,
+    },
+    {
+      id: 'role',
+      header: localize('com_ui_role'),
+      cell: (user) => (
+        <span className="rounded-md border border-border-light px-1.5 py-0.5 text-xs text-text-secondary">
+          {user.role}
+        </span>
+      ),
+    },
+    {
+      id: 'createdAt',
+      header: localize('com_ui_created'),
+      cell: (user) => <span className="text-text-secondary">{formatDate(user.createdAt)}</span>,
+    },
+  ];
+
+  if (!isAdmin) {
+    return null;
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <Label id="admin-users-label">{localize('com_ui_admin_users')}</Label>
-      <Input
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setOffset(0);
-        }}
-        placeholder={localize('com_ui_admin_users_search')}
-        aria-labelledby="admin-users-label"
-        className="w-full"
+    <AdminLayout
+      title={localize('com_ui_admin_users')}
+      description={localize('com_ui_admin_users_search')}
+      icon={Users}
+      isLoading={isLoading}
+      loadingLabel={localize('com_ui_admin_users')}
+      error={error != null ? localize('com_ui_admin_users_error') : null}
+      onRetry={activeQuery.refetch != null ? () => void activeQuery.refetch() : undefined}
+      isEmpty={!isLoading && error == null && users.length === 0}
+      empty={<AdminEmptyState description={localize('com_ui_admin_users_empty')} />}
+      toolbar={
+        <AdminToolbar ariaLabel={localize('com_ui_admin_users')}>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <Label id="admin-users-label" className="text-xs text-text-secondary">
+              {localize('com_ui_admin_users')}
+            </Label>
+            <Input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setOffset(0);
+              }}
+              placeholder={localize('com_ui_admin_users_search')}
+              aria-labelledby="admin-users-label"
+              className="w-full"
+            />
+          </div>
+        </AdminToolbar>
+      }
+    >
+      <AdminDataTable
+        rows={users}
+        columns={columns}
+        getRowId={(user) => user.id}
+        ariaLabel={localize('com_ui_admin_users')}
+        pagination={
+          !searching && total > PAGE_SIZE
+            ? { offset, limit: PAGE_SIZE, total, onOffsetChange: setOffset }
+            : undefined
+        }
       />
-      {error != null && (
-        <p className="text-sm text-red-500" role="alert">
-          {localize('com_ui_admin_users_error')}
-        </p>
-      )}
-      {body}
-    </div>
+    </AdminLayout>
   );
 }

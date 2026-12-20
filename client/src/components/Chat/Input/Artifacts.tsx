@@ -89,7 +89,7 @@ function Artifacts() {
   return (
     <div className="flex">
       <CheckboxButton
-        className={cn(isEnabled && 'rounded-r-none border-r-0')}
+        className={cn('min-h-11 min-w-11', isEnabled && 'rounded-r-none border-r-0')}
         checked={isEnabled}
         setValue={handleToggle}
         label={localize('com_ui_artifacts')}
