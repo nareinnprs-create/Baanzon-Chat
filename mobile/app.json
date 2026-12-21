@@ -6,9 +6,17 @@
     "orientation": "default",
     "icon": "./assets/icon.png",
     "backgroundColor": "#303438",
+    "scheme": "baanzonchat",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.opraiz.baanzonchat"
+      "bundleIdentifier": "com.opraiz.baanzonchat",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Baanzon Chat uses the camera to take photos and videos you attach to chats or capture in voice and video features.",
+        "NSMicrophoneUsageDescription": "Baanzon Chat uses the microphone for voice chats with Diya, dictation, and video recording.",
+        "NSPhotoLibraryUsageDescription": "Baanzon Chat lets you choose photos and videos from your library to attach to chats.",
+        "NSPhotoLibraryAddUsageDescription": "Baanzon Chat lets you save images from chats to your photo library.",
+        "UIBackgroundModes": ["remote-notification"]
+      }
     },
     "android": {
       "package": "com.opraiz.baanzonchat",
@@ -16,7 +24,34 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#303438"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": false,
+          "data": [
+            {
+              "scheme": "baanzonchat"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        },
+        {
+          "action": "SEND",
+          "data": [
+            {
+              "mimeType": "text/plain"
+            }
+          ],
+          "category": ["DEFAULT"]
+        }
+      ]
     }
   }
 }

@@ -5,6 +5,7 @@ const {
   getAgentApiKeyById,
   createAgentApiKey,
   deleteAgentApiKey,
+  revokeAgentApiKey,
   listAgentApiKeys,
   getRoleByName,
 } = require('~/models');
@@ -16,6 +17,7 @@ const handlers = createApiKeyHandlers({
   createAgentApiKey,
   listAgentApiKeys,
   deleteAgentApiKey,
+  revokeAgentApiKey,
   getAgentApiKeyById,
 });
 
@@ -30,6 +32,8 @@ router.post('/', requireJwtAuth, checkRemoteAgentsUse, handlers.createApiKey);
 router.get('/', requireJwtAuth, checkRemoteAgentsUse, handlers.listApiKeys);
 
 router.get('/:id', requireJwtAuth, checkRemoteAgentsUse, handlers.getApiKey);
+
+router.post('/:id/revoke', requireJwtAuth, checkRemoteAgentsUse, handlers.revokeApiKey);
 
 router.delete('/:id', requireJwtAuth, checkRemoteAgentsUse, handlers.deleteApiKey);
 

@@ -1,0 +1,470 @@
+import JSZip from 'jszip';
+import type { Response } from 'express';
+import type {
+  OfficeAssistRunner,
+  OfficeDocumentDataSource,
+  OfficeDocumentRecord,
+  OfficeExportFormat,
+} from './types';
+import type { ServerRequest } from '~/types';
+import { createOfficeHandlers } from './handlers';
+
+function mockReq(overrides: Partial<ServerRequest> = {}): ServerRequest {
+  return {
+    user: { id: 'user-1' },
+    params: {},
+    query: {},
+    body: {},
+    ...overrides,
+  } as Partial<ServerRequest> as ServerRequest;
+}
+
+interface MockRes {
+  statusCode: number;
+  body: unknown;
+  headers: Record<string, string | number>;
+  buffer: Buffer | null;
+  status: jest.Mock;
+  json: jest.Mock;
+  send: jest.Mock;
+  setHeader: jest.Mock;
+}
+
+function mockRes(): Response & MockRes {
+  const res = {
+    statusCode: 200,
+    body: undefined as unknown,
+    headers: {} as Record<string, string | number>,
+    buffer: null as Buffer | null,
+  } as Response & MockRes;
+  res.status = jest.fn((code: number) => {
+    res.statusCode = code;
+    return res;
+  });
+  res.json = jest.fn((data: unknown) => {
+    res.body = data;
+    return res;
+  });
+  res.send = jest.fn((data: Buffer) => {
+    res.buffer = data;
+    return res;
+  });
+  res.setHeader = jest.fn((name: string, value: string | number) => {
+    res.headers[name.toLowerCase()] = value;
+    return res;
+  });
+  return res;
+}
+
+function createFakeRepo() {
+  const docs = new Map<string, OfficeDocumentRecord>();
+  let sequence = 0;
+  const now = () => new Date('2026-01-01T00:00:00.000Z');
+
+  const repo: OfficeDocumentDataSource = {
+    createOfficeDocument: jest.fn(async (input) => {
+      sequence += 1;
+      const id = `doc-${sequence}`;
+      const record: OfficeDocumentRecord = {
+        id,
+        _id: id,
+        user: input.user,
+        kind: input.kind,
+        title: input.title,
+        content: input.content,
+        exportCount: 0,
+        lastExportedAt: null,
+        lastExportFormat: null,
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      docs.set(id, record);
+      return record;
+    }),
+    getOfficeDocument: jest.fn(async (_userId, documentId) => docs.get(documentId) ?? null),
+    listOfficeDocuments: jest.fn(async (_userId, options) =>
+      Array.from(docs.values()).filter((doc) => !options?.kind || doc.kind === options.kind),
+    ),
+    updateOfficeDocument: jest.fn(async (_userId, documentId, patch) => {
+      const existing = docs.get(documentId);
+      if (!existing) {
+        return null;
+      }
+      const updated = {
+        ...existing,
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.content !== undefined ? { content: patch.content } : {}),
+        updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+      };
+      docs.set(documentId, updated);
+      return updated;
+    }),
+    deleteOfficeDocument: jest.fn(async (_userId, documentId) => docs.delete(documentId)),
+    duplicateOfficeDocument: jest.fn(async (_userId, documentId, title) => {
+      const existing = docs.get(documentId);
+      if (!existing) {
+        return null;
+      }
+      sequence += 1;
+      const id = `doc-${sequence}`;
+      const copy: OfficeDocumentRecord = {
+        ...existing,
+        id,
+        _id: id,
+        title: title ?? `${existing.title} (Copy)`,
+        content: JSON.parse(JSON.stringify(existing.content ?? {})),
+        exportCount: 0,
+        lastExportedAt: null,
+        lastExportFormat: null,
+      };
+      docs.set(id, copy);
+      return copy;
+    }),
+    recordOfficeExport: jest.fn(async (_userId, documentId, format: OfficeExportFormat) => {
+      const existing = docs.get(documentId);
+      if (!existing) {
+        return null;
+      }
+      const updated = {
+        ...existing,
+        lastExportedAt: now(),
+        lastExportFormat: format,
+        exportCount: (existing.exportCount ?? 0) + 1,
+      };
+      docs.set(documentId, updated);
+      return updated;
+    }),
+  };
+
+  return { repo, docs };
+}
+
+function createHandlers(assist?: OfficeAssistRunner) {
+  const { repo, docs } = createFakeRepo();
+  const handlers = createOfficeHandlers({ ...repo, ...(assist ? { assist } : {}) });
+  return { handlers, repo, docs };
+}
+
+const sampleDoc = {
+  kind: 'doc' as const,
+  title: 'Project brief',
+  content: {
+    blocks: [
+      { id: 'b1', type: 'heading', level: 1, text: 'Project brief' },
+      { id: 'b2', type: 'paragraph', text: 'Hello world' },
+    ],
+  },
+};
+
+describe('office handlers', () => {
+  describe('CRUD', () => {
+    it('rejects unauthenticated requests', async () => {
+      const { handlers } = createHandlers();
+      const res = mockRes();
+      await handlers.listDocuments(mockReq({ user: undefined }), res);
+      expect(res.statusCode).toBe(401);
+    });
+
+    it('creates, lists, reads, updates, duplicates and deletes a document', async () => {
+      const { handlers, repo } = createHandlers();
+
+      const createRes = mockRes();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), createRes);
+      expect(createRes.statusCode).toBe(201);
+      const created = (createRes.body as { document: { id: string; kind: string } }).document;
+      expect(created.id).toBe('doc-1');
+      expect(created.kind).toBe('doc');
+      expect(repo.createOfficeDocument).toHaveBeenCalledWith({
+        user: 'user-1',
+        kind: 'doc',
+        title: 'Project brief',
+        content: expect.objectContaining({ blocks: expect.any(Array) }),
+      });
+
+      const listRes = mockRes();
+      await handlers.listDocuments(mockReq({ query: { kind: 'doc' } }), listRes);
+      expect(listRes.statusCode).toBe(200);
+      const listed = (listRes.body as { documents: Array<{ itemCount: number }> }).documents;
+      expect(listed).toHaveLength(1);
+      expect(listed[0].itemCount).toBe(2);
+
+      const getRes = mockRes();
+      await handlers.getDocument(mockReq({ params: { documentId: 'doc-1' } }), getRes);
+      expect(getRes.statusCode).toBe(200);
+      expect((getRes.body as { document: { title: string } }).document.title).toBe('Project brief');
+
+      const patchRes = mockRes();
+      await handlers.updateDocument(
+        mockReq({
+          params: { documentId: 'doc-1' },
+          body: {
+            title: 'Renamed',
+            content: { blocks: [{ id: 'b1', type: 'paragraph', text: 'Updated' }] },
+          },
+        }),
+        patchRes,
+      );
+      expect(patchRes.statusCode).toBe(200);
+      expect((patchRes.body as { document: { title: string } }).document.title).toBe('Renamed');
+
+      const duplicateRes = mockRes();
+      await handlers.duplicateDocument(
+        mockReq({ params: { documentId: 'doc-1' }, body: {} }),
+        duplicateRes,
+      );
+      expect(duplicateRes.statusCode).toBe(201);
+      expect((duplicateRes.body as { document: { title: string } }).document.title).toBe(
+        'Renamed (Copy)',
+      );
+
+      const deleteRes = mockRes();
+      await handlers.deleteDocument(mockReq({ params: { documentId: 'doc-1' } }), deleteRes);
+      expect(deleteRes.statusCode).toBe(200);
+      expect(deleteRes.body).toEqual({ deleted: true });
+
+      const missingRes = mockRes();
+      await handlers.getDocument(mockReq({ params: { documentId: 'doc-1' } }), missingRes);
+      expect(missingRes.statusCode).toBe(404);
+
+      const missingDelete = mockRes();
+      await handlers.deleteDocument(mockReq({ params: { documentId: 'doc-1' } }), missingDelete);
+      expect(missingDelete.statusCode).toBe(404);
+    });
+
+    it('validates create and update payloads', async () => {
+      const { handlers } = createHandlers();
+
+      const badKind = mockRes();
+      await handlers.createDocument(mockReq({ body: { kind: 'pdf' } }), badKind);
+      expect(badKind.statusCode).toBe(400);
+
+      const badContent = mockRes();
+      await handlers.createDocument(
+        mockReq({ body: { kind: 'doc', content: { blocks: 'nope' } } }),
+        badContent,
+      );
+      expect(badContent.statusCode).toBe(400);
+
+      const badTitle = mockRes();
+      await handlers.createDocument(
+        mockReq({ body: { kind: 'doc', title: 'x'.repeat(201) } }),
+        badTitle,
+      );
+      expect(badTitle.statusCode).toBe(400);
+
+      const createRes = mockRes();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), createRes);
+
+      const emptyPatch = mockRes();
+      await handlers.updateDocument(
+        mockReq({ params: { documentId: 'doc-1' }, body: {} }),
+        emptyPatch,
+      );
+      expect(emptyPatch.statusCode).toBe(400);
+
+      const invalidSlidesContent = mockRes();
+      await handlers.createDocument(
+        mockReq({ body: { kind: 'slides', content: { slides: [{ bullets: 'not-array' }] } } }),
+        invalidSlidesContent,
+      );
+      expect(invalidSlidesContent.statusCode).toBe(400);
+    });
+
+    it('defaults missing titles and content per kind', async () => {
+      const { handlers } = createHandlers();
+      const res = mockRes();
+      await handlers.createDocument(mockReq({ body: { kind: 'sheet' } }), res);
+      expect(res.statusCode).toBe(201);
+      const doc = (
+        res.body as {
+          document: { title: string; content: { columns: unknown[]; rows: unknown[] } };
+        }
+      ).document;
+      expect(doc.title).toBe('Untitled spreadsheet');
+      expect(doc.content.columns.length).toBeGreaterThan(0);
+      expect(doc.content.rows.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('export', () => {
+    it('exports a doc as DOCX with download headers and records metadata', async () => {
+      const { handlers, repo } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+
+      const res = mockRes();
+      await handlers.exportDocument(
+        mockReq({ params: { documentId: 'doc-1' }, query: { format: 'docx' } }),
+        res,
+      );
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toBe(
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+      expect(res.headers['content-disposition']).toContain(
+        'attachment; filename="Project brief.docx"',
+      );
+      expect(res.headers['x-office-export-format']).toBe('docx');
+      expect(repo.recordOfficeExport).toHaveBeenCalledWith('user-1', 'doc-1', 'docx');
+      expect(res.buffer).toBeInstanceOf(Buffer);
+      const zip = await JSZip.loadAsync(res.buffer as Buffer);
+      expect(zip.file('word/document.xml')).not.toBeNull();
+      const documentXml = await zip.file('word/document.xml')!.async('string');
+      expect(documentXml).toContain('Hello world');
+    });
+
+    it('exports slides as PPTX and sheets as XLSX', async () => {
+      const { handlers } = createHandlers();
+      await handlers.createDocument(
+        mockReq({
+          body: {
+            kind: 'slides',
+            title: 'Deck',
+            content: {
+              slides: [
+                { id: 's1', layout: 'title', title: 'Hello', bullets: ['World'], notes: '' },
+              ],
+            },
+          },
+        }),
+        mockRes(),
+      );
+      await handlers.createDocument(
+        mockReq({
+          body: {
+            kind: 'sheet',
+            title: 'Budget',
+            content: {
+              columns: [
+                { id: 'c1', label: 'Item' },
+                { id: 'c2', label: 'Cost' },
+              ],
+              rows: [
+                { id: 'r1', cells: { c1: 'Hosting', c2: '10' } },
+                { id: 'r2', cells: { c1: 'Total', c2: '=SUM(B1:B1)' } },
+              ],
+            },
+          },
+        }),
+        mockRes(),
+      );
+
+      const pptxRes = mockRes();
+      await handlers.exportDocument(mockReq({ params: { documentId: 'doc-1' } }), pptxRes);
+      expect(pptxRes.statusCode).toBe(200);
+      expect(pptxRes.headers['content-type']).toBe(
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      );
+      expect(pptxRes.headers['content-disposition']).toContain('.pptx');
+      const pptxZip = await JSZip.loadAsync(pptxRes.buffer as Buffer);
+      expect(pptxZip.file('ppt/slides/slide1.xml')).not.toBeNull();
+
+      const xlsxRes = mockRes();
+      await handlers.exportDocument(mockReq({ params: { documentId: 'doc-2' } }), xlsxRes);
+      expect(xlsxRes.statusCode).toBe(200);
+      expect(xlsxRes.headers['content-type']).toBe(
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      expect(xlsxRes.headers['content-disposition']).toContain('.xlsx');
+      const xlsxZip = await JSZip.loadAsync(xlsxRes.buffer as Buffer);
+      expect(xlsxZip.file('xl/worksheets/sheet1.xml')).not.toBeNull();
+    });
+
+    it('rejects mismatched formats and missing documents', async () => {
+      const { handlers } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+
+      const mismatch = mockRes();
+      await handlers.exportDocument(
+        mockReq({ params: { documentId: 'doc-1' }, query: { format: 'pptx' } }),
+        mismatch,
+      );
+      expect(mismatch.statusCode).toBe(400);
+
+      const missing = mockRes();
+      await handlers.exportDocument(mockReq({ params: { documentId: 'nope' } }), missing);
+      expect(missing.statusCode).toBe(404);
+    });
+  });
+
+  describe('assist', () => {
+    it('runs the injected assist runner and validates its input', async () => {
+      const assist = jest.fn(async () => ({
+        kind: 'doc' as const,
+        action: 'generate' as const,
+        content: { blocks: [{ id: 'block-1', type: 'paragraph', text: 'Generated' }] },
+        source: 'model' as const,
+        fallback: false,
+        explanation: 'ok',
+      }));
+      const { handlers } = createHandlers(assist);
+
+      const res = mockRes();
+      await handlers.assist(
+        mockReq({ body: { kind: 'doc', action: 'generate', prompt: 'Write a brief' } }),
+        res,
+      );
+      expect(res.statusCode).toBe(200);
+      expect(assist).toHaveBeenCalledWith({
+        kind: 'doc',
+        action: 'generate',
+        prompt: 'Write a brief',
+      });
+      expect((res.body as { source: string }).source).toBe('model');
+
+      const missingContent = mockRes();
+      await handlers.assist(
+        mockReq({ body: { kind: 'doc', action: 'rewrite', prompt: 'Shorten' } }),
+        missingContent,
+      );
+      expect(missingContent.statusCode).toBe(400);
+
+      const badPrompt = mockRes();
+      await handlers.assist(
+        mockReq({ body: { kind: 'doc', action: 'generate', prompt: '   ' } }),
+        badPrompt,
+      );
+      expect(badPrompt.statusCode).toBe(400);
+
+      const rewrite = mockRes();
+      await handlers.assist(
+        mockReq({
+          body: {
+            kind: 'doc',
+            action: 'rewrite',
+            prompt: 'Shorten',
+            content: { blocks: [{ id: 'b1', type: 'paragraph', text: 'A long sentence. More.' }] },
+          },
+        }),
+        rewrite,
+      );
+      expect(rewrite.statusCode).toBe(200);
+      expect(assist).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: 'rewrite',
+          content: { blocks: [expect.objectContaining({ text: 'A long sentence. More.' })] },
+        }),
+      );
+    });
+
+    it('falls back to deterministic content without an LLM', async () => {
+      const { handlers } = createHandlers();
+      const res = mockRes();
+      await handlers.assist(
+        mockReq({
+          body: { kind: 'slides', action: 'generate', prompt: 'Launch plan\n- Alpha\n- Beta' },
+        }),
+        res,
+      );
+      expect(res.statusCode).toBe(200);
+      const body = res.body as {
+        source: string;
+        fallback: boolean;
+        content: { slides: Array<{ title: string; bullets: string[] }> };
+      };
+      expect(body.source).toBe('deterministic');
+      expect(body.fallback).toBe(true);
+      expect(body.content.slides[0].title).toBe('Launch plan');
+      expect(body.content.slides[1].bullets).toContain('Alpha');
+    });
+  });
+});

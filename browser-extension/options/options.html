@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Baanzon Chat settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="card">
+      <h1>Baanzon Chat settings</h1>
+      <form id="settings-form" novalidate>
+        <label for="server-url">Server URL</label>
+        <input id="server-url" name="serverUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://baanzonchat.opraiz.com" />
+        <p class="hint">https:// is required for remote servers; http:// is only allowed for localhost.</p>
+        <label for="api-key">Agent API key</label>
+        <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Baanzon agent API key" />
+        <p class="hint">Create an agent API key in Baanzon Chat (requires the Remote Agents permission).</p>
+        <label for="model">Default agent</label>
+        <select id="model" name="model"><option value="">Loading agents…</option></select>
+        <div class="actions">
+          <button type="button" id="test">Test connection</button>
+          <button type="submit">Save</button>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

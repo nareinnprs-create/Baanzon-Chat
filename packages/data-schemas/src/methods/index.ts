@@ -17,6 +17,8 @@ import { createKeyMethods, type KeyMethods } from './key';
 import { createMemoryMethods, type MemoryMethods } from './memory';
 /* Brand kit */
 import { createBrandKitMethods } from './brandKit';
+/* Image editing history */
+import { createImageEditMethods, type ImageEditMethods } from './imageEdit';
 /* Web Push subscriptions */
 import { createPushSubscriptionMethods, type PushSubscriptionMethods } from './pushSubscription';
 /* Tool Favorites */
@@ -29,6 +31,9 @@ import {
 import { createAgentCategoryMethods, type AgentCategoryMethods } from './agentCategory';
 /* Agent API Keys */
 import { createAgentApiKeyMethods, type AgentApiKeyMethods } from './agentApiKey';
+/* Public API: webhooks and batches */
+import { createWebhookMethods, type WebhookMethods } from './webhook';
+import { createBatchMethods, type BatchMethods } from './batch';
 /* MCP Servers */
 import { createMCPServerMethods, type MCPServerMethods } from './mcpServer';
 import { createCodeEnvironmentMethods, type CodeEnvironmentMethods } from './codeEnvironment';
@@ -83,6 +88,27 @@ import {
 } from './conversation';
 import { createChatProjectMethods, type ChatProjectMethods } from './chatProject';
 import {
+  createConnectorMethods,
+  type ConnectorMethods,
+  type ConnectorConnectionSummary,
+  type ConnectorConnectionWithTokens,
+  type UpsertConnectorConnectionInput,
+  type UpdateConnectorTokensInput,
+} from './connector';
+import {
+  createCollabMethods,
+  type CollabMethods,
+  type CreateCollabRoomInput,
+  type CreateCollabCommentInput,
+  type DeleteCollabCommentResult,
+  type ListCollabActivityOptions,
+  type ListCollabPresenceOptions,
+  type ListCollabRoomsOptions,
+  type UpdateCollabDraftInput,
+  type UpdateCollabDraftResult,
+  type UpsertCollabPresenceInput,
+} from './collab';
+import {
   createKnowledgeCollectionMethods,
   type KnowledgeCollectionMethods,
 } from './knowledgeCollection';
@@ -97,6 +123,18 @@ export type {
   ListChatProjectsResult,
   UpdateChatProjectInput,
 } from './chatProject';
+export type {
+  CollabMethods,
+  CreateCollabRoomInput,
+  CreateCollabCommentInput,
+  DeleteCollabCommentResult,
+  ListCollabActivityOptions,
+  ListCollabPresenceOptions,
+  ListCollabRoomsOptions,
+  UpdateCollabDraftInput,
+  UpdateCollabDraftResult,
+  UpsertCollabPresenceInput,
+} from './collab';
 /* Org hierarchy, message parts, agent runs, notifications (§45) */
 import {
   createOrganizationMethods,
@@ -260,6 +298,20 @@ import {
 } from './mcpAuthority';
 /* Insights */
 import { createInsightsMethods, type InsightsMethods } from './insights';
+/* Enterprise controls */
+import { createScimMethods, type ScimMethods } from './scim';
+import { createEnterpriseAuditMethods, type EnterpriseAuditMethods } from './enterpriseAudit';
+import { createRetentionPolicyMethods, type RetentionPolicyMethods } from './retentionPolicy';
+import {
+  createDomainVerificationMethods,
+  type DomainVerificationMethods,
+} from './domainVerification';
+import { createComplianceExportMethods, type ComplianceExportMethods } from './complianceExport';
+import { createAudioOverviewMethods, type AudioOverviewMethods } from './audioOverview';
+import { createBrowserRunMethods, type BrowserRunMethods } from './browserRun';
+import { createOfficeDocumentMethods, type OfficeDocumentMethods } from './officeDocument';
+import { createStudyMethods, type StudyMethods } from './study';
+import { createTaskMethods, type TaskMethods } from './task';
 
 export {
   runAfterTransaction,
@@ -306,11 +358,14 @@ export type AllMethods = UserMethods &
   RoleMethods &
   KeyMethods &
   FileMethods &
+  ImageEditMethods &
   MemoryMethods &
   KnowledgeCollectionMethods &
   ToolFavoriteMethods &
   AgentCategoryMethods &
   AgentApiKeyMethods &
+  WebhookMethods &
+  BatchMethods &
   MCPServerMethods &
   CodeEnvironmentMethods &
   UserGroupMethods &
@@ -332,6 +387,8 @@ export type AllMethods = UserMethods &
   MessageMethods &
   ConversationMethods &
   ChatProjectMethods &
+  ConnectorMethods &
+  CollabMethods &
   OrganizationMethods &
   MembershipMethods &
   WorkspaceMethods &
@@ -367,7 +424,17 @@ export type AllMethods = UserMethods &
   AgentMethods &
   ConfigMethods &
   MCPAuthorityMethods &
-  InsightsMethods;
+  InsightsMethods &
+  ScimMethods &
+  EnterpriseAuditMethods &
+  RetentionPolicyMethods &
+  DomainVerificationMethods &
+  ComplianceExportMethods &
+  AudioOverviewMethods &
+  BrowserRunMethods &
+  OfficeDocumentMethods &
+  StudyMethods &
+  TaskMethods;
 
 /** Dependencies injected from the api layer into createMethods */
 export interface CreateMethodsDeps {
@@ -552,11 +619,14 @@ export function createMethods(
     ...roleMethods,
     ...createKeyMethods(mongoose),
     ...createFileMethods(mongoose),
+    ...createImageEditMethods(mongoose),
     ...createMemoryMethods(mongoose),
     ...createBrandKitMethods(mongoose),
     ...createToolFavoriteMethods(mongoose),
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
+    ...createWebhookMethods(mongoose),
+    ...createBatchMethods(mongoose),
     ...createMCPServerMethods(mongoose),
     ...createCodeEnvironmentMethods(mongoose),
     ...createAccessRoleMethods(mongoose),
@@ -580,6 +650,8 @@ export function createMethods(
     ...messageMethods,
     ...conversationMethods,
     ...createChatProjectMethods(mongoose),
+    ...createConnectorMethods(mongoose),
+    ...createCollabMethods(mongoose),
     ...createKnowledgeCollectionMethods(mongoose),
     ...createOrganizationMethods(mongoose),
     ...createMembershipMethods(mongoose),
@@ -622,6 +694,17 @@ export function createMethods(
     ...createMCPAuthorityMethods(mongoose),
     /* Insights */
     ...createInsightsMethods(mongoose),
+    /* Enterprise controls */
+    ...createScimMethods(mongoose),
+    ...createEnterpriseAuditMethods(mongoose),
+    ...createRetentionPolicyMethods(mongoose),
+    ...createDomainVerificationMethods(mongoose),
+    ...createComplianceExportMethods(mongoose),
+    ...createAudioOverviewMethods(mongoose),
+    ...createBrowserRunMethods(mongoose),
+    ...createOfficeDocumentMethods(mongoose),
+    ...createStudyMethods(mongoose),
+    ...createTaskMethods(mongoose),
   };
 }
 
@@ -635,10 +718,13 @@ export type {
   KeyMethods,
   FileMethods,
   FileOwnerScope,
+  ImageEditMethods,
   MemoryMethods,
   ToolFavoriteMethods,
   AgentCategoryMethods,
   AgentApiKeyMethods,
+  WebhookMethods,
+  BatchMethods,
   MCPServerMethods,
   CodeEnvironmentMethods,
   UserGroupMethods,
@@ -666,6 +752,11 @@ export type {
   ConversationMethods,
   AgentEventActorReconciliationStorageMetrics,
   ChatProjectMethods,
+  ConnectorMethods,
+  ConnectorConnectionSummary,
+  ConnectorConnectionWithTokens,
+  UpsertConnectorConnectionInput,
+  UpdateConnectorTokensInput,
   KnowledgeCollectionMethods,
   OrganizationMethods,
   MembershipMethods,
@@ -727,6 +818,16 @@ export type {
   MCPAuthorityConfigSourceDocument,
   MCPAuthorityCredentialSourceDocument,
   InsightsMethods,
+  ScimMethods,
+  EnterpriseAuditMethods,
+  RetentionPolicyMethods,
+  DomainVerificationMethods,
+  ComplianceExportMethods,
+  AudioOverviewMethods,
+  BrowserRunMethods,
+  OfficeDocumentMethods,
+  StudyMethods,
+  TaskMethods,
 };
 
 export { recordAgentEventActorReceiptMetric, setAgentEventActorReceiptMetricObserver };

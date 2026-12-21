@@ -4,6 +4,7 @@ import type {
   StatefulCodeEnvironment,
 } from 'librechat-data-provider';
 import type { Document, Types } from 'mongoose';
+import type { UserPersonalization } from './personalization';
 import { CursorPaginationParams } from '~/common';
 
 export interface IUser extends Document {
@@ -36,6 +37,8 @@ export interface IUser extends Document {
   avatar?: string;
   provider: string;
   role?: string;
+  /** SCIM provisioning lifecycle flag; absent means active. */
+  scimActive?: boolean;
   googleId?: string;
   facebookId?: string;
   openidId?: string;
@@ -72,10 +75,7 @@ export interface IUser extends Document {
     token: string;
     expiresAt: Date;
   }>;
-  personalization?: {
-    memories?: boolean;
-    statefulCodeEnvironment?: StatefulCodeEnvironment;
-  };
+  personalization?: UserPersonalization;
   /** Notification delivery rules: muted types, quiet hours, digest switch. */
   notificationPrefs?: import('./notification').NotificationPrefs;
   favorites?: TUserFavorite[];
@@ -121,10 +121,7 @@ export interface UpdateUserRequest {
   twoFactorEnabled?: boolean;
   termsAccepted?: boolean;
   termsAcceptedAt?: Date | null;
-  personalization?: {
-    memories?: boolean;
-    statefulCodeEnvironment?: StatefulCodeEnvironment;
-  };
+  personalization?: UserPersonalization;
   skillStates?: Record<string, boolean>;
 }
 

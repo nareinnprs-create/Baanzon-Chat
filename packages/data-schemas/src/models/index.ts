@@ -1,9 +1,11 @@
+import { createDailyBriefModel, createDailyBriefPreferenceModel, createTaskModel } from './task';
 import { createAgentQueuedTurnModel, createAgentQueuedTurnSequenceModel } from './queuedTurn';
 import { createAgentTriggerLaneSequenceModel } from './triggerLaneSequence';
 import { createScheduleModel, createScheduleRunModel } from './schedule';
 import { createSkillSyncCredentialModel } from './skillSyncCredential';
 import { createOpenIDRefreshFlightModel } from './openidRefreshFlight';
 import { createKnowledgeCollectionModel } from './knowledgeCollection';
+import { createStudySessionModel, createStudySetModel } from './study';
 import { createAgentTriggerUserPurgeModel } from './triggerUserPurge';
 import { createRefreshTokenBridgeModel } from './refreshTokenBridge';
 import { createAgentTriggerDeliveryModel } from './triggerDelivery';
@@ -15,7 +17,9 @@ import { createCodeEnvironmentModel } from './codeEnvironment';
 import { createPlanEntitlementModel } from './planEntitlement';
 import { createToolPermissionModel } from './toolPermission';
 import { createBillingPaymentModel } from './billingPayment';
+import { createOfficeDocumentModel } from './officeDocument';
 import { createTelemetryEventModel } from './telemetryEvent';
+import { createAudioOverviewModel } from './audioOverview';
 import { createAgentCategoryModel } from './agentCategory';
 import { createOrganizationModel } from './organization';
 import { createNotificationModel } from './notification';
@@ -30,11 +34,14 @@ import { createTransactionModel } from './transaction';
 import { createPromptGroupModel } from './promptGroup';
 import { createSystemGrantModel } from './systemGrant';
 import { createMessagePartModel } from './messagePart';
+import { ensureEnterpriseModels } from './enterprise';
+import { createBrowserRunModel } from './browserRun';
 import { createPluginAuthModel } from './pluginAuth';
 import { createSharedLinkModel } from './sharedLink';
 import { createAccessRoleModel } from './accessRole';
 import { createToolFavoriteModel } from './favorite';
 import { createMembershipModel } from './membership';
+import { createConnectorModel } from './connector';
 import { createMCPServerModel } from './mcpServer';
 import { createAssistantModel } from './assistant';
 import { createSkillFileModel } from './skillFile';
@@ -150,6 +157,15 @@ export function createModels(mongoose: typeof import('mongoose')): {
   EvalRun: ReturnType<typeof createEvalRunModel>;
   Feedback: ReturnType<typeof createFeedbackModel>;
   BillingPayment: ReturnType<typeof createBillingPaymentModel>;
+  AudioOverview: ReturnType<typeof createAudioOverviewModel>;
+  BrowserRun: ReturnType<typeof createBrowserRunModel>;
+  Connector: ReturnType<typeof createConnectorModel>;
+  OfficeDocument: ReturnType<typeof createOfficeDocumentModel>;
+  StudySet: ReturnType<typeof createStudySetModel>;
+  StudySession: ReturnType<typeof createStudySessionModel>;
+  Task: ReturnType<typeof createTaskModel>;
+  DailyBrief: ReturnType<typeof createDailyBriefModel>;
+  DailyBriefPreference: ReturnType<typeof createDailyBriefPreferenceModel>;
 } {
   const models = {
     User: createUserModel(mongoose),
@@ -226,7 +242,17 @@ export function createModels(mongoose: typeof import('mongoose')): {
     EvalRun: createEvalRunModel(mongoose),
     Feedback: createFeedbackModel(mongoose),
     BillingPayment: createBillingPaymentModel(mongoose),
+    AudioOverview: createAudioOverviewModel(mongoose),
+    BrowserRun: createBrowserRunModel(mongoose),
+    Connector: createConnectorModel(mongoose),
+    OfficeDocument: createOfficeDocumentModel(mongoose),
+    StudySet: createStudySetModel(mongoose),
+    StudySession: createStudySessionModel(mongoose),
+    Task: createTaskModel(mongoose),
+    DailyBrief: createDailyBriefModel(mongoose),
+    DailyBriefPreference: createDailyBriefPreferenceModel(mongoose),
   };
+  ensureEnterpriseModels(mongoose);
   /**
    * Background index builds fail silently unless an 'index' listener is
    * attached (e.g. Amazon DocumentDB <5.0 rejecting partialFilterExpression),

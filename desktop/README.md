@@ -1,15 +1,91 @@
 # Baanzon Chat Desktop
 
-Minimal Tauri v2 wrapper that opens the live web app at
-`https://baanzonchat.opraiz.com` in a native window.
+Tauri v2 desktop client for the live web app at `https://baanzonchat.opraiz.com`.
+The remote URL is configured directly in `src-tauri/tauri.conf.json`
+(`build.frontendDist` and `build.devUrl`); no frontend bundle is embedded.
 
-- Remote URL is configured directly in `src-tauri/tauri.conf.json`
-  (`build.frontendDist` and `build.devUrl`); no frontend bundle is embedded.
-- `tauri-plugin-opener` is registered in `src-tauri/src/main.rs`.
-- `src-tauri/capabilities/default.json` grants only the remote app origin
-  permission to open `http(s)`, `mailto` and `tel` links in the system browser
-  (used by the plugin for `target="_blank"` and Ctrl/Shift-click links).
-  In-place navigations remain inside the window.
+## What the app does
+
+| Area | Behaviour |
+|---|---|
+| Window | Single `main` window (1280x800, min 960x600). `dragDropEnabled: false`. Closing the window hides it to the tray; the app exits only through **Quit**. |
+| Tray icon | Declared in `app.trayIcon` (`src-tauri/icons/32x32.png`, id `main`). Left click toggles the window; right click opens the tray menu: **Open Baanzon Chat**, **Hide to Tray**, **Check for Updates...**, **Quit Baanzon Chat**. |
+| App menu | **File** (Hide to Tray, Quit), **Edit** (undo/redo/cut/copy/paste/select all), **View** (Reload, Toggle Fullscreen), **Help** (Open Baanzon Chat Website, Check for Updates..., About). |
+| Single instance | `tauri-plugin-single-instance` (with the `deep-link` feature): a second launch focuses the running window and forwards its `baanzon://` argument to the deep-link handler. |
+| Global shortcut | `CmdOrCtrl+Alt+B` toggles the main window. Registration failure is logged and does not stop the app. |
+| Deep links | `baanzon://<path>` is mapped to `https://baanzonchat.opraiz.com/<path>` (see below). Handles first launch, a running instance, and second-instance launches on Windows/Linux; macOS uses `RunEvent::Opened`. |
+| Navigation guard | In-window navigation is allowed only for the app origin and `about:blank`. Other `http(s)`, `mailto:` and `tel:` URLs open in the system default application via `tauri-plugin-opener`; every other scheme is denied. |
+| Notifications | `tauri-plugin-notification`; used by the `notify` command and by **Check for Updates...** from the menu/tray. |
+| File dialog | `tauri-plugin-dialog`; used by the `open_file_dialog` command. |
+| Updater | `tauri-plugin-updater`; `check_for_updates` command and the menu entry report whether a newer version exists. Placeholders must be replaced before release (see below). |
+| JS bridge | `src-tauri/src/bridge.js` is injected before page scripts run on the main frame and exposes `window.BaanzonDesktop`. |
+
+## `window.BaanzonDesktop` bridge
+
+Available on the remote app origin (and defined as a frozen, non-writable property):
+
+```js
+window.BaanzonDesktop.isDesktop;                 // true
+await window.BaanzonDesktop.notify("Title", "Body"); // native notification; title max 120 chars, body max 500
+await window.BaanzonDesktop.openFileDialog({ multiple: false }); // -> string[] of selected paths ([] if cancelled)
+await window.BaanzonDesktop.checkForUpdates();
+// -> { available, currentVersion, version, body, date }
+// rejects with "Automatic updates are not configured in this build" while the updater pubkey is a placeholder
+```
+
+The bridge calls three app commands registered in `src-tauri/src/main.rs`
+(`notify`, `open_file_dialog`, `check_for_updates`). They are declared in
+`src-tauri/build.rs` (`AppManifest::commands`) so Tauri generates
+`allow-notify`, `allow-open-file-dialog` and `allow-check-for-updates`.
+`src-tauri/capabilities/default.json` grants those three permissions plus
+`opener:allow-open-url` and `opener:allow-default-urls` to the remote origin
+`https://baanzonchat.opraiz.com/*` only (no local origin, no other plugins).
+
+## Deep links
+
+Scheme `baanzon` is declared under `plugins.deep-link.desktop.schemes`.
+Mapping rules (`deep_link_to_app_url` in `src-tauri/src/main.rs`):
+
+- `baanzon://chat` -> `https://baanzonchat.opraiz.com/chat`
+- `baanzon://c/abc-123?model=x#top` -> `https://baanzonchat.opraiz.com/c/abc-123?model=x#top`
+- `baanzon://` and `baanzon:///` -> `https://baanzonchat.opraiz.com/`
+- `baanzon:///c/abc` -> `https://baanzonchat.opraiz.com/c/abc`
+
+Rejected (ignored): other schemes, non-URLs, `baanzon:` without `//`,
+credentials or ports in the authority, characters outside the RFC 3986 path
+segment set, and percent-encoded dots/slashes/backslashes/NUL. The final URL
+is re-parsed and must stay on the app origin.
+
+On Windows and Linux `register_all()` runs at startup so unpacked/dev builds
+also register the scheme under the current user (the NSIS installer registers
+it for installed builds). On macOS the scheme is added to `Info.plist` by the
+plugin at build time.
+
+## Updater (placeholders)
+
+`tauri.conf.json` ships placeholders under `plugins.updater` and
+`bundle.createUpdaterArtifacts: true`:
+
+```json
+"updater": {
+  "pubkey": "REPLACE_WITH_TAURI_SIGNER_PUBLIC_KEY",
+  "endpoints": ["https://baanzonchat.opraiz.com/desktop/updates/{{target}}/{{arch}}/{{current_version}}"]
+}
+```
+
+Before shipping updates:
+
+1. Generate a signing key: `npx tauri signer generate -w ~/.tauri/baanzon.key`.
+2. Put the generated public key into `plugins.updater.pubkey`.
+3. Set `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if
+   set) in the release environment. `tauri build` fails without it because
+   `createUpdaterArtifacts` is enabled.
+4. Publish the signed update artifacts and a JSON manifest at the configured
+   endpoint.
+
+Until the pubkey is replaced, `check_for_updates` returns the "not configured"
+error without making a network request, and the menu/tray entry shows that
+message as a notification.
 
 ## Requirements
 
@@ -36,11 +112,14 @@ Useful direct commands:
 ```bash
 npx tauri info
 npx tauri build --debug --no-bundle   # compile without producing installers
-npx tauri build                        # platform installers
+npx tauri build                        # platform installers (needs signing key, see Updater)
+cargo test --manifest-path src-tauri/Cargo.toml   # pure-function unit tests
 ```
 
+On Windows, run Cargo from a shell initialised with
+`vcvars64.bat` (or a Developer Command Prompt) so `cl.exe` finds `mspdbcore.dll`.
 On low-memory machines, limit Cargo parallelism and disable debug info, e.g.
-`CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 npm run build` (set the same
+`CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 cargo check` (set the same
 variables as `$env:...` in PowerShell).
 
 Expected outputs (paths relative to `desktop/`):
@@ -59,9 +138,8 @@ Expected outputs (paths relative to `desktop/`):
   `icons/icon.icns` (for example via `npx tauri icon <1024px-png>`) before
   bundling on macOS.
 - Linux packages are unsigned by default.
-- The app loads production web content, so desktop features are whatever the
-  live site provides; there is no offline cache or native API bridge beyond
-  the opener permission above.
+- Update artifacts are signed with the Tauri signer key (see Updater); the
+  updater pubkey and endpoint are placeholders until replaced.
 
 ## Icons
 

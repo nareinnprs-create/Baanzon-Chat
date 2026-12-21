@@ -85,6 +85,22 @@ const loadPublicDrawRules = () =>
 const loadUiKit = () => import('~/components/UiKit').then((m) => ({ Component: m.default }));
 
 const loadLibraryRoute = () => import('./LibraryRoute').then((m) => ({ Component: m.default }));
+const loadConnectorsRoute = () =>
+  import('./ConnectorsRoute').then((m) => ({ Component: m.default }));
+const loadStudyRoute = () => import('./StudyRoute').then((m) => ({ Component: m.default }));
+const loadAudioOverviewsRoute = () =>
+  import('./AudioOverviewsRoute').then((m) => ({ Component: m.default }));
+const loadTasksRoute = () => import('./TasksRoute').then((m) => ({ Component: m.default }));
+const loadCollaborationRoute = () =>
+  import('./CollaborationRoute').then((m) => ({ Component: m.default }));
+const loadBrowserAgentRoute = () =>
+  import('./BrowserAgentRoute').then((m) => ({ Component: m.default }));
+const loadDeveloperRoute = () => import('./DeveloperRoute').then((m) => ({ Component: m.default }));
+const loadOfficeRoute = () => import('./OfficeRoute').then((m) => ({ Component: m.default }));
+const loadImageEditorRoute = () =>
+  import('./ImageEditorRoute').then((m) => ({ Component: m.default }));
+const loadEnterpriseRoute = () =>
+  import('~/components/Enterprise').then((m) => ({ Component: m.EnterpriseRoute }));
 
 const loadWorkflowRoute = () =>
   import('./WorkflowRoute').then((m) => ({
@@ -307,6 +323,46 @@ export const router = createBrowserRouter(
             {
               path: 'library',
               lazy: loadLibraryRoute,
+            },
+            {
+              path: 'connectors',
+              lazy: loadConnectorsRoute,
+            },
+            {
+              path: 'study',
+              lazy: loadStudyRoute,
+            },
+            {
+              path: 'audio-overviews',
+              lazy: loadAudioOverviewsRoute,
+            },
+            {
+              path: 'tasks',
+              lazy: loadTasksRoute,
+            },
+            {
+              path: 'collaboration',
+              lazy: loadCollaborationRoute,
+            },
+            {
+              path: 'browser-agent',
+              lazy: loadBrowserAgentRoute,
+            },
+            {
+              path: 'developer',
+              lazy: loadDeveloperRoute,
+            },
+            {
+              path: 'office',
+              lazy: loadOfficeRoute,
+            },
+            {
+              path: 'image-editor',
+              lazy: loadImageEditorRoute,
+            },
+            {
+              path: 'admin/enterprise',
+              lazy: loadEnterpriseRoute,
             },
             {
               path: 'agents',

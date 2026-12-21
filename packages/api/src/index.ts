@@ -164,3 +164,21 @@ export type * from './flow/types';
 export type * from './types';
 /* Usage metering */
 export * from './metering/meter';
+/* Built-in connectors */
+export * from './connectors';
+/* Study mode */
+export * from './study';
+/* Personalization */
+export * from './personalization';
+/* Tasks, reminders and daily brief */
+export * from './tasks';
+/* Realtime collaboration */
+export * from './collab';
+/* Browser agent */
+export * from './browserAgent';
+/* Audio overviews */
+export * from './audioOverview';
+/* Office docs, slides and sheets */
+export * from './office';
+/* Public API */
+export * from './publicApi';

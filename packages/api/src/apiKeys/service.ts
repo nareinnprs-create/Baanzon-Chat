@@ -13,6 +13,7 @@ export interface ApiKeyServiceDependencies {
   createAgentApiKey: AllMethods['createAgentApiKey'];
   listAgentApiKeys: AllMethods['listAgentApiKeys'];
   deleteAgentApiKey: AllMethods['deleteAgentApiKey'];
+  revokeAgentApiKey?: AllMethods['revokeAgentApiKey'];
   getAgentApiKeyById: AllMethods['getAgentApiKeyById'];
   findUser: (query: { _id: string | Types.ObjectId }) => Promise<IUser | null>;
 }
@@ -33,6 +34,7 @@ export class AgentApiKeyService {
   async validateApiKey(apiKey: string): Promise<{
     userId: Types.ObjectId;
     keyId: Types.ObjectId;
+    scopes?: string[];
   } | null> {
     return this.deps.validateAgentApiKey(apiKey);
   }
@@ -41,8 +43,19 @@ export class AgentApiKeyService {
     userId: string | Types.ObjectId;
     name: string;
     expiresAt?: Date | null;
+    scopes?: string[];
   }): Promise<AgentApiKeyCreateResult> {
     return this.deps.createAgentApiKey(params);
+  }
+
+  async revokeApiKey(
+    keyId: string | Types.ObjectId,
+    userId: string | Types.ObjectId,
+  ): Promise<boolean> {
+    if (!this.deps.revokeAgentApiKey) {
+      return false;
+    }
+    return this.deps.revokeAgentApiKey(keyId, userId);
   }
 
   async listApiKeys(userId: string | Types.ObjectId): Promise<AgentApiKeyListItem[]> {
@@ -82,6 +95,7 @@ export function createApiKeyServiceDependencies(
     createAgentApiKey: methods.createAgentApiKey,
     listAgentApiKeys: methods.listAgentApiKeys,
     deleteAgentApiKey: methods.deleteAgentApiKey,
+    revokeAgentApiKey: methods.revokeAgentApiKey,
     getAgentApiKeyById: methods.getAgentApiKeyById,
     findUser: methods.findUser,
   };

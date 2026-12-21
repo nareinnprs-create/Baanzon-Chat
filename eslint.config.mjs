@@ -62,6 +62,8 @@ export default [
       '**/node_modules/**/*',
       'desktop/**/*',
       'mobile/**/*',
+      'browser-extension/**/*',
+      'sdk/**/*',
       'venv/**/*',
       '.devcontainer/**/*',
     ],

@@ -169,6 +169,11 @@ export default defineConfig(({ command }) => ({
           { name: 'Talk to Diya', short_name: 'Diya', url: '/voice' },
           { name: 'Deep research', short_name: 'Research', url: '/deep-research' },
         ],
+        share_target: {
+          action: '/share',
+          method: 'GET',
+          params: { title: 'title', text: 'text', url: 'url' },
+        },
         icons: [
           {
             src: 'assets/favicon-32x32.png',

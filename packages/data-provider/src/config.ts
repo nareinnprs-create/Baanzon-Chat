@@ -20,6 +20,7 @@ import {
 } from './schemas';
 import { ComponentTypes, SettingTypes, OptionTypes } from './generate';
 import { MAX_SUBAGENTS, MAX_SUBAGENTS_CEILING } from './limits';
+import { personalizationConfigSchema } from './personalization';
 import { STATEFUL_CODE_ENVIRONMENTS } from './stateful-code';
 import { crossEntitySearchConfigSchema } from './searchAll';
 import { specsConfigSchema, TSpecsConfig } from './models';
@@ -2831,6 +2832,30 @@ export const deepResearchConfigSchema = z
 export type DeepResearchConfig = z.infer<typeof deepResearchConfigSchema>;
 
 /**
+ * Browser Agent (Agent Mode) levers. `enabled` is the master switch: when false
+ * the `/api/browser-agent` routes answer 503 with `browser_agent_unavailable`.
+ * `allowedOrigins` is the origin allowlist (exact origins or
+ * `https://*.example.com` wildcards); an empty list denies every origin.
+ * Private/loopback network targets stay blocked unless `allowPrivateNetwork` is
+ * explicitly enabled.
+ */
+export const browserAgentConfigSchema = z
+  .object({
+    enabled: z.boolean().optional().default(true),
+    allowedOrigins: z.array(z.string().trim().min(1)).optional().default([]),
+    allowPrivateNetwork: z.boolean().optional().default(false),
+    maxSteps: z.number().int().positive().max(50).optional().default(20),
+    stepTimeoutMs: z.number().int().positive().max(120000).optional().default(15000),
+    runTimeoutMs: z.number().int().positive().max(600000).optional().default(120000),
+    maxOutputChars: z.number().int().positive().max(200000).optional().default(20000),
+    screenshotDir: z.string().trim().min(1).optional(),
+    headless: z.boolean().optional().default(true),
+  })
+  .strict();
+
+export type BrowserAgentConfig = z.infer<typeof browserAgentConfigSchema>;
+
+/**
  * Diya Orb voice levers. `enabled` is the master switch: when false the
  * `/api/diya/turn` route answers 503 with `diya_unavailable`, and the client's
  * orb shows its unsupported state. Default enabled.
@@ -2900,6 +2925,44 @@ export const telemetryConfigSchema = z.object({
 
 export type TelemetryConfig = z.infer<typeof telemetryConfigSchema>;
 
+/**
+ * Enterprise controls: SCIM provisioning, domain verification, retention
+ * defaults and compliance exports. Tokens stay in the environment (`SCIM_BEARER_TOKEN`)
+ * or the hashed token store; `bearerToken` is only an optional static fallback.
+ */
+export const enterpriseConfigSchema = z.object({
+  scim: z
+    .object({
+      enabled: z.boolean().default(true),
+      bearerToken: z.string().optional(),
+      defaultRole: z.string().optional(),
+      defaultTenantId: z.string().optional(),
+    })
+    .optional(),
+  domainVerification: z
+    .object({
+      txtLabel: z.string().default('_baanzon-challenge'),
+      txtPrefix: z.string().default('baanzon-verification='),
+      timeoutMs: z.number().int().positive().max(30000).default(5000),
+    })
+    .optional(),
+  retention: z
+    .object({
+      defaultConversationDays: z.number().int().positive().max(3650).optional(),
+      defaultUploadDays: z.number().int().positive().max(3650).optional(),
+      defaultAuditDays: z.number().int().positive().max(3650).optional(),
+    })
+    .optional(),
+  compliance: z
+    .object({
+      downloadTtlHours: z.number().int().positive().max(720).default(72),
+      maxAuditRows: z.number().int().positive().max(100000).default(10000),
+    })
+    .optional(),
+});
+
+export type EnterpriseConfig = z.infer<typeof enterpriseConfigSchema>;
+
 export const configSchema = z.object({
   version: z.string(),
   cache: z.boolean().default(true),
@@ -2910,13 +2973,16 @@ export const configSchema = z.object({
   webSearch: webSearchSchema.optional(),
   webPush: webPushSchema.optional(),
   telemetry: telemetryConfigSchema.optional(),
+  enterprise: enterpriseConfigSchema.optional(),
   langfuse: langfuseConfigSchema.optional(),
   memory: memorySchema.optional(),
   rag: ragSchema.optional(),
   sandbox: sandboxConfigSchema.optional(),
   notifications: notificationsConfigSchema.optional(),
+  personalization: personalizationConfigSchema.optional(),
   trustEngine: trustEngineConfigSchema.optional(),
   deepResearch: deepResearchConfigSchema.optional(),
+  browserAgent: browserAgentConfigSchema.optional(),
   diya: diyaConfigSchema.optional(),
   customEndpoints: customEndpointsConfigSchema.optional(),
   featureFlags: featureFlagsConfigSchema,

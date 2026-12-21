@@ -387,7 +387,7 @@ export function getMissingRuntimeBodyPlaceholderFields(
   return getMCPRequestScope(config).requiredBodyFields.filter((field) => {
     const value = requestBody?.[field];
     return value == null || (typeof value === 'string' && value.trim() === '');
-  });
+  }) as string[];
 }
 
 /**

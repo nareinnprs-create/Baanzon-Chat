@@ -13,11 +13,17 @@ const API_KEY_LENGTH = 32;
 
 export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
   createAgentApiKey: (data: AgentApiKeyCreateData) => Promise<AgentApiKeyCreateResult>;
-  validateAgentApiKey: (
-    apiKey: string,
-  ) => Promise<{ userId: Types.ObjectId; keyId: Types.ObjectId } | null>;
+  validateAgentApiKey: (apiKey: string) => Promise<{
+    userId: Types.ObjectId;
+    keyId: Types.ObjectId;
+    scopes: string[];
+  } | null>;
   listAgentApiKeys: (userId: string | Types.ObjectId) => Promise<AgentApiKeyListItem[]>;
   deleteAgentApiKey: (
+    keyId: string | Types.ObjectId,
+    userId: string | Types.ObjectId,
+  ) => Promise<boolean>;
+  revokeAgentApiKey: (
     keyId: string | Types.ObjectId,
     userId: string | Types.ObjectId,
   ) => Promise<boolean>;
@@ -40,11 +46,13 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
       const AgentApiKey = mongoose.models.AgentApiKey;
       const { key, keyHash, keyPrefix } = await generateApiKey();
 
+      const scopes = Array.isArray(data.scopes) && data.scopes.length > 0 ? data.scopes : ['*'];
       const apiKeyDoc = await AgentApiKey.create({
         userId: data.userId,
         name: data.name,
         keyHash,
         keyPrefix,
+        scopes,
         expiresAt: data.expiresAt || undefined,
       });
 
@@ -53,6 +61,7 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
         name: apiKeyDoc.name,
         keyPrefix,
         key,
+        scopes: apiKeyDoc.scopes ?? scopes,
         createdAt: apiKeyDoc.createdAt,
         expiresAt: apiKeyDoc.expiresAt,
       };
@@ -62,9 +71,11 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
     }
   }
 
-  async function validateAgentApiKey(
-    apiKey: string,
-  ): Promise<{ userId: Types.ObjectId; keyId: Types.ObjectId } | null> {
+  async function validateAgentApiKey(apiKey: string): Promise<{
+    userId: Types.ObjectId;
+    keyId: Types.ObjectId;
+    scopes: string[];
+  } | null> {
     try {
       const AgentApiKey = mongoose.models.AgentApiKey;
       const keyHash = await hashToken(apiKey);
@@ -72,6 +83,10 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
       const keyDoc = (await AgentApiKey.findOne({ keyHash }).lean()) as IAgentApiKey | null;
 
       if (!keyDoc) {
+        return null;
+      }
+
+      if (keyDoc.revokedAt) {
         return null;
       }
 
@@ -84,6 +99,7 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
       return {
         userId: keyDoc.userId,
         keyId: keyDoc._id as Types.ObjectId,
+        scopes: Array.isArray(keyDoc.scopes) && keyDoc.scopes.length > 0 ? keyDoc.scopes : ['*'],
       };
     } catch (error) {
       logger.error('[validateAgentApiKey] Error validating API key:', error);
@@ -102,6 +118,8 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
         id: (key._id as Types.ObjectId).toString(),
         name: key.name,
         keyPrefix: key.keyPrefix,
+        scopes: Array.isArray(key.scopes) && key.scopes.length > 0 ? key.scopes : ['*'],
+        revokedAt: key.revokedAt,
         lastUsedAt: key.lastUsedAt,
         expiresAt: key.expiresAt,
         createdAt: key.createdAt,
@@ -122,6 +140,23 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
       return result.deletedCount > 0;
     } catch (error) {
       logger.error('[deleteAgentApiKey] Error deleting API key:', error);
+      throw error;
+    }
+  }
+
+  async function revokeAgentApiKey(
+    keyId: string | Types.ObjectId,
+    userId: string | Types.ObjectId,
+  ): Promise<boolean> {
+    try {
+      const AgentApiKey = mongoose.models.AgentApiKey;
+      const result = await AgentApiKey.updateOne(
+        { _id: keyId, userId, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date() } },
+      );
+      return result.modifiedCount > 0;
+    } catch (error) {
+      logger.error('[revokeAgentApiKey] Error revoking API key:', error);
       throw error;
     }
   }
@@ -156,6 +191,8 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
         id: (keyDoc._id as Types.ObjectId).toString(),
         name: keyDoc.name,
         keyPrefix: keyDoc.keyPrefix,
+        scopes: Array.isArray(keyDoc.scopes) && keyDoc.scopes.length > 0 ? keyDoc.scopes : ['*'],
+        revokedAt: keyDoc.revokedAt,
         lastUsedAt: keyDoc.lastUsedAt,
         expiresAt: keyDoc.expiresAt,
         createdAt: keyDoc.createdAt,
@@ -171,6 +208,7 @@ export function createAgentApiKeyMethods(mongoose: typeof import('mongoose')): {
     validateAgentApiKey,
     listAgentApiKeys,
     deleteAgentApiKey,
+    revokeAgentApiKey,
     deleteAllAgentApiKeys,
     getAgentApiKeyById,
   };

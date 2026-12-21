@@ -5,7 +5,14 @@ import {
   type RefillIntervalUnit,
   type StatefulCodeEnvironment,
 } from 'librechat-data-provider';
-import type { IUser, BalanceConfig, CreateUserRequest, UserDeleteResult } from '~/types';
+import type {
+  IUser,
+  BalanceConfig,
+  CreateUserRequest,
+  UserDeleteResult,
+  UserPersonalization,
+  UserPersonalizationUpdate,
+} from '~/types';
 import type { NotificationPrefs } from '~/types/notification';
 import type { CacheStore } from '~/types';
 import { escapeRegExp } from '~/utils/string';
@@ -162,6 +169,13 @@ export function createUserMethods(
     userId: string,
     prefs: NotificationPrefs,
   ) => Promise<NotificationPrefs | null>;
+  /** The user's personalization profile; `{}` when never set. */
+  getUserPersonalizationProfile: (userId: string) => Promise<UserPersonalization | null>;
+  /** Partial write of personalization profile fields; leaves memories/statefulCodeEnvironment intact. */
+  updateUserPersonalizationProfile: (
+    userId: string,
+    update: UserPersonalizationUpdate,
+  ) => Promise<UserPersonalization | null>;
 } {
   /**
    * Normalizes email fields in search criteria to lowercase and trimmed.
@@ -759,6 +773,57 @@ export function createUserMethods(
     return updated.notificationPrefs ?? {};
   }
 
+  async function getUserPersonalizationProfile(
+    userId: string,
+  ): Promise<UserPersonalization | null> {
+    const User = mongoose.models.User;
+    const user = await User.findById(userId)
+      .select('personalization')
+      .lean<{ personalization?: UserPersonalization }>();
+    if (!user) {
+      return null;
+    }
+    return user.personalization ?? {};
+  }
+
+  const PERSONALIZATION_PROFILE_FIELDS = [
+    'customInstructions',
+    'responseStyle',
+    'customStyleId',
+    'applyToNewChats',
+    'savedInfo',
+    'pronunciation',
+    'customStyles',
+  ] as const;
+
+  async function updateUserPersonalizationProfile(
+    userId: string,
+    update: UserPersonalizationUpdate,
+  ): Promise<UserPersonalization | null> {
+    const User = mongoose.models.User;
+    const $set: Record<string, unknown> = {};
+    for (const field of PERSONALIZATION_PROFILE_FIELDS) {
+      if (update[field] !== undefined) {
+        $set[`personalization.${field}`] = update[field];
+      }
+    }
+    if (Object.keys($set).length === 0) {
+      return getUserPersonalizationProfile(userId);
+    }
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      { $set },
+      { new: true, runValidators: true },
+    )
+      .select('personalization')
+      .lean<{ personalization?: UserPersonalization }>();
+    if (!updated) {
+      return null;
+    }
+    await invalidateAuthUserDocCache(userId);
+    return updated.personalization ?? {};
+  }
+
   async function updateUserStatefulCodeEnvironment(
     userId: string,
     environment: StatefulCodeEnvironment,
@@ -971,6 +1036,8 @@ export function createUserMethods(
     updateUserStatefulCodeEnvironment,
     getUserNotificationPrefs,
     setUserNotificationPrefs,
+    getUserPersonalizationProfile,
+    updateUserPersonalizationProfile,
   };
 }
 

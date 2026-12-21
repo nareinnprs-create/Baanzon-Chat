@@ -75,6 +75,7 @@ const { resumeAgentEventDetachedAction } = require('./services/Agents/detachedAc
 const { initializeScheduleEngine, recordExpiredScheduleApproval } = require('./services/Schedules');
 const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { startExpiredFileSweep } = require('./services/Files/process');
+const { initializeTaskScheduler } = require('./services/Tasks');
 const { checkMigrations } = require('./services/start/migration');
 const optionalJwtAuth = require('./middleware/optionalJwtAuth');
 const initializeMCPs = require('./services/initializeMCPs');
@@ -275,6 +276,7 @@ const startServer = async () => {
   });
   initializeGitHubSkillSync(appConfig);
   startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
+  initializeTaskScheduler();
   // Register any programmatic tool-approval policy hooks declared in
   // `endpoints.agents.toolApproval.hooks`. Honor the `enabled` kill switch: when tool
   // approval is off we pass no hooks, so a disabled endpoint imports/runs nothing (and any
@@ -479,16 +481,31 @@ const startServer = async () => {
   app.use('/api/admin/providers', routes.adminProviders);
   app.use('/api/admin/audit-log', routes.adminAuditLog);
   app.use('/api/admin/telemetry', routes.adminTelemetry);
+  app.use('/api/admin/enterprise', routes.adminEnterprise);
+  app.use('/api/enterprise', routes.enterprise);
+  app.use('/scim/v2', routes.enterprise.scimRouter);
   app.use('/api/actions', routes.actions);
   app.use('/api/keys', routes.keys);
   app.use('/api/api-keys', routes.apiKeys);
   app.use('/api/user', routes.user);
   app.use('/api/images/generate', routes.imagesGenerate);
+  app.use('/api/images/edit', routes.imageEdit);
   app.use('/api/images', routes.images);
+  app.use('/api/office', routes.office);
+  app.use('/api/v1', routes.publicApi);
+  app.use('/api/developer', routes.publicApi.developer);
   app.use('/api/brand-kit', routes.brandKit);
   app.use('/api/lucky-draw', routes.luckyDraw);
   app.use('/api/admin/lucky-draw', routes.adminLuckyDraw);
+  app.use('/api/voice/live', routes.voiceLive);
   app.use('/api/voice', routes.voice);
+  app.use('/api/audio-overviews', routes.audioOverviews);
+  app.use('/api/connectors', routes.connectors);
+  app.use('/api/study', routes.study);
+  app.use('/api/personalization', routes.personalization);
+  app.use('/api/tasks', routes.tasks);
+  app.use('/api/collab', routes.collab);
+  app.use('/api/browser-agent', routes.browserAgent);
   /** Cross-entity palette search — mounted before `/api/search` so `/all` is
    *  claimed by its own router instead of falling through to MeiliSearch. */
   app.use('/api/search/all', routes.searchAll);

@@ -8,3 +8,4 @@ ios/
 *.keystore
 *.mobileprovision
 *.orig.*
+.selfcheck/

@@ -1,0 +1,214 @@
+openapi: 3.1.0
+info:
+  title: Baanzon Chat Public API
+  version: 1.0.0
+  description: OpenAI-compatible chat, files, webhooks, batch jobs and usage.
+servers:
+  - url: https://baanzonchat.opraiz.com/api/v1
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Baanzon API key created in Developer settings with scopes.
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            message: { type: string }
+            type: { type: string }
+            code: { type: string }
+            param: { type: [string, 'null'] }
+    Model:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: model }
+    Webhook:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: webhook }
+        name: { type: string }
+        url: { type: string }
+        events: { type: array, items: { type: string } }
+        active: { type: boolean }
+        secret: { type: string, description: Returned only on create }
+    Batch:
+      type: object
+      properties:
+        id: { type: string }
+        object: { const: batch }
+        endpoint: { type: string }
+        status: { type: string }
+        request_counts:
+          type: object
+          properties:
+            total: { type: integer }
+            completed: { type: integer }
+            failed: { type: integer }
+paths:
+  /models:
+    get:
+      summary: List models
+      responses:
+        '200': { description: Model list }
+  /models/{model}:
+    get:
+      summary: Retrieve model
+      parameters:
+        - { name: model, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Model }
+        '404': { description: Not found }
+  /chat/completions:
+    post:
+      summary: Create chat completion (JSON or SSE when stream=true)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model, messages]
+              properties:
+                model: { type: string }
+                messages: { type: array, items: { type: object } }
+                stream: { type: boolean }
+                temperature: { type: number }
+                max_tokens: { type: integer }
+      responses:
+        '200': { description: Completion or text/event-stream }
+        '400': { description: Invalid request }
+  /files:
+    get:
+      summary: List files
+      responses:
+        '200': { description: File list }
+    post:
+      summary: Upload a file (multipart/form-data field `file`)
+      responses:
+        '200': { description: File object }
+  /files/{id}:
+    get:
+      summary: Retrieve file
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: File object }
+    delete:
+      summary: Delete file
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Deleted }
+  /webhooks:
+    get:
+      summary: List webhooks
+      responses:
+        '200': { description: Webhook list }
+    post:
+      summary: Create webhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url, events]
+              properties:
+                name: { type: string }
+                url: { type: string, format: uri }
+                events: { type: array, items: { type: string } }
+                active: { type: boolean }
+      responses:
+        '201': { description: Webhook with one-time secret }
+  /webhooks/{id}:
+    get:
+      summary: Retrieve webhook
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Webhook }
+    patch:
+      summary: Update webhook
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Webhook }
+    delete:
+      summary: Delete webhook
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Deleted }
+  /webhooks/{id}/test:
+    post:
+      summary: Send a test delivery
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Delivery result }
+  /webhooks/{id}/deliveries:
+    get:
+      summary: List webhook deliveries
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Delivery list }
+  /batches:
+    get:
+      summary: List batch jobs
+      responses:
+        '200': { description: Batch list }
+    post:
+      summary: Submit batch (JSON array/object or JSONL text)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                requests:
+                  type: array
+                  items: { type: object }
+          text/plain:
+            schema: { type: string }
+      responses:
+        '201': { description: Batch job }
+  /batches/{id}:
+    get:
+      summary: Retrieve batch job
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Batch job }
+  /batches/{id}/cancel:
+    post:
+      summary: Cancel batch job
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Cancelled batch }
+  /batches/{id}/results:
+    get:
+      summary: Download batch results JSONL
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSONL results }
+  /usage:
+    get:
+      summary: Usage summary
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - { name: key, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Usage totals }

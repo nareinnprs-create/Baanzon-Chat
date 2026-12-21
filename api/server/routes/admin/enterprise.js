@@ -1,0 +1,169 @@
+const express = require('express');
+const {
+  createScimTokenHandlers,
+  createEnterpriseAuditHandlers,
+  createRetentionHandlers,
+  createDomainHandlers,
+  createComplianceHandlers,
+  createSystemDnsTxtResolver,
+  DEFAULT_DOMAIN_TXT_LABEL,
+  DEFAULT_DOMAIN_TXT_PREFIX,
+} = require('@librechat/api');
+const { SystemCapabilities, logger } = require('@librechat/data-schemas');
+const { requireCapability } = require('~/server/middleware/roles/capabilities');
+const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
+const db = require('~/models');
+
+const router = express.Router();
+
+const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
+const requireReadUsers = requireCapability(SystemCapabilities.READ_USERS);
+const requireManageUsers = requireCapability(SystemCapabilities.MANAGE_USERS);
+const requireAuditLogRead = requireCapability(SystemCapabilities.READ_AUDIT_LOG);
+const requireReadConfigs = requireCapability(SystemCapabilities.READ_CONFIGS);
+const requireManageConfigs = requireCapability(SystemCapabilities.MANAGE_CONFIGS);
+
+function auditEntry(entry) {
+  return db.recordAuditEntry({
+    action: entry.action,
+    outcome: entry.outcome ?? 'success',
+    severity: entry.severity,
+    actor: {
+      type: 'user',
+      ...(entry.actorId ? { id: entry.actorId } : {}),
+      name: entry.actorName || 'admin',
+    },
+    target: entry.target,
+    metadata: entry.metadata,
+    context: entry.context,
+    tenantId: entry.tenantId,
+  });
+}
+
+const scimTokenHandlers = createScimTokenHandlers({
+  listTokens: db.listScimTokens,
+  createToken: db.createScimToken,
+  revokeToken: db.revokeScimToken,
+  audit: auditEntry,
+  isEnabled: (req) => req.config?.enterprise?.scim?.enabled !== false,
+  isStaticTokenConfigured: (req) =>
+    Boolean(process.env.SCIM_BEARER_TOKEN || req.config?.enterprise?.scim?.bearerToken),
+  logger,
+});
+
+const auditHandlers = createEnterpriseAuditHandlers({
+  listAuditLogPage: db.listEnterpriseAuditPage,
+  streamAuditLogEntries: db.streamEnterpriseAuditEntries,
+  getRetentionMetadata: (tenantId, req) =>
+    db.getEnterpriseAuditRetention(tenantId, req?.config?.enterprise?.retention?.defaultAuditDays),
+});
+
+const retentionHandlers = createRetentionHandlers({
+  listPolicies: db.listRetentionPolicies,
+  getPolicy: db.getRetentionPolicy,
+  createPolicy: db.createRetentionPolicy,
+  updatePolicy: db.updateRetentionPolicy,
+  deletePolicy: db.deleteRetentionPolicy,
+  runPurge: db.runRetentionPurge,
+  getDefaults: (req) => {
+    const retention = req.config?.enterprise?.retention;
+    return {
+      conversationDays: retention?.defaultConversationDays,
+      uploadDays: retention?.defaultUploadDays,
+      auditDays: retention?.defaultAuditDays,
+    };
+  },
+  audit: auditEntry,
+  logger,
+});
+
+const domainHandlers = createDomainHandlers({
+  listDomains: db.listDomainVerifications,
+  getDomain: db.getDomainVerification,
+  findDomain: db.findDomainVerificationByDomain,
+  createDomain: db.createDomainVerification,
+  setDomainResult: db.setDomainVerificationResult,
+  deleteDomain: db.deleteDomainVerification,
+  resolveTxt: createSystemDnsTxtResolver(Number(process.env.ENTERPRISE_DNS_TIMEOUT_MS) || 5000),
+  txtLabel: process.env.ENTERPRISE_DOMAIN_TXT_LABEL || DEFAULT_DOMAIN_TXT_LABEL,
+  txtPrefix: process.env.ENTERPRISE_DOMAIN_TXT_PREFIX || DEFAULT_DOMAIN_TXT_PREFIX,
+  getOptions: (req) => {
+    const verification = req.config?.enterprise?.domainVerification;
+    return {
+      ...(verification?.txtLabel ? { txtLabel: verification.txtLabel } : {}),
+      ...(verification?.txtPrefix ? { txtPrefix: verification.txtPrefix } : {}),
+    };
+  },
+  audit: auditEntry,
+  logger,
+});
+
+const complianceHandlers = createComplianceHandlers({
+  createExport: db.createComplianceExport,
+  listExports: db.listComplianceExports,
+  getExport: db.getComplianceExport,
+  getExportWithData: db.getComplianceExportWithData,
+  updateExport: db.updateComplianceExport,
+  collectData: db.collectComplianceData,
+  getDownloadTtlHours: (req) => req.config?.enterprise?.compliance?.downloadTtlHours,
+  getMaxAuditRows: (req) => req.config?.enterprise?.compliance?.maxAuditRows,
+  audit: auditEntry,
+  logger,
+});
+
+router.use(requireJwtAuth, requireAdminAccess, configMiddleware);
+
+/* SCIM tokens & status */
+router.get('/scim/status', requireReadUsers, scimTokenHandlers.getStatus);
+router.get('/scim/tokens', requireReadUsers, scimTokenHandlers.listTokens);
+router.post('/scim/tokens', requireManageUsers, scimTokenHandlers.createToken);
+router.delete('/scim/tokens/:id', requireManageUsers, scimTokenHandlers.revokeToken);
+
+/* Audit log viewer, exports & retention metadata */
+router.get('/audit', requireAuditLogRead, auditHandlers.listAuditLog);
+router.get('/audit/export.csv', requireAuditLogRead, auditHandlers.exportAuditLogCsv);
+router.get('/audit/export.json', requireAuditLogRead, auditHandlers.exportAuditLogJson);
+router.get('/audit/retention', requireAuditLogRead, auditHandlers.getAuditRetention);
+
+/* Retention policies */
+router.get('/retention', requireReadConfigs, retentionHandlers.listPolicies);
+router.post('/retention', requireManageConfigs, retentionHandlers.createPolicy);
+router.post('/retention/run', requireManageConfigs, retentionHandlers.runAdHoc);
+router.get('/retention/:id', requireReadConfigs, retentionHandlers.getPolicy);
+router.patch('/retention/:id', requireManageConfigs, retentionHandlers.updatePolicy);
+router.delete('/retention/:id', requireManageConfigs, retentionHandlers.deletePolicy);
+router.post('/retention/:id/run', requireManageConfigs, retentionHandlers.runPolicyById);
+
+/* Domain verification */
+router.get('/domains', requireReadConfigs, domainHandlers.listDomains);
+router.post('/domains', requireManageConfigs, domainHandlers.addDomain);
+router.post('/domains/:id/verify', requireManageConfigs, domainHandlers.verifyDomain);
+router.delete('/domains/:id', requireManageConfigs, domainHandlers.removeDomain);
+
+/* Compliance exports */
+router.get(
+  '/compliance-exports',
+  requireReadUsers,
+  requireAuditLogRead,
+  complianceHandlers.listComplianceExports,
+);
+router.post(
+  '/compliance-exports',
+  requireReadUsers,
+  requireAuditLogRead,
+  complianceHandlers.createComplianceExport,
+);
+router.get(
+  '/compliance-exports/:id/download',
+  requireReadUsers,
+  requireAuditLogRead,
+  complianceHandlers.downloadComplianceExport,
+);
+router.get(
+  '/compliance-exports/:id',
+  requireReadUsers,
+  requireAuditLogRead,
+  complianceHandlers.getComplianceExport,
+);
+
+module.exports = router;

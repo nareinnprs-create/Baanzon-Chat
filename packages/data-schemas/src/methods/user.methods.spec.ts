@@ -116,6 +116,35 @@ describe('User personalization', () => {
     expect(user.personalization?.statefulCodeEnvironment).toBe('user');
   });
 
+  test('defaults profile fields without changing existing defaults', async () => {
+    const user = await User.create({
+      email: 'personalization-defaults@example.com',
+      provider: 'local',
+    });
+
+    expect(user.personalization).toMatchObject({
+      memories: true,
+      statefulCodeEnvironment: 'user',
+      customInstructions: '',
+      responseStyle: 'default',
+      customStyleId: null,
+      applyToNewChats: true,
+      savedInfo: [],
+      pronunciation: [],
+      customStyles: [],
+    });
+  });
+
+  test('rejects unsupported response styles at the schema boundary', async () => {
+    await expect(
+      User.create({
+        email: 'invalid-style@example.com',
+        provider: 'local',
+        personalization: { responseStyle: 'pirate' },
+      }),
+    ).rejects.toThrow();
+  });
+
   test('rejects unsupported stateful workspace defaults', async () => {
     await expect(
       User.create({
@@ -1260,6 +1289,137 @@ describe('User Methods - Database Tests', () => {
       });
 
       await methodsWithCache.updateUserStatefulCodeEnvironment(userId, 'conversation');
+
+      expect(cache.get).toHaveBeenCalledWith(indexKey);
+      expect(cache.delete).toHaveBeenCalledWith('auth-cache-key-a');
+      expect(cache.delete).toHaveBeenCalledWith(indexKey);
+    });
+  });
+
+  describe('getUserPersonalizationProfile / updateUserPersonalizationProfile', () => {
+    test('returns an empty profile for an existing user and null for a missing one', async () => {
+      const user = await User.create({
+        email: 'empty-profile@example.com',
+        provider: 'local',
+      });
+
+      await expect(
+        methods.getUserPersonalizationProfile(user._id?.toString() ?? ''),
+      ).resolves.toMatchObject({});
+      await expect(
+        methods.getUserPersonalizationProfile(new mongoose.Types.ObjectId().toString()),
+      ).resolves.toBeNull();
+    });
+
+    test('persists profile fields and preserves memories and workspace defaults', async () => {
+      const user = await User.create({
+        email: 'profile-persist@example.com',
+        provider: 'local',
+        personalization: { memories: false, statefulCodeEnvironment: 'conversation' },
+      });
+      const userId = user._id?.toString() ?? '';
+
+      const updated = await methods.updateUserPersonalizationProfile(userId, {
+        customInstructions: 'Answer in English.',
+        responseStyle: 'custom',
+        customStyleId: 'style-1',
+        applyToNewChats: false,
+        savedInfo: [{ key: 'Role', value: 'Engineer' }],
+        pronunciation: [{ term: 'Baanzon', pronunciation: 'bahn-zone' }],
+        customStyles: [
+          {
+            id: 'style-1',
+            name: 'Editor',
+            description: 'Tightens prose',
+            instructions: 'Edit for clarity.',
+            createdAt: '2026-12-20T00:00:00.000Z',
+            updatedAt: '2026-12-20T00:00:00.000Z',
+          },
+        ],
+      });
+
+      expect(updated).toMatchObject({
+        memories: false,
+        statefulCodeEnvironment: 'conversation',
+        customInstructions: 'Answer in English.',
+        responseStyle: 'custom',
+        customStyleId: 'style-1',
+        applyToNewChats: false,
+        savedInfo: [{ key: 'Role', value: 'Engineer' }],
+        pronunciation: [{ term: 'Baanzon', pronunciation: 'bahn-zone' }],
+      });
+      expect(updated?.customStyles?.[0]).toMatchObject({
+        id: 'style-1',
+        name: 'Editor',
+        instructions: 'Edit for clarity.',
+      });
+
+      const reloaded = await methods.getUserPersonalizationProfile(userId);
+      expect(reloaded?.customInstructions).toBe('Answer in English.');
+      expect(reloaded?.memories).toBe(false);
+      expect(reloaded?.statefulCodeEnvironment).toBe('conversation');
+    });
+
+    test('partial updates leave untouched profile fields intact', async () => {
+      const user = await User.create({
+        email: 'profile-partial@example.com',
+        provider: 'local',
+        personalization: {
+          customInstructions: 'Keep me',
+          responseStyle: 'concise',
+          savedInfo: [{ key: 'City', value: 'Pune' }],
+        },
+      });
+      const userId = user._id?.toString() ?? '';
+
+      const updated = await methods.updateUserPersonalizationProfile(userId, {
+        applyToNewChats: false,
+      });
+
+      expect(updated).toMatchObject({
+        customInstructions: 'Keep me',
+        responseStyle: 'concise',
+        savedInfo: [{ key: 'City', value: 'Pune' }],
+        applyToNewChats: false,
+      });
+    });
+
+    test('returns null for a missing user and skips writes for an empty update', async () => {
+      const missingId = new mongoose.Types.ObjectId().toString();
+      await expect(
+        methods.updateUserPersonalizationProfile(missingId, { customInstructions: 'x' }),
+      ).resolves.toBeNull();
+
+      const user = await User.create({
+        email: 'profile-empty-update@example.com',
+        provider: 'local',
+      });
+      const updated = await methods.updateUserPersonalizationProfile(
+        user._id?.toString() ?? '',
+        {},
+      );
+      expect(updated?.responseStyle).toBe('default');
+    });
+
+    test('invalidates cached auth user documents when the profile changes', async () => {
+      enableAuthUserDocCache();
+      const user = await User.create({
+        email: 'cached-profile@example.com',
+        provider: 'openid',
+      });
+      const userId = user._id?.toString() ?? '';
+      const indexKey = `${AUTH_USER_DOC_BY_ID_PREFIX}:${userId}`;
+      const cache = {
+        get: jest.fn().mockResolvedValue(['auth-cache-key-a']),
+        delete: jest.fn().mockResolvedValue(true),
+      };
+      const methodsWithCache = createUserMethods(mongoose, {
+        getCache: jest.fn().mockReturnValue(cache),
+      });
+
+      await methodsWithCache.updateUserPersonalizationProfile(userId, {
+        customInstructions: 'Cached write',
+      });
 
       expect(cache.get).toHaveBeenCalledWith(indexKey);
       expect(cache.delete).toHaveBeenCalledWith('auth-cache-key-a');

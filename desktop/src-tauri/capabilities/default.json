@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Allows the Baanzon Chat window to open http(s), mailto and tel links in the system default application.",
+  "description": "Grants the remote Baanzon Chat app origin only the opener permissions and the three desktop bridge commands (notify, open_file_dialog, check_for_updates).",
   "windows": ["main"],
   "local": false,
   "remote": {
@@ -9,6 +9,9 @@
   },
   "permissions": [
     "opener:allow-open-url",
-    "opener:allow-default-urls"
+    "opener:allow-default-urls",
+    "allow-notify",
+    "allow-open-file-dialog",
+    "allow-check-for-updates"
   ]
 }

@@ -5,12 +5,21 @@ import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import {
   BarChart3,
+  Bot,
+  Code2,
+  FileText,
+  GraduationCap,
+  Headphones,
+  Image as ImageIcon,
   LibraryBig,
+  ListChecks,
   Mic,
   Microscope,
   MessagesSquare,
   PanelsTopLeft,
+  Plug,
   Table2,
+  Users,
   Workflow,
 } from 'lucide-react';
 import type { TEndpointsConfig } from 'librechat-data-provider';
@@ -68,6 +77,15 @@ export default function useUnifiedSidebarLinks() {
   const isCanvasRoute = location.pathname.startsWith('/canvas');
   const isVoiceRoute = location.pathname.startsWith('/voice');
   const isWorkflowRoute = location.pathname.startsWith('/workflow');
+  const isConnectorsRoute = location.pathname.startsWith('/connectors');
+  const isStudyRoute = location.pathname.startsWith('/study');
+  const isAudioOverviewsRoute = location.pathname.startsWith('/audio-overviews');
+  const isTasksRoute = location.pathname.startsWith('/tasks');
+  const isCollaborationRoute = location.pathname.startsWith('/collaboration');
+  const isBrowserAgentRoute = location.pathname.startsWith('/browser-agent');
+  const isDeveloperRoute = location.pathname.startsWith('/developer');
+  const isOfficeRoute = location.pathname.startsWith('/office');
+  const isImageEditorRoute = location.pathname.startsWith('/image-editor');
   const { data: insightsAccess, isLoading: isInsightsAccessLoading } = useInsightsAccessQuery(
     user?.id,
     {
@@ -230,6 +248,83 @@ export default function useUnifiedSidebarLinks() {
       });
     }
 
+    const extraLinks = [
+      {
+        id: 'connectors',
+        title: 'com_ui_connectors_title',
+        icon: Plug,
+        path: '/connectors',
+        hidden: isConnectorsRoute,
+      },
+      {
+        id: 'study',
+        title: 'com_ui_study_title',
+        icon: GraduationCap,
+        path: '/study',
+        hidden: isStudyRoute,
+      },
+      {
+        id: 'tasks',
+        title: 'com_ui_tasks',
+        icon: ListChecks,
+        path: '/tasks',
+        hidden: isTasksRoute,
+      },
+      {
+        id: 'office',
+        title: 'com_ui_office_title',
+        icon: FileText,
+        path: '/office',
+        hidden: isOfficeRoute,
+      },
+      {
+        id: 'audio-overviews',
+        title: 'com_ui_audio_overviews_title',
+        icon: Headphones,
+        path: '/audio-overviews',
+        hidden: isAudioOverviewsRoute,
+      },
+      {
+        id: 'image-editor',
+        title: 'com_ui_image_editor_title',
+        icon: ImageIcon,
+        path: '/image-editor',
+        hidden: isImageEditorRoute,
+      },
+      {
+        id: 'browser-agent',
+        title: 'com_ui_browser_agent_title',
+        icon: Bot,
+        path: '/browser-agent',
+        hidden: isBrowserAgentRoute,
+      },
+      {
+        id: 'collaboration',
+        title: 'com_ui_collab_title',
+        icon: Users,
+        path: '/collaboration',
+        hidden: isCollaborationRoute,
+      },
+      {
+        id: 'developer',
+        title: 'com_ui_developer_title',
+        icon: Code2,
+        path: '/developer',
+        hidden: isDeveloperRoute,
+      },
+    ];
+    for (const entry of extraLinks) {
+      if (!entry.hidden) {
+        insertAfterMcpBuilder({
+          title: entry.title as TranslationKeys,
+          label: '',
+          icon: entry.icon,
+          id: entry.id,
+          onClick: () => navigate(entry.path),
+        });
+      }
+    }
+
     return [conversationLink, ...nextLinks];
   }, [
     insightsAccess?.access,
@@ -244,6 +339,15 @@ export default function useUnifiedSidebarLinks() {
     isKnowledgeRoute,
     isVoiceRoute,
     isWorkflowRoute,
+    isConnectorsRoute,
+    isStudyRoute,
+    isAudioOverviewsRoute,
+    isTasksRoute,
+    isCollaborationRoute,
+    isBrowserAgentRoute,
+    isDeveloperRoute,
+    isOfficeRoute,
+    isImageEditorRoute,
     navigate,
     sideNavLinks,
   ]);

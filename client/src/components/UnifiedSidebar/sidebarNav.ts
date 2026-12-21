@@ -15,6 +15,15 @@ const ROUTE_BY_ID: Record<string, string> = {
   canvas: '/canvas',
   voice: '/voice',
   workflow: '/workflow',
+  connectors: '/connectors',
+  study: '/study',
+  tasks: '/tasks',
+  office: '/office',
+  'audio-overviews': '/audio-overviews',
+  'image-editor': '/image-editor',
+  'browser-agent': '/browser-agent',
+  collaboration: '/collaboration',
+  developer: '/developer',
 };
 
 const ROUTE_LINK_IDS = new Set([
@@ -25,6 +34,15 @@ const ROUTE_LINK_IDS = new Set([
   'canvas',
   'voice',
   'workflow',
+  'connectors',
+  'study',
+  'tasks',
+  'office',
+  'audio-overviews',
+  'image-editor',
+  'browser-agent',
+  'collaboration',
+  'developer',
 ]);
 
 /**

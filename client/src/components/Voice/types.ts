@@ -8,7 +8,11 @@
  * the panels are written against.
  */
 
+import type { LiveVisualAttachment, LiveVisualSource } from './live/types';
 import type { VadOptions } from '~/utils/voice/vad';
+
+/** Live camera/screen frames attached to one voice turn. */
+export type VoiceTurnAttachment = LiveVisualAttachment;
 
 /** Lifecycle of a voice session. */
 export type VoiceStatus =
@@ -31,6 +35,8 @@ export interface VoiceTranscript {
   text: string;
   final: boolean;
   at: number;
+  /** Camera/screen context attached when this turn was sent. */
+  visual?: { sources: LiveVisualSource[]; frames: number };
 }
 
 /** One prior turn sent to the backend so replies keep their context. */
@@ -50,6 +56,8 @@ export type VoiceTurnFn = (
   signal: AbortSignal,
   /** Language of the utterance, when the STT leg detected a supported one. */
   language?: string,
+  /** Live camera/screen frames captured for this turn, when sharing is on. */
+  attachment?: VoiceTurnAttachment,
 ) => Promise<string>;
 
 /** Options accepted by {@link useDiyaVoice} and `VoicePanel`. */
@@ -72,6 +80,8 @@ export interface VoiceOptions {
   onTranscript?: (transcript: VoiceTranscript) => void;
   /** Access token for the server STT/TTS endpoints. */
   token?: string | null;
+  /** Returns the latest live camera/screen frames to attach to a turn. */
+  captureTurnAttachment?: () => VoiceTurnAttachment | null;
 }
 
 /* ── Realtime voice (server cascade) ────────────────────────────────────

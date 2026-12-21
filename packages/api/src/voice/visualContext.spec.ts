@@ -1,0 +1,334 @@
+import {
+  VISUAL_LIMITS,
+  VisualTurnError,
+  buildVisualMessages,
+  parseVisualTurnRequest,
+  runVisualTurn,
+  validateVisualFrames,
+} from './visualContext';
+
+const jpegBytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
+const pngBytes = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(64, 2),
+]);
+const webpBytes = Buffer.concat([
+  Buffer.from('RIFF'),
+  Buffer.from([0x40, 0x00, 0x00, 0x00]),
+  Buffer.from('WEBP'),
+  Buffer.alloc(32, 3),
+]);
+const jpeg64 = jpegBytes.toString('base64');
+const png64 = pngBytes.toString('base64');
+const webp64 = webpBytes.toString('base64');
+
+function expectVisualError(fn: () => unknown, code: string, status: number): void {
+  try {
+    fn();
+    throw new Error('expected VisualTurnError');
+  } catch (caught) {
+    expect(caught).toBeInstanceOf(VisualTurnError);
+    expect((caught as VisualTurnError).code).toBe(code);
+    expect((caught as VisualTurnError).status).toBe(status);
+  }
+}
+
+describe('validateVisualFrames', () => {
+  it('accepts data URLs, raw base64 and object frames with sources', () => {
+    const frames = validateVisualFrames([
+      `data:image/jpeg;base64,${jpeg64}`,
+      { image: png64, source: 'screen' },
+      { image: `data:image/webp;base64,${webp64}`, mimeType: 'image/webp', source: 'camera' },
+    ]);
+
+    expect(frames).toHaveLength(3);
+    expect(frames[0]).toMatchObject({ mimeType: 'image/jpeg', bytes: jpegBytes.length });
+    expect(frames[0].dataUrl).toBe(`data:image/jpeg;base64,${jpeg64}`);
+    expect(frames[1]).toMatchObject({ mimeType: 'image/png', source: 'screen' });
+    expect(frames[2]).toMatchObject({ mimeType: 'image/webp', source: 'camera' });
+  });
+
+  it('requires at least one frame and caps the frame count', () => {
+    expect.hasAssertions();
+    expectVisualError(() => validateVisualFrames(undefined), 'frames_required', 400);
+    expectVisualError(() => validateVisualFrames([]), 'frames_required', 400);
+    expectVisualError(
+      () => validateVisualFrames(Array.from({ length: VISUAL_LIMITS.maxFrames + 1 }, () => jpeg64)),
+      'too_many_frames',
+      400,
+    );
+  });
+
+  it('rejects malformed base64 and non-array input', () => {
+    expect.hasAssertions();
+    expectVisualError(() => validateVisualFrames('not-an-array'), 'invalid_frame', 400);
+    expectVisualError(() => validateVisualFrames(['not base64!']), 'invalid_frame', 400);
+    expectVisualError(() => validateVisualFrames([{ image: 42 }]), 'invalid_frame', 400);
+    expectVisualError(
+      () => validateVisualFrames(['data:image/jpeg;base64,@@@@']),
+      'invalid_frame',
+      400,
+    );
+  });
+
+  it('rejects unsupported types and mismatched content', () => {
+    expect.hasAssertions();
+    expectVisualError(
+      () => validateVisualFrames([`data:image/gif;base64,${jpeg64}`]),
+      'unsupported_frame_type',
+      415,
+    );
+    expectVisualError(
+      () => validateVisualFrames([{ image: jpeg64, mimeType: 'image/gif' }]),
+      'unsupported_frame_type',
+      415,
+    );
+    expectVisualError(
+      () => validateVisualFrames([{ image: png64, mimeType: 'image/jpeg' }]),
+      'invalid_frame',
+      400,
+    );
+    expectVisualError(
+      () => validateVisualFrames([Buffer.from('plain text payload').toString('base64')]),
+      'unsupported_frame_type',
+      415,
+    );
+  });
+
+  it('rejects frames over the per-frame and total byte limits', () => {
+    expect.hasAssertions();
+    const big = Buffer.concat([jpegBytes, Buffer.alloc(VISUAL_LIMITS.maxFrameBytes, 4)]).toString(
+      'base64',
+    );
+    expectVisualError(() => validateVisualFrames([big]), 'frame_too_large', 413);
+
+    const nearLimit = Buffer.concat([
+      jpegBytes,
+      Buffer.alloc(VISUAL_LIMITS.maxFrameBytes - jpegBytes.length, 5),
+    ]).toString('base64');
+    expectVisualError(() => validateVisualFrames([nearLimit, nearLimit]), 'frames_too_large', 413);
+  });
+});
+
+describe('parseVisualTurnRequest', () => {
+  it('defaults the question for snapshot-only turns and keeps history/language', () => {
+    const request = parseVisualTurnRequest({
+      frames: [{ image: `data:image/jpeg;base64,${jpeg64}`, source: 'screen' }],
+      history: [{ role: 'assistant', content: 'Hi' }],
+      language: 'TA-IN',
+    });
+
+    expect(request.text).toMatch(/what is visible/i);
+    expect(request.language).toBe('ta');
+    expect(request.sources).toEqual(['screen']);
+    expect(request.history).toEqual([{ role: 'assistant', content: 'Hi' }]);
+  });
+
+  it('rejects invalid text and history shapes', () => {
+    expect.hasAssertions();
+    expectVisualError(
+      () => parseVisualTurnRequest({ frames: [jpeg64], text: 123 }),
+      'invalid_request',
+      400,
+    );
+    expectVisualError(
+      () => parseVisualTurnRequest({ frames: [jpeg64], text: 'x'.repeat(4001) }),
+      'invalid_request',
+      400,
+    );
+    expectVisualError(
+      () => parseVisualTurnRequest({ frames: [jpeg64], history: 'nope' }),
+      'invalid_request',
+      400,
+    );
+    expectVisualError(
+      () =>
+        parseVisualTurnRequest({ frames: [jpeg64], history: [{ role: 'system', content: 'x' }] }),
+      'invalid_request',
+      400,
+    );
+    expectVisualError(
+      () => parseVisualTurnRequest({ frames: [jpeg64], history: [{ role: 'user', content: 1 }] }),
+      'invalid_request',
+      400,
+    );
+  });
+});
+
+describe('buildVisualMessages', () => {
+  it('builds a vision chat request with system persona, history and image parts', () => {
+    const request = parseVisualTurnRequest({
+      text: 'Read this page',
+      frames: [{ image: `data:image/png;base64,${png64}`, source: 'screen' }],
+      history: [
+        { role: 'user', content: 'hello' },
+        { role: 'assistant', content: 'hi' },
+      ],
+    });
+    const messages = buildVisualMessages(request);
+
+    expect(messages[0].role).toBe('system');
+    expect(messages[0].content).toMatch(/read or transcribe it exactly/i);
+    expect(messages[1]).toEqual({ role: 'user', content: 'hello' });
+    expect(messages[2]).toEqual({ role: 'assistant', content: 'hi' });
+    const user = messages[3];
+    expect(user.role).toBe('user');
+    expect(Array.isArray(user.content)).toBe(true);
+    const parts = user.content as Array<{
+      type: string;
+      text?: string;
+      image_url?: { url: string };
+    }>;
+    expect(parts[0]).toEqual({ type: 'text', text: 'Read this page' });
+    expect(parts[1]).toMatchObject({
+      type: 'image_url',
+      image_url: { url: `data:image/png;base64,${png64}` },
+    });
+  });
+
+  it('appends the spoken language hint when a supported language is pinned', () => {
+    const request = parseVisualTurnRequest({
+      text: 'இதை படி',
+      language: 'ta',
+      frames: [jpeg64],
+    });
+    const messages = buildVisualMessages(request);
+    expect(messages[0].content).toMatch(/Tamil/);
+  });
+});
+
+describe('runVisualTurn', () => {
+  const body = {
+    text: 'What is this error?',
+    frames: [{ image: `data:image/jpeg;base64,${jpeg64}`, source: 'camera' }],
+  };
+
+  it('returns a clear 400 when frames are missing or invalid', async () => {
+    const fetchImpl = jest.fn();
+    const missing = await runVisualTurn({
+      body: { text: 'hello' },
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      models: ['model-a'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(missing).toMatchObject({ ok: false, status: 400, error: 'frames_required' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    const invalid = await runVisualTurn({
+      body: { frames: ['bad!'] },
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      models: ['model-a'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(invalid).toMatchObject({ ok: false, status: 400, error: 'invalid_frame' });
+  });
+
+  it('returns 503 when gateway credentials or models are unavailable', async () => {
+    const fetchImpl = jest.fn();
+    const noCreds = await runVisualTurn({
+      body,
+      models: ['model-a'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(noCreds).toMatchObject({ ok: false, status: 503, error: 'voice_live_unavailable' });
+
+    const noModels = await runVisualTurn({
+      body,
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      models: [],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(noModels).toMatchObject({ ok: false, status: 503, error: 'voice_live_unavailable' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('sends the validated frames to the vision model and returns the reply', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({ choices: [{ message: { content: '  It is a login error.  ' } }] }),
+    });
+    const result = await runVisualTurn({
+      body,
+      baseUrl: 'https://gateway.test/v1/',
+      apiKey: 'secret',
+      models: ['vision-a'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    expect(result).toEqual({ ok: true, status: 200, reply: 'It is a login error.', frames: 1 });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://gateway.test/v1/chat/completions');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer secret');
+    const sent = JSON.parse(String(init.body));
+    expect(sent.model).toBe('vision-a');
+    expect(sent.messages[1].content[0]).toEqual({ type: 'text', text: 'What is this error?' });
+    expect(sent.messages[1].content[1].image_url.url).toBe(`data:image/jpeg;base64,${jpeg64}`);
+  });
+
+  it('fails over on non-ok and empty replies, and handles alternate reply shapes', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: () => Promise.resolve({}) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ choices: [{ message: { content: '   ' } }] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({ result: { choices: [{ message: { content: 'Read from result.' } }] } }),
+      });
+    const result = await runVisualTurn({
+      body,
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      models: ['vision-a', 'vision-b', 'vision-c'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    expect(result).toMatchObject({ ok: true, reply: 'Read from result.' });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    const models = fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init.body)).model);
+    expect(models).toEqual(['vision-a', 'vision-b', 'vision-c']);
+  });
+
+  it('returns a clear 502 when every vision model fails', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ choices: [] }) });
+    const result = await runVisualTurn({
+      body,
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      models: ['vision-a', 'vision-b'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toMatchObject({ ok: false, status: 502, error: 'voice_live_upstream' });
+  });
+
+  it('accepts array-shaped content parts', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          choices: [
+            { message: { content: [{ type: 'text', text: 'Array ' }, { text: 'reply.' }] } },
+          ],
+        }),
+    });
+    const result = await runVisualTurn({
+      body,
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      models: ['vision-a'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toMatchObject({ ok: true, reply: 'Array reply.' });
+  });
+});

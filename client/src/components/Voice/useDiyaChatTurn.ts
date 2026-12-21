@@ -1,5 +1,7 @@
 import { useCallback, useContext } from 'react';
 import type { TMessage } from 'librechat-data-provider';
+import type { VoiceTurnAttachment } from '~/components/Voice/types';
+import { requestVisualTurn } from '~/components/Voice/live/api';
 import { requestDiyaTurn } from '~/components/Voice/api';
 import { ChatContext } from '~/Providers/ChatContext';
 import { useAuthToken } from '~/hooks/AuthContext';
@@ -31,7 +33,18 @@ export default function useDiyaChatTurn() {
       history: { role: 'user' | 'assistant'; content: string }[],
       signal: AbortSignal,
       language?: string,
+      attachment?: VoiceTurnAttachment,
     ) => {
+      if (attachment != null && attachment.frames.length > 0) {
+        return requestVisualTurn(
+          text,
+          history,
+          signal,
+          token ?? undefined,
+          language,
+          attachment.frames,
+        );
+      }
       if (!ask || !getMessages) {
         return requestDiyaTurn(text, history, signal, token ?? undefined, language);
       }

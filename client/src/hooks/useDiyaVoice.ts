@@ -4,6 +4,7 @@ import type {
   VoiceOptions,
   VoiceStatus,
   VoiceTranscript,
+  VoiceTurnAttachment,
   VoiceTurnFn,
 } from '~/components/Voice/types';
 import type { AudioLevelSampler, VoiceActivityDetector } from '~/utils/voice';
@@ -139,6 +140,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     autoStart = false,
     onTranscript,
     token,
+    captureTurnAttachment,
   } = options;
 
   const status = useAtomValue(voiceStatusAtom);
@@ -187,6 +189,8 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
   const autoStartRef = useRef(autoStart);
   const onTranscriptRef = useRef(onTranscript);
   const turnRef = useRef<VoiceTurnFn | undefined>(injectedTurn);
+  const captureAttachmentRef = useRef(captureTurnAttachment);
+  captureAttachmentRef.current = captureTurnAttachment;
   const vadRef = useRef(vad);
   const tickMsRef = useRef(tickMs);
   const tokenRef = useRef(token);
@@ -313,7 +317,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
   }, [cancelPlayback, teardownCapture]);
 
   const handleTurn = useCallback(
-    async (text: string) => {
+    async (text: string, attachment?: VoiceTurnAttachment | null) => {
       const turnFn = turnRef.current;
       const controller = new AbortController();
       turnControllerRef.current = controller;
@@ -338,6 +342,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
                 .map((line) => ({ role: line.role, content: line.text })),
               controller.signal,
               sessionLangRef.current,
+              attachment ?? undefined,
             )
           : await Promise.reject(new DiyaTurnError('unavailable'));
         clearTimeout(timeout);
@@ -415,16 +420,22 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
             sessionLangRef.current = detected;
           }
         }
+        const attachment = captureAttachmentRef.current?.() ?? null;
+        const visual =
+          attachment != null && attachment.frames.length > 0
+            ? { sources: attachment.sources, frames: attachment.frames.length }
+            : undefined;
         const transcript: VoiceTranscript = {
           id: `u-${Date.now()}`,
           role: 'user',
           text,
           final: true,
           at: Date.now(),
+          ...(visual ? { visual } : {}),
         };
         upsertTranscript(transcript);
         onTranscriptRef.current?.(transcript);
-        void handleTurn(text);
+        void handleTurn(text, attachment);
       } catch (caught) {
         if (!stoppedRef.current) {
           setError(

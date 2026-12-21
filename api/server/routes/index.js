@@ -76,6 +76,19 @@ const rum = require('./rum');
 const insights = require('./insights');
 const opsSummary = require('./opsSummary');
 const opsAction = require('./opsAction');
+const connectors = require('./connectors');
+const study = require('./study');
+const voiceLive = require('./voice-live');
+const audioOverviews = require('./audioOverviews');
+const personalization = require('./personalization');
+const tasks = require('./tasks');
+const collab = require('./collab');
+const browserAgent = require('./browserAgent');
+const enterprise = require('./enterprise');
+const adminEnterprise = require('./admin/enterprise');
+const publicApi = require('./publicApi');
+const office = require('./office');
+const imageEdit = require('./imageEdit');
 
 module.exports = {
   insights,
@@ -156,4 +169,17 @@ module.exports = {
   categories,
   staticRoute,
   accessPermissions,
+  connectors,
+  study,
+  voiceLive,
+  audioOverviews,
+  personalization,
+  tasks,
+  collab,
+  browserAgent,
+  enterprise,
+  adminEnterprise,
+  publicApi,
+  office,
+  imageEdit,
 };

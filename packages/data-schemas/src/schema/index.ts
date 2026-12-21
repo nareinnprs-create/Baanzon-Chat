@@ -8,6 +8,12 @@ export { default as balanceSchema } from './balance';
 export { default as bannerSchema } from './banner';
 export { default as categoriesSchema } from './categories';
 export { default as chatProjectSchema } from './chatProject';
+export {
+  default as collabRoomSchema,
+  collabActivitySchema,
+  collabCommentSchema,
+  collabPresenceSchema,
+} from './collab';
 export { default as codeEnvironmentSchema } from './codeEnvironment';
 export { default as conversationTagSchema } from './conversationTag';
 export { default as convoSchema } from './convo';
@@ -70,3 +76,15 @@ export { default as billingPaymentSchema } from './billingPayment';
 export { default as flagOverrideSchema } from './flagOverride';
 export { default as planEntitlementSchema } from './planEntitlement';
 export { default as evalRunSchema } from './evalRun';
+export { default as scimTokenSchema } from './scimToken';
+export { default as retentionPolicySchema } from './retentionPolicy';
+export { default as domainVerificationSchema } from './domainVerification';
+export { default as complianceExportSchema } from './complianceExport';
+export { default as connectorSchema } from './connector';
+export { default as audioOverviewSchema } from './audioOverview';
+export { default as browserRunSchema } from './browserRun';
+export { default as officeDocumentSchema } from './officeDocument';
+export { default as studySetSchema, studySessionSchema } from './study';
+export { default as taskSchema, dailyBriefSchema, dailyBriefPreferenceSchema } from './task';
+export { default as webhookSchema, webhookDeliverySchema } from './webhook';
+export { default as batchSchema } from './batch';

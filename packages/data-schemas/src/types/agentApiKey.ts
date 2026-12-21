@@ -5,6 +5,8 @@ export interface IAgentApiKey extends Document {
   name: string;
   keyHash: string;
   keyPrefix: string;
+  scopes?: string[];
+  revokedAt?: Date;
   lastUsedAt?: Date;
   expiresAt?: Date;
   createdAt: Date;
@@ -16,6 +18,7 @@ export interface AgentApiKeyCreateData {
   userId: Types.ObjectId | string;
   name: string;
   expiresAt?: Date | null;
+  scopes?: string[];
 }
 
 export interface AgentApiKeyCreateResult {
@@ -23,6 +26,7 @@ export interface AgentApiKeyCreateResult {
   name: string;
   keyPrefix: string;
   key: string;
+  scopes?: string[];
   createdAt: Date;
   expiresAt?: Date;
 }
@@ -31,6 +35,8 @@ export interface AgentApiKeyListItem {
   id: string;
   name: string;
   keyPrefix: string;
+  scopes?: string[];
+  revokedAt?: Date;
   lastUsedAt?: Date;
   expiresAt?: Date;
   createdAt: Date;

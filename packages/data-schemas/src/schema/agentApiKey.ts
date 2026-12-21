@@ -5,6 +5,8 @@ export interface IAgentApiKey extends Document {
   name: string;
   keyHash: string;
   keyPrefix: string;
+  scopes?: string[];
+  revokedAt?: Date;
   lastUsedAt?: Date;
   expiresAt?: Date;
   createdAt: Date;
@@ -36,6 +38,13 @@ const agentApiKeySchema: Schema<IAgentApiKey> = new Schema(
       type: String,
       required: true,
       index: true,
+    },
+    scopes: {
+      type: [String],
+      default: ['*'],
+    },
+    revokedAt: {
+      type: Date,
     },
     lastUsedAt: {
       type: Date,

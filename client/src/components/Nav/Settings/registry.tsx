@@ -15,14 +15,17 @@ import {
   AutoSendTextSelector,
   DecibelSelector,
 } from '../SettingsTabs/Speech/STT';
+import PersonalizationSettings from '~/components/Personalization/PersonalizationSettings';
 import DisplayUsernameMessages from '../SettingsTabs/Account/DisplayUsernameMessages';
 import BillingPaymentsManagement from '~/components/Admin/BillingPaymentsManagement';
 import MarketplaceAdminSettings from '~/components/Agents/MarketplaceAdminSettings';
 import ConversationModeSwitch from '../SettingsTabs/Speech/ConversationModeSwitch';
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
 import LangfuseConnection from '../SettingsTabs/Integrations/LangfuseConnection';
+import EnterpriseManagement from '~/components/Enterprise/EnterpriseManagement';
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
 import InterfaceModeSwitch from '../SettingsTabs/General/InterfaceModeSwitch';
+import ConnectorsSettings from '~/components/Connectors/ConnectorsSettings';
 import ImportConversations from '../SettingsTabs/Data/ImportConversations';
 import StudentVerifications from '~/components/Admin/StudentVerifications';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
@@ -683,6 +686,39 @@ export const registry: SettingEntry[] = [
     keywords: ['telemetry', 'privacy', 'usage', 'analytics', 'data'],
     Component: TelemetryOptOut,
   },
+  {
+    id: 'personalization',
+    tab: DATA,
+    section: 'memory',
+    labelKey: 'com_ui_personalization_title',
+    keywords: [
+      'personalization',
+      'custom instructions',
+      'response style',
+      'persona',
+      'pronunciation',
+    ],
+    Component: PersonalizationSettings,
+  },
+  {
+    id: 'connectors',
+    tab: GENERAL,
+    section: 'providers',
+    labelKey: 'com_ui_connectors_settings_title',
+    keywords: [
+      'connectors',
+      'integrations',
+      'google drive',
+      'gmail',
+      'calendar',
+      'slack',
+      'notion',
+      'github',
+      'dropbox',
+      'linear',
+    ],
+    Component: ConnectorsSettings,
+  },
   // Data controls · Code execution
   {
     id: 'defaultStatefulWorkspace',
@@ -886,6 +922,15 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_providers',
     keywords: ['providers', 'custom', 'endpoints', 'upstream', 'admin'],
     Component: ProvidersManagement,
+    show: (ctx) => ctx.isAdmin === true,
+  },
+  {
+    id: 'enterpriseManagement',
+    tab: ADMIN_TAB,
+    section: 'admin',
+    labelKey: 'com_ui_enterprise_title',
+    keywords: ['enterprise', 'scim', 'audit', 'retention', 'domain', 'compliance', 'admin'],
+    Component: EnterpriseManagement,
     show: (ctx) => ctx.isAdmin === true,
   },
   // Admin · Billing payments

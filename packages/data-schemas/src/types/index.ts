@@ -5,11 +5,13 @@ export * from './app';
 export * from './cache';
 export * from './compaction';
 export * from './user';
+export * from './personalization';
 export * from './token';
 export * from './refreshTokenBridge';
 export * from './openidRefreshFlight';
 export * from './convo';
 export * from './chatProject';
+export * from './collab';
 export * from './session';
 export * from './balance';
 export * from './banner';
@@ -93,3 +95,13 @@ export * from './web';
 /* MCP Servers */
 export * from './mcp';
 export * from './mcpAuthority';
+/* Enterprise controls */
+export * from './enterprise';
+/* Built-in connectors */
+export * from './connector';
+/* Feature additions */
+export * from './audioOverview';
+export * from './browserRun';
+export * from './officeDocument';
+export * from './study';
+export * from './task';

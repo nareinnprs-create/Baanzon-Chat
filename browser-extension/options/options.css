@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; --bg: #f0f0e9; --fg: #1f2328; --card: #ffffff; --muted: #5b6168; --accent: #303438; --accent-fg: #ffffff; --border: #c9ccd1; --danger: #b42318; --ok: #1a7f37; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1c1f22; --fg: #f2f3f5; --card: #262a2e; --muted: #b3b9c0; --accent: #f0f0e9; --accent-fg: #1c1f22; --border: #454b52; --danger: #ff8a80; --ok: #6fdc8c; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.card { width: min(560px, 100%); background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+h1 { margin: 0 0 16px; font-size: 20px; }
+form { display: grid; gap: 6px; }
+label { font-weight: 600; margin-top: 10px; }
+input, select { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: inherit; font: inherit; }
+.hint { margin: 0; color: var(--muted); font-size: 12px; }
+.actions { display: flex; gap: 10px; margin-top: 18px; }
+button { padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+button[type="submit"] { background: var(--accent); color: var(--accent-fg); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #6aa9ff; outline-offset: 2px; }
+#status { min-height: 20px; margin: 8px 0 0; }
+#status.error { color: var(--danger); }
+#status.ok { color: var(--ok); }

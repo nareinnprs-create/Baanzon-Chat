@@ -3,6 +3,7 @@ export * from './caps';
 export * from './config';
 export * from './session';
 export * from './transcript';
+export * from './visualContext';
 export * from './providers/sentences';
 export * from './providers/sttFlux';
 export * from './providers/sttNova';

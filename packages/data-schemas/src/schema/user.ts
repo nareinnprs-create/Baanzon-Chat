@@ -1,5 +1,10 @@
 import { Schema } from 'mongoose';
-import { SystemRoles, STATEFUL_CODE_ENVIRONMENTS } from 'librechat-data-provider';
+import {
+  SystemRoles,
+  STATEFUL_CODE_ENVIRONMENTS,
+  PERSONALIZATION_LIMITS,
+  PERSONALIZATION_RESPONSE_STYLE_IDS,
+} from 'librechat-data-provider';
 import { IUser } from '~/types';
 
 // Session sub-schema
@@ -89,6 +94,11 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
     role: {
       type: String,
       default: SystemRoles.USER,
+    },
+    /** SCIM provisioning lifecycle flag; absent means active. */
+    scimActive: {
+      type: Boolean,
+      default: true,
     },
     googleId: {
       type: String,
@@ -181,6 +191,69 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           type: String,
           enum: STATEFUL_CODE_ENVIRONMENTS,
           default: 'user',
+        },
+        customInstructions: {
+          type: String,
+          maxlength: PERSONALIZATION_LIMITS.customInstructions,
+          default: '',
+        },
+        responseStyle: {
+          type: String,
+          enum: PERSONALIZATION_RESPONSE_STYLE_IDS,
+          default: 'default',
+        },
+        customStyleId: {
+          type: String,
+          maxlength: 64,
+          default: null,
+        },
+        applyToNewChats: {
+          type: Boolean,
+          default: true,
+        },
+        savedInfo: {
+          type: [
+            {
+              _id: false,
+              key: { type: String, maxlength: PERSONALIZATION_LIMITS.savedInfoKey },
+              value: { type: String, maxlength: PERSONALIZATION_LIMITS.savedInfoValue },
+            },
+          ],
+          default: [],
+        },
+        pronunciation: {
+          type: [
+            {
+              _id: false,
+              term: { type: String, maxlength: PERSONALIZATION_LIMITS.pronunciationTerm },
+              pronunciation: {
+                type: String,
+                maxlength: PERSONALIZATION_LIMITS.pronunciationText,
+              },
+            },
+          ],
+          default: [],
+        },
+        customStyles: {
+          type: [
+            {
+              _id: false,
+              id: { type: String, maxlength: 64, required: true },
+              name: { type: String, maxlength: PERSONALIZATION_LIMITS.styleName, required: true },
+              description: {
+                type: String,
+                maxlength: PERSONALIZATION_LIMITS.styleDescription,
+              },
+              instructions: {
+                type: String,
+                maxlength: PERSONALIZATION_LIMITS.styleInstructions,
+                required: true,
+              },
+              createdAt: { type: Date },
+              updatedAt: { type: Date },
+            },
+          ],
+          default: [],
         },
       },
       default: {},

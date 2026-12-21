@@ -18,11 +18,33 @@
         "minWidth": 960,
         "minHeight": 600,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "dragDropEnabled": false
       }
     ],
+    "trayIcon": {
+      "id": "main",
+      "iconPath": "icons/32x32.png",
+      "iconIsTemplate": false,
+      "tooltip": "Baanzon Chat",
+      "showMenuOnLeftClick": false,
+      "showMenuOnRightClick": true
+    },
     "security": {
       "csp": null
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["baanzon"]
+      }
+    },
+    "updater": {
+      "pubkey": "REPLACE_WITH_TAURI_SIGNER_PUBLIC_KEY",
+      "endpoints": [
+        "https://baanzonchat.opraiz.com/desktop/updates/{{target}}/{{arch}}/{{current_version}}"
+      ]
     }
   },
   "bundle": {
@@ -31,6 +53,7 @@
     "category": "Productivity",
     "shortDescription": "Baanzon Chat desktop client",
     "longDescription": "Native desktop window for Baanzon Chat.",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

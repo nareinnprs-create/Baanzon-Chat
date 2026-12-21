@@ -24,6 +24,8 @@ export type RequestBody = {
   timezone?: string;
   codeApprovalMode?: CodeApprovalMode;
   codeWorkspaces?: CodeWorkspaceSelection[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- feature route payloads are validated per-route
+  [key: string]: any;
 };
 
 export type ServerRequest = Request<unknown, unknown, RequestBody> & {

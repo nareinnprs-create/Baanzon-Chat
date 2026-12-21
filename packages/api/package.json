@@ -23,6 +23,12 @@
         "types": "./dist/credentials.d.cts",
         "default": "./dist/credentials.cjs"
       }
+    },
+    "./publicApi": {
+      "require": {
+        "types": "./dist/publicApi.d.cts",
+        "default": "./dist/publicApi.cjs"
+      }
     }
   },
   "scripts": {

@@ -20,3 +20,6 @@ export type { AdminSkillSyncAccessDeps, AdminSkillSyncDeps } from './skills';
 export type { AdminUsersDeps } from './users';
 export type { AdminAuditLogDeps } from './auditLog';
 export type { AdminCodeEnvironmentDeps } from './code';
+/* Enterprise controls (kept in ../enterprise; re-exported here because the
+ * package root barrel is shared and owned by the integration layer). */
+export * from '../enterprise';

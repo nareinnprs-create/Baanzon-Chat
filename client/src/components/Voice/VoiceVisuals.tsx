@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { Camera, Monitor } from 'lucide-react';
 import { Alert, Button, Spinner } from '@librechat/client';
 import type { ReactNode } from 'react';
 import type { VoiceStatus, VoiceTranscript as VoiceTranscriptLine } from './types';
 import { isQuotaError, isVoiceActive, VOICE_STATUS_LABELS, voiceStatusTone } from './status';
+import { LIVE_LABELS, formatLiveLabel } from './live/labels';
 import { VOICE_LABELS as L } from './labels';
 import { cn } from '~/utils';
 import Orb from './Orb';
@@ -11,6 +13,21 @@ const ROLE_LABELS = {
   user: L.speakerYou,
   assistant: L.speakerAssistant,
 } as const;
+
+function visualBadgeLabel(visual: NonNullable<VoiceTranscriptLine['visual']>): string {
+  const hasCamera = visual.sources.includes('camera');
+  const hasScreen = visual.sources.includes('screen');
+  if (hasCamera && hasScreen) {
+    return LIVE_LABELS.badgeBoth;
+  }
+  if (hasScreen) {
+    return LIVE_LABELS.badgeScreen;
+  }
+  if (hasCamera) {
+    return LIVE_LABELS.badgeCamera;
+  }
+  return formatLiveLabel('badgeVisual', { count: visual.frames });
+}
 
 export interface VoiceStatusPillProps {
   status: VoiceStatus;
@@ -200,8 +217,24 @@ export function VoiceTranscript({
               data-testid="voice-transcript-line"
               className="flex flex-col gap-0.5 rounded-xl border border-border-light bg-surface-secondary px-3 py-2 text-sm"
             >
-              <span className="text-xs font-medium text-text-secondary">
-                {ROLE_LABELS[line.role]}
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-text-secondary">
+                  {ROLE_LABELS[line.role]}
+                </span>
+                {line.visual != null ? (
+                  <span
+                    data-testid="voice-transcript-visual-badge"
+                    className="inline-flex w-fit items-center gap-1 rounded-full border border-border-light bg-surface-secondary px-2 py-0.5 text-xs text-text-secondary"
+                  >
+                    {line.visual.sources.includes('screen') ? (
+                      <Monitor className="size-3" aria-hidden="true" />
+                    ) : null}
+                    {line.visual.sources.includes('camera') ? (
+                      <Camera className="size-3" aria-hidden="true" />
+                    ) : null}
+                    <span>{visualBadgeLabel(line.visual)}</span>
+                  </span>
+                ) : null}
               </span>
               <span className={cn('text-text-primary', !line.final && 'opacity-70')}>
                 {line.text}

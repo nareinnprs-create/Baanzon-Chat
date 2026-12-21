@@ -41,6 +41,7 @@ const {
   agentRequestsAskUserQuestion,
   resolveAgentTurnExecutionPlan,
   logAgentMemorySnapshot,
+  buildUserPersonalizationInstructions,
 } = require('@librechat/api');
 const { disposeClient } = require('~/server/cleanup');
 const {
@@ -1936,6 +1937,18 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
     });
     startupTelemetry?.mark('client_initialized');
     client = result.client;
+    const personalizationInstructions = buildUserPersonalizationInstructions(req.user);
+    if (personalizationInstructions) {
+      const personalizationAgents = [
+        client?.options?.agent,
+        ...(client?.agentConfigs?.values?.() ?? []),
+      ].filter(Boolean);
+      for (const agent of personalizationAgents) {
+        agent.additional_instructions = [agent.additional_instructions, personalizationInstructions]
+          .filter(Boolean)
+          .join('\n\n');
+      }
+    }
     if (
       typeof client?.options?.agent?.id === 'string' &&
       !isEphemeralAgentId(client.options.agent.id)

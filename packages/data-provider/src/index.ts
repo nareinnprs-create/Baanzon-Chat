@@ -91,3 +91,5 @@ export * from './code/approval';
 export * from './code/workspace';
 /* brand kit shared by generated images and white-label PDFs */
 export * from './brandKit';
+/* per-user custom instructions and response styles */
+export * from './personalization';

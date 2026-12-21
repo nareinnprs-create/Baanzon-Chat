@@ -58,6 +58,8 @@ export const AUDIT_CATEGORIES = [
   'approval',
   /** Reading stored user content - telemetry prompts and responses. */
   'data_access',
+  /** Enterprise controls: SCIM provisioning, domains, retention, compliance exports. */
+  'enterprise',
 ] as const;
 export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
@@ -74,6 +76,23 @@ export const AUDIT_ACTIONS = [
   'permission.insights_removed',
   'data_access.telemetry_listed',
   'data_access.telemetry_revealed',
+  'enterprise.scim_token_created',
+  'enterprise.scim_token_revoked',
+  'enterprise.scim_user_provisioned',
+  'enterprise.scim_user_updated',
+  'enterprise.scim_user_deprovisioned',
+  'enterprise.scim_group_provisioned',
+  'enterprise.scim_group_updated',
+  'enterprise.scim_group_deleted',
+  'enterprise.domain_added',
+  'enterprise.domain_verified',
+  'enterprise.domain_removed',
+  'enterprise.retention_created',
+  'enterprise.retention_updated',
+  'enterprise.retention_deleted',
+  'enterprise.retention_run',
+  'enterprise.compliance_export_created',
+  'enterprise.compliance_export_downloaded',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -85,6 +104,23 @@ export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {
   'permission.insights_removed': 'permission',
   'data_access.telemetry_listed': 'data_access',
   'data_access.telemetry_revealed': 'data_access',
+  'enterprise.scim_token_created': 'enterprise',
+  'enterprise.scim_token_revoked': 'enterprise',
+  'enterprise.scim_user_provisioned': 'enterprise',
+  'enterprise.scim_user_updated': 'enterprise',
+  'enterprise.scim_user_deprovisioned': 'enterprise',
+  'enterprise.scim_group_provisioned': 'enterprise',
+  'enterprise.scim_group_updated': 'enterprise',
+  'enterprise.scim_group_deleted': 'enterprise',
+  'enterprise.domain_added': 'enterprise',
+  'enterprise.domain_verified': 'enterprise',
+  'enterprise.domain_removed': 'enterprise',
+  'enterprise.retention_created': 'enterprise',
+  'enterprise.retention_updated': 'enterprise',
+  'enterprise.retention_deleted': 'enterprise',
+  'enterprise.retention_run': 'enterprise',
+  'enterprise.compliance_export_created': 'enterprise',
+  'enterprise.compliance_export_downloaded': 'enterprise',
 };
 
 /** Result of the audited operation. Kept first-class instead of being encoded

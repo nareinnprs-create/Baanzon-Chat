@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CircleSlash2, Waves, X } from 'lucide-react';
 import { Button, EmptyState, TooltipAnchor } from '@librechat/client';
-import type { VoiceHistoryTurn, VoiceOptions, VoiceStatus, VoiceTranscriptRole } from './types';
+import type {
+  VoiceHistoryTurn,
+  VoiceOptions,
+  VoiceStatus,
+  VoiceTranscriptRole,
+  VoiceTurnAttachment,
+} from './types';
 import {
   VoiceActionBar,
   VoiceErrorAlert,
@@ -13,8 +19,11 @@ import { VOICE_LANGUAGES, readVoiceLanguage, writeVoiceLanguage } from './langua
 import WorkspaceShell from '~/components/Workspace/WorkspaceShell';
 import { VOICE_LABELS as L, formatVoiceLabel } from './labels';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
+import LiveVisualControls from './live/LiveVisualControls';
 import { useAuthToken } from '~/hooks/AuthContext';
+import useLiveVisual from './live/useLiveVisual';
 import useDiyaVoice from '~/hooks/useDiyaVoice';
+import { requestVisualTurn } from './live/api';
 import { isVoiceActive } from './status';
 import { voiceFetch } from './authFetch';
 import { requestDiyaTurn } from './api';
@@ -79,9 +88,26 @@ export default function VoicePanel({
   /** Minutes left today, so the orb's limit is visible before it is hit. */
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
 
+  const live = useLiveVisual();
+
   const defaultTurn = useCallback(
-    (text: string, history: VoiceHistoryTurn[], signal: AbortSignal, languageHint?: string) =>
-      requestDiyaTurn(text, history, signal, token ?? undefined, languageHint),
+    (
+      text: string,
+      history: VoiceHistoryTurn[],
+      signal: AbortSignal,
+      languageHint?: string,
+      attachment?: VoiceTurnAttachment,
+    ) =>
+      attachment != null && attachment.frames.length > 0
+        ? requestVisualTurn(
+            text,
+            history,
+            signal,
+            token ?? undefined,
+            languageHint,
+            attachment.frames,
+          )
+        : requestDiyaTurn(text, history, signal, token ?? undefined, languageHint),
     [token],
   );
 
@@ -93,6 +119,7 @@ export default function VoicePanel({
     autoStart,
     onTranscript,
     token,
+    captureTurnAttachment: live.getAttachment,
   });
 
   const { status } = voice;
@@ -122,6 +149,14 @@ export default function VoicePanel({
   }, [token, settled]);
 
   const active = isVoiceActive(status);
+  const wasActiveRef = useRef(active);
+  const stopLiveVisual = live.stopAll;
+  useEffect(() => {
+    if (wasActiveRef.current && !active) {
+      stopLiveVisual();
+    }
+    wasActiveRef.current = active;
+  }, [active, stopLiveVisual]);
   const overlay = variant === 'overlay';
   const heading = title ?? L.title;
   const remainingLabel =
@@ -228,6 +263,7 @@ export default function VoicePanel({
                     />
                   ) : null}
                   {languageSelect}
+                  <LiveVisualControls live={live} className="w-full" />
                   <VoiceActionBar
                     status={status}
                     muted={voice.muted}
@@ -349,6 +385,7 @@ export default function VoicePanel({
               className="max-h-40 overflow-hidden rounded-xl border border-border-light bg-surface-secondary-alt p-3"
               listClassName="max-h-28"
             />
+            <LiveVisualControls live={live} className="w-full" />
             <VoiceActionBar
               status={status}
               muted={voice.muted}
