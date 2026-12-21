@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { WorkspaceAccessGuard } from '../workspaces/types';
 import type { CollabStreamHub } from './events';
+export type { CollabStreamEvent } from './events';
 
 export type CollabMemberRole = 'viewer' | 'commenter' | 'editor';
 export type CollabRole = CollabMemberRole | 'owner';
@@ -137,16 +138,6 @@ export interface CollabActivityDTO {
   id: string;
   roomId: string;
   seq: number;
-  type: string;
-  actor: string;
-  payload: Record<string, unknown>;
-  createdAt: string;
-}
-
-/** A single SSE frame payload. Ephemeral events (presence) carry no sequence id. */
-export interface CollabStreamEvent {
-  seq: number | null;
-  roomId: string;
   type: string;
   actor: string;
   payload: Record<string, unknown>;

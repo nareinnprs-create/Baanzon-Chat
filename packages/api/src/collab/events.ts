@@ -1,5 +1,14 @@
 import type { Response } from 'express';
-import type { CollabStreamEvent } from './types';
+
+/** A single SSE frame payload. Ephemeral events (presence) carry no sequence id. */
+export interface CollabStreamEvent {
+  seq: number | null;
+  roomId: string;
+  type: string;
+  actor: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
 
 export const COLLAB_STREAM_HEARTBEAT_MS = 25000;
 

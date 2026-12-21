@@ -88,6 +88,12 @@ import {
 } from './conversation';
 import { createChatProjectMethods, type ChatProjectMethods } from './chatProject';
 import { createConnectorMethods, type ConnectorMethods } from './connector';
+export type {
+  ConnectorConnectionSummary,
+  ConnectorConnectionWithTokens,
+  UpsertConnectorConnectionInput,
+  UpdateConnectorTokensInput,
+} from './connector';
 import { createCollabMethods, type CollabMethods } from './collab';
 import {
   createKnowledgeCollectionMethods,
@@ -734,10 +740,6 @@ export type {
   AgentEventActorReconciliationStorageMetrics,
   ChatProjectMethods,
   ConnectorMethods,
-  ConnectorConnectionSummary,
-  ConnectorConnectionWithTokens,
-  UpsertConnectorConnectionInput,
-  UpdateConnectorTokensInput,
   KnowledgeCollectionMethods,
   OrganizationMethods,
   MembershipMethods,
