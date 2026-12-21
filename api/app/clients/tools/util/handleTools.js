@@ -34,7 +34,9 @@ const {
   EToolResources,
   PermissionTypes,
   AgentCapabilities,
+  isChatFirstToolName,
 } = require('librechat-data-provider');
+const { createChatFirstTools } = require('~/server/services/Tools/chatFirstTools');
 const {
   availableTools,
   manifestToolMap,
@@ -572,6 +574,18 @@ const loadTools = async ({
         serverName,
         config: serverConfig,
       });
+      continue;
+    }
+
+    if (isChatFirstToolName(tool)) {
+      requestedTools[tool] = async () => {
+        const instances = await createChatFirstTools({
+          toolNames: [tool],
+          userId: user,
+          req: options.req,
+        });
+        return instances[0] ?? [];
+      };
       continue;
     }
 

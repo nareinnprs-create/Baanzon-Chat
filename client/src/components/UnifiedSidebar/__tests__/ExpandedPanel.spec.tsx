@@ -1,8 +1,8 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
 import '@testing-library/jest-dom/extend-expect';
+import { MessagesSquare } from 'lucide-react';
 import { MemoryRouter } from 'react-router-dom';
-import { MessagesSquare, NotebookPen } from 'lucide-react';
 import { render, fireEvent, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { MutableSnapshot } from 'recoil';
@@ -94,11 +94,6 @@ const createLinks = (): NavLink[] => [
     icon: MessagesSquare,
     id: DEFAULT_PANEL,
   },
-  {
-    title: 'com_ui_prompts' as const,
-    icon: NotebookPen,
-    id: 'prompts',
-  },
 ];
 
 const createQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -144,7 +139,7 @@ function renderPanel({
     </MemoryRouter>,
   );
 
-  return { ...result, onCollapse, onExpand };
+  return { ...result, onCollapse, onExpand, onNavigate };
 }
 
 describe('ExpandedPanel', () => {
@@ -161,87 +156,39 @@ describe('ExpandedPanel', () => {
       expect(onCollapse).toHaveBeenCalledTimes(1);
     });
 
-    it('switches panel when clicking an inactive icon while expanded', () => {
-      const { onCollapse } = renderPanel({ expanded: true });
-      const inactiveButton = screen.getByRole('button', { name: 'com_ui_prompts' });
-      fireEvent.click(inactiveButton);
+    it('navigates to a route destination without collapsing the sidebar', () => {
+      const { onCollapse, onNavigate } = renderPanel({ expanded: true, onNavigate: jest.fn() });
+      const projects = screen.getByRole('button', { name: 'com_ui_projects' });
+      fireEvent.click(projects);
       expect(onCollapse).not.toHaveBeenCalled();
-      expect(localStorage.getItem('side:active-panel')).toBe('prompts');
+      expect(onNavigate).toHaveBeenCalledTimes(1);
     });
 
-    it('expands sidebar when clicking any icon while collapsed', () => {
+    it('expands sidebar when clicking the active icon while collapsed', () => {
       const { onExpand } = renderPanel({ expanded: false });
       const activeButton = screen.getByRole('button', { name: 'com_ui_chat_history' });
       fireEvent.click(activeButton);
       expect(onExpand).toHaveBeenCalledTimes(1);
     });
-
-    it('sets active panel and expands when clicking an inactive icon while collapsed', () => {
-      const { onExpand } = renderPanel({ expanded: false });
-      const inactiveButton = screen.getByRole('button', { name: 'com_ui_prompts' });
-      fireEvent.click(inactiveButton);
-      expect(onExpand).toHaveBeenCalledTimes(1);
-      expect(localStorage.getItem('side:active-panel')).toBe('prompts');
-    });
-
-    it('notifies mobile navigation after a route link is selected', () => {
-      const onClick = jest.fn();
-      const onNavigate = jest.fn();
-      const links = [
-        ...createLinks(),
-        {
-          title: 'com_insights_navigation' as const,
-          icon: NotebookPen,
-          id: 'insights',
-          onClick,
-        },
-      ];
-
-      renderPanel({ links, onNavigate });
-      fireEvent.click(screen.getByRole('button', { name: 'com_insights_navigation' }));
-
-      expect(onClick).toHaveBeenCalledTimes(1);
-      expect(onNavigate).toHaveBeenCalledTimes(1);
-    });
   });
 
-  describe('primary destinations and Tools group', () => {
-    it('shows Chats, Projects, Agents and Library as primary destinations', () => {
-      const links: NavLink[] = [
-        ...createLinks(),
-        {
-          title: 'com_ui_knowledge' as const,
-          icon: NotebookPen,
-          id: 'knowledge',
-          onClick: jest.fn(),
-        },
-      ];
-      renderPanel({ links });
-
-      expect(screen.getByTestId('sidebar-primary-group')).toContainElement(
-        screen.getByRole('button', { name: 'com_ui_chat_history' }),
-      );
-      expect(screen.getByRole('button', { name: 'com_ui_projects' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'com_ui_agents' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'com_ui_knowledge' })).toBeInTheDocument();
-    });
-
-    it('collapses and expands the Tools group while keeping primary icons visible', () => {
+  describe('Chat-First primary destinations', () => {
+    it('shows exactly Chat, Projects, Library, Agents and Tools as primary destinations', () => {
       renderPanel();
 
-      const toggle = screen.getByTestId('nav-tools-toggle');
-      expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toBeInTheDocument();
-
-      fireEvent.click(toggle);
-
-      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      const primary = screen.getByTestId('sidebar-primary-group');
+      for (const name of [
+        'com_ui_chat_history',
+        'com_ui_projects',
+        'com_ui_library',
+        'com_ui_agents',
+        'com_ui_tools',
+      ]) {
+        expect(primary).toContainElement(screen.getByRole('button', { name }));
+      }
+      expect(screen.queryByTestId('nav-tools-toggle')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'com_ui_study_title' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'com_ui_prompts' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'com_ui_chat_history' })).toBeInTheDocument();
-      expect(localStorage.getItem('side:tools-expanded')).toBe('false');
-
-      fireEvent.click(toggle);
-      expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toBeInTheDocument();
     });
 
     it('marks the current route destination as active', () => {
@@ -252,7 +199,15 @@ describe('ExpandedPanel', () => {
       expect(projects).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('exposes a settings action inside Tools', () => {
+    it('marks the Tools Hub active for a feature workspace route', () => {
+      renderPanel({ initialPath: '/study' });
+
+      const tools = screen.getByRole('button', { name: 'com_ui_tools' });
+      expect(tools).toHaveAttribute('aria-current', 'page');
+      expect(tools).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('exposes the settings action above the account menu', () => {
       renderPanel();
       expect(screen.getByTestId('sidebar-settings-button')).toHaveAttribute(
         'aria-label',

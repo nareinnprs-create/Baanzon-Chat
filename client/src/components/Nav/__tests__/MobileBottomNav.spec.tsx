@@ -44,8 +44,9 @@ function renderNav(initialPath: string) {
 const DESTINATIONS: [string, string][] = [
   ['com_ui_chats', '/c/new'],
   ['com_ui_projects', '/projects'],
+  ['com_ui_library', '/library'],
   ['com_ui_explore', '/agents'],
-  ['com_ui_knowledge', '/knowledge'],
+  ['com_ui_tools', '/tools'],
 ];
 
 describe('MobileBottomNav', () => {
@@ -83,8 +84,12 @@ describe('MobileBottomNav', () => {
     ['/projects/xyz', 'com_ui_projects'],
     ['/agents', 'com_ui_explore'],
     ['/agents/broadcasts', 'com_ui_explore'],
-    ['/knowledge', 'com_ui_knowledge'],
-    ['/knowledge/xyz', 'com_ui_knowledge'],
+    ['/library', 'com_ui_library'],
+    ['/knowledge', 'com_ui_library'],
+    ['/knowledge/xyz', 'com_ui_library'],
+    ['/tools', 'com_ui_tools'],
+    ['/study', 'com_ui_tools'],
+    ['/office', 'com_ui_tools'],
     ['/c/new', 'com_ui_chats'],
   ])('marks %s as the %s destination', (pathname, expected) => {
     setBreakpoint(true);

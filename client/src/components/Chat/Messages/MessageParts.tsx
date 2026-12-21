@@ -13,6 +13,7 @@ import { useMessageHelpers, useLocalize, useAttachments, useContentMetadata } fr
 import AuthorHeader from '~/components/Chat/Messages/Content/Parts/AuthorHeader';
 import { getHeaderModelName } from '~/components/Chat/Messages/ui/HeaderLabel';
 import { revealOnRowHoverClasses, messageFooterClasses } from './styles';
+import ChatResultActions from '~/components/ChatFirst/ChatResultActions';
 import MessageRow from '~/components/Chat/Messages/ui/MessageRow';
 import MessageIcon from '~/components/Chat/Messages/MessageIcon';
 import { showThinkingAtom } from '~/store/showThinking';
@@ -128,7 +129,12 @@ function MessageParts(props: TMessageProps) {
           isEditing={edit}
           followUp={
             isLast && !isSubmitting && !message.error && isCreatedByUser !== true && !edit ? (
-              <FollowUpChips messageId={message.messageId} />
+              <>
+                {typeof message.text === 'string' && message.text.trim().length > 0 && (
+                  <ChatResultActions text={message.text} messageId={message.messageId} />
+                )}
+                <FollowUpChips messageId={message.messageId} />
+              </>
             ) : null
           }
           footer={

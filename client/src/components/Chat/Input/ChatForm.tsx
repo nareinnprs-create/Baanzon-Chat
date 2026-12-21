@@ -1,15 +1,21 @@
 import { memo, useRef, useMemo, useEffect, useState, useCallback } from 'react';
-import { useAtom } from 'jotai';
 import { useWatch } from 'react-hook-form';
+import { useAtom, useAtomValue } from 'jotai';
 import { Clock, SlidersHorizontal, Zap } from 'lucide-react';
 import { useRecoilState, useRecoilValue, useRecoilCallback } from 'recoil';
-import { Constants, isAssistantsEndpoint, isAgentsEndpoint } from 'librechat-data-provider';
 import {
   composerSurfaceClasses,
   composerSurfaceShadow,
   TextareaAutosize,
   useMediaQuery,
 } from '@librechat/client';
+import {
+  Constants,
+  getChatFirstRolePreset,
+  getChatFirstToolMeta,
+  isAssistantsEndpoint,
+  isAgentsEndpoint,
+} from 'librechat-data-provider';
 import type { TChatProject, TMessage, TConversation } from 'librechat-data-provider';
 import type { SetterOrUpdater } from 'recoil';
 import type { ExtendedFile, FileSetter, ConvoGenerator } from '~/common';
@@ -48,6 +54,7 @@ import {
 import { VoiceRealtimeOverlay, VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
 import PromptLab, { usePromptLabAction } from './PromptLab/PromptLab';
 import PendingManualSkillsChips from './PendingManualSkillsChips';
+import { chatFirstRoleAtom } from '~/components/ChatFirst/state';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import ComposerWebSearchToggle from './ComposerWebSearchToggle';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
@@ -159,6 +166,17 @@ const ChatForm = memo(function ChatForm({
   const openTools = useCallback(() => setToolsOpen(true), []);
   const closeTools = useCallback(() => setToolsOpen(false), []);
   const [isImageGenOpen, setIsImageGenOpen] = useAtom(imageGenOpenAtom);
+  const chatFirstRole = useAtomValue(chatFirstRoleAtom);
+  const quickTools = useMemo(() => {
+    const preset = chatFirstRole != null ? getChatFirstRolePreset(chatFirstRole) : undefined;
+    if (!preset) {
+      return [];
+    }
+    return preset.toolIds
+      .map((id) => getChatFirstToolMeta(id))
+      .filter((tool): tool is NonNullable<typeof tool> => tool != null)
+      .slice(0, 4);
+  }, [chatFirstRole]);
 
   const TextToSpeech = useRecoilValue(store.textToSpeech);
   const chatDirection = useRecoilValue(store.chatDirection);
@@ -904,6 +922,11 @@ const ChatForm = memo(function ChatForm({
                       canPromptLab={trimmedText !== ''}
                       onImageGen={() => setIsImageGenOpen(true)}
                       disabled={disableInputs}
+                      quickTools={quickTools}
+                      onSelectQuickTool={(tool) => {
+                        editToComposer(`/${tool.slash} `);
+                        requestAnimationFrame(() => textAreaRef.current?.focus());
+                      }}
                     />
                     <ComposerWebSearchToggle disabled={disableInputs} />
                     {isTemporary && (

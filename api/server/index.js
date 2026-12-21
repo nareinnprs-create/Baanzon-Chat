@@ -41,6 +41,9 @@ const {
   hasDeploymentPluginToolApprovalHooks,
   setPluginHookSource,
   loadToolApprovalHooks,
+  registerToolApprovalHook,
+  createChatFirstApprovalHook,
+  CHAT_FIRST_APPROVAL_HOOK_MATCHER,
   maybeInjectQueryDevtoolsBootstrap,
   runBootMigrations,
   preAuthTenantMiddleware,
@@ -286,6 +289,11 @@ const startServer = async () => {
   const toolApproval = appConfig?.endpoints?.agents?.toolApproval;
   await loadToolApprovalHooks(toolApproval?.enabled ? toolApproval.hooks : undefined, {
     basePath: path.resolve(__dirname, '../..'),
+  });
+  // Unified chat-first approval model: browser, send/share/publish, payment
+  // and destructive actions pause for review even under bypass mode.
+  registerToolApprovalHook(createChatFirstApprovalHook, {
+    matcher: CHAT_FIRST_APPROVAL_HOOK_MATCHER,
   });
   await runAsSystem(async () => {
     await performStartupChecks(appConfig);

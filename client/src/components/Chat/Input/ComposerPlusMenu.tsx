@@ -1,5 +1,7 @@
 import * as Ariakit from '@ariakit/react';
 import { GitCompare, ImagePlus, Paperclip, Plus, Settings2 } from 'lucide-react';
+import type { ChatFirstToolMeta } from 'librechat-data-provider';
+import { getChatFirstIcon, localizeOrFallback } from '~/components/ChatFirst/utils';
 import { useShortcutDisplay } from '~/hooks/useKeyboardShortcuts';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -12,6 +14,8 @@ interface ComposerPlusMenuProps {
   canPromptLab: boolean;
   onImageGen: () => void;
   disabled?: boolean;
+  quickTools?: ChatFirstToolMeta[];
+  onSelectQuickTool?: (tool: ChatFirstToolMeta) => void;
 }
 
 const itemClasses = cn(
@@ -32,6 +36,8 @@ export default function ComposerPlusMenu({
   canPromptLab,
   onImageGen,
   disabled = false,
+  quickTools = [],
+  onSelectQuickTool,
 }: ComposerPlusMenuProps) {
   const localize = useLocalize();
   const uploadShortcut = useShortcutDisplay('uploadFile');
@@ -126,6 +132,36 @@ export default function ComposerPlusMenu({
           <ImagePlus className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
           <span className="flex-1">{localize('com_ui_image_gen')}</span>
         </Ariakit.MenuItem>
+        {quickTools.length > 0 && onSelectQuickTool != null && (
+          <>
+            <Ariakit.MenuSeparator className="my-1 h-px bg-border-light" />
+            <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">
+              {localizeOrFallback(localize, 'com_ui_quick_tools', 'Quick tools')}
+            </div>
+            {quickTools.map((tool) => {
+              const Icon = getChatFirstIcon(tool.icon);
+              const title = localizeOrFallback(localize, tool.titleKey, tool.fallbackTitle);
+              return (
+                <Ariakit.MenuItem
+                  key={tool.id}
+                  data-testid={`composer-plus-quick-${tool.id}`}
+                  disabled={disabled}
+                  aria-disabled={disabled}
+                  onClick={() => {
+                    if (!disabled) {
+                      onSelectQuickTool(tool);
+                    }
+                  }}
+                  className={itemClasses}
+                >
+                  <Icon className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+                  <span className="flex-1 truncate">{title}</span>
+                  <span className="font-mono text-[11px] text-text-tertiary">/{tool.slash}</span>
+                </Ariakit.MenuItem>
+              );
+            })}
+          </>
+        )}
       </Ariakit.Menu>
     </Ariakit.MenuProvider>
   );

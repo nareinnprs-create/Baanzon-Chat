@@ -135,6 +135,10 @@ export type TEphemeralAgent = {
    * `tool_intents` agent capability to be enabled by the admin.
    */
   describe_intent?: boolean;
+  /** Role preset selected in the Chat-First Tools Hub. */
+  chatFirstRole?: string;
+  /** Feature tool names routed for this turn (validated server-side). */
+  chatFirstTools?: string[];
 };
 
 export type TPayload = Partial<TMessage> &

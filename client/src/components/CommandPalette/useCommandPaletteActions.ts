@@ -1,6 +1,7 @@
 import { useContext, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ThemeContext } from '@librechat/client';
+import { CHAT_FIRST_TOOLS } from 'librechat-data-provider';
 import type { CommandPaletteItem } from './types';
 import useNewChat from '~/hooks/Chat/useNewChat';
 
@@ -30,8 +31,8 @@ export default function useCommandPaletteActions(): CommandPaletteItem[] {
   const { startNewChat } = useNewChat();
   const { resolvedMode, setTheme } = useContext(ThemeContext);
 
-  return useMemo<CommandPaletteItem[]>(
-    () => [
+  return useMemo<CommandPaletteItem[]>(() => {
+    const base: CommandPaletteItem[] = [
       {
         id: 'new-chat',
         group: 'actions',
@@ -133,7 +134,21 @@ export default function useCommandPaletteActions(): CommandPaletteItem[] {
         keywords: ['workflow', 'builder', 'automation', 'pipeline', 'go', 'navigate'],
         run: () => navigate('/workflow'),
       },
-    ],
-    [navigate, resolvedMode, setTheme, startNewChat],
-  );
+      {
+        id: 'nav-tools-hub',
+        group: 'navigation',
+        labelKey: 'com_ui_tools',
+        keywords: ['tools', 'hub', 'workspace', 'all tools', 'go', 'navigate'],
+        run: () => navigate('/tools'),
+      },
+    ];
+    const toolItems: CommandPaletteItem[] = CHAT_FIRST_TOOLS.map((tool) => ({
+      id: `tool-${tool.id}`,
+      group: 'navigation',
+      labelKey: tool.titleKey as CommandPaletteItem['labelKey'],
+      keywords: [tool.fallbackTitle.toLowerCase(), tool.slash, ...tool.keywords, 'tool'],
+      run: () => navigate(tool.route),
+    }));
+    return [...base, ...toolItems];
+  }, [navigate, resolvedMode, setTheme, startNewChat]);
 }

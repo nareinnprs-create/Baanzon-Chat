@@ -1,7 +1,7 @@
 import { useCallback, useState, useEffect, useRef, memo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useMediaQuery } from '@librechat/client';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { ChatFormValues } from '~/common';
 import {
@@ -14,7 +14,7 @@ import {
   MOBILE_DRAWER_ID,
   MOBILE_DRAWER_WIDTH,
 } from './constants';
-import { ChatContext, ChatFormProvider, ActivePanelProvider } from '~/Providers';
+import { ChatContext, ChatFormProvider, ActivePanelProvider, useActivePanel } from '~/Providers';
 import { MobileHeader, MobileBottomBar, MobileShortcutTargets } from './mobile';
 import useUnifiedSidebarLinks from '~/hooks/Nav/useUnifiedSidebarLinks';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
@@ -53,6 +53,22 @@ function SidebarChatProvider({ children }: { children: ReactNode }) {
       <ChatContext.Provider value={chatHelpers}>{children}</ChatContext.Provider>
     </ChatFormProvider>
   );
+}
+
+/** Lets the Tools Hub deep-link a side panel (`/c/new?panel=prompts`). */
+function PanelQuerySync() {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { setActive } = useActivePanel();
+  const panel = searchParams.get('panel');
+  useEffect(() => {
+    if (!panel) {
+      return;
+    }
+    setActive(panel);
+    navigate('/c/new', { replace: true });
+  }, [navigate, panel, setActive]);
+  return null;
 }
 
 function UnifiedSidebar() {
@@ -244,6 +260,7 @@ function UnifiedSidebar() {
       >
         <SidebarChatProvider>
           <ActivePanelProvider>
+            <PanelQuerySync />
             <MobileHeader
               links={links}
               expanded={expanded}
@@ -272,6 +289,7 @@ function UnifiedSidebar() {
   return (
     <SidebarChatProvider>
       <ActivePanelProvider>
+        <PanelQuerySync />
         <aside
           className="relative flex h-full flex-shrink-0 overflow-hidden bg-surface-primary-alt"
           style={{

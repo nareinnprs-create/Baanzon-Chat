@@ -6,6 +6,7 @@ import {
   isEphemeralAgentId,
   getEphemeralSender,
   encodeEphemeralAgentId,
+  resolveChatFirstToolNames,
 } from 'librechat-data-provider';
 import type {
   AgentModelParameters,
@@ -23,6 +24,7 @@ import {
 } from '~/mcp/utils';
 import { ASK_USER_QUESTION_TOOL_NAME } from '~/agents/hitl/askUserQuestionTool';
 import { synthesizeBackgroundToolOptions } from '~/agents/background';
+import { buildChatFirstInstructions } from '~/chatFirst/instructions';
 import { mergeSynthesizedToolOptions } from '~/agents/selection';
 import { synthesizeIntentToolOptions } from '~/agents/intent';
 import { getCustomEndpointConfig } from '~/app/config';
@@ -55,6 +57,7 @@ export interface LoadAgentParams {
     config?: AppConfig;
     body?: {
       promptPrefix?: string;
+      text?: string;
       ephemeralAgent?: TEphemeralAgent;
     };
   };
@@ -120,6 +123,18 @@ export async function loadEphemeralAgent(
   if (ephemeralAgent?.ask_user_question === true || modelSpec?.askUserQuestion === true) {
     tools.push(ASK_USER_QUESTION_TOOL_NAME);
   }
+  /** Chat-First routing: equip only the feature tools this turn needs. The
+   *  requested list is validated against the shared allowlist before it
+   *  reaches the loader, so a client cannot inject an arbitrary tool name. */
+  const chatFirst = resolveChatFirstToolNames({
+    text: req.body?.text,
+    requestedToolNames: ephemeralAgent?.chatFirstTools,
+  });
+  for (const toolName of chatFirst.toolNames) {
+    if (!tools.includes(toolName)) {
+      tools.push(toolName);
+    }
+  }
 
   const addedServers = new Set<string>();
   if (mcpServers.size > 0) {
@@ -150,8 +165,10 @@ export async function loadEphemeralAgent(
   const requestPromptPrefix = req.body?.promptPrefix;
   const { promptPrefix: modelPromptPrefix, ...safeModelParameters } =
     model_parameters as ModelParametersWithPromptPrefix;
-  const instructions =
+  const baseInstructions =
     typeof modelPromptPrefix === 'string' ? modelPromptPrefix : requestPromptPrefix;
+  const chatFirstInstructions = buildChatFirstInstructions(chatFirst.toolNames);
+  const instructions = [baseInstructions, chatFirstInstructions].filter(Boolean).join('\n\n');
 
   // Get endpoint config for modelDisplayLabel fallback
   const appConfig = req.config;

@@ -821,6 +821,12 @@ endpoints:
       mode: bypass
       ask:
         - 'mcp:*:*'
+        - 'browser_*'
+        - 'connector_google_calendar_create_event'
+        - 'collab_create_room'
+        - 'collab_add_comment'
+        - 'task_delete'
+        - 'office_delete_document'
       reason: 'Review {tool} before it runs.'
 
   custom:

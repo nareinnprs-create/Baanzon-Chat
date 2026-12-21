@@ -182,3 +182,5 @@ export * from './audioOverview';
 export * from './office';
 /* Public API */
 export * from './publicApi';
+/* Chat-first IA: tool definitions, routing guidance and approval hook */
+export * from './chatFirst';

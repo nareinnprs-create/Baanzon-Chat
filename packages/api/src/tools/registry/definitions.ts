@@ -1,5 +1,9 @@
 import { WebSearchToolDefinition, CalculatorToolDefinition } from '@librechat/agents';
 import type { ExtendedJsonSchema } from './schema';
+import {
+  getChatFirstToolDefinition,
+  getChatFirstToolDefinitions,
+} from '~/chatFirst/toolDefinitions';
 import { AskUserQuestionToolDefinition } from '~/agents/hitl/askUserQuestionTool';
 import { geminiToolkit } from '~/tools/toolkits/gemini';
 import { oaiToolkit } from '~/tools/toolkits/oai';
@@ -456,12 +460,34 @@ const agentToolDefinitions: Record<string, ToolRegistryDefinition> = {
   },
 };
 
+function toRegistryDefinition(definition: {
+  name: string;
+  description?: string;
+  parameters?: unknown;
+}): ToolRegistryDefinition {
+  return {
+    name: definition.name,
+    description: definition.description ?? '',
+    schema: (definition.parameters ?? { type: 'object', properties: {} }) as ExtendedJsonSchema,
+    toolType: 'builtin',
+  };
+}
+
 export function getToolDefinition(toolName: string): ToolRegistryDefinition | undefined {
-  return toolDefinitions[toolName] ?? agentToolDefinitions[toolName];
+  const existing = toolDefinitions[toolName] ?? agentToolDefinitions[toolName];
+  if (existing != null) {
+    return existing;
+  }
+  const chatFirst = getChatFirstToolDefinition(toolName);
+  return chatFirst != null ? toRegistryDefinition(chatFirst) : undefined;
 }
 
 export function getAllToolDefinitions(): ToolRegistryDefinition[] {
-  return [...Object.values(toolDefinitions), ...Object.values(agentToolDefinitions)];
+  return [
+    ...Object.values(toolDefinitions),
+    ...Object.values(agentToolDefinitions),
+    ...getChatFirstToolDefinitions().map(toRegistryDefinition),
+  ];
 }
 
 export function getToolSchema(toolName: string): ExtendedJsonSchema | undefined {

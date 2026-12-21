@@ -6,6 +6,7 @@ import {
   ToolCallTypes,
   imageGenTools,
   isImageVisionTool,
+  isChatFirstToolName,
 } from 'librechat-data-provider';
 import type { TMessageContentParts, TAttachment } from 'librechat-data-provider';
 import {
@@ -26,6 +27,7 @@ import {
   SteerPart,
 } from './Parts';
 import { getCachedPreview, getActivityLabelPart, getActivityLabelText } from '~/utils';
+import ChatFirstToolCard from '~/components/ChatFirst/ChatFirstToolCard';
 import { getAskUserQuestionPart } from '~/utils/approval';
 import AskUserQuestionCall from './AskUserQuestionCall';
 import { isBashProgrammaticToolCall } from './routing';
@@ -199,6 +201,19 @@ const Part = memo(function Part({
       const toolCallId =
         'id' in toolCall && typeof toolCall.id === 'string' ? toolCall.id : undefined;
       const card = (() => {
+        if (isChatFirstToolName(toolCall.name || '')) {
+          return (
+            <ChatFirstToolCard
+              name={toolCall.name || ''}
+              args={toolCall.args ?? ''}
+              output={toolCall.output ?? ''}
+              isSubmitting={isSubmitting}
+              runStepStatus={toolCall.runStepStatus}
+              toolCallId={toolCallId}
+              attachments={attachments}
+            />
+          );
+        }
         if (isBashProgrammaticToolCall(toolCall.name, toolCall.args)) {
           return (
             <BashCall

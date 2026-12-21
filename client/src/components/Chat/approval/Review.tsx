@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo } from 'react';
 import { atomFamily } from 'jotai/utils';
 import { atom, useAtom, useAtomValue } from 'jotai';
 import { Button, TooltipAnchor } from '@librechat/client';
+import { assessActionApproval } from 'librechat-data-provider';
 import { ChevronDown, ChevronUp, ShieldQuestion, TriangleAlert } from 'lucide-react';
 import type { Agents } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
@@ -13,6 +14,7 @@ import { buildApprovalPreview, buildApprovalPreviews } from '~/components/Chat/a
 import { pendingApprovalActionFamily } from '~/components/Chat/approval/state';
 import ToolApproval from '~/components/Chat/Messages/Content/ToolApproval';
 import { useComposerOverlay } from '~/components/Chat/Input/overlay';
+import { localizeOrFallback } from '~/components/ChatFirst/utils';
 import { useLocalize } from '~/hooks';
 
 const approvalPanelOpenFamily = atomFamily((_conversationId: string) => atom(false));
@@ -125,49 +127,66 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
           />
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-          {reviews.map(({ request, config, preview }, index) => (
-            <section
-              key={request.tool_call_id}
-              aria-labelledby={`approval-${request.tool_call_id}`}
-            >
-              <div className="mb-2">
-                <h3
-                  id={`approval-${request.tool_call_id}`}
-                  className="text-sm font-medium text-text-primary [overflow-wrap:anywhere]"
-                >
-                  {reviews.length > 1
-                    ? `${index + 1}. ${previewTitle(preview, localize)}`
-                    : previewTitle(preview, localize)}
-                </h3>
-                <p className="text-xs text-text-secondary">{localize(KIND_LABELS[preview.kind])}</p>
-              </div>
-              <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border-light bg-surface-tertiary p-3 font-mono text-xs text-text-primary">
-                {preview.body || localize('com_ui_no_arguments')}
-              </pre>
-              {preview.truncated && (
-                <p className="mt-1 text-xs text-text-secondary">
-                  {localize('com_ui_preview_truncated')}
-                </p>
-              )}
-              {config != null ? (
-                <ToolApproval
-                  approval={{
-                    actionId: pendingAction.actionId,
-                    allowed_decisions: config.allowed_decisions,
-                    description: preview.description,
-                  }}
-                  toolCallId={request.tool_call_id}
-                  args={request.arguments}
-                  showSubmit={false}
-                />
-              ) : (
-                <p className="mt-2 flex items-center text-xs text-text-warning" role="alert">
-                  <TriangleAlert className="mr-1.5 size-4" aria-hidden="true" />
-                  {localize('com_ui_approval_unavailable')}
-                </p>
-              )}
-            </section>
-          ))}
+          {reviews.map(({ request, config, preview }, index) => {
+            const assessment = assessActionApproval({
+              toolName: request.name,
+              args: request.arguments,
+            });
+            return (
+              <section
+                key={request.tool_call_id}
+                aria-labelledby={`approval-${request.tool_call_id}`}
+              >
+                <div className="mb-2">
+                  <h3
+                    id={`approval-${request.tool_call_id}`}
+                    className="text-sm font-medium text-text-primary [overflow-wrap:anywhere]"
+                  >
+                    {reviews.length > 1
+                      ? `${index + 1}. ${previewTitle(preview, localize)}`
+                      : previewTitle(preview, localize)}
+                  </h3>
+                  <p className="text-xs text-text-secondary">
+                    {localize(KIND_LABELS[preview.kind])}
+                    {assessment != null && (
+                      <span className="ml-2 rounded-full bg-surface-secondary px-2 py-0.5 text-[11px] font-medium text-text-primary">
+                        {localizeOrFallback(
+                          localize,
+                          assessment.labelKey,
+                          assessment.fallbackLabel,
+                        )}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border-light bg-surface-tertiary p-3 font-mono text-xs text-text-primary">
+                  {preview.body || localize('com_ui_no_arguments')}
+                </pre>
+                {preview.truncated && (
+                  <p className="mt-1 text-xs text-text-secondary">
+                    {localize('com_ui_preview_truncated')}
+                  </p>
+                )}
+                {config != null ? (
+                  <ToolApproval
+                    approval={{
+                      actionId: pendingAction.actionId,
+                      allowed_decisions: config.allowed_decisions,
+                      description: preview.description,
+                    }}
+                    toolCallId={request.tool_call_id}
+                    args={request.arguments}
+                    showSubmit={false}
+                  />
+                ) : (
+                  <p className="mt-2 flex items-center text-xs text-text-warning" role="alert">
+                    <TriangleAlert className="mr-1.5 size-4" aria-hidden="true" />
+                    {localize('com_ui_approval_unavailable')}
+                  </p>
+                )}
+              </section>
+            );
+          })}
         </div>
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border-light px-3 py-2">
           <span className="text-xs text-text-secondary">

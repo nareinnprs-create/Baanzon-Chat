@@ -7,6 +7,7 @@ import {
   getEphemeralSender,
   appendAgentIdSuffix,
   encodeEphemeralAgentId,
+  resolveChatFirstToolNames,
 } from 'librechat-data-provider';
 import type { Agent, AgentToolOptions, TConversation, TModelSpec } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
@@ -18,6 +19,7 @@ import {
 } from '~/mcp/utils';
 import { ASK_USER_QUESTION_TOOL_NAME } from '~/agents/hitl/askUserQuestionTool';
 import { synthesizeBackgroundToolOptions } from '~/agents/background';
+import { buildChatFirstInstructions } from '~/chatFirst/instructions';
 import { mergeSynthesizedToolOptions } from '~/agents/selection';
 import { synthesizeIntentToolOptions } from '~/agents/intent';
 import { getCustomEndpointConfig } from '~/app/config';
@@ -141,6 +143,7 @@ export async function loadAddedAgent(
         ask_user_question?: boolean;
         run_in_background?: boolean;
         describe_intent?: boolean;
+        chatFirstTools?: string[];
       }
     | undefined;
 
@@ -241,6 +244,14 @@ export async function loadAddedAgent(
   if (ephemeralAgent?.ask_user_question === true || modelSpec?.askUserQuestion === true) {
     tools.push(ASK_USER_QUESTION_TOOL_NAME);
   }
+  const chatFirst = resolveChatFirstToolNames({
+    requestedToolNames: ephemeralAgent?.chatFirstTools,
+  });
+  for (const toolName of chatFirst.toolNames) {
+    if (!tools.includes(toolName)) {
+      tools.push(toolName);
+    }
+  }
 
   const addedServers = new Set<string>();
   for (const mcpServer of mcpServers) {
@@ -308,9 +319,10 @@ export async function loadAddedAgent(
     index: 1,
   });
 
+  const chatFirstInstructions = buildChatFirstInstructions(chatFirst.toolNames);
   const result: Record<string, unknown> = {
     id: ephemeralId,
-    instructions: promptPrefix || '',
+    instructions: [promptPrefix || '', chatFirstInstructions].filter(Boolean).join('\n\n'),
     provider: endpoint,
     model_parameters,
     model,

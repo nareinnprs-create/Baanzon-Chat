@@ -1,4 +1,5 @@
-import { Folder } from 'lucide-react';
+import { Folder, LibraryBig, Wrench } from 'lucide-react';
+import { CHAT_FIRST_TOOLS } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
 import BaanzonMark from '~/components/ui/BaanzonMark';
 
@@ -7,7 +8,9 @@ export type SidebarDestination = NavLink & { route?: string };
 /** Routes that exist as standalone surfaces rather than side-panel components. */
 const ROUTE_BY_ID: Record<string, string> = {
   projects: '/projects',
+  library: '/library',
   'agents-marketplace': '/agents',
+  'tools-hub': '/tools',
   knowledge: '/knowledge',
   insights: '/insights',
   'data-lab': '/data-lab',
@@ -26,29 +29,12 @@ const ROUTE_BY_ID: Record<string, string> = {
   developer: '/developer',
 };
 
-const ROUTE_LINK_IDS = new Set([
-  'knowledge',
-  'insights',
-  'data-lab',
-  'deep-research',
-  'canvas',
-  'voice',
-  'workflow',
-  'connectors',
-  'study',
-  'tasks',
-  'office',
-  'audio-overviews',
-  'image-editor',
-  'browser-agent',
-  'collaboration',
-  'developer',
-]);
+const CHAT_FIRST_ROUTES = new Set(CHAT_FIRST_TOOLS.map((tool) => tool.route));
 
 /**
- * Groups the hook-produced links into the four primary destinations and the
- * secondary Tools group. The links themselves still come from
- * `useUnifiedSidebarLinks`/`useSideNavLinks`, so permission gating is untouched.
+ * Collapses the rail to five primary destinations: Chat, Projects, Library,
+ * Agents and the Tools Hub. Every individual tool lives inside the hub (or is
+ * reached from chat), so adding a feature no longer adds a rail icon.
  */
 export function buildSidebarGroups(links: NavLink[]): {
   primary: SidebarDestination[];
@@ -60,39 +46,38 @@ export function buildSidebarGroups(links: NavLink[]): {
     primary.push(conversations);
   }
 
-  const knowledge = links.find((link) => link.id === 'knowledge');
-  const primaryIds = new Set<string>(['conversations']);
+  primary.push(
+    {
+      id: 'projects',
+      title: 'com_ui_projects',
+      label: '',
+      icon: Folder,
+      route: ROUTE_BY_ID.projects,
+    },
+    {
+      id: 'library',
+      title: 'com_ui_library',
+      label: '',
+      icon: LibraryBig,
+      route: ROUTE_BY_ID.library,
+    },
+    {
+      id: 'agents-marketplace',
+      title: 'com_ui_agents',
+      label: '',
+      icon: BaanzonMark,
+      route: ROUTE_BY_ID['agents-marketplace'],
+    },
+    {
+      id: 'tools-hub',
+      title: 'com_ui_tools',
+      label: '',
+      icon: Wrench,
+      route: ROUTE_BY_ID['tools-hub'],
+    },
+  );
 
-  primary.push({
-    id: 'projects',
-    title: 'com_ui_projects',
-    label: '',
-    icon: Folder,
-    route: ROUTE_BY_ID.projects,
-  });
-  primary.push({
-    id: 'agents-marketplace',
-    title: 'com_ui_agents',
-    label: '',
-    icon: BaanzonMark,
-    route: ROUTE_BY_ID['agents-marketplace'],
-  });
-  if (knowledge != null) {
-    primaryIds.add(knowledge.id);
-    primary.push({ ...knowledge, route: ROUTE_BY_ID.knowledge });
-  }
-
-  const tools = links
-    .filter((link) => !primaryIds.has(link.id))
-    .map((link): SidebarDestination => {
-      const destination: SidebarDestination = link;
-      if (ROUTE_LINK_IDS.has(destination.id) && destination.route == null) {
-        return { ...destination, route: ROUTE_BY_ID[destination.id] };
-      }
-      return destination;
-    });
-
-  return { primary, tools };
+  return { primary, tools: [] };
 }
 
 /** Route-backed destinations win on the current path; panel links follow the active panel. */
@@ -101,6 +86,22 @@ export function isSidebarDestinationActive(
   effectiveActive: string,
   pathname: string,
 ): boolean {
+  if (destination.id === 'tools-hub') {
+    return (
+      pathname === ROUTE_BY_ID['tools-hub'] ||
+      pathname.startsWith(`${ROUTE_BY_ID['tools-hub']}/`) ||
+      Array.from(CHAT_FIRST_ROUTES).some(
+        (route) => pathname === route || pathname.startsWith(`${route}/`),
+      )
+    );
+  }
+  if (destination.id === 'library') {
+    return (
+      pathname === ROUTE_BY_ID.library ||
+      pathname.startsWith(`${ROUTE_BY_ID.library}/`) ||
+      pathname.startsWith('/knowledge')
+    );
+  }
   if (destination.route != null) {
     return pathname === destination.route || pathname.startsWith(`${destination.route}/`);
   }

@@ -1,0 +1,242 @@
+jest.mock('@librechat/api', () => ({
+  createConnectorService: jest.fn(() => ({})),
+  createConnectorToolProvider: jest.fn(() => ({ loadTools: jest.fn(async () => []) })),
+  createBrowserAgentService: jest.fn(() => ({})),
+  createDiskBrowserArtifactStore: jest.fn(() => ({})),
+  createPlaywrightBrowserEngine: jest.fn(() => ({})),
+  resolveBrowserAgentSettings: jest.fn(() => ({ screenshotDir: 'tmp' })),
+  createBrowserAgentTools: jest.fn(() => []),
+  generateStudyPlan: jest.fn(async () => ({
+    title: 'Plan',
+    steps: [{ id: 'step-1' }],
+    objectives: [],
+  })),
+  generateStudyQuiz: jest.fn(async () => ({ id: 'quiz', questions: [] })),
+  generateStudyFlashcards: jest.fn(async () => [{ id: 'card-1' }]),
+  createOfficeAssist: jest.fn(() => async () => ({
+    content: { blocks: [] },
+    source: 'deterministic',
+  })),
+  createDeepResearchLlm: jest.fn(() => undefined),
+  createAudioOverviewLlm: jest.fn(() => undefined),
+  generateAudioOverviewScript: jest.fn(async () => ({
+    title: 'Audio',
+    description: 'desc',
+    language: 'en',
+    segments: [{ speaker: 'host', text: 'Hello', startMs: 0, endMs: 1000 }],
+    sources: [],
+    engine: 'template',
+  })),
+  synthesizeAudioOverview: jest.fn(async () => ({
+    buffer: Buffer.from('audio'),
+    mime: 'audio/wav',
+    segments: [],
+    durationMs: 1000,
+    engine: 'silent',
+  })),
+  prepareImageEditRequest: jest.fn(),
+  editImage: jest.fn(),
+  createImageEditProviderFromEnv: jest.fn(() => null),
+  createGeneratedImageLoader: jest.fn(() => async () => null),
+  ImageEditError: class ImageEditError extends Error {},
+}));
+
+jest.mock('~/server/services/Images/persistGeneratedImage', () => ({
+  persistGeneratedImage: jest.fn(async () => ({ fileId: 'file-1' })),
+  IMAGES_ROOT: 'tmp/images',
+}));
+
+jest.mock('~/server/services/Voice/ttsLadder', () => ({
+  synthesize: jest.fn(async () => ({ buffer: Buffer.from('speech'), mime: 'audio/mpeg' })),
+}));
+
+jest.mock('~/models', () => ({
+  createStudySet: jest.fn(async (input) => ({ _id: 'set-1', title: input.title })),
+  listStudySets: jest.fn(async () => [
+    { id: 'set-1', title: 'Plan', topic: 'Maths', progress: { mastery: 50 } },
+  ]),
+  createTask: jest.fn(async (input) => ({ id: 'task-1', title: input.title, dueAt: input.dueAt })),
+  listTasks: jest.fn(async () => [
+    { id: 'task-1', title: 'Task', status: 'open', priority: 'medium' },
+  ]),
+  completeTask: jest.fn(async () => ({ id: 'task-1', title: 'Task', status: 'completed' })),
+  createOfficeDocument: jest.fn(async (input) => ({ _id: 'doc-1', title: input.title })),
+  listOfficeDocuments: jest.fn(async () => [{ _id: 'doc-1', kind: 'doc', title: 'Doc' }]),
+  createAudioOverview: jest.fn(async () => ({ _id: 'audio-1' })),
+  listAudioOverviews: jest.fn(async () => [{ _id: 'audio-1', title: 'Audio', status: 'ready' }]),
+  getFiles: jest.fn(),
+  createFile: jest.fn(),
+  createCollabRoom: jest.fn(async (owner, input) => ({ _id: 'room-1', name: input.name, owner })),
+  listCollabRooms: jest.fn(async () => [{ _id: 'room-1', name: 'Room', owner: 'user-1' }]),
+  getCollabRoomForUser: jest.fn(async () => ({ _id: 'room-1' })),
+  createCollabComment: jest.fn(async () => ({ _id: 'comment-1' })),
+}));
+
+const { CHAT_FIRST_TOOL_NAMES } = require('librechat-data-provider');
+const { createChatFirstTools } = require('./chatFirstTools');
+const api = require('@librechat/api');
+const db = require('~/models');
+
+const req = {
+  user: { id: 'user-1' },
+  body: { timezone: 'Asia/Kolkata', conversationId: 'convo-1' },
+};
+
+async function invoke(toolName, input) {
+  const [instance] = await createChatFirstTools({ toolNames: [toolName], userId: 'user-1', req });
+  return JSON.parse(await instance.invoke(input));
+}
+
+describe('chatFirstTools', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('creates and lists study sets', async () => {
+    const created = await invoke(CHAT_FIRST_TOOL_NAMES.studyCreateSet, {
+      topic: 'Photosynthesis',
+      sourceText: 'Plants make food.',
+    });
+    expect(created.ok).toBe(true);
+    expect(created.toolId).toBe('study');
+    expect(created.data.setId).toBe('set-1');
+    expect(db.createStudySet).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-1', topic: 'Photosynthesis', sourceType: 'notes' }),
+    );
+
+    const listed = await invoke(CHAT_FIRST_TOOL_NAMES.studyListSets, {});
+    expect(listed.ok).toBe(true);
+    expect(listed.data.sets).toHaveLength(1);
+  });
+
+  it('creates, lists and completes tasks', async () => {
+    const created = await invoke(CHAT_FIRST_TOOL_NAMES.taskCreate, {
+      title: 'Submit assignment',
+      dueAt: '2026-12-22T10:00:00.000Z',
+    });
+    expect(created.ok).toBe(true);
+    expect(created.data.taskId).toBe('task-1');
+    expect(db.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ user: 'user-1', timezone: 'Asia/Kolkata' }),
+    );
+
+    const listed = await invoke(CHAT_FIRST_TOOL_NAMES.taskList, { status: 'open' });
+    expect(listed.data.tasks[0].id).toBe('task-1');
+
+    const completed = await invoke(CHAT_FIRST_TOOL_NAMES.taskComplete, { taskId: 'task-1' });
+    expect(completed.data.status).toBe('completed');
+  });
+
+  it('creates and lists office documents', async () => {
+    const created = await invoke(CHAT_FIRST_TOOL_NAMES.officeCreateDocument, {
+      kind: 'slides',
+      prompt: 'Climate change',
+    });
+    expect(created.ok).toBe(true);
+    expect(created.data.documentId).toBe('doc-1');
+    const listed = await invoke(CHAT_FIRST_TOOL_NAMES.officeListDocuments, {});
+    expect(listed.data.documents).toHaveLength(1);
+  });
+
+  it('creates and lists audio overviews', async () => {
+    const created = await invoke(CHAT_FIRST_TOOL_NAMES.audioOverviewCreate, {
+      prompt: 'Explain photosynthesis',
+    });
+    expect(created.ok).toBe(true);
+    expect(created.data.overviewId).toBe('audio-1');
+    const listed = await invoke(CHAT_FIRST_TOOL_NAMES.audioOverviewList, {});
+    expect(listed.data.overviews).toHaveLength(1);
+  });
+
+  it('creates rooms, lists rooms and adds comments', async () => {
+    const listed = await invoke(CHAT_FIRST_TOOL_NAMES.collabListRooms, {});
+    expect(listed.data.rooms[0].id).toBe('room-1');
+
+    const created = await invoke(CHAT_FIRST_TOOL_NAMES.collabCreateRoom, { name: 'Thesis' });
+    expect(created.data.roomId).toBe('room-1');
+
+    const comment = await invoke(CHAT_FIRST_TOOL_NAMES.collabAddComment, {
+      roomId: 'room-1',
+      body: 'Looks good',
+    });
+    expect(comment.data.commentId).toBe('comment-1');
+  });
+
+  it('reports image editing as unconfigured instead of throwing', async () => {
+    const result = await invoke(CHAT_FIRST_TOOL_NAMES.imageEdit, { prompt: 'remove background' });
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('NOT_CONFIGURED');
+  });
+
+  it('runs a configured image edit and returns its persisted file id', async () => {
+    api.createImageEditProviderFromEnv.mockReturnValueOnce({});
+    api.prepareImageEditRequest.mockResolvedValueOnce({ conversationId: 'convo-1' });
+    api.editImage.mockResolvedValueOnce({
+      model: 'image-model',
+      provider: 'test',
+      images: [{ buffer: Buffer.from('image'), mime: 'image/png', width: 10, height: 10 }],
+    });
+
+    const result = await invoke(CHAT_FIRST_TOOL_NAMES.imageEdit, {
+      prompt: 'change the background',
+      operation: 'replace_background',
+    });
+    expect(result.ok).toBe(true);
+    expect(result.data.fileId).toBe('file-1');
+    expect(result.data.images).toBe(1);
+  });
+
+  it('returns validation and not-found errors for bad input', async () => {
+    expect((await invoke(CHAT_FIRST_TOOL_NAMES.studyCreateSet, { topic: '   ' })).code).toBe(
+      'VALIDATION',
+    );
+    expect((await invoke(CHAT_FIRST_TOOL_NAMES.taskCreate, { title: '   ' })).code).toBe(
+      'VALIDATION',
+    );
+    expect(
+      (await invoke(CHAT_FIRST_TOOL_NAMES.officeCreateDocument, { kind: 'doc', prompt: '   ' }))
+        .code,
+    ).toBe('VALIDATION');
+    expect((await invoke(CHAT_FIRST_TOOL_NAMES.audioOverviewCreate, { prompt: '   ' })).code).toBe(
+      'VALIDATION',
+    );
+    expect((await invoke(CHAT_FIRST_TOOL_NAMES.collabCreateRoom, { name: '   ' })).code).toBe(
+      'VALIDATION',
+    );
+    db.completeTask.mockResolvedValueOnce(null);
+    expect((await invoke(CHAT_FIRST_TOOL_NAMES.taskComplete, { taskId: 'missing' })).code).toBe(
+      'NOT_FOUND',
+    );
+    db.getCollabRoomForUser.mockResolvedValueOnce(null);
+    expect(
+      (
+        await invoke(CHAT_FIRST_TOOL_NAMES.collabAddComment, {
+          roomId: 'missing',
+          body: 'hello',
+        })
+      ).code,
+    ).toBe('NOT_FOUND');
+  });
+
+  it('routes connector and browser tool requests through their providers', async () => {
+    const connector = await createChatFirstTools({
+      toolNames: ['connector_gmail_list_mail'],
+      userId: 'user-1',
+      req,
+    });
+    expect(connector).toEqual([]);
+
+    const browser = await createChatFirstTools({
+      toolNames: ['browser_navigate'],
+      userId: 'user-1',
+      req,
+    });
+    expect(browser).toEqual([]);
+  });
+
+  it('ignores unknown tool names', async () => {
+    await expect(
+      createChatFirstTools({ toolNames: ['unknown_tool'], userId: 'user-1', req }),
+    ).resolves.toEqual([]);
+  });
+});

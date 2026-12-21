@@ -1,7 +1,7 @@
 import { memo, useId, useMemo, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
+import { ChevronDown, Settings } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, Settings, Wrench } from 'lucide-react';
 import { DropdownPopup, buttonVariants } from '@librechat/client';
 import type { NavLink } from '~/common';
 import type * as t from '~/common';
@@ -39,11 +39,10 @@ function Switcher({
   const navigate = useNavigate();
 
   const activeId = routeActiveId ?? resolveActivePanel(active, links);
-  const { primary, tools } = useMemo(() => buildSidebarGroups(links), [links]);
+  const { primary } = useMemo(() => buildSidebarGroups(links), [links]);
   const activeLink =
-    [...primary, ...tools].find((link) =>
-      isSidebarDestinationActive(link, activeId, location.pathname),
-    ) ?? links.find((link) => link.id === activeId);
+    primary.find((link) => isSidebarDestinationActive(link, activeId, location.pathname)) ??
+    links.find((link) => link.id === activeId);
 
   const items = useMemo<t.MenuItemProps[]>(() => {
     const toItem = (link: SidebarDestination): t.MenuItemProps => {
@@ -74,9 +73,9 @@ function Switcher({
       };
     };
 
-    const primaryItems = primary.map(toItem);
-    const toolItems: t.MenuItemProps[] = [
-      ...tools.map(toItem),
+    return [
+      ...primary.map(toItem),
+      { separate: true },
       {
         id: 'nav-panel-settings',
         label: localize('com_nav_settings'),
@@ -87,24 +86,8 @@ function Switcher({
         },
       },
     ];
-
-    if (toolItems.length === 0) {
-      return primaryItems;
-    }
-
-    return [
-      ...primaryItems,
-      { separate: true },
-      {
-        id: 'nav-tools-menu',
-        label: localize('com_ui_tools'),
-        icon: <Wrench className="size-5 text-text-primary" aria-hidden="true" />,
-        subItems: toolItems,
-      },
-    ];
   }, [
     primary,
-    tools,
     activeId,
     location.pathname,
     localize,

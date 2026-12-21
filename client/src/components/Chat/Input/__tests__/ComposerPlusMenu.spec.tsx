@@ -1,3 +1,4 @@
+import { CHAT_FIRST_TOOLS } from 'librechat-data-provider';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import ComposerPlusMenu from '../ComposerPlusMenu';
@@ -89,5 +90,18 @@ describe('ComposerPlusMenu', () => {
   it('disables the trigger when the composer is disabled', () => {
     renderMenu({ disabled: true });
     expect(screen.getByTestId('composer-plus-button')).toBeDisabled();
+  });
+
+  it('shows role quick tools and inserts their slash command', () => {
+    const onSelectQuickTool = jest.fn();
+    const study = CHAT_FIRST_TOOLS.find((tool) => tool.id === 'study');
+    renderMenu({ quickTools: study ? [study] : [], onSelectQuickTool });
+
+    openMenu();
+    const quick = screen.getByTestId('composer-plus-quick-study');
+    expect(quick).toHaveTextContent('Study Mode');
+    expect(quick).toHaveTextContent('/study');
+    fireEvent.click(quick);
+    expect(onSelectQuickTool).toHaveBeenCalledWith(study);
   });
 });

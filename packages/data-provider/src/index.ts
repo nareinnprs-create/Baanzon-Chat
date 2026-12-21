@@ -93,3 +93,5 @@ export * from './code/workspace';
 export * from './brandKit';
 /* per-user custom instructions and response styles */
 export * from './personalization';
+/* chat-first IA: roles, tools hub, intent routing and approval policy */
+export * from './chatFirst';

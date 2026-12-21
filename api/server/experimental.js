@@ -36,6 +36,9 @@ const {
   handleJsonParseError,
   initializeFileStorage,
   loadToolApprovalHooks,
+  registerToolApprovalHook,
+  createChatFirstApprovalHook,
+  CHAT_FIRST_APPROVAL_HOOK_MATCHER,
   maybeInjectQueryDevtoolsBootstrap,
   preAuthTenantMiddleware,
   requestContextMiddleware,
@@ -525,6 +528,9 @@ if (cluster.isMaster) {
     const toolApproval = baseAppConfig?.endpoints?.agents?.toolApproval;
     await loadToolApprovalHooks(toolApproval?.enabled ? toolApproval.hooks : undefined, {
       basePath: path.resolve(__dirname, '../..'),
+    });
+    registerToolApprovalHook(createChatFirstApprovalHook, {
+      matcher: CHAT_FIRST_APPROVAL_HOOK_MATCHER,
     });
     expiredFileSweepOptions = { appConfig, loadAppConfig: getAppConfig };
     startExpiredFileSweepOnce();

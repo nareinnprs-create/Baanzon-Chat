@@ -14,6 +14,8 @@ import {
   replaceSpecialVars,
   isAssistantsEndpoint,
   getDefaultParamsEndpoint,
+  parseChatFirstSlashCommand,
+  resolveChatFirstToolNames,
 } from 'librechat-data-provider';
 import type {
   TMessage,
@@ -309,6 +311,10 @@ export default function useChatFunctions({
     } = {},
   ) => {
     text = text.trim();
+    const slashCommand = parseChatFirstSlashCommand(text);
+    if (slashCommand && slashCommand.prompt) {
+      text = slashCommand.prompt;
+    }
     /**
      * Attached files make an otherwise empty draft submittable, e.g. replying
      * to an agent that asked for a document upload. Replayed turns (regenerate,
@@ -401,7 +407,23 @@ export default function useChatFunctions({
 
     setShowStopButton(false);
 
-    const ephemeralAgent = getEphemeralAgent(conversationId ?? Constants.NEW_CONVO);
+    const baseEphemeralAgent = getEphemeralAgent(conversationId ?? Constants.NEW_CONVO);
+    const hasImageFiles = Array.from(files instanceof Map ? files.values() : []).some((file) =>
+      String((file as { type?: string })?.type ?? '').startsWith('image'),
+    );
+    const chatFirstToolNames = resolveChatFirstToolNames({
+      text,
+      hasImages: hasImageFiles,
+      requestedToolIds: slashCommand ? [slashCommand.toolId] : undefined,
+      requestedToolNames: baseEphemeralAgent?.chatFirstTools,
+    }).toolNames;
+    const ephemeralAgent =
+      baseEphemeralAgent != null || chatFirstToolNames.length > 0
+        ? {
+            ...(baseEphemeralAgent ?? {}),
+            ...(chatFirstToolNames.length > 0 ? { chatFirstTools: chatFirstToolNames } : {}),
+          }
+        : baseEphemeralAgent;
     /**
      * Manual skill selection resolution:
      *  - Explicit `overrideManualSkills` wins (regenerate / save-and-submit

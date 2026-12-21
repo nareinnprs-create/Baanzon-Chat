@@ -1,5 +1,6 @@
 import { useMemo, useCallback } from 'react';
-import { EModelEndpoint, Constants } from 'librechat-data-provider';
+import { useAtomValue } from 'jotai';
+import { EModelEndpoint, Constants, getChatFirstRolePreset } from 'librechat-data-provider';
 import {
   useGetAssistantDocsQuery,
   useGetEndpointsQuery,
@@ -7,6 +8,8 @@ import {
 } from '~/data-provider';
 import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
+import { localizeOrFallback } from '~/components/ChatFirst/utils';
+import { chatFirstRoleAtom } from '~/components/ChatFirst/state';
 import { useLocalize, useSubmitMessage } from '~/hooks';
 
 const ConversationStarters = () => {
@@ -14,6 +17,7 @@ const ConversationStarters = () => {
   const agentsMap = useAgentsMapContext();
   const assistantMap = useAssistantsMapContext();
   const localize = useLocalize();
+  const chatFirstRole = useAtomValue(chatFirstRoleAtom);
   const { data: endpointsConfig } = useGetEndpointsQuery();
   const { data: startupConfig } = useGetStartupConfig();
 
@@ -64,6 +68,13 @@ const ConversationStarters = () => {
       return configured;
     }
 
+    const rolePreset = chatFirstRole != null ? getChatFirstRolePreset(chatFirstRole) : undefined;
+    if (rolePreset != null) {
+      return rolePreset.starterPrompts.map((starter) =>
+        localizeOrFallback(localize, starter.key, starter.fallback),
+      );
+    }
+
     /**
      * Nothing configured: three defaults, in the interface language, so a first
      * chat is never a blank composer with no example of what this product does.
@@ -73,7 +84,7 @@ const ConversationStarters = () => {
       localize('com_ui_starter_2'),
       localize('com_ui_starter_3'),
     ];
-  }, [documentsMap, entity, isAgent, localize, modelSpec]);
+  }, [chatFirstRole, documentsMap, entity, isAgent, localize, modelSpec]);
 
   const { submitMessage } = useSubmitMessage();
   const sendConversationStarter = useCallback(

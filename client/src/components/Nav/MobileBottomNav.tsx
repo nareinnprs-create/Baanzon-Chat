@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { useSetAtom } from 'jotai';
 import { Link, useLocation } from 'react-router-dom';
-import { Folder, LibraryBig, MessagesSquare, Search } from 'lucide-react';
+import { Folder, LibraryBig, MessagesSquare, Search, Wrench } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { TranslationKeys } from '~/hooks';
 import { commandPaletteOpenAtom, commandPaletteTabAtom } from '~/components/CommandPalette/state';
@@ -72,10 +72,32 @@ const DESTINATIONS: Destination[] = [
   },
   {
     id: 'library',
-    to: '/knowledge',
-    title: 'com_ui_knowledge',
+    to: '/library',
+    title: 'com_ui_library',
     icon: LibraryBig,
-    isActive: (pathname) => pathname.startsWith('/knowledge'),
+    isActive: (pathname) => pathname.startsWith('/library') || pathname.startsWith('/knowledge'),
+  },
+  {
+    id: 'tools',
+    to: '/tools',
+    title: 'com_ui_tools',
+    icon: Wrench,
+    isActive: (pathname) =>
+      pathname.startsWith('/tools') ||
+      pathname.startsWith('/study') ||
+      pathname.startsWith('/office') ||
+      pathname.startsWith('/tasks') ||
+      pathname.startsWith('/connectors') ||
+      pathname.startsWith('/audio-overviews') ||
+      pathname.startsWith('/image-editor') ||
+      pathname.startsWith('/browser-agent') ||
+      pathname.startsWith('/collaboration') ||
+      pathname.startsWith('/data-lab') ||
+      pathname.startsWith('/deep-research') ||
+      pathname.startsWith('/canvas') ||
+      pathname.startsWith('/voice') ||
+      pathname.startsWith('/workflow') ||
+      pathname.startsWith('/developer'),
   },
 ];
 
