@@ -28,7 +28,7 @@ const FALLBACK_MODEL =
 const GATEWAY = (process.env.OPRAIZ_BASEURL || '').replace(/\/+$/, '');
 const API_KEY = process.env.OPRAIZ_API_KEY || '';
 /** Locales translated in parallel. Keep low enough to avoid gateway rate limits. */
-const CONCURRENCY = Math.max(1, Number(process.env.I18N_CONCURRENCY || 4));
+const CONCURRENCY = Math.max(1, Number(process.env.I18N_CONCURRENCY || 8));
 /** Abort a stuck gateway request instead of hanging the whole workflow. */
 const REQUEST_TIMEOUT_MS = Math.max(5000, Number(process.env.I18N_TIMEOUT_MS || 120000));
 
