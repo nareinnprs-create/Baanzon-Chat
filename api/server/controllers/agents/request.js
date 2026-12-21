@@ -1937,7 +1937,10 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
     });
     startupTelemetry?.mark('client_initialized');
     client = result.client;
-    const personalizationInstructions = buildUserPersonalizationInstructions(req.user);
+    const personalizationInstructions =
+      typeof buildUserPersonalizationInstructions === 'function'
+        ? buildUserPersonalizationInstructions(req.user)
+        : '';
     if (personalizationInstructions) {
       const personalizationAgents = [
         client?.options?.agent,

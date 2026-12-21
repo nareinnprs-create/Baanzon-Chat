@@ -182,6 +182,9 @@ const requireJwtAuth = (req, res, next) => {
         logAuthenticationFailure({ strategy, info, status: 401, err });
         return res.status(401).json({ message: 'Unauthorized' });
       }
+      if (user.scimActive === false) {
+        return res.status(403).json({ message: 'Account is inactive', code: 'ACCOUNT_INACTIVE' });
+      }
       req.user = user;
       req.authStrategy = strategy;
       logFallbackSuccess(strategy);
