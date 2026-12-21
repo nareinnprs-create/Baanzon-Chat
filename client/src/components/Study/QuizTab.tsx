@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary, i18next/no-literal-string -- compact quiz-state branches and percent glyph */
 import { useEffect, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { Alert, Button, Label, Spinner, Textarea } from '@librechat/client';

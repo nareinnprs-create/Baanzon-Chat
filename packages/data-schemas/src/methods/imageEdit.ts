@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- compact history mapping branches */
 export interface ImageEditImageRecord {
   fileId?: string;
   url: string;

@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- compact save/reset status branches */
 import { useEffect, useId } from 'react';
 import { useAtom } from 'jotai';
 import { Eye, RotateCcw, Save } from 'lucide-react';

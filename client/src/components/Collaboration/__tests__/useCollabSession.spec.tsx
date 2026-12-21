@@ -1,3 +1,4 @@
+/* eslint-disable i18next/no-literal-string */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { CollabComment, CollabRoom, CollabStreamStatus } from '../types';
 import { useCollabSessionContext } from '../hooks/useCollabSession';

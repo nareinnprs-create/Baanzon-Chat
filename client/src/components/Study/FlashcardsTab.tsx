@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- compact review-state branches */
 import { useAtomValue, useSetAtom } from 'jotai';
 import { Alert, Button, Spinner } from '@librechat/client';
 import { Layers, RefreshCw, RotateCcw } from 'lucide-react';

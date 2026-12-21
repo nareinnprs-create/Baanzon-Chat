@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- concise fallback expressions in this module */
 import { randomUUID } from 'crypto';
 import type {
   StudyDifficulty,

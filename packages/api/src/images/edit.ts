@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- concise fallback expressions in this module */
 import fs from 'node:fs';
 import sharp from 'sharp';
 import path from 'node:path';

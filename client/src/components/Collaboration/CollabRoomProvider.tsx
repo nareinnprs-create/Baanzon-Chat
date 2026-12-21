@@ -33,6 +33,7 @@ export default function CollabRoomProvider({
   pollIntervalMs,
   presenceHeartbeatMs,
 }: CollabRoomProviderProps) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reset the per-room store when roomId changes
   const store = useMemo(() => createStore(), [roomId]);
   return (
     <Provider store={store}>

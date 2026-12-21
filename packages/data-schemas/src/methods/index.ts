@@ -87,27 +87,8 @@ import {
   type ParentSubagentThreadRecord,
 } from './conversation';
 import { createChatProjectMethods, type ChatProjectMethods } from './chatProject';
-import {
-  createConnectorMethods,
-  type ConnectorMethods,
-  type ConnectorConnectionSummary,
-  type ConnectorConnectionWithTokens,
-  type UpsertConnectorConnectionInput,
-  type UpdateConnectorTokensInput,
-} from './connector';
-import {
-  createCollabMethods,
-  type CollabMethods,
-  type CreateCollabRoomInput,
-  type CreateCollabCommentInput,
-  type DeleteCollabCommentResult,
-  type ListCollabActivityOptions,
-  type ListCollabPresenceOptions,
-  type ListCollabRoomsOptions,
-  type UpdateCollabDraftInput,
-  type UpdateCollabDraftResult,
-  type UpsertCollabPresenceInput,
-} from './collab';
+import { createConnectorMethods, type ConnectorMethods } from './connector';
+import { createCollabMethods, type CollabMethods } from './collab';
 import {
   createKnowledgeCollectionMethods,
   type KnowledgeCollectionMethods,

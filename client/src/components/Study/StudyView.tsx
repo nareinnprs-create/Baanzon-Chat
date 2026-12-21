@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- compact tab/loading branches */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import {

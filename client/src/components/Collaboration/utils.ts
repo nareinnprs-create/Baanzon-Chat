@@ -17,7 +17,7 @@ export function getCollabMemberName(
 export function getCollabMemberLabel(
   room: CollabRoom | null,
   userId: string,
-  localize: CollabLocalize,
+  _localize: CollabLocalize,
 ): string {
   const member = room?.members.find((entry) => entry.userId === userId);
   return member?.name || member?.email || userId;

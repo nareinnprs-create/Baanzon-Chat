@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- concise fallback expressions in this module */
 import { logger } from '@librechat/data-schemas';
 import type { Request, Response } from 'express';
 import type { PublicApiRequest } from './auth';

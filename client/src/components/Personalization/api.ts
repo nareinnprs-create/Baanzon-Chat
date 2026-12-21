@@ -25,7 +25,6 @@ const base = () => `${apiBaseUrl()}/api/personalization`;
 const httpGet = <T>(path: string) => request.get(path) as Promise<T>;
 const httpPost = <T>(path: string, body?: unknown) => request.post(path, body) as Promise<T>;
 const httpPut = <T>(path: string, body?: unknown) => request.put(path, body) as Promise<T>;
-const httpPatch = <T>(path: string, body?: unknown) => request.patch(path, body) as Promise<T>;
 const httpDelete = <T>(path: string) => request.delete(path) as Promise<T>;
 
 export function getPersonalizationProfile(): Promise<PersonalizationProfileResponse> {

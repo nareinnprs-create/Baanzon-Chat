@@ -1,8 +1,4 @@
-import type {
-  TUserFavorite,
-  RefillIntervalUnit,
-  StatefulCodeEnvironment,
-} from 'librechat-data-provider';
+import type { TUserFavorite, RefillIntervalUnit } from 'librechat-data-provider';
 import type { Document, Types } from 'mongoose';
 import type { UserPersonalization } from './personalization';
 import { CursorPaginationParams } from '~/common';

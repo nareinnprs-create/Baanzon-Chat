@@ -301,7 +301,7 @@ export default function ImageEditorWorkspace({
     setPickerOpen(false);
   };
 
-  const useHistoryItem = async (item: HistoryGalleryItem) => {
+  const applyHistoryItem = async (item: HistoryGalleryItem) => {
     setError('');
     try {
       if (item.image.fileId) {
@@ -900,7 +900,7 @@ export default function ImageEditorWorkspace({
               <li key={item.key} className="min-w-0">
                 <button
                   type="button"
-                  onClick={() => void useHistoryItem(item)}
+                  onClick={() => void applyHistoryItem(item)}
                   aria-label={`${l('com_ui_image_editor_history_use')}: ${l(OPERATION_LABEL_KEYS[item.operation])}`}
                   className="group flex w-full flex-col gap-1 rounded-lg border border-border-light bg-surface-secondary p-1 text-left transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
                 >

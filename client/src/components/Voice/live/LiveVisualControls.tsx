@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- compact live visual status branches */
 import { Button } from '@librechat/client';
 import {
   AlertCircle,

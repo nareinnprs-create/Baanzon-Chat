@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary -- concise fallback expressions in this module */
 import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { logger } from '@librechat/data-schemas';

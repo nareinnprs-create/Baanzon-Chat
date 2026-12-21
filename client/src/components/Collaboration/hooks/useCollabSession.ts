@@ -425,7 +425,6 @@ export function useCollabSession(
       void leaveCollabRoom(roomId).catch(() => undefined);
     };
     // Only re-arm when the room identity or display name changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, room?.id, currentUserName, presenceHeartbeatMs]);
 
   const canComment = collabRoleAtLeast(room?.role, 'commenter');
