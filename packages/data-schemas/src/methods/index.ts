@@ -96,6 +96,13 @@ export type {
 } from './connector';
 import { createCollabMethods, type CollabMethods } from './collab';
 import {
+  createIndiaRecordMethods,
+  type IndiaRecordMethods,
+  type IndiaRecordListOptions,
+  type IndiaRecord,
+} from './india';
+export type { IndiaRecordMethods, IndiaRecordListOptions, IndiaRecord } from './india';
+import {
   createKnowledgeCollectionMethods,
   type KnowledgeCollectionMethods,
 } from './knowledgeCollection';
@@ -639,6 +646,7 @@ export function createMethods(
     ...createChatProjectMethods(mongoose),
     ...createConnectorMethods(mongoose),
     ...createCollabMethods(mongoose),
+    ...createIndiaRecordMethods(mongoose),
     ...createKnowledgeCollectionMethods(mongoose),
     ...createOrganizationMethods(mongoose),
     ...createMembershipMethods(mongoose),
