@@ -1,16 +1,14 @@
 import { CHAT_FIRST_TOOL_NAMES } from 'librechat-data-provider';
-import type { LCTool } from '@librechat/agents';
+import type { JsonSchemaType, LCTool } from '@librechat/agents';
 import { getBrowserAgentToolDefinitions } from '~/browserAgent/toolProvider';
 import { getConnectorToolDefinitions } from '~/connectors/providers';
 
-const objectSchema = (
-  properties: Record<string, unknown>,
-  required?: string[],
-): Record<string, unknown> => ({
-  type: 'object',
-  properties,
-  ...(required && required.length > 0 ? { required } : {}),
-});
+const objectSchema = (properties: Record<string, unknown>, required?: string[]): JsonSchemaType =>
+  ({
+    type: 'object',
+    properties,
+    ...(required && required.length > 0 ? { required } : {}),
+  }) as JsonSchemaType;
 
 const FEATURE_TOOL_DEFINITIONS: LCTool[] = [
   {
@@ -184,7 +182,7 @@ export function getChatFirstToolDefinitions(): LCTool[] {
   const connectors: LCTool[] = getConnectorToolDefinitions().map((definition) => ({
     name: definition.name,
     description: definition.description,
-    parameters: definition.parameters as unknown as Record<string, unknown>,
+    parameters: definition.parameters as unknown as JsonSchemaType,
   }));
   const browsers = getBrowserAgentToolDefinitions();
   cachedDefinitions = [...FEATURE_TOOL_DEFINITIONS, ...connectors, ...browsers];
