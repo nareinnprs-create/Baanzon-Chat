@@ -1,6 +1,6 @@
 import { memo, useRef, useMemo, useEffect, useState, useCallback } from 'react';
+import { useAtom } from 'jotai';
 import { useWatch } from 'react-hook-form';
-import { useAtom, useAtomValue } from 'jotai';
 import { Clock, SlidersHorizontal, Zap } from 'lucide-react';
 import { useRecoilState, useRecoilValue, useRecoilCallback } from 'recoil';
 import {
@@ -8,6 +8,7 @@ import {
   composerSurfaceShadow,
   TextareaAutosize,
   useMediaQuery,
+  useToastContext,
 } from '@librechat/client';
 import {
   Constants,
@@ -15,6 +16,7 @@ import {
   getChatFirstToolMeta,
   isAssistantsEndpoint,
   isAgentsEndpoint,
+  parseChatFirstSlashCommand,
 } from 'librechat-data-provider';
 import type { TChatProject, TMessage, TConversation } from 'librechat-data-provider';
 import type { SetterOrUpdater } from 'recoil';
@@ -51,10 +53,13 @@ import {
   PendingToolApprovalButton,
   PendingToolApprovalPanel,
 } from '~/components/Chat/approval/Review';
+import { chatFirstRoleAtom, roleOnboardingDismissedAtom } from '~/components/ChatFirst/state';
 import { VoiceRealtimeOverlay, VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
+import ChatFirstSlashResult from '~/components/ChatFirst/ChatFirstSlashResult';
+import useChatFirstSlash from '~/components/ChatFirst/useChatFirstSlash';
 import PromptLab, { usePromptLabAction } from './PromptLab/PromptLab';
+import RoleOnboarding from '~/components/ChatFirst/RoleOnboarding';
 import PendingManualSkillsChips from './PendingManualSkillsChips';
-import { chatFirstRoleAtom } from '~/components/ChatFirst/state';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import ComposerWebSearchToggle from './ComposerWebSearchToggle';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
@@ -153,6 +158,7 @@ const ChatForm = memo(function ChatForm({
   const attachOpenRef = useRef<(() => void) | null>(null);
   useFocusChatEffect(textAreaRef);
   const localize = useLocalize();
+  const { showToast } = useToastContext();
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [, setIsScrollable] = useState(false);
@@ -166,7 +172,8 @@ const ChatForm = memo(function ChatForm({
   const openTools = useCallback(() => setToolsOpen(true), []);
   const closeTools = useCallback(() => setToolsOpen(false), []);
   const [isImageGenOpen, setIsImageGenOpen] = useAtom(imageGenOpenAtom);
-  const chatFirstRole = useAtomValue(chatFirstRoleAtom);
+  const [chatFirstRole, setChatFirstRole] = useAtom(chatFirstRoleAtom);
+  const [, setRoleOnboardingDismissed] = useAtom(roleOnboardingDismissedAtom);
   const quickTools = useMemo(() => {
     const preset = chatFirstRole != null ? getChatFirstRolePreset(chatFirstRole) : undefined;
     if (!preset) {
@@ -174,7 +181,7 @@ const ChatForm = memo(function ChatForm({
     }
     return preset.toolIds
       .map((id) => getChatFirstToolMeta(id))
-      .filter((tool): tool is NonNullable<typeof tool> => tool != null)
+      .filter((tool): tool is NonNullable<typeof tool> => tool != null && tool.slash !== '')
       .slice(0, 4);
   }, [chatFirstRole]);
 
@@ -216,6 +223,7 @@ const ChatForm = memo(function ChatForm({
     () => conversation?.conversationId ?? Constants.NEW_CONVO,
     [conversation?.conversationId],
   );
+  const chatFirstSlash = useChatFirstSlash(conversationId);
   /**
    * The quote feature merges excerpts server-side in `BaseClient.sendMessage`,
    * which the Assistants endpoints bypass — so hide the UI there rather than
@@ -674,11 +682,11 @@ const ChatForm = memo(function ChatForm({
 
   return (
     <form
-      onSubmit={methods.handleSubmit((data) => {
+      onSubmit={methods.handleSubmit(async (data) => {
         // Answer mode: composer text answers the paused run instead of
         // starting a new turn (submitText resets the composer itself).
-        // Dismissing the popover — or collapsing a batch, which answers in its
-        // own card — restores normal sends.
+        // Dismissing the popover - or collapsing a batch, which answers in its
+        // own card - restores normal sends.
         if (answerMode.active && answerMode.submitText(data.text)) {
           return;
         }
@@ -689,6 +697,19 @@ const ChatForm = memo(function ChatForm({
             methods.reset();
           }
           return;
+        }
+        // Deterministic chat-first slash commands execute directly and render
+        // an inline result card; failures fall back to the routed chat path.
+        if (parseChatFirstSlashCommand(data.text)) {
+          const outcome = await chatFirstSlash.execute(data.text);
+          if (outcome.handled) {
+            methods.reset();
+            focusTextArea();
+            return;
+          }
+          if (outcome.error) {
+            showToast({ message: outcome.error, status: 'error', duration: 5000 });
+          }
         }
         return submitMessage(data);
       })}
@@ -709,6 +730,8 @@ const ChatForm = memo(function ChatForm({
         {/* `relative` anchors the in-flight steer overlay, which floats above
             the composer (`bottom-full`) over the bottom of the thread. */}
         <div className="relative flex w-full flex-col">
+          {index === 0 && <RoleOnboarding />}
+          {index === 0 && <ChatFirstSlashResult conversationId={conversationId} />}
           {/* Run-scoped: `enabled` alone is any primary composer on a steerable
               endpoint, so a chip that outlives the run would strand a bubble. */}
           {steering.enabled && isSubmitting && (
@@ -926,6 +949,11 @@ const ChatForm = memo(function ChatForm({
                       onSelectQuickTool={(tool) => {
                         editToComposer(`/${tool.slash} `);
                         requestAnimationFrame(() => textAreaRef.current?.focus());
+                      }}
+                      activeRole={chatFirstRole}
+                      onSelectRole={(nextRole) => {
+                        setChatFirstRole(nextRole);
+                        setRoleOnboardingDismissed(true);
                       }}
                     />
                     <ComposerWebSearchToggle disabled={disableInputs} />

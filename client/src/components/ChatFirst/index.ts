@@ -1,4 +1,14 @@
 export { default as ChatFirstToolCard } from './ChatFirstToolCard';
+export { default as ChatFirstSlashResult } from './ChatFirstSlashResult';
 export { default as ChatResultActions } from './ChatResultActions';
+export { default as RoleOnboarding } from './RoleOnboarding';
 export { default as ToolsHub } from './ToolsHub';
-export { chatFirstRoleAtom, pinnedToolsAtom, recentToolsAtom } from './state';
+export { default as useChatFirstSlash } from './useChatFirstSlash';
+export {
+  chatFirstRoleAtom,
+  chatFirstSlashStateAtom,
+  pinnedToolsAtom,
+  recentToolsAtom,
+  roleOnboardingDismissedAtom,
+} from './state';
+export type { ChatFirstExecuteResult, ChatFirstSlashState } from './types';

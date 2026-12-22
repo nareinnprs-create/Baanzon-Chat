@@ -1,3 +1,10 @@
+const mockRateCheck = jest.fn(() => ({
+  allowed: true,
+  limit: 60,
+  remaining: 59,
+  retryAfterMs: 0,
+}));
+
 jest.mock('@librechat/api', () => ({
   createConnectorService: jest.fn(() => ({})),
   createConnectorToolProvider: jest.fn(() => ({ loadTools: jest.fn(async () => []) })),
@@ -39,6 +46,16 @@ jest.mock('@librechat/api', () => ({
   createImageEditProviderFromEnv: jest.fn(() => null),
   createGeneratedImageLoader: jest.fn(() => async () => null),
   ImageEditError: class ImageEditError extends Error {},
+  resolveResearchTemplate: jest.fn((id) => ({
+    id: id || 'market',
+    label: id === 'academic' ? 'Academic' : 'Market',
+    description: 'desc',
+    sections: ['Scope', 'Findings', 'References'],
+    guidance: '',
+  })),
+  capToolResult: jest.fn((value) => (typeof value === 'string' ? value : JSON.stringify(value))),
+  createRateLimiter: jest.fn(() => ({ check: mockRateCheck, reset: jest.fn() })),
+  recordChatFirstAudit: jest.fn(async () => undefined),
 }));
 
 jest.mock('~/server/services/Images/persistGeneratedImage', () => ({
@@ -70,6 +87,35 @@ jest.mock('~/models', () => ({
   listCollabRooms: jest.fn(async () => [{ _id: 'room-1', name: 'Room', owner: 'user-1' }]),
   getCollabRoomForUser: jest.fn(async () => ({ _id: 'room-1' })),
   createCollabComment: jest.fn(async () => ({ _id: 'comment-1' })),
+  createIndiaRecord: jest.fn(async (user, kind, data) => ({
+    id: 'draft-1',
+    user,
+    kind,
+    data,
+  })),
+  listWorkflows: jest.fn(async () => [
+    { _id: 'wf-1', name: 'Nightly digest', slug: 'nightly-digest', enabled: true },
+  ]),
+  createWorkflow: jest.fn(async (input) => ({
+    _id: 'wf-2',
+    name: input.name,
+    slug: 'new-workflow',
+  })),
+  listAgentApiKeys: jest.fn(async () => [
+    {
+      id: 'key-1',
+      name: 'Default',
+      keyPrefix: 'sk-1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      expiresAt: null,
+    },
+  ]),
+  getMessageUsageSummary: jest.fn(async () => ({
+    messages: 12,
+    tokensIn: 100,
+    tokensOut: 50,
+    totalTokens: 150,
+  })),
 }));
 
 const { CHAT_FIRST_TOOL_NAMES } = require('librechat-data-provider');
@@ -232,6 +278,85 @@ describe('chatFirstTools', () => {
       req,
     });
     expect(browser).toEqual([]);
+  });
+
+  it('analyzes CSV data deterministically', async () => {
+    const result = await invoke(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze, {
+      text: 'name,score\nAsha,90\nRavi,80\n',
+    });
+    expect(result.ok).toBe(true);
+    expect(result.toolId).toBe('data-lab');
+    expect(result.data.rows).toBe(2);
+    expect(result.data.columns).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'score', type: 'number', mean: 85, sum: 170 }),
+      ]),
+    );
+    expect((await invoke(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze, { text: '   ' })).code).toBe(
+      'VALIDATION',
+    );
+  });
+
+  it('creates deep research plans, canvas drafts and voice guides', async () => {
+    const plan = await invoke(CHAT_FIRST_TOOL_NAMES.deepResearchCreate, {
+      topic: 'Solar cells',
+      templateId: 'academic',
+    });
+    expect(plan.ok).toBe(true);
+    expect(plan.data.steps).toHaveLength(3);
+    expect(plan.data.templateId).toBe('academic');
+
+    const draft = await invoke(CHAT_FIRST_TOOL_NAMES.canvasCreateDraft, {
+      prompt: 'Write a blog intro',
+    });
+    expect(draft.ok).toBe(true);
+    expect(draft.data.draftId).toBe('draft-1');
+    expect(draft.url).toBe('/canvas?draftId=draft-1');
+    expect(db.createIndiaRecord).toHaveBeenCalledWith(
+      'user-1',
+      'chat_first_canvas_draft',
+      expect.objectContaining({ prompt: 'Write a blog intro' }),
+    );
+
+    const voice = await invoke(CHAT_FIRST_TOOL_NAMES.voiceOpenGuide, { topic: 'Physics' });
+    expect(voice.ok).toBe(true);
+    expect(voice.url).toBe('/voice');
+    expect(voice.summary).toContain('Physics');
+  });
+
+  it('lists and creates workflows and developer resources', async () => {
+    const listed = await invoke(CHAT_FIRST_TOOL_NAMES.workflowList, {});
+    expect(listed.data.workflows[0].name).toBe('Nightly digest');
+    const created = await invoke(CHAT_FIRST_TOOL_NAMES.workflowCreate, { name: 'Digest' });
+    expect(created.ok).toBe(true);
+    expect(created.data.workflowId).toBe('wf-2');
+    expect(db.createWorkflow).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Digest', createdBy: 'user-1' }),
+    );
+    expect((await invoke(CHAT_FIRST_TOOL_NAMES.workflowCreate, { name: '  ' })).code).toBe(
+      'VALIDATION',
+    );
+
+    const keys = await invoke(CHAT_FIRST_TOOL_NAMES.developerListApiKeys, {});
+    expect(keys.ok).toBe(true);
+    expect(keys.data.keys[0].keyPrefix).toBe('sk-1');
+    expect(keys.data.keys[0].key).toBeUndefined();
+
+    const usage = await invoke(CHAT_FIRST_TOOL_NAMES.developerGetUsage, {});
+    expect(usage.ok).toBe(true);
+    expect(usage.data.totalTokens).toBe(150);
+  });
+
+  it('rate limits tool calls with a structured error', async () => {
+    mockRateCheck.mockReturnValueOnce({
+      allowed: false,
+      limit: 60,
+      remaining: 0,
+      retryAfterMs: 5000,
+    });
+    const result = await invoke(CHAT_FIRST_TOOL_NAMES.studyListSets, {});
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('RATE_LIMITED');
   });
 
   it('ignores unknown tool names', async () => {

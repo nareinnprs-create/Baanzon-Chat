@@ -20,6 +20,22 @@ export const CHAT_FIRST_TOOL_IDS = [
   'voice',
   'workflow',
   'developer',
+  'today',
+  'document-ai',
+  'trust',
+  'language',
+  'messaging',
+  'payments',
+  'templates',
+  'experts',
+  'india-connectors',
+  'student',
+  'medical',
+  'engineering',
+  'research-studio',
+  'founder',
+  'business',
+  'offline',
 ] as const;
 
 export type ChatFirstToolId = (typeof CHAT_FIRST_TOOL_IDS)[number];
@@ -35,7 +51,14 @@ export const CHAT_FIRST_ROLE_IDS = [
 
 export type ChatFirstRoleId = (typeof CHAT_FIRST_ROLE_IDS)[number];
 
-export type ChatFirstToolCategory = 'study' | 'create' | 'research' | 'work' | 'connect' | 'build';
+export type ChatFirstToolCategory =
+  | 'study'
+  | 'create'
+  | 'research'
+  | 'work'
+  | 'connect'
+  | 'build'
+  | 'india';
 
 export interface ChatFirstToolMeta {
   id: ChatFirstToolId;
@@ -66,6 +89,14 @@ export const CHAT_FIRST_TOOL_NAMES = {
   collabListRooms: 'collab_list_rooms',
   collabCreateRoom: 'collab_create_room',
   collabAddComment: 'collab_add_comment',
+  dataLabAnalyze: 'data_lab_analyze',
+  deepResearchCreate: 'deep_research_create',
+  canvasCreateDraft: 'canvas_create_draft',
+  voiceOpenGuide: 'voice_open_guide',
+  workflowList: 'workflow_list',
+  workflowCreate: 'workflow_create',
+  developerListApiKeys: 'developer_list_api_keys',
+  developerGetUsage: 'developer_get_usage',
 } as const;
 
 export const CHAT_FIRST_FEATURE_TOOL_NAMES: readonly string[] =
@@ -147,6 +178,24 @@ export function getChatFirstToolIdForToolName(toolName: string): ChatFirstToolId
   }
   if (toolName.startsWith('collab_')) {
     return 'collaboration';
+  }
+  if (toolName.startsWith('data_lab_')) {
+    return 'data-lab';
+  }
+  if (toolName.startsWith('deep_research_')) {
+    return 'deep-research';
+  }
+  if (toolName.startsWith('canvas_')) {
+    return 'canvas';
+  }
+  if (toolName.startsWith('voice_')) {
+    return 'voice';
+  }
+  if (toolName.startsWith('workflow_')) {
+    return 'workflow';
+  }
+  if (toolName.startsWith('developer_')) {
+    return 'developer';
   }
   return null;
 }
@@ -327,7 +376,7 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/data-lab',
     icon: 'Table2',
     keywords: ['csv', 'dataset', 'data analysis', 'analyze data', 'spreadsheet analysis', 'chart'],
-    toolNames: [],
+    toolNames: [CHAT_FIRST_TOOL_NAMES.dataLabAnalyze],
     slash: 'data',
     starterPrompt: 'Analyze this dataset: ',
   },
@@ -347,7 +396,7 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
       'systematic review',
       'cite sources',
     ],
-    toolNames: [],
+    toolNames: [CHAT_FIRST_TOOL_NAMES.deepResearchCreate],
     slash: 'research',
     starterPrompt: 'Do a literature review on ',
   },
@@ -361,7 +410,7 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/canvas',
     icon: 'PanelsTopLeft',
     keywords: ['canvas', 'long-form draft', 'edit document'],
-    toolNames: [],
+    toolNames: [CHAT_FIRST_TOOL_NAMES.canvasCreateDraft],
     slash: 'canvas',
     starterPrompt: 'Open a canvas for ',
   },
@@ -375,7 +424,7 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/voice',
     icon: 'Mic',
     keywords: ['live voice', 'voice mode', 'camera', 'screen share'],
-    toolNames: [],
+    toolNames: [CHAT_FIRST_TOOL_NAMES.voiceOpenGuide],
     slash: 'voice',
     starterPrompt: 'Start a voice session about ',
   },
@@ -389,7 +438,7 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/workflow',
     icon: 'Workflow',
     keywords: ['workflow', 'automate', 'automation', 'pipeline'],
-    toolNames: [],
+    toolNames: [CHAT_FIRST_TOOL_NAMES.workflowList, CHAT_FIRST_TOOL_NAMES.workflowCreate],
     slash: 'workflow',
     starterPrompt: 'Build a workflow that ',
   },
@@ -403,9 +452,238 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/developer',
     icon: 'Code2',
     keywords: ['api key', 'webhook', 'public api', 'developer'],
-    toolNames: [],
+    toolNames: [
+      CHAT_FIRST_TOOL_NAMES.developerListApiKeys,
+      CHAT_FIRST_TOOL_NAMES.developerGetUsage,
+    ],
     slash: 'api',
     starterPrompt: 'Create an API key for ',
+  },
+  {
+    id: 'today',
+    titleKey: 'com_ui_today_title',
+    fallbackTitle: 'Today',
+    descriptionKey: 'com_ui_india_today_desc',
+    fallbackDescription: 'Your daily command center: tasks, habits, study, business and reminders.',
+    category: 'india',
+    route: '/today',
+    icon: 'CalendarDays',
+    keywords: ['today', 'dashboard', 'daily brief', 'habits', 'routine', 'day'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Plan my day',
+  },
+  {
+    id: 'document-ai',
+    titleKey: 'com_ui_document_ai_title',
+    fallbackTitle: 'Document AI',
+    descriptionKey: 'com_ui_india_document_ai_desc',
+    fallbackDescription: 'OCR for Indian notes, marksheets, invoices, receipts and lab reports.',
+    category: 'india',
+    route: '/document-ai',
+    icon: 'ScanText',
+    keywords: ['ocr', 'scan', 'marksheet', 'invoice', 'receipt', 'prescription', 'document'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Scan this document',
+  },
+  {
+    id: 'trust',
+    titleKey: 'com_ui_trust_privacy_title',
+    fallbackTitle: 'Trust & Privacy',
+    descriptionKey: 'com_ui_india_trust_desc',
+    fallbackDescription: 'No-training defaults, PII redaction, citation checks and privacy audit.',
+    category: 'india',
+    route: '/trust',
+    icon: 'ShieldCheck',
+    keywords: ['privacy', 'pii', 'redact', 'trust', 'citation', 'data residency'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Check this answer for citations',
+  },
+  {
+    id: 'language',
+    titleKey: 'com_ui_language_title',
+    fallbackTitle: 'Language',
+    descriptionKey: 'com_ui_india_language_desc',
+    fallbackDescription: 'Hinglish and 22 Indian languages: detect, translate and transliterate.',
+    category: 'india',
+    route: '/language',
+    icon: 'Languages',
+    keywords: ['hindi', 'hinglish', 'tamil', 'telugu', 'bengali', 'marathi', 'language'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Translate this to Hinglish',
+  },
+  {
+    id: 'messaging',
+    titleKey: 'com_ui_messaging_title',
+    fallbackTitle: 'WhatsApp & Telegram',
+    descriptionKey: 'com_ui_india_messaging_desc',
+    fallbackDescription: 'Chat with Baanzon from WhatsApp or Telegram and receive reminders.',
+    category: 'india',
+    route: '/messaging',
+    icon: 'MessageCircle',
+    keywords: ['whatsapp', 'telegram', 'chat', 'bot', 'reminders'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Connect my WhatsApp',
+  },
+  {
+    id: 'payments',
+    titleKey: 'com_ui_payments_title',
+    fallbackTitle: 'UPI & Plans',
+    descriptionKey: 'com_ui_india_payments_desc',
+    fallbackDescription: 'INR student, family and SME packs with UPI payment and credits.',
+    category: 'india',
+    route: '/payments',
+    icon: 'IndianRupee',
+    keywords: ['upi', 'payment', 'plan', 'credits', 'inr', 'pricing'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Show student plans',
+  },
+  {
+    id: 'templates',
+    titleKey: 'com_ui_templates_title',
+    fallbackTitle: 'Indian Templates',
+    descriptionKey: 'com_ui_india_templates_desc',
+    fallbackDescription:
+      'Curated Indian templates for study, research, business, legal and SME work.',
+    category: 'india',
+    route: '/templates',
+    icon: 'LayoutTemplate',
+    keywords: ['template', 'format', 'dpr', 'invoice', 'assignment', 'thesis'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Find a template for ',
+  },
+  {
+    id: 'experts',
+    titleKey: 'com_ui_experts_title',
+    fallbackTitle: 'Expert Agents',
+    descriptionKey: 'com_ui_india_experts_desc',
+    fallbackDescription: 'Verified Indian expert agents: CA, doctor-educator, UPSC, DSA, thesis.',
+    category: 'india',
+    route: '/experts',
+    icon: 'BadgeCheck',
+    keywords: ['expert', 'ca', 'gst', 'mentor', 'coach', 'advisor', 'marketplace'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Find a CA for GST',
+  },
+  {
+    id: 'india-connectors',
+    titleKey: 'com_ui_india_connectors_title',
+    fallbackTitle: 'India Connectors',
+    descriptionKey: 'com_ui_india_connectors_desc',
+    fallbackDescription:
+      'DigiLocker, ABC, NPTEL, Tally, Zoho, Razorpay, PhonePe, Paytm, Shiprocket.',
+    category: 'india',
+    route: '/india-connectors',
+    icon: 'Cable',
+    keywords: ['digilocker', 'abc', 'nptel', 'tally', 'zoho', 'razorpay', 'phonepe', 'paytm'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Connect DigiLocker',
+  },
+  {
+    id: 'student',
+    titleKey: 'com_ui_student_workspace_title',
+    fallbackTitle: 'Student Workspace',
+    descriptionKey: 'com_ui_india_student_desc',
+    fallbackDescription: 'Semester command center, exam prep and placement hub.',
+    category: 'india',
+    route: '/student',
+    icon: 'GraduationCap',
+    keywords: ['semester', 'attendance', 'exam', 'jee', 'neet', 'upsc', 'gate', 'placement'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Show my semester summary',
+  },
+  {
+    id: 'medical',
+    titleKey: 'com_ui_medical_workspace_title',
+    fallbackTitle: 'Medical Viva',
+    descriptionKey: 'com_ui_india_medical_desc',
+    fallbackDescription: 'Clinical cases, OSCE/viva practice and cited guideline references.',
+    category: 'india',
+    route: '/medical',
+    icon: 'Stethoscope',
+    keywords: ['medical', 'mbbs', 'viva', 'osce', 'clinical case', 'nursing'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Start a clinical viva',
+  },
+  {
+    id: 'engineering',
+    titleKey: 'com_ui_engineering_workspace_title',
+    fallbackTitle: 'Engineering Lab',
+    descriptionKey: 'com_ui_india_engineering_desc',
+    fallbackDescription: 'Lab reports, viva, STEM solver and coding/DSA/GATE practice.',
+    category: 'india',
+    route: '/engineering',
+    icon: 'Cpu',
+    keywords: ['lab report', 'viva', 'stem', 'dsa', 'coding', 'gate', 'engineering'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Write a lab report for ',
+  },
+  {
+    id: 'research-studio',
+    titleKey: 'com_ui_research_workspace_title',
+    fallbackTitle: 'Research Studio',
+    descriptionKey: 'com_ui_india_research_desc',
+    fallbackDescription: 'Literature review matrix, BibTeX/RIS, thesis chapters and originality.',
+    category: 'india',
+    route: '/research',
+    icon: 'BookOpenCheck',
+    keywords: ['literature', 'thesis', 'paper', 'bibtex', 'citation', 'phd'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Build a literature matrix',
+  },
+  {
+    id: 'founder',
+    titleKey: 'com_ui_founder_workspace_title',
+    fallbackTitle: 'Founder Studio',
+    descriptionKey: 'com_ui_india_founder_desc',
+    fallbackDescription: 'Validate ideas, generate business plans/DPR and match Indian schemes.',
+    category: 'india',
+    route: '/founder',
+    icon: 'Rocket',
+    keywords: ['startup', 'business plan', 'dpr', 'mudra', 'msme', 'loan', 'scheme'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Validate my startup idea',
+  },
+  {
+    id: 'business',
+    titleKey: 'com_ui_business_workspace_title',
+    fallbackTitle: 'SME Business',
+    descriptionKey: 'com_ui_india_business_desc',
+    fallbackDescription: 'WhatsApp copilot, GST billing, udhaar ledger and expense cashflow.',
+    category: 'india',
+    route: '/business',
+    icon: 'Store',
+    keywords: ['invoice', 'gst', 'udhaar', 'billing', 'expense', 'cashflow', 'sme'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Create a GST invoice',
+  },
+  {
+    id: 'offline',
+    titleKey: 'com_ui_offline_title',
+    fallbackTitle: 'Offline & Low-Data',
+    descriptionKey: 'com_ui_india_offline_desc',
+    fallbackDescription: 'Queue actions offline, cache workspace notes and save data on 2G.',
+    category: 'india',
+    route: '/offline',
+    icon: 'WifiOff',
+    keywords: ['offline', 'low data', '2g', 'cache', 'queue', 'save data'],
+    toolNames: [],
+    slash: '',
+    starterPrompt: 'Open offline settings',
   },
 ];
 
@@ -449,7 +727,17 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
     descriptionKey: 'com_ui_role_student_desc',
     fallbackDescription: 'Classes, assignments, exams and revision.',
     icon: 'GraduationCap',
-    toolIds: ['study', 'tasks', 'office', 'audio-overviews', 'deep-research'],
+    toolIds: [
+      'study',
+      'tasks',
+      'office',
+      'audio-overviews',
+      'deep-research',
+      'student',
+      'today',
+      'document-ai',
+      'templates',
+    ],
     starterPrompts: [
       {
         key: 'com_ui_role_student_starter_1',
@@ -470,7 +758,16 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
     descriptionKey: 'com_ui_role_medical_desc',
     fallbackDescription: 'Clinical study, viva practice and revision.',
     icon: 'Stethoscope',
-    toolIds: ['study', 'tasks', 'audio-overviews', 'deep-research', 'office'],
+    toolIds: [
+      'study',
+      'tasks',
+      'audio-overviews',
+      'deep-research',
+      'office',
+      'medical',
+      'today',
+      'document-ai',
+    ],
     starterPrompts: [
       { key: 'com_ui_role_medical_starter_1', fallback: 'Quiz me on this clinical case' },
       { key: 'com_ui_role_medical_starter_2', fallback: 'Make a revision plan for my subject' },
@@ -485,7 +782,16 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
     descriptionKey: 'com_ui_role_engineering_desc',
     fallbackDescription: 'Lab reports, formulas, code and placements.',
     icon: 'Cpu',
-    toolIds: ['study', 'office', 'tasks', 'data-lab', 'workflow'],
+    toolIds: [
+      'study',
+      'office',
+      'tasks',
+      'data-lab',
+      'workflow',
+      'engineering',
+      'today',
+      'templates',
+    ],
     starterPrompts: [
       {
         key: 'com_ui_role_engineering_starter_1',
@@ -503,7 +809,16 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
     descriptionKey: 'com_ui_role_research_desc',
     fallbackDescription: 'Literature, thesis chapters, data and citations.',
     icon: 'Microscope',
-    toolIds: ['deep-research', 'data-lab', 'office', 'audio-overviews', 'tasks'],
+    toolIds: [
+      'deep-research',
+      'data-lab',
+      'office',
+      'audio-overviews',
+      'tasks',
+      'research-studio',
+      'today',
+      'templates',
+    ],
     starterPrompts: [
       { key: 'com_ui_role_research_starter_1', fallback: 'Do a literature review on this topic' },
       { key: 'com_ui_role_research_starter_2', fallback: 'Turn my findings into a thesis outline' },
@@ -518,7 +833,16 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
     descriptionKey: 'com_ui_role_business_desc',
     fallbackDescription: 'Pitches, plans, customers and operations.',
     icon: 'Briefcase',
-    toolIds: ['office', 'tasks', 'connectors', 'collaboration', 'audio-overviews'],
+    toolIds: [
+      'office',
+      'tasks',
+      'connectors',
+      'collaboration',
+      'audio-overviews',
+      'business',
+      'founder',
+      'today',
+    ],
     starterPrompts: [
       { key: 'com_ui_role_business_starter_1', fallback: 'Draft a business plan for my idea' },
       { key: 'com_ui_role_business_starter_2', fallback: 'Create a pitch deck for investors' },
@@ -533,7 +857,17 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
     descriptionKey: 'com_ui_role_sme_desc',
     fallbackDescription: 'Invoices, bills, customers, stock and follow-ups.',
     icon: 'Store',
-    toolIds: ['office', 'tasks', 'image-editor', 'connectors', 'collaboration'],
+    toolIds: [
+      'office',
+      'tasks',
+      'image-editor',
+      'connectors',
+      'collaboration',
+      'business',
+      'payments',
+      'templates',
+      'today',
+    ],
     starterPrompts: [
       { key: 'com_ui_role_sme_starter_1', fallback: 'Create a GST invoice for this order' },
       { key: 'com_ui_role_sme_starter_2', fallback: 'Write a WhatsApp reply to this customer' },
@@ -613,6 +947,21 @@ export function parseChatFirstSlashCommand(text: string): ChatFirstSlashCommand 
   };
 }
 
+/** Resolve a tool id or slash command/alias to a validated chat-first tool id. */
+export function resolveChatFirstToolId(value: unknown): ChatFirstToolId | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim().toLowerCase().replace(/^\/+/, '');
+  if (!trimmed) {
+    return null;
+  }
+  if (isChatFirstToolId(trimmed)) {
+    return trimmed;
+  }
+  return parseChatFirstSlashCommand(`/${trimmed}`)?.toolId ?? null;
+}
+
 /* ----------------------------------------------------------------- Intent */
 
 export type ChatFirstIntentId = ChatFirstToolId | 'chat';
@@ -684,8 +1033,29 @@ const INTENT_RULES: Array<{ toolId: ChatFirstToolId; pattern: RegExp; reason: st
   {
     toolId: 'data-lab',
     pattern:
-      /\b(analy[sz]e|upload|load)\b[^.!?]{0,30}\b(csv|dataset|spreadsheet|data)\b|\bdata analysis\b/i,
+      /\b(analy[sz]e|upload|load)\b[^.!?]{0,30}\b(csv|dataset|spreadsheet|data)\b|\bdata analysis\b|\b(csv|dataset)\b[^.!?]{0,30}\b(stats|summary|summari[sz]e)\b/i,
     reason: 'data analysis request',
+  },
+  {
+    toolId: 'canvas',
+    pattern:
+      /\b(open (a )?canvas|canvas draft|long[- ]form draft|draft (a )?(blog|essay|article|chapter))\b/i,
+    reason: 'canvas draft request',
+  },
+  {
+    toolId: 'voice',
+    pattern: /\b(live voice|voice mode|voice session|start (a )?voice|screen shar(e|ing))\b/i,
+    reason: 'live voice request',
+  },
+  {
+    toolId: 'workflow',
+    pattern: /\b(workflow|automation|automate (a |my )?(pipeline|task|process))\b/i,
+    reason: 'workflow request',
+  },
+  {
+    toolId: 'developer',
+    pattern: /\b(api keys?|api usage|public api|webhooks?)\b/i,
+    reason: 'developer request',
   },
 ];
 

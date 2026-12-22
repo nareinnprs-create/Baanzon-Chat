@@ -184,3 +184,9 @@ export * from './office';
 export * from './publicApi';
 /* Chat-first IA: tool definitions, routing guidance and approval hook */
 export * from './chatFirst';
+/* India-first and role-pack features */
+export { createIndiaCoreHandlers } from './india/core';
+export * from './india/commerce';
+export * from './india/student';
+export * from './india/research';
+export { createBusinessHandlers, createOcrAdapter } from './india/business';

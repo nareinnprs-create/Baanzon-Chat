@@ -95,12 +95,7 @@ export type {
   UpdateConnectorTokensInput,
 } from './connector';
 import { createCollabMethods, type CollabMethods } from './collab';
-import {
-  createIndiaRecordMethods,
-  type IndiaRecordMethods,
-  type IndiaRecordListOptions,
-  type IndiaRecord,
-} from './india';
+import { createIndiaRecordMethods } from './india';
 export type { IndiaRecordMethods, IndiaRecordListOptions, IndiaRecord } from './india';
 import {
   createKnowledgeCollectionMethods,

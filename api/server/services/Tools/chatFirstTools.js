@@ -28,6 +28,10 @@ const {
   createImageEditProviderFromEnv,
   createGeneratedImageLoader,
   ImageEditError,
+  resolveResearchTemplate,
+  capToolResult,
+  createRateLimiter,
+  recordChatFirstAudit,
 } = require('@librechat/api');
 const {
   persistGeneratedImage,
@@ -41,22 +45,113 @@ const toolIdFor = (toolName) => getChatFirstToolIdForToolName(toolName) ?? 'chat
 function ok(toolName, title, summary, extra = {}) {
   const toolId = toolIdFor(toolName);
   const meta = getChatFirstToolMeta(toolId);
-  return JSON.stringify({
-    ok: true,
-    toolId,
-    title,
-    summary,
-    ...(meta?.route ? { url: meta.route } : {}),
-    ...extra,
-  });
+  return capToolResult(
+    JSON.stringify({
+      ok: true,
+      toolId,
+      toolName,
+      title,
+      summary,
+      ...(meta?.route ? { url: meta.route } : {}),
+      ...extra,
+    }),
+  );
 }
 
 function fail(toolName, message, code = 'TOOL_ERROR') {
-  return JSON.stringify({
-    ok: false,
-    toolId: toolIdFor(toolName),
-    error: message,
-    code,
+  return capToolResult(
+    JSON.stringify({
+      ok: false,
+      toolId: toolIdFor(toolName),
+      toolName,
+      error: message,
+      code,
+    }),
+  );
+}
+
+const toolRateLimiter = createRateLimiter({
+  limit: Math.max(Number(process.env.CHAT_FIRST_TOOL_RATE_LIMIT) || 60, 1),
+  windowMs: 60_000,
+});
+
+function wrapToolInstance(instance, userId) {
+  const originalInvoke = instance.invoke.bind(instance);
+  return new Proxy(instance, {
+    get(target, prop, receiver) {
+      if (prop === 'invoke') {
+        return async (input, config) => {
+          const startedAt = Date.now();
+          const decision = toolRateLimiter.check(userId);
+          if (!decision.allowed) {
+            const output = fail(
+              instance.name,
+              `Too many chat-first tool calls. Try again in ${Math.max(
+                1,
+                Math.ceil(decision.retryAfterMs / 1000),
+              )}s.`,
+              'RATE_LIMITED',
+            );
+            await recordChatFirstAudit(
+              { logger },
+              {
+                userId,
+                source: 'tool',
+                toolId: toolIdFor(instance.name),
+                toolName: instance.name,
+                ok: false,
+                code: 'RATE_LIMITED',
+                durationMs: Date.now() - startedAt,
+              },
+            );
+            return output;
+          }
+          try {
+            const raw = await originalInvoke(input, config);
+            const output = capToolResult(typeof raw === 'string' ? raw : JSON.stringify(raw));
+            let ok = true;
+            let code;
+            try {
+              const parsed = JSON.parse(output);
+              if (parsed && parsed.ok === false) {
+                ok = false;
+                code = parsed.code;
+              }
+            } catch {
+              // Non-JSON tool output is still considered completed.
+            }
+            await recordChatFirstAudit(
+              { logger },
+              {
+                userId,
+                source: 'tool',
+                toolId: toolIdFor(instance.name),
+                toolName: instance.name,
+                ok,
+                ...(code ? { code } : {}),
+                durationMs: Date.now() - startedAt,
+              },
+            );
+            return output;
+          } catch (error) {
+            await recordChatFirstAudit(
+              { logger },
+              {
+                userId,
+                source: 'tool',
+                toolId: toolIdFor(instance.name),
+                toolName: instance.name,
+                ok: false,
+                code: 'TOOL_ERROR',
+                durationMs: Date.now() - startedAt,
+              },
+            );
+            throw error;
+          }
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
   });
 }
 
@@ -751,6 +846,461 @@ function collabTools(userId, req) {
   ];
 }
 
+function splitDelimitedLine(line, delimiter) {
+  const out = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      out.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  out.push(current.trim());
+  return out;
+}
+
+function analyzeDelimitedText(text, explicitDelimiter) {
+  const lines = String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter((line) => line.trim() !== '');
+  if (lines.length === 0) {
+    return null;
+  }
+  const first = lines[0];
+  let delimiter = explicitDelimiter;
+  if (!delimiter) {
+    if (first.includes('\t')) {
+      delimiter = '\t';
+    } else if (first.includes(';') && !first.includes(',')) {
+      delimiter = ';';
+    } else {
+      delimiter = ',';
+    }
+  }
+  const headers = splitDelimitedLine(first, delimiter).map(
+    (name, index) => name || `column_${index + 1}`,
+  );
+  const dataRows = lines.slice(1).map((line) => splitDelimitedLine(line, delimiter));
+  const columns = headers.map((name, index) => {
+    const raw = dataRows.map((row) => row[index] ?? '');
+    const nonEmpty = raw.filter((value) => value !== '');
+    const unique = new Set(nonEmpty).size;
+    const numeric = nonEmpty.map((value) => Number(value));
+    const isNumeric = nonEmpty.length > 0 && numeric.every((value) => Number.isFinite(value));
+    const column = {
+      name,
+      type: isNumeric ? 'number' : 'string',
+      nonEmpty: nonEmpty.length,
+      missing: raw.length - nonEmpty.length,
+      unique,
+    };
+    if (isNumeric) {
+      const sum = numeric.reduce((acc, value) => acc + value, 0);
+      column.min = Math.min(...numeric);
+      column.max = Math.max(...numeric);
+      column.sum = Number(sum.toFixed(6));
+      column.mean = Number((sum / numeric.length).toFixed(6));
+    }
+    return column;
+  });
+  const preview = dataRows.slice(0, 5).map((row) =>
+    headers.reduce((acc, name, index) => {
+      acc[name] = row[index] ?? '';
+      return acc;
+    }, {}),
+  );
+  return { rows: dataRows.length, columns, preview };
+}
+
+function dataLabTools(_userId) {
+  return [
+    tool(
+      async ({ text, delimiter }) => {
+        try {
+          const cleanText = String(text ?? '').trim();
+          if (!cleanText) {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.dataLabAnalyze,
+              'CSV or text data is required.',
+              'VALIDATION',
+            );
+          }
+          const stats = analyzeDelimitedText(cleanText, delimiter);
+          if (!stats) {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.dataLabAnalyze,
+              'Could not find any rows to analyze.',
+              'VALIDATION',
+            );
+          }
+          return ok(
+            CHAT_FIRST_TOOL_NAMES.dataLabAnalyze,
+            'Data analysis',
+            `Analyzed ${stats.rows} row(s) across ${stats.columns.length} column(s).`,
+            { data: stats },
+          );
+        } catch (error) {
+          logger.error('[chatFirstTools] data_lab_analyze failed:', error);
+          return fail(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze, 'Could not analyze the data.');
+        }
+      },
+      {
+        name: CHAT_FIRST_TOOL_NAMES.dataLabAnalyze,
+        description: 'Analyze CSV or delimited text and return column statistics and a preview.',
+        schema: z.object({
+          text: z.string().min(1).describe('CSV or delimited text to analyze.'),
+          delimiter: z.string().optional().describe('Optional delimiter character.'),
+        }),
+      },
+    ),
+  ];
+}
+
+function deepResearchTools(_userId) {
+  return [
+    tool(
+      async ({ topic, templateId }) => {
+        try {
+          const cleanTopic = String(topic ?? '').trim();
+          if (!cleanTopic) {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.deepResearchCreate,
+              'A research topic is required.',
+              'VALIDATION',
+            );
+          }
+          const template = resolveResearchTemplate(templateId);
+          const steps = template.sections.map((section, index) => ({
+            id: `step-${index + 1}`,
+            title: section,
+            query: `${cleanTopic}: ${section}`,
+          }));
+          return ok(
+            CHAT_FIRST_TOOL_NAMES.deepResearchCreate,
+            `${template.label} research plan`,
+            `Created a ${template.label} research plan with ${steps.length} sections.`,
+            {
+              data: {
+                topic: cleanTopic,
+                templateId: template.id,
+                sections: template.sections,
+                steps,
+              },
+            },
+          );
+        } catch (error) {
+          logger.error('[chatFirstTools] deep_research_create failed:', error);
+          return fail(
+            CHAT_FIRST_TOOL_NAMES.deepResearchCreate,
+            'Could not create the research plan.',
+          );
+        }
+      },
+      {
+        name: CHAT_FIRST_TOOL_NAMES.deepResearchCreate,
+        description: 'Create a structured deep-research plan with sections for a topic.',
+        schema: z.object({
+          topic: z.string().min(1),
+          templateId: z.string().optional(),
+        }),
+      },
+    ),
+  ];
+}
+
+function canvasTools(userId) {
+  return [
+    tool(
+      async ({ prompt, title }) => {
+        try {
+          const cleanPrompt = String(prompt ?? '').trim();
+          if (!cleanPrompt) {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
+              'Describe what the canvas draft should contain.',
+              'VALIDATION',
+            );
+          }
+          if (typeof db.createIndiaRecord !== 'function') {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
+              'Canvas storage is not configured on this deployment.',
+              'NOT_CONFIGURED',
+            );
+          }
+          const draftTitle = String(title ?? '').trim() || cleanPrompt.slice(0, 60);
+          const content = `# ${draftTitle}\n\n${cleanPrompt}`;
+          const created = await db.createIndiaRecord(userId, 'chat_first_canvas_draft', {
+            title: draftTitle,
+            prompt: cleanPrompt,
+            content,
+          });
+          const draftId = String(created?.id ?? created?._id ?? '');
+          return ok(
+            CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
+            draftTitle,
+            'Created a canvas draft.',
+            {
+              data: { draftId, title: draftTitle, characters: content.length },
+              url: draftId ? `/canvas?draftId=${encodeURIComponent(draftId)}` : '/canvas',
+            },
+          );
+        } catch (error) {
+          logger.error('[chatFirstTools] canvas_create_draft failed:', error);
+          return fail(CHAT_FIRST_TOOL_NAMES.canvasCreateDraft, 'Could not create the draft.');
+        }
+      },
+      {
+        name: CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
+        description: 'Create a long-form Canvas draft from a prompt.',
+        schema: z.object({
+          prompt: z.string().min(1),
+          title: z.string().optional(),
+        }),
+      },
+    ),
+  ];
+}
+
+function voiceTools(_userId) {
+  return [
+    tool(
+      async ({ topic }) => {
+        try {
+          const cleanTopic = String(topic ?? '').trim();
+          return ok(
+            CHAT_FIRST_TOOL_NAMES.voiceOpenGuide,
+            'Live Voice',
+            cleanTopic
+              ? `Open Live Voice to talk about ${cleanTopic.slice(0, 80)} with camera or screen sharing.`
+              : 'Open Live Voice to talk hands-free with camera or screen sharing.',
+            {
+              data: {
+                topic: cleanTopic || null,
+                modes: ['hold-to-talk', 'hands-free'],
+                tips: [
+                  'Allow microphone access when prompted.',
+                  'Share your camera or screen from the voice toolbar.',
+                ],
+              },
+              url: '/voice',
+            },
+          );
+        } catch (error) {
+          logger.error('[chatFirstTools] voice_open_guide failed:', error);
+          return fail(CHAT_FIRST_TOOL_NAMES.voiceOpenGuide, 'Could not prepare the voice guide.');
+        }
+      },
+      {
+        name: CHAT_FIRST_TOOL_NAMES.voiceOpenGuide,
+        description: 'Return a guide and entry link for starting a live Voice session.',
+        schema: z.object({ topic: z.string().optional() }),
+      },
+    ),
+  ];
+}
+
+function workflowTools(userId) {
+  return [
+    tool(
+      async ({ limit }) => {
+        try {
+          if (typeof db.listWorkflows !== 'function') {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.workflowList,
+              'Workflows are not configured on this deployment.',
+              'NOT_CONFIGURED',
+            );
+          }
+          const rows = await db.listWorkflows({});
+          const sliced = rows.slice(0, Math.min(Math.max(Number(limit) || 20, 1), 50));
+          return ok(
+            CHAT_FIRST_TOOL_NAMES.workflowList,
+            'Workflows',
+            `Found ${sliced.length} workflow(s).`,
+            {
+              data: {
+                workflows: sliced.map((workflow) => ({
+                  id: String(workflow._id ?? workflow.id ?? ''),
+                  name: workflow.name,
+                  slug: workflow.slug ?? null,
+                  enabled: workflow.enabled !== false,
+                })),
+              },
+            },
+          );
+        } catch (error) {
+          logger.error('[chatFirstTools] workflow_list failed:', error);
+          return fail(CHAT_FIRST_TOOL_NAMES.workflowList, 'Could not list workflows.');
+        }
+      },
+      {
+        name: CHAT_FIRST_TOOL_NAMES.workflowList,
+        description: 'List available workflows.',
+        schema: z.object({ limit: z.number().int().min(1).max(50).optional() }),
+      },
+    ),
+    tool(
+      async ({ name, description, definition }) => {
+        try {
+          const cleanName = String(name ?? '').trim();
+          if (!cleanName) {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.workflowCreate,
+              'A workflow name is required.',
+              'VALIDATION',
+            );
+          }
+          if (typeof db.createWorkflow !== 'function') {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.workflowCreate,
+              'Workflows are not configured on this deployment.',
+              'NOT_CONFIGURED',
+            );
+          }
+          const resolvedDefinition =
+            definition != null && typeof definition === 'object' && !Array.isArray(definition)
+              ? definition
+              : {
+                  steps: [
+                    {
+                      id: 'start',
+                      type: 'transform',
+                      name: 'Start',
+                      input: { note: description || cleanName },
+                    },
+                  ],
+                };
+          const created = await db.createWorkflow({
+            name: cleanName,
+            description,
+            definition: resolvedDefinition,
+            createdBy: userId,
+          });
+          const workflowId = String(created?._id ?? created?.id ?? '');
+          return ok(
+            CHAT_FIRST_TOOL_NAMES.workflowCreate,
+            created?.name ?? cleanName,
+            'Created a workflow.',
+            {
+              data: { workflowId, name: created?.name ?? cleanName, slug: created?.slug ?? null },
+              url: workflowId
+                ? `/workflow?workflowId=${encodeURIComponent(workflowId)}`
+                : '/workflow',
+            },
+          );
+        } catch (error) {
+          logger.error('[chatFirstTools] workflow_create failed:', error);
+          return fail(CHAT_FIRST_TOOL_NAMES.workflowCreate, 'Could not create the workflow.');
+        }
+      },
+      {
+        name: CHAT_FIRST_TOOL_NAMES.workflowCreate,
+        description: 'Create a workflow with a name and optional definition.',
+        schema: z.object({
+          name: z.string().min(1),
+          description: z.string().optional(),
+          definition: z.record(z.string(), z.unknown()).optional(),
+        }),
+      },
+    ),
+  ];
+}
+
+function developerTools(userId) {
+  return [
+    tool(
+      async ({ limit }) => {
+        try {
+          if (typeof db.listAgentApiKeys !== 'function') {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.developerListApiKeys,
+              'Developer API keys are not configured on this deployment.',
+              'NOT_CONFIGURED',
+            );
+          }
+          const keys = await db.listAgentApiKeys(userId);
+          const sliced = keys.slice(0, Math.min(Math.max(Number(limit) || 20, 1), 50));
+          return ok(
+            CHAT_FIRST_TOOL_NAMES.developerListApiKeys,
+            'API keys',
+            `Found ${sliced.length} API key(s).`,
+            {
+              data: {
+                keys: sliced.map((key) => ({
+                  id: String(key.id ?? key._id ?? ''),
+                  name: key.name ?? null,
+                  keyPrefix: key.keyPrefix ?? null,
+                  createdAt: key.createdAt ?? null,
+                  expiresAt: key.expiresAt ?? null,
+                  lastUsedAt: key.lastUsedAt ?? null,
+                })),
+              },
+            },
+          );
+        } catch (error) {
+          logger.error('[chatFirstTools] developer_list_api_keys failed:', error);
+          return fail(CHAT_FIRST_TOOL_NAMES.developerListApiKeys, 'Could not list API keys.');
+        }
+      },
+      {
+        name: CHAT_FIRST_TOOL_NAMES.developerListApiKeys,
+        description: 'List the user API keys without secrets.',
+        schema: z.object({ limit: z.number().int().min(1).max(50).optional() }),
+      },
+    ),
+    tool(
+      async () => {
+        try {
+          if (typeof db.getMessageUsageSummary !== 'function') {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.developerGetUsage,
+              'Usage reporting is not configured on this deployment.',
+              'NOT_CONFIGURED',
+            );
+          }
+          const usage = await db.getMessageUsageSummary(userId);
+          const messages = Number(usage?.messages) || 0;
+          const totalTokens = Number(usage?.totalTokens) || 0;
+          return ok(
+            CHAT_FIRST_TOOL_NAMES.developerGetUsage,
+            'API usage',
+            `${messages} message(s), ${totalTokens} token(s) used all-time.`,
+            {
+              data: {
+                messages,
+                tokensIn: Number(usage?.tokensIn) || 0,
+                tokensOut: Number(usage?.tokensOut) || 0,
+                totalTokens,
+              },
+            },
+          );
+        } catch (error) {
+          logger.error('[chatFirstTools] developer_get_usage failed:', error);
+          return fail(CHAT_FIRST_TOOL_NAMES.developerGetUsage, 'Could not load usage totals.');
+        }
+      },
+      {
+        name: CHAT_FIRST_TOOL_NAMES.developerGetUsage,
+        description: 'Show the user all-time message and token usage.',
+        schema: z.object({}),
+      },
+    ),
+  ];
+}
+
 /**
  * Build the requested chat-first tool instances for one authenticated user.
  * Connector and browser tools reuse their existing providers so chat and the
@@ -790,6 +1340,30 @@ async function createChatFirstTools({ toolNames, userId, req }) {
       ...collabTools(resolvedUserId, req).filter((instance) => wanted.has(instance.name)),
     );
   }
+  if (hasFeature('data_lab_')) {
+    instances.push(...dataLabTools(resolvedUserId).filter((instance) => wanted.has(instance.name)));
+  }
+  if (hasFeature('deep_research_')) {
+    instances.push(
+      ...deepResearchTools(resolvedUserId).filter((instance) => wanted.has(instance.name)),
+    );
+  }
+  if (hasFeature('canvas_')) {
+    instances.push(...canvasTools(resolvedUserId).filter((instance) => wanted.has(instance.name)));
+  }
+  if (hasFeature('voice_')) {
+    instances.push(...voiceTools(resolvedUserId).filter((instance) => wanted.has(instance.name)));
+  }
+  if (hasFeature('workflow_')) {
+    instances.push(
+      ...workflowTools(resolvedUserId).filter((instance) => wanted.has(instance.name)),
+    );
+  }
+  if (hasFeature('developer_')) {
+    instances.push(
+      ...developerTools(resolvedUserId).filter((instance) => wanted.has(instance.name)),
+    );
+  }
   if (hasFeature('connector_')) {
     const connectorTools = await connectorProvider.loadTools({
       userId: resolvedUserId,
@@ -808,13 +1382,15 @@ async function createChatFirstTools({ toolNames, userId, req }) {
 
   // Keep only requested names and drop duplicates (e.g. shared provider keys).
   const seen = new Set();
-  return instances.filter((instance) => {
-    if (!wanted.has(instance.name) || seen.has(instance.name)) {
-      return false;
-    }
-    seen.add(instance.name);
-    return true;
-  });
+  return instances
+    .filter((instance) => {
+      if (!wanted.has(instance.name) || seen.has(instance.name)) {
+        return false;
+      }
+      seen.add(instance.name);
+      return true;
+    })
+    .map((instance) => wrapToolInstance(instance, resolvedUserId));
 }
 
 async function createChatFirstTool({ toolName, userId, req }) {

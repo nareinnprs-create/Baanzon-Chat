@@ -17,6 +17,18 @@ const GUIDANCE: Partial<Record<ChatFirstToolId, string>> = {
     'You have Baanzon Connector tools for connected apps. Use read/search tools freely; sending or creating external events needs user approval.',
   collaboration:
     'You have Baanzon Collaboration tools. Use them to list or create shared rooms and add comments.',
+  'data-lab':
+    'You have Baanzon Data Lab tools. Call data_lab_analyze to compute row/column statistics for CSV or text data.',
+  'deep-research':
+    'You have Baanzon Deep Research tools. Call deep_research_create to turn a topic into a structured research plan.',
+  canvas:
+    'You have Baanzon Canvas tools. Call canvas_create_draft to create a long-form draft and link to the Canvas workspace.',
+  voice:
+    'You have Baanzon Live Voice guidance. Call voice_open_guide when the user asks to start or configure a voice session.',
+  workflow:
+    'You have Baanzon Workflow tools. Use workflow_list to review automations and workflow_create to create one.',
+  developer:
+    'You have Baanzon Developer tools. Use developer_list_api_keys for API keys and developer_get_usage for usage totals; never reveal secrets.',
 };
 
 export function buildChatFirstInstructions(toolNames: readonly string[]): string {

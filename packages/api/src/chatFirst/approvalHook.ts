@@ -6,7 +6,7 @@ import type { HookCallback } from '@librechat/agents';
  * alternation so the SDK's `new RegExp` matcher stays cheap and bounded.
  */
 export const CHAT_FIRST_APPROVAL_HOOK_MATCHER =
-  '^(?:browser_|connector_|study_|task_|office_|audio_overview_|image_edit|collab_)';
+  '^(?:browser_|connector_|study_|task_|office_|audio_overview_|image_edit|collab_|data_lab_|deep_research_|canvas_|voice_|workflow_|developer_)';
 
 /**
  * Unified approval model for chat-first actions. Browser actions, sends,

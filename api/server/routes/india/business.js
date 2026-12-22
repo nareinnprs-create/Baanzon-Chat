@@ -1,0 +1,67 @@
+const express = require('express');
+const {
+  createBusinessHandlers,
+  createDeepResearchLlm,
+  createOcrAdapter,
+} = require('@librechat/api');
+const db = require('~/models');
+const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+
+const router = express.Router();
+
+const llmBaseUrl = process.env.OPRAIZ_BASEURL;
+const llmApiKey = process.env.OPRAIZ_API_KEY;
+const llm =
+  llmBaseUrl && llmApiKey
+    ? createDeepResearchLlm({
+        baseUrl: llmBaseUrl,
+        apiKey: llmApiKey,
+        model: process.env.BUSINESS_MODEL || 'baanzon-lite',
+      })
+    : undefined;
+
+const ocr = createOcrAdapter({
+  url: process.env.OCR_API_URL,
+  apiKey: process.env.OCR_API_KEY,
+});
+
+/**
+ * SME Business: WhatsApp copilot, GST billing, udhaar ledger and bill
+ * OCR/cashflow. External providers (LLM, OCR, UPI) are env-configured and
+ * deterministic mock modes apply when they are not configured.
+ */
+const handlers = createBusinessHandlers({
+  store: {
+    createIndiaRecord: db.createIndiaRecord,
+    listIndiaRecords: db.listIndiaRecords,
+    getIndiaRecord: db.getIndiaRecord,
+    updateIndiaRecord: db.updateIndiaRecord,
+    deleteIndiaRecord: db.deleteIndiaRecord,
+  },
+  llm,
+  ocr,
+  upiVpa: process.env.UPI_VPA,
+  businessName: process.env.BUSINESS_NAME,
+});
+
+router.use(requireJwtAuth);
+
+router.post('/whatsapp-copilot', handlers.whatsappCopilot);
+router.get('/invoices', handlers.listInvoices);
+router.post('/invoices', handlers.createInvoice);
+router.get('/invoices/:id', handlers.getInvoice);
+router.patch('/invoices/:id', handlers.updateInvoice);
+router.post('/invoices/:id/payment', handlers.recordPayment);
+router.get('/invoices/:id/export', handlers.exportInvoice);
+router.get('/reports', handlers.getReports);
+router.get('/customers', handlers.listCustomers);
+router.post('/customers', handlers.createCustomer);
+router.get('/udhaar', handlers.listUdhaar);
+router.post('/udhaar/entries', handlers.createUdhaarEntry);
+router.post('/udhaar/reminders', handlers.generateReminders);
+router.get('/expenses', handlers.listExpenses);
+router.post('/expenses', handlers.createExpense);
+router.post('/expenses/from-bill', handlers.createExpenseFromBill);
+router.get('/cashflow', handlers.getCashflow);
+
+module.exports = router;

@@ -1,0 +1,259 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import ConnectorsWorkspace from '../commerce/ConnectorsWorkspace';
+import TemplatesWorkspace from '../commerce/TemplatesWorkspace';
+import PaymentsWorkspace from '../commerce/PaymentsWorkspace';
+import ExpertsWorkspace from '../commerce/ExpertsWorkspace';
+import { indiaApi } from '~/components/India/shared/api';
+
+jest.setTimeout(30_000);
+
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string, options?: { defaultValue?: string }) =>
+    options?.defaultValue ?? key,
+}));
+
+jest.mock('~/components/India/shared/api', () => ({
+  indiaApi: {
+    getPlans: jest.fn(),
+    createUpiPayment: jest.fn(),
+    verifyUpiPayment: jest.fn(),
+    getTransactions: jest.fn(),
+    getCredits: jest.fn(),
+    getConnectors: jest.fn(),
+    getConnectorStatus: jest.fn(),
+    connectConnector: jest.fn(),
+    disconnectConnector: jest.fn(),
+    executeConnector: jest.fn(),
+    getTemplates: jest.fn(),
+    getTemplate: jest.fn(),
+    applyTemplate: jest.fn(),
+    getExperts: jest.fn(),
+    getExpert: jest.fn(),
+    rateExpert: jest.fn(),
+    bookExpert: jest.fn(),
+  },
+  errorMessage: (error: unknown, fallback: string) =>
+    error instanceof Error && error.message ? error.message : fallback,
+}));
+
+const api = indiaApi as jest.Mocked<typeof indiaApi>;
+
+function renderWithQuery(ui: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+});
+
+describe('PaymentsWorkspace', () => {
+  it('selects a plan, creates and verifies a UPI payment, and shows transactions/credits', async () => {
+    api.getPlans.mockResolvedValue({
+      plans: [
+        {
+          id: 'p1',
+          name: 'Student pack',
+          priceInr: 99,
+          description: 'Monthly credits',
+          credits: 100,
+          audience: 'student',
+        },
+      ],
+    });
+    api.getTransactions.mockResolvedValue({
+      transactions: [{ id: 't1', amountInr: 99, status: 'success', purpose: 'credits' }],
+    });
+    api.getCredits.mockResolvedValue({ credits: 100 });
+    api.createUpiPayment.mockResolvedValue({
+      ok: true,
+      payment: { id: 'pay1', amountInr: 99, status: 'pending' },
+      upiUri: 'upi://pay?pa=test@upi&am=99',
+      qrPayload: '{"pa":"test@upi"}',
+      mode: 'mock',
+    });
+    api.verifyUpiPayment.mockResolvedValue({
+      ok: true,
+      payment: { id: 'pay1', status: 'paid' },
+    });
+
+    renderWithQuery(<PaymentsWorkspace />);
+
+    expect(await screen.findByText('Student pack')).toBeInTheDocument();
+    expect(await screen.findByText('success')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select plan' }));
+    expect(screen.getByLabelText('Amount (INR)')).toHaveValue(99);
+    fireEvent.click(screen.getByRole('button', { name: 'Create UPI payment' }));
+    await waitFor(() =>
+      expect(api.createUpiPayment).toHaveBeenCalledWith({ amountInr: 99, planId: 'p1' }),
+    );
+    expect(await screen.findByText('Payment created')).toBeInTheDocument();
+    expect(screen.getByText('upi://pay?pa=test@upi&am=99')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('UPI reference (optional)'), {
+      target: { value: 'UTR123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify payment' }));
+    await waitFor(() =>
+      expect(api.verifyUpiPayment).toHaveBeenCalledWith({
+        paymentId: 'pay1',
+        providerTxnId: 'UTR123',
+      }),
+    );
+    expect(await screen.findByText('Payment verified · paid')).toBeInTheDocument();
+  });
+});
+
+describe('TemplatesWorkspace', () => {
+  it('filters templates, previews the body and applies with fields', async () => {
+    api.getTemplates.mockResolvedValue({
+      templates: [
+        {
+          id: 'tpl1',
+          title: 'Invoice reminder',
+          description: 'Gentle payment reminder',
+          category: 'billing',
+          role: 'sme',
+          body: 'Dear {{name}}, please pay {{amount}}.',
+          fields: ['name', 'amount'],
+        },
+      ],
+    });
+    api.applyTemplate.mockResolvedValue({
+      ok: true,
+      result: { message: 'Reminder ready for Ravi', body: 'Dear Ravi, please pay 500.' },
+    });
+
+    renderWithQuery(<TemplatesWorkspace />);
+
+    expect(await screen.findByText('Invoice reminder')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search templates'), { target: { value: 'reminder' } });
+    await waitFor(() =>
+      expect(api.getTemplates).toHaveBeenCalledWith({ q: 'reminder', category: '', role: '' }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Invoice reminder/ }));
+    expect(screen.getByText('Dear {{name}}, please pay {{amount}}.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('name'), { target: { value: 'Ravi' } });
+    fireEvent.change(screen.getByLabelText('amount'), { target: { value: '500' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply template' }));
+    await waitFor(() =>
+      expect(api.applyTemplate).toHaveBeenCalledWith('tpl1', { name: 'Ravi', amount: '500' }),
+    );
+    expect(await screen.findByText('Applied template')).toBeInTheDocument();
+    expect(screen.getByText('Reminder ready for Ravi')).toBeInTheDocument();
+  });
+});
+
+describe('ExpertsWorkspace', () => {
+  it('filters experts, opens details, rates and books', async () => {
+    api.getExperts.mockResolvedValue({
+      experts: [
+        { id: 'e1', name: 'CA Meera', role: 'Chartered Accountant', rating: 4.8, rate: 499 },
+      ],
+    });
+    api.getExpert.mockResolvedValue({
+      expert: {
+        id: 'e1',
+        name: 'CA Meera',
+        role: 'Chartered Accountant',
+        bio: 'GST and ITR specialist',
+        rating: 4.8,
+        rate: 499,
+        sessions: 120,
+      },
+    });
+    api.rateExpert.mockResolvedValue({ ok: true, rating: { id: 'e1', rating: 5 } });
+    api.bookExpert.mockResolvedValue({
+      ok: true,
+      booking: { id: 'b1', topic: 'GST filing', status: 'confirmed' },
+    });
+
+    renderWithQuery(<ExpertsWorkspace />);
+
+    expect(await screen.findByText('CA Meera')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search experts'), { target: { value: 'GST' } });
+    await waitFor(() => expect(api.getExperts).toHaveBeenCalledWith({ q: 'GST', role: '' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /CA Meera/ }));
+    expect(await screen.findByText('GST and ITR specialist')).toBeInTheDocument();
+    await waitFor(() => expect(api.getExpert).toHaveBeenCalledWith('e1'));
+
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Review (optional)'), {
+      target: { value: 'Very helpful' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit rating' }));
+    await waitFor(() =>
+      expect(api.rateExpert).toHaveBeenCalledWith('e1', { rating: 4, review: 'Very helpful' }),
+    );
+    expect(await screen.findByText('Rating submitted')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Topic'), { target: { value: 'GST filing' } });
+    fireEvent.change(screen.getByLabelText('Preferred slot (optional)'), {
+      target: { value: 'Tomorrow 5 PM' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Book expert' }));
+    await waitFor(() =>
+      expect(api.bookExpert).toHaveBeenCalledWith('e1', {
+        topic: 'GST filing',
+        slot: 'Tomorrow 5 PM',
+      }),
+    );
+    expect(await screen.findByText('Booking confirmation')).toBeInTheDocument();
+    expect(screen.getByText('confirmed')).toBeInTheDocument();
+  });
+});
+
+describe('ConnectorsWorkspace', () => {
+  it('shows configured/mode state and runs connect, execute and status operations', async () => {
+    api.getConnectors.mockResolvedValue({
+      providers: [
+        {
+          provider: 'digilocker',
+          name: 'DigiLocker',
+          configured: false,
+          mode: 'mock',
+          description: 'Fetch documents',
+        },
+      ],
+    });
+    api.connectConnector.mockResolvedValue({ ok: true, configured: true, mode: 'mock' });
+    api.executeConnector.mockResolvedValue({
+      ok: true,
+      result: { documentId: 'doc-1', mode: 'mock' },
+    });
+    api.getConnectorStatus.mockResolvedValue({
+      provider: 'digilocker',
+      configured: true,
+      mode: 'mock',
+    });
+
+    renderWithQuery(<ConnectorsWorkspace />);
+
+    expect(await screen.findByText('DigiLocker')).toBeInTheDocument();
+    const card = screen.getByRole('listitem', { name: 'DigiLocker' });
+    expect(within(card).getByText('Not configured')).toBeInTheDocument();
+    expect(within(card).getByText('Mode: mock')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Execute mock operation DigiLocker' }));
+    await waitFor(() => expect(api.executeConnector).toHaveBeenCalledWith('digilocker', {}));
+    expect(await screen.findByText('execute · digilocker')).toBeInTheDocument();
+    expect(screen.getByText('doc-1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect DigiLocker' }));
+    await waitFor(() => expect(api.connectConnector).toHaveBeenCalledWith('digilocker'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check status DigiLocker' }));
+    await waitFor(() => expect(api.getConnectorStatus).toHaveBeenCalledWith('digilocker'));
+    expect(await screen.findByText('Latest status')).toBeInTheDocument();
+  });
+});

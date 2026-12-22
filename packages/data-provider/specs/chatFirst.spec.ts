@@ -9,6 +9,7 @@ import {
   getChatFirstToolNamesForId,
   isChatFirstToolName,
   parseChatFirstSlashCommand,
+  resolveChatFirstToolId,
   resolveChatFirstToolNames,
   routeChatFirstIntent,
 } from '../src/chatFirst';
@@ -48,6 +49,15 @@ describe('chat-first contract', () => {
     });
     expect(parseChatFirstSlashCommand('/not-a-command hello')).toBeNull();
     expect(parseChatFirstSlashCommand('plain chat')).toBeNull();
+    expect(parseChatFirstSlashCommand('/data a,b\n1,2')).toMatchObject({
+      toolId: 'data-lab',
+      prompt: 'a,b\n1,2',
+    });
+    expect(resolveChatFirstToolId('data-lab')).toBe('data-lab');
+    expect(resolveChatFirstToolId('/research')).toBe('deep-research');
+    expect(resolveChatFirstToolId('api')).toBe('developer');
+    expect(resolveChatFirstToolId('not-a-tool')).toBeNull();
+    expect(resolveChatFirstToolId(42)).toBeNull();
   });
 
   it('routes natural language to the right feature tool', () => {
@@ -69,6 +79,13 @@ describe('chat-first contract', () => {
     expect(routeChatFirstIntent('Do a literature review on solar cells').toolId).toBe(
       'deep-research',
     );
+    expect(routeChatFirstIntent('Analyze this CSV and show the summary stats').toolId).toBe(
+      'data-lab',
+    );
+    expect(routeChatFirstIntent('Open a canvas for my long-form draft').toolId).toBe('canvas');
+    expect(routeChatFirstIntent('Start a voice mode session').toolId).toBe('voice');
+    expect(routeChatFirstIntent('Build a workflow to automate my reports').toolId).toBe('workflow');
+    expect(routeChatFirstIntent('List my API keys and usage').toolId).toBe('developer');
     expect(routeChatFirstIntent('Hello there').toolId).toBeNull();
   });
 
@@ -78,7 +95,18 @@ describe('chat-first contract', () => {
     expect(isChatFirstToolName('browser_navigate')).toBe(true);
     expect(isChatFirstToolName('delete_everything')).toBe(false);
     expect(getChatFirstToolIdForToolName('connector_gmail_list_mail')).toBe('connectors');
+    expect(getChatFirstToolIdForToolName(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze)).toBe('data-lab');
+    expect(getChatFirstToolIdForToolName(CHAT_FIRST_TOOL_NAMES.deepResearchCreate)).toBe(
+      'deep-research',
+    );
+    expect(getChatFirstToolIdForToolName(CHAT_FIRST_TOOL_NAMES.canvasCreateDraft)).toBe('canvas');
+    expect(getChatFirstToolIdForToolName(CHAT_FIRST_TOOL_NAMES.voiceOpenGuide)).toBe('voice');
+    expect(getChatFirstToolIdForToolName(CHAT_FIRST_TOOL_NAMES.workflowCreate)).toBe('workflow');
+    expect(getChatFirstToolIdForToolName(CHAT_FIRST_TOOL_NAMES.developerListApiKeys)).toBe(
+      'developer',
+    );
     expect(getChatFirstToolNamesForId('study')).toContain(CHAT_FIRST_TOOL_NAMES.studyCreateSet);
+    expect(getChatFirstToolNamesForId('data-lab')).toContain(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze);
 
     const resolved = resolveChatFirstToolNames({
       text: 'Make a quiz for me',

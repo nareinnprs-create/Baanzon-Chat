@@ -500,6 +500,12 @@ const startServer = async () => {
   app.use('/api/images/edit', routes.imageEdit);
   app.use('/api/images', routes.images);
   app.use('/api/office', routes.office);
+  app.use('/api/chat-first', routes.chatFirst);
+  app.use('/api/india', routes.indiaCore);
+  app.use('/api/india', routes.indiaCommerce);
+  app.use('/api/india', routes.indiaStudent);
+  app.use('/api/india', routes.indiaResearch);
+  app.use('/api/india', routes.indiaBusiness);
   app.use('/api/v1', routes.publicApi);
   app.use('/api/developer', routes.publicApi.developer);
   app.use('/api/brand-kit', routes.brandKit);

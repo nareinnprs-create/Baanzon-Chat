@@ -659,6 +659,12 @@ if (cluster.isMaster) {
     app.use('/api/skills', routes.skills);
     app.use('/api/categories', routes.categories);
     app.use('/api/endpoints', routes.endpoints);
+    app.use('/api/chat-first', routes.chatFirst);
+    app.use('/api/india', routes.indiaCore);
+    app.use('/api/india', routes.indiaCommerce);
+    app.use('/api/india', routes.indiaStudent);
+    app.use('/api/india', routes.indiaResearch);
+    app.use('/api/india', routes.indiaBusiness);
     app.use('/api/balance', routes.balance);
     app.use('/api/models', routes.models);
     app.use('/api/config', preAuthTenantMiddleware, optionalJwtAuth, routes.config);

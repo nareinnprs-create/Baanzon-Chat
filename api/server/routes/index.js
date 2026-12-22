@@ -89,6 +89,12 @@ const adminEnterprise = require('./admin/enterprise');
 const publicApi = require('./publicApi');
 const office = require('./office');
 const imageEdit = require('./imageEdit');
+const chatFirst = require('./chatFirst');
+const indiaCore = require('./india/core');
+const indiaCommerce = require('./india/commerce');
+const indiaStudent = require('./india/student');
+const indiaResearch = require('./india/research');
+const indiaBusiness = require('./india/business');
 
 module.exports = {
   insights,
@@ -182,4 +188,10 @@ module.exports = {
   publicApi,
   office,
   imageEdit,
+  chatFirst,
+  indiaCore,
+  indiaCommerce,
+  indiaStudent,
+  indiaResearch,
+  indiaBusiness,
 };

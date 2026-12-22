@@ -1,0 +1,239 @@
+const express = require('express');
+const { logger } = require('@librechat/data-schemas');
+const {
+  getChatFirstToolMeta,
+  isChatFirstToolId,
+  resolveChatFirstToolId,
+} = require('librechat-data-provider');
+const {
+  capToolResult,
+  createChatFirstRateLimiter,
+  planChatFirstExecution,
+  recordChatFirstAudit,
+} = require('@librechat/api');
+const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const { createChatFirstTools } = require('~/server/services/Tools/chatFirstTools');
+const db = require('~/models');
+
+const router = express.Router();
+
+const executeLimiter = createChatFirstRateLimiter({
+  limit: Math.max(Number(process.env.CHAT_FIRST_EXECUTE_RATE_LIMIT) || 30, 1),
+  windowMs: 60_000,
+});
+
+function auditDeps() {
+  return {
+    logger,
+    ...(typeof db.createIndiaRecord === 'function'
+      ? { persist: (userId, kind, data) => db.createIndiaRecord(userId, kind, data) }
+      : {}),
+  };
+}
+
+function normalizeResult(parsed, plan) {
+  if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {
+      ok: true,
+      toolId: plan.toolId,
+      toolName: plan.toolName,
+      title: getChatFirstToolMeta(plan.toolId)?.fallbackTitle ?? 'Result',
+      summary: String(parsed ?? 'Completed.'),
+      data: {},
+      url: getChatFirstToolMeta(plan.toolId)?.route ?? null,
+      ...(plan.approval ? { approval: plan.approval } : {}),
+    };
+  }
+  const raw = parsed;
+  const isStructured = typeof raw.toolId === 'string';
+  const toolId = isChatFirstToolId(raw.toolId) ? raw.toolId : plan.toolId;
+  const meta = getChatFirstToolMeta(toolId);
+  const failed = raw.ok === false;
+  const error = typeof raw.error === 'string' ? raw.error : undefined;
+  const message = typeof raw.message === 'string' ? raw.message : undefined;
+  const summary =
+    (typeof raw.summary === 'string' && raw.summary) ||
+    message ||
+    error ||
+    (failed ? 'Tool failed.' : 'Completed.');
+  let data = raw.data;
+  if (data === undefined && !isStructured) {
+    data = raw;
+  }
+  let approval;
+  if (plan.approval) {
+    approval = plan.approval;
+  } else if (raw.approval) {
+    approval = raw.approval;
+  }
+  return {
+    ok: !failed,
+    toolId,
+    toolName: plan.toolName,
+    title:
+      (typeof raw.title === 'string' && raw.title) ||
+      meta?.fallbackTitle ||
+      (failed ? 'Action failed' : 'Result'),
+    summary,
+    ...(error ? { error } : {}),
+    ...(typeof raw.code === 'string' ? { code: raw.code } : {}),
+    ...(data !== undefined ? { data } : {}),
+    url: raw.url || meta?.route || null,
+    ...(approval ? { approval } : {}),
+  };
+}
+
+router.post('/execute', requireJwtAuth, async (req, res) => {
+  const userId = String(req.user?._id?.toString?.() ?? req.user?.id ?? '');
+  if (!userId) {
+    return res
+      .status(401)
+      .json({ ok: false, code: 'AUTH_REQUIRED', error: 'Authentication required.' });
+  }
+  const body = req.body != null && typeof req.body === 'object' ? req.body : {};
+  const startedAt = Date.now();
+  const conversationId =
+    typeof body.conversationId === 'string' ? body.conversationId.slice(0, 120) : undefined;
+
+  const decision = executeLimiter.check(userId);
+  if (!decision.allowed) {
+    const retryAfterSeconds = Math.max(1, Math.ceil(decision.retryAfterMs / 1000));
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    const toolId = resolveChatFirstToolId(body.toolId ?? body.command) ?? undefined;
+    const payload = {
+      ok: false,
+      ...(toolId ? { toolId } : {}),
+      code: 'RATE_LIMITED',
+      error: `Too many chat-first requests. Please try again in ${retryAfterSeconds}s.`,
+    };
+    await recordChatFirstAudit(auditDeps(), {
+      userId,
+      source: 'execute',
+      ...(toolId ? { toolId } : {}),
+      ok: false,
+      code: 'RATE_LIMITED',
+      status: 429,
+      durationMs: Date.now() - startedAt,
+      conversationId,
+    });
+    return res.status(429).json(payload);
+  }
+
+  const plan = planChatFirstExecution(body);
+  if (!plan.ok) {
+    await recordChatFirstAudit(auditDeps(), {
+      userId,
+      source: 'execute',
+      ...(plan.toolId ? { toolId: plan.toolId } : {}),
+      ok: false,
+      code: plan.code,
+      status: plan.status,
+      durationMs: Date.now() - startedAt,
+      conversationId,
+      promptPreview: typeof body.prompt === 'string' ? body.prompt : undefined,
+    });
+    return res.status(plan.status).json({
+      ok: false,
+      ...(plan.toolId ? { toolId: plan.toolId } : {}),
+      error: plan.error,
+      code: plan.code,
+    });
+  }
+
+  try {
+    const execReq = {
+      ...req,
+      body: {
+        ...body,
+        conversationId,
+        ...(plan.role ? { role: plan.role } : {}),
+      },
+    };
+    const [instance] = await createChatFirstTools({
+      toolNames: [plan.toolName],
+      userId,
+      req: execReq,
+    });
+    if (!instance) {
+      const error = `${getChatFirstToolMeta(plan.toolId)?.fallbackTitle ?? 'This tool'} is not configured on this deployment.`;
+      await recordChatFirstAudit(auditDeps(), {
+        userId,
+        source: 'execute',
+        toolId: plan.toolId,
+        toolName: plan.toolName,
+        ok: false,
+        code: 'NOT_CONFIGURED',
+        status: 503,
+        durationMs: Date.now() - startedAt,
+        conversationId,
+        role: plan.role,
+        promptPreview: plan.prompt,
+      });
+      return res.status(503).json({
+        ok: false,
+        toolId: plan.toolId,
+        toolName: plan.toolName,
+        code: 'NOT_CONFIGURED',
+        error,
+      });
+    }
+
+    const rawOutput = await instance.invoke(plan.input);
+    let parsed;
+    if (typeof rawOutput === 'string') {
+      try {
+        parsed = JSON.parse(rawOutput);
+      } catch {
+        parsed = { ok: true, summary: rawOutput, data: { result: rawOutput } };
+      }
+    } else {
+      parsed = rawOutput;
+    }
+    const normalized = normalizeResult(parsed, plan);
+    const payload = JSON.parse(capToolResult(JSON.stringify(normalized)));
+    const needsSetup =
+      !payload.ok &&
+      ['NOT_CONFIGURED', 'CREDENTIAL_MISSING', 'MISSING_CREDENTIALS'].includes(payload.code);
+    const status = needsSetup ? 503 : 200;
+    await recordChatFirstAudit(auditDeps(), {
+      userId,
+      source: 'execute',
+      toolId: plan.toolId,
+      toolName: plan.toolName,
+      ok: payload.ok,
+      ...(payload.code ? { code: payload.code } : {}),
+      status,
+      durationMs: Date.now() - startedAt,
+      conversationId,
+      role: plan.role,
+      promptPreview: plan.prompt,
+    });
+    return res.status(status).json(payload);
+  } catch (error) {
+    logger.error('[chatFirst] execute failed:', error);
+    await recordChatFirstAudit(auditDeps(), {
+      userId,
+      source: 'execute',
+      toolId: plan.toolId,
+      toolName: plan.toolName,
+      ok: false,
+      code: 'TOOL_ERROR',
+      status: 500,
+      durationMs: Date.now() - startedAt,
+      conversationId,
+      role: plan.role,
+      promptPreview: plan.prompt,
+    });
+    return res.status(500).json({
+      ok: false,
+      toolId: plan.toolId,
+      toolName: plan.toolName,
+      code: 'TOOL_ERROR',
+      error: 'The chat-first tool failed unexpectedly. Please try again.',
+    });
+  }
+});
+
+router.resetRateLimiter = () => executeLimiter.reset();
+
+module.exports = router;

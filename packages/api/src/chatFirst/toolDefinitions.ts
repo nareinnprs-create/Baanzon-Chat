@@ -170,6 +170,84 @@ const FEATURE_TOOL_DEFINITIONS: LCTool[] = [
       ['roomId', 'body'],
     ),
   },
+  {
+    name: CHAT_FIRST_TOOL_NAMES.dataLabAnalyze,
+    description:
+      'Analyze CSV or delimited text data and return column statistics, row count and a preview.',
+    parameters: objectSchema(
+      {
+        text: { type: 'string', description: 'CSV or delimited text to analyze.' },
+        delimiter: { type: 'string', description: 'Optional delimiter (comma, tab or semicolon).' },
+      },
+      ['text'],
+    ),
+  },
+  {
+    name: CHAT_FIRST_TOOL_NAMES.deepResearchCreate,
+    description:
+      'Create a cited deep-research plan with sections for a topic. Use for literature reviews and research tasks.',
+    parameters: objectSchema(
+      {
+        topic: { type: 'string', description: 'Research question or topic.' },
+        templateId: {
+          type: 'string',
+          enum: ['market', 'competitor', 'academic', 'policy'],
+          description: 'Optional report template.',
+        },
+      },
+      ['topic'],
+    ),
+  },
+  {
+    name: CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
+    description: 'Create a long-form Canvas draft from a prompt or title.',
+    parameters: objectSchema(
+      {
+        prompt: { type: 'string', description: 'What the draft should contain.' },
+        title: { type: 'string', description: 'Optional draft title.' },
+      },
+      ['prompt'],
+    ),
+  },
+  {
+    name: CHAT_FIRST_TOOL_NAMES.voiceOpenGuide,
+    description:
+      'Return a short guide and entry link for starting a live Voice session (camera or screen share).',
+    parameters: objectSchema({
+      topic: { type: 'string', description: 'Optional topic to talk about.' },
+    }),
+  },
+  {
+    name: CHAT_FIRST_TOOL_NAMES.workflowList,
+    description: 'List available multi-step workflows.',
+    parameters: objectSchema({
+      limit: { type: 'integer', description: 'Maximum number of workflows (1-50).' },
+    }),
+  },
+  {
+    name: CHAT_FIRST_TOOL_NAMES.workflowCreate,
+    description: 'Create a new workflow with a name and optional definition.',
+    parameters: objectSchema(
+      {
+        name: { type: 'string', description: 'Workflow name.' },
+        description: { type: 'string', description: 'Optional workflow description.' },
+        definition: { type: 'object', description: 'Optional workflow step definition.' },
+      },
+      ['name'],
+    ),
+  },
+  {
+    name: CHAT_FIRST_TOOL_NAMES.developerListApiKeys,
+    description: "List the user's developer API keys without revealing secrets.",
+    parameters: objectSchema({
+      limit: { type: 'integer', description: 'Maximum number of keys (1-50).' },
+    }),
+  },
+  {
+    name: CHAT_FIRST_TOOL_NAMES.developerGetUsage,
+    description: "Show the user's all-time message and token usage summary.",
+    parameters: objectSchema({}),
+  },
 ];
 
 let cachedDefinitions: LCTool[] | null = null;

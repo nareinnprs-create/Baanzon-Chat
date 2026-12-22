@@ -70,4 +70,72 @@ describe('ChatFirstToolCard', () => {
 
     expect(screen.getAllByText('Running...').length).toBeGreaterThan(0);
   });
+
+  it('opens the new workspaces with their record ids', () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <ChatFirstToolCard
+          toolId="canvas"
+          name="canvas_create_draft"
+          output={JSON.stringify({
+            ok: true,
+            toolId: 'canvas',
+            title: 'Blog intro',
+            summary: 'Created a canvas draft.',
+            data: { draftId: 'draft-9' },
+          })}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('chat-first-open-workspace-canvas'));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/canvas?draftId=draft-9');
+    unmount();
+
+    render(
+      <MemoryRouter>
+        <ChatFirstToolCard
+          toolId="developer"
+          name="developer_list_api_keys"
+          output={JSON.stringify({
+            ok: true,
+            toolId: 'developer',
+            title: 'API keys',
+            summary: 'Found 1 API key.',
+            data: { keys: [] },
+          })}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByTestId('chat-first-open-workspace-developer'));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/developer?tab=keys');
+  });
+
+  it('renders approval metadata supplied by a slash execution result', () => {
+    render(
+      <MemoryRouter>
+        <ChatFirstToolCard
+          toolId="browser-agent"
+          name="browser_navigate"
+          approval={{
+            category: 'browser',
+            requiresApproval: true,
+            allowedDecisions: ['approve', 'reject', 'edit'],
+            labelKey: 'com_ui_approval_category_browser',
+            fallbackLabel: 'Browser action',
+            reason: 'Browser actions need approval.',
+          }}
+          output={JSON.stringify({
+            ok: true,
+            toolId: 'browser-agent',
+            title: 'Browser plan',
+            summary: 'Awaiting approval.',
+            data: { runId: 'run-1' },
+          })}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Browser action')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('chat-first-open-workspace-browser-agent'));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/browser-agent?runId=run-1');
+  });
 });

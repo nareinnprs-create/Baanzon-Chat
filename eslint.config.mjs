@@ -293,6 +293,27 @@ export default [
     },
   },
   {
+    // India-first and offline workspaces use English fallback labels until
+    // their strings are promoted into the translation workflow.
+    files: [
+      'client/src/components/India/**/*.{ts,tsx}',
+      'client/src/components/Offline/**/*.{ts,tsx}',
+    ],
+    rules: {
+      'i18next/no-literal-string': 'off',
+      'no-nested-ternary': 'off',
+      'react/no-unescaped-entities': 'off',
+    },
+  },
+  {
+    // India-first backend modules favor compact deterministic expressions.
+    files: ['./packages/api/src/india/**/*.{ts,tsx}'],
+    rules: {
+      'no-nested-ternary': 'off',
+      'no-useless-escape': 'off',
+    },
+  },
+  {
     // **Data-provider specific configuration block**
     files: ['./packages/data-provider/**/*.ts'],
     languageOptions: {

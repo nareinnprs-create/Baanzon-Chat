@@ -1,0 +1,275 @@
+const mockApi = {
+  listIndiaPaymentPlans: jest.fn(),
+  createIndiaUpiPayment: jest.fn(),
+  verifyIndiaUpiPayment: jest.fn(),
+  listIndiaPaymentTransactions: jest.fn(),
+  getIndiaPaymentCredits: jest.fn(),
+  listIndiaConnectors: jest.fn(),
+  getIndiaConnectorStatus: jest.fn(),
+  connectIndiaConnector: jest.fn(),
+  disconnectIndiaConnector: jest.fn(),
+  executeIndiaConnector: jest.fn(),
+  listIndiaTemplates: jest.fn(),
+  getIndiaTemplate: jest.fn(),
+  applyIndiaTemplate: jest.fn(),
+  listIndiaExperts: jest.fn(),
+  getIndiaExpert: jest.fn(),
+  rateIndiaExpert: jest.fn(),
+  bookIndiaExpert: jest.fn(),
+};
+
+jest.mock('@librechat/api', () => mockApi);
+jest.mock('~/models', () => ({ __db: true }));
+jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => next());
+
+const express = require('express');
+const request = require('supertest');
+const db = require('~/models');
+
+describe('india commerce route wiring', () => {
+  function buildApp() {
+    const router = require('./commerce');
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.user = { id: 'u1' };
+      next();
+    });
+    app.use('/api/india', router);
+    return app;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('wires payment plan, create, verify, transactions and credits routes', async () => {
+    mockApi.listIndiaPaymentPlans.mockReturnValue({ plans: [{ id: 'student-daily' }] });
+    mockApi.createIndiaUpiPayment.mockResolvedValue({
+      ok: true,
+      payment: { id: 'p1' },
+      mode: 'mock',
+    });
+    mockApi.verifyIndiaUpiPayment.mockResolvedValue({
+      ok: true,
+      payment: { id: 'p1', status: 'paid' },
+    });
+    mockApi.listIndiaPaymentTransactions.mockResolvedValue({ transactions: [] });
+    mockApi.getIndiaPaymentCredits.mockResolvedValue({ balance: 0, credits: [] });
+    const app = buildApp();
+
+    let res = await request(app).get('/api/india/payments/plans');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ plans: [{ id: 'student-daily' }] });
+
+    res = await request(app)
+      .post('/api/india/payments/upi/create')
+      .send({ planId: 'student-daily', amountInr: 9, purpose: 'Study' });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, payment: { id: 'p1' }, mode: 'mock' });
+    expect(mockApi.createIndiaUpiPayment).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      body: { planId: 'student-daily', amountInr: 9, purpose: 'Study' },
+      env: process.env,
+    });
+
+    res = await request(app)
+      .post('/api/india/payments/upi/verify')
+      .send({ paymentId: 'p1', providerTxnId: 'txn1' });
+    expect(res.status).toBe(200);
+    expect(mockApi.verifyIndiaUpiPayment).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      body: { paymentId: 'p1', providerTxnId: 'txn1' },
+      env: process.env,
+    });
+
+    res = await request(app).get('/api/india/payments/transactions');
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPaymentTransactions).toHaveBeenCalledWith({ db, userId: 'u1' });
+
+    res = await request(app).get('/api/india/payments/credits');
+    expect(res.status).toBe(200);
+    expect(mockApi.getIndiaPaymentCredits).toHaveBeenCalledWith({ db, userId: 'u1' });
+  });
+
+  it('wires connector list, status, connect, disconnect and execute routes', async () => {
+    mockApi.listIndiaConnectors.mockResolvedValue({ connectors: [] });
+    mockApi.getIndiaConnectorStatus.mockResolvedValue({ connector: { provider: 'razorpay' } });
+    mockApi.connectIndiaConnector.mockResolvedValue({ ok: true, mode: 'mock' });
+    mockApi.disconnectIndiaConnector.mockResolvedValue({ ok: true, connected: false });
+    mockApi.executeIndiaConnector.mockResolvedValue({ ok: true, result: {} });
+    const app = buildApp();
+
+    let res = await request(app).get('/api/india/india-connectors');
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaConnectors).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      env: process.env,
+    });
+
+    res = await request(app).get('/api/india/india-connectors/razorpay/status');
+    expect(res.status).toBe(200);
+    expect(mockApi.getIndiaConnectorStatus).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      providerId: 'razorpay',
+      env: process.env,
+    });
+
+    res = await request(app)
+      .post('/api/india/india-connectors/razorpay/connect')
+      .send({ accountLabel: 'Shop' });
+    expect(res.status).toBe(200);
+    expect(mockApi.connectIndiaConnector).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      providerId: 'razorpay',
+      body: { accountLabel: 'Shop' },
+      env: process.env,
+    });
+
+    res = await request(app).post('/api/india/india-connectors/razorpay/disconnect');
+    expect(res.status).toBe(200);
+    expect(mockApi.disconnectIndiaConnector).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      providerId: 'razorpay',
+      env: process.env,
+    });
+
+    res = await request(app)
+      .post('/api/india/india-connectors/razorpay/execute')
+      .send({ operation: 'create_payment_link', params: { amount: 10 } });
+    expect(res.status).toBe(200);
+    expect(mockApi.executeIndiaConnector).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      providerId: 'razorpay',
+      body: { operation: 'create_payment_link', params: { amount: 10 } },
+      env: process.env,
+    });
+  });
+
+  it('wires template list, get and apply routes with query filters', async () => {
+    mockApi.listIndiaTemplates.mockReturnValue({ templates: [] });
+    mockApi.getIndiaTemplate.mockReturnValue({ template: { id: 'sme-gst-invoice' } });
+    mockApi.applyIndiaTemplate.mockResolvedValue({ ok: true, rendered: 'Invoice' });
+    const app = buildApp();
+
+    let res = await request(app).get('/api/india/templates?category=sme&role=owner&q=gst');
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaTemplates).toHaveBeenCalledWith({
+      category: 'sme',
+      role: 'owner',
+      q: 'gst',
+    });
+
+    res = await request(app).get('/api/india/templates/sme-gst-invoice');
+    expect(res.status).toBe(200);
+    expect(mockApi.getIndiaTemplate).toHaveBeenCalledWith('sme-gst-invoice');
+
+    res = await request(app)
+      .post('/api/india/templates/sme-gst-invoice/apply')
+      .send({ fields: { businessName: 'Shree Traders' } });
+    expect(res.status).toBe(200);
+    expect(mockApi.applyIndiaTemplate).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      templateId: 'sme-gst-invoice',
+      body: { fields: { businessName: 'Shree Traders' } },
+    });
+  });
+
+  it('wires marketplace expert list, get, rate and book routes', async () => {
+    mockApi.listIndiaExperts.mockResolvedValue({ experts: [] });
+    mockApi.getIndiaExpert.mockResolvedValue({ expert: { id: 'ca-gst-advisor' } });
+    mockApi.rateIndiaExpert.mockResolvedValue({ ok: true, expert: { id: 'ca-gst-advisor' } });
+    mockApi.bookIndiaExpert.mockResolvedValue({ ok: true, booking: { id: 'b1' } });
+    const app = buildApp();
+
+    let res = await request(app).get('/api/india/marketplace/experts?role=ca-gst&q=priya');
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaExperts).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      role: 'ca-gst',
+      q: 'priya',
+    });
+
+    res = await request(app).get('/api/india/marketplace/experts/ca-gst-advisor');
+    expect(res.status).toBe(200);
+    expect(mockApi.getIndiaExpert).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+    });
+
+    res = await request(app)
+      .post('/api/india/marketplace/experts/ca-gst-advisor/rate')
+      .send({ rating: 5, review: 'Helpful' });
+    expect(res.status).toBe(200);
+    expect(mockApi.rateIndiaExpert).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { rating: 5, review: 'Helpful' },
+    });
+
+    res = await request(app)
+      .post('/api/india/marketplace/experts/ca-gst-advisor/book')
+      .send({ topic: 'GST filing', slot: '2026-12-24 11:00' });
+    expect(res.status).toBe(200);
+    expect(mockApi.bookIndiaExpert).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST filing', slot: '2026-12-24 11:00' },
+    });
+  });
+
+  it('maps CommerceError status/details and unknown errors', async () => {
+    mockApi.createIndiaUpiPayment.mockRejectedValue(
+      Object.assign(new Error('Missing required fields: topic'), {
+        status: 400,
+        details: { missing: ['topic'] },
+      }),
+    );
+    mockApi.listIndiaExperts.mockRejectedValue(new Error('boom'));
+    const app = buildApp();
+
+    let res = await request(app).post('/api/india/payments/upi/create').send({});
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'Missing required fields: topic', missing: ['topic'] });
+
+    res = await request(app).get('/api/india/marketplace/experts');
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'boom' });
+  });
+
+  it('handles missing JSON bodies without throwing', async () => {
+    mockApi.applyIndiaTemplate.mockResolvedValue({ ok: true });
+    mockApi.bookIndiaExpert.mockResolvedValue({ ok: true });
+    const app = buildApp();
+
+    let res = await request(app).post('/api/india/templates/sme-gst-invoice/apply');
+    expect(res.status).toBe(200);
+    expect(mockApi.applyIndiaTemplate).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      templateId: 'sme-gst-invoice',
+      body: {},
+    });
+
+    res = await request(app).post('/api/india/marketplace/experts/ca-gst-advisor/book');
+    expect(res.status).toBe(200);
+    expect(mockApi.bookIndiaExpert).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: {},
+    });
+  });
+});

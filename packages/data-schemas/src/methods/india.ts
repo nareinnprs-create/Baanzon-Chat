@@ -85,9 +85,7 @@ function buildFilter(filter?: Record<string, unknown>): Record<string, unknown> 
  * Each feature owns its `kind` namespace and stores its own JSON document in
  * `data`, which keeps persistence additive without a migration per feature.
  */
-export function createIndiaRecordMethods(
-  mongoose: typeof import('mongoose'),
-): IndiaRecordMethods {
+export function createIndiaRecordMethods(mongoose: typeof import('mongoose')): IndiaRecordMethods {
   const schema = new mongoose.Schema(
     {
       user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },

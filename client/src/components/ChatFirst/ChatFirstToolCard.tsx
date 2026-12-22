@@ -6,15 +6,22 @@ import {
   assessActionApproval,
   getChatFirstToolIdForToolName,
   getChatFirstToolMeta,
+  isChatFirstToolId,
 } from 'librechat-data-provider';
-import type { TAttachment } from 'librechat-data-provider';
+import type {
+  ActionApprovalAssessment,
+  ChatFirstToolId,
+  TAttachment,
+} from 'librechat-data-provider';
 import { getChatFirstIcon, localizeOrFallback } from './utils';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 interface ChatFirstToolCardProps {
-  name: string;
-  args: string | Record<string, unknown>;
+  name?: string;
+  toolId?: ChatFirstToolId;
+  approval?: ActionApprovalAssessment | null;
+  args?: string | Record<string, unknown>;
   output?: string | null;
   isSubmitting?: boolean;
   runStepStatus?: string;
@@ -25,6 +32,7 @@ interface ChatFirstToolCardProps {
 interface ParsedToolResult {
   ok?: boolean;
   toolId?: string;
+  toolName?: string;
   title?: string;
   summary?: string;
   error?: string;
@@ -33,6 +41,8 @@ interface ParsedToolResult {
   runId?: string;
   status?: string;
   message?: string;
+  approval?: ActionApprovalAssessment | null;
+  truncated?: boolean;
   data?: Record<string, unknown>;
 }
 
@@ -83,6 +93,14 @@ function workspaceHref(
     if (provider) {
       params.set('provider', provider);
     }
+  } else if (toolId === 'canvas' && typeof data.draftId === 'string') {
+    params.set('draftId', data.draftId);
+  } else if (toolId === 'workflow' && typeof data.workflowId === 'string') {
+    params.set('workflowId', data.workflowId);
+  } else if (toolId === 'deep-research' && typeof data.topic === 'string') {
+    params.set('topic', data.topic);
+  } else if (toolId === 'developer') {
+    params.set('tab', toolName.includes('usage') ? 'usage' : 'keys');
   }
   const query = params.toString();
   return query ? `${route}?${query}` : route;
@@ -93,8 +111,10 @@ function workspaceHref(
  * dump with a scannable outcome and a direct route into the deep workspace.
  */
 export default function ChatFirstToolCard({
-  name,
-  args,
+  name = '',
+  toolId: explicitToolId,
+  approval: explicitApproval,
+  args = {},
   output,
   isSubmitting = false,
   runStepStatus,
@@ -103,11 +123,21 @@ export default function ChatFirstToolCard({
 }: ChatFirstToolCardProps) {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const toolId = getChatFirstToolIdForToolName(name);
+  const result = useMemo(() => parseResult(output), [output]);
+  const resultToolId =
+    result?.toolId != null && isChatFirstToolId(result.toolId) ? result.toolId : undefined;
+  const toolId = explicitToolId ?? resultToolId ?? getChatFirstToolIdForToolName(name);
   const meta = toolId != null ? getChatFirstToolMeta(toolId) : undefined;
   const Icon = getChatFirstIcon(meta?.icon ?? 'Wrench');
-  const result = useMemo(() => parseResult(output), [output]);
-  const approval = useMemo(() => assessActionApproval({ toolName: name, args }), [name, args]);
+  const approval = useMemo(() => {
+    if (explicitApproval !== undefined) {
+      return explicitApproval;
+    }
+    if (result?.approval !== undefined) {
+      return result.approval;
+    }
+    return name ? assessActionApproval({ toolName: name, args }) : null;
+  }, [args, explicitApproval, name, result?.approval]);
 
   if (meta == null || toolId == null) {
     return null;
@@ -148,7 +178,7 @@ export default function ChatFirstToolCard({
           (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'),
       )
     : [];
-  const href = workspaceHref(meta.route, toolId, result, name);
+  const href = workspaceHref(meta.route, toolId, result, name || result?.toolName || '');
   const firstAttachment = attachments?.find((attachment) =>
     String((attachment as { type?: string }).type ?? '').startsWith('image/'),
   );

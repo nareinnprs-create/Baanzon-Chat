@@ -1,6 +1,7 @@
 import * as Ariakit from '@ariakit/react';
-import { GitCompare, ImagePlus, Paperclip, Plus, Settings2 } from 'lucide-react';
-import type { ChatFirstToolMeta } from 'librechat-data-provider';
+import { CHAT_FIRST_ROLE_PRESETS } from 'librechat-data-provider';
+import { Check, GitCompare, ImagePlus, Paperclip, Plus, Settings2 } from 'lucide-react';
+import type { ChatFirstRoleId, ChatFirstToolMeta } from 'librechat-data-provider';
 import { getChatFirstIcon, localizeOrFallback } from '~/components/ChatFirst/utils';
 import { useShortcutDisplay } from '~/hooks/useKeyboardShortcuts';
 import { useLocalize } from '~/hooks';
@@ -16,6 +17,8 @@ interface ComposerPlusMenuProps {
   disabled?: boolean;
   quickTools?: ChatFirstToolMeta[];
   onSelectQuickTool?: (tool: ChatFirstToolMeta) => void;
+  activeRole?: ChatFirstRoleId | null;
+  onSelectRole?: (role: ChatFirstRoleId | null) => void;
 }
 
 const itemClasses = cn(
@@ -38,6 +41,8 @@ export default function ComposerPlusMenu({
   disabled = false,
   quickTools = [],
   onSelectQuickTool,
+  activeRole = null,
+  onSelectRole,
 }: ComposerPlusMenuProps) {
   const localize = useLocalize();
   const uploadShortcut = useShortcutDisplay('uploadFile');
@@ -132,6 +137,38 @@ export default function ComposerPlusMenu({
           <ImagePlus className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
           <span className="flex-1">{localize('com_ui_image_gen')}</span>
         </Ariakit.MenuItem>
+        {onSelectRole != null && (
+          <>
+            <Ariakit.MenuSeparator className="my-1 h-px bg-border-light" />
+            <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-text-tertiary">
+              {localizeOrFallback(localize, 'com_ui_role_mode', 'Role mode')}
+            </div>
+            {CHAT_FIRST_ROLE_PRESETS.map((preset) => {
+              const Icon = getChatFirstIcon(preset.icon);
+              const selected = activeRole === preset.id;
+              return (
+                <Ariakit.MenuItem
+                  key={preset.id}
+                  data-testid={`composer-plus-role-${preset.id}`}
+                  disabled={disabled}
+                  aria-disabled={disabled}
+                  onClick={() => {
+                    if (!disabled) {
+                      onSelectRole(selected ? null : (preset.id as ChatFirstRoleId));
+                    }
+                  }}
+                  className={itemClasses}
+                >
+                  <Icon className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+                  <span className="flex-1 truncate">
+                    {localizeOrFallback(localize, preset.titleKey, preset.fallbackTitle)}
+                  </span>
+                  {selected && <Check className="size-3.5 text-text-primary" aria-hidden="true" />}
+                </Ariakit.MenuItem>
+              );
+            })}
+          </>
+        )}
         {quickTools.length > 0 && onSelectQuickTool != null && (
           <>
             <Ariakit.MenuSeparator className="my-1 h-px bg-border-light" />

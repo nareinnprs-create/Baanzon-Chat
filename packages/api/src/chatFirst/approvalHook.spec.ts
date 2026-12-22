@@ -65,6 +65,15 @@ describe('chat-first tool definitions and guidance', () => {
     expect(getChatFirstToolDefinition(CHAT_FIRST_TOOL_NAMES.studyCreateSet)?.description).toMatch(
       /Study Mode/,
     );
+    expect(getChatFirstToolDefinition(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze)?.description).toMatch(
+      /CSV/,
+    );
+    expect(getChatFirstToolDefinition(CHAT_FIRST_TOOL_NAMES.workflowCreate)?.description).toMatch(
+      /workflow/i,
+    );
+    expect(
+      getChatFirstToolDefinition(CHAT_FIRST_TOOL_NAMES.developerListApiKeys)?.description,
+    ).toMatch(/API keys/);
   });
 
   it('builds role-agnostic tool guidance for routed tools', () => {
@@ -74,6 +83,16 @@ describe('chat-first tool definitions and guidance', () => {
     ]);
     expect(guidance).toContain('study_create_set');
     expect(guidance).toContain('Connector tools');
+    expect(
+      buildChatFirstInstructions([
+        CHAT_FIRST_TOOL_NAMES.dataLabAnalyze,
+        CHAT_FIRST_TOOL_NAMES.deepResearchCreate,
+        CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
+        CHAT_FIRST_TOOL_NAMES.voiceOpenGuide,
+        CHAT_FIRST_TOOL_NAMES.workflowList,
+        CHAT_FIRST_TOOL_NAMES.developerGetUsage,
+      ]),
+    ).toContain('Data Lab');
     expect(buildChatFirstInstructions(['web_search'])).toBe('');
   });
 });

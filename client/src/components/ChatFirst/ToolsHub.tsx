@@ -12,8 +12,13 @@ import {
   type ChatFirstToolId,
   type ChatFirstToolMeta,
 } from 'librechat-data-provider';
+import {
+  chatFirstRoleAtom,
+  pinnedToolsAtom,
+  recentToolsAtom,
+  roleOnboardingDismissedAtom,
+} from './state';
 import { CATEGORY_LABELS, getChatFirstIcon, localizeOrFallback } from './utils';
-import { chatFirstRoleAtom, pinnedToolsAtom, recentToolsAtom } from './state';
 import { WorkspaceShell } from '~/components/Workspace';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -41,6 +46,7 @@ export default function ToolsHub() {
   const navigate = useNavigate();
   const setActivePrompt = useSetRecoilState(store.activePromptByIndex(0));
   const [role, setRole] = useAtom(chatFirstRoleAtom);
+  const [, setOnboardingDismissed] = useAtom(roleOnboardingDismissedAtom);
   const [pinned, setPinned] = useAtom(pinnedToolsAtom);
   const [recent, setRecent] = useAtom(recentToolsAtom);
   const [query, setQuery] = useState('');
@@ -110,6 +116,10 @@ export default function ToolsHub() {
 
   const startToolInChat = (tool: ChatFirstToolMeta) => {
     recordRecent(tool.id);
+    if (!tool.slash) {
+      navigate(tool.route);
+      return;
+    }
     setActivePrompt(`/${tool.slash} `);
     navigate('/c/new');
   };
@@ -169,18 +179,22 @@ export default function ToolsHub() {
             {localizeOrFallback(localize, 'com_ui_open', 'Open')}
             <ArrowUpRight className="size-3.5" aria-hidden="true" />
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => startToolInChat(tool)}
-            data-testid={`tools-hub-use-${tool.id}`}
-          >
-            {localizeOrFallback(localize, 'com_ui_tools_hub_use_in_chat', 'Use in chat')}
-          </Button>
-          <span className="ml-auto rounded-full bg-surface-secondary px-2 py-0.5 font-mono text-[11px] text-text-tertiary">
-            /{tool.slash}
-          </span>
+          {tool.slash && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => startToolInChat(tool)}
+              data-testid={`tools-hub-use-${tool.id}`}
+            >
+              {localizeOrFallback(localize, 'com_ui_tools_hub_use_in_chat', 'Use in chat')}
+            </Button>
+          )}
+          {tool.slash && (
+            <span className="ml-auto rounded-full bg-surface-secondary px-2 py-0.5 font-mono text-[11px] text-text-tertiary">
+              /{tool.slash}
+            </span>
+          )}
         </div>
       </article>
     );
@@ -203,7 +217,10 @@ export default function ToolsHub() {
                 type="button"
                 data-testid={`tools-hub-role-${preset.id}`}
                 aria-pressed={selected}
-                onClick={() => setRole(selected ? null : (preset.id as ChatFirstRoleId))}
+                onClick={() => {
+                  setRole(selected ? null : (preset.id as ChatFirstRoleId));
+                  setOnboardingDismissed(true);
+                }}
                 className={cn(
                   'flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
@@ -302,7 +319,10 @@ export default function ToolsHub() {
                 type="button"
                 data-testid={`tools-hub-role-chip-${preset.id}`}
                 aria-pressed={selected}
-                onClick={() => setRole(selected ? null : (preset.id as ChatFirstRoleId))}
+                onClick={() => {
+                  setRole(selected ? null : (preset.id as ChatFirstRoleId));
+                  setOnboardingDismissed(true);
+                }}
                 className={cn(
                   'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',

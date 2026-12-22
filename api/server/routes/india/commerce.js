@@ -1,0 +1,200 @@
+const express = require('express');
+const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const db = require('~/models');
+const {
+  listIndiaPaymentPlans,
+  createIndiaUpiPayment,
+  verifyIndiaUpiPayment,
+  listIndiaPaymentTransactions,
+  getIndiaPaymentCredits,
+  listIndiaConnectors,
+  getIndiaConnectorStatus,
+  connectIndiaConnector,
+  disconnectIndiaConnector,
+  executeIndiaConnector,
+  listIndiaTemplates,
+  getIndiaTemplate,
+  applyIndiaTemplate,
+  listIndiaExperts,
+  getIndiaExpert,
+  rateIndiaExpert,
+  bookIndiaExpert,
+} = require('@librechat/api');
+
+const router = express.Router();
+router.use(requireJwtAuth);
+
+const route = (handler) => async (req, res) => {
+  try {
+    const result = await handler(req);
+    return res.json(result);
+  } catch (err) {
+    const status =
+      typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+    return res.status(status).json({
+      error: err?.message || 'Request failed',
+      ...(err?.details ? err.details : {}),
+    });
+  }
+};
+
+const env = () => process.env;
+
+/* Payments */
+router.get(
+  '/payments/plans',
+  route(async () => listIndiaPaymentPlans()),
+);
+
+router.post(
+  '/payments/upi/create',
+  route(async (req) =>
+    createIndiaUpiPayment({ db, userId: req.user.id, body: req.body || {}, env: env() }),
+  ),
+);
+
+router.post(
+  '/payments/upi/verify',
+  route(async (req) =>
+    verifyIndiaUpiPayment({ db, userId: req.user.id, body: req.body || {}, env: env() }),
+  ),
+);
+
+router.get(
+  '/payments/transactions',
+  route(async (req) => listIndiaPaymentTransactions({ db, userId: req.user.id })),
+);
+
+router.get(
+  '/payments/credits',
+  route(async (req) => getIndiaPaymentCredits({ db, userId: req.user.id })),
+);
+
+/* Indian app connectors */
+router.get(
+  '/india-connectors',
+  route(async (req) => listIndiaConnectors({ db, userId: req.user.id, env: env() })),
+);
+
+router.get(
+  '/india-connectors/:provider/status',
+  route(async (req) =>
+    getIndiaConnectorStatus({
+      db,
+      userId: req.user.id,
+      providerId: req.params.provider,
+      env: env(),
+    }),
+  ),
+);
+
+router.post(
+  '/india-connectors/:provider/connect',
+  route(async (req) =>
+    connectIndiaConnector({
+      db,
+      userId: req.user.id,
+      providerId: req.params.provider,
+      body: req.body || {},
+      env: env(),
+    }),
+  ),
+);
+
+router.post(
+  '/india-connectors/:provider/disconnect',
+  route(async (req) =>
+    disconnectIndiaConnector({
+      db,
+      userId: req.user.id,
+      providerId: req.params.provider,
+      env: env(),
+    }),
+  ),
+);
+
+router.post(
+  '/india-connectors/:provider/execute',
+  route(async (req) =>
+    executeIndiaConnector({
+      db,
+      userId: req.user.id,
+      providerId: req.params.provider,
+      body: req.body || {},
+      env: env(),
+    }),
+  ),
+);
+
+/* H1 Templates library */
+router.get(
+  '/templates',
+  route(async (req) =>
+    listIndiaTemplates({
+      category: typeof req.query.category === 'string' ? req.query.category : undefined,
+      role: typeof req.query.role === 'string' ? req.query.role : undefined,
+      q: typeof req.query.q === 'string' ? req.query.q : undefined,
+    }),
+  ),
+);
+
+router.get(
+  '/templates/:id',
+  route(async (req) => getIndiaTemplate(req.params.id)),
+);
+
+router.post(
+  '/templates/:id/apply',
+  route(async (req) =>
+    applyIndiaTemplate({
+      db,
+      userId: req.user.id,
+      templateId: req.params.id,
+      body: req.body || {},
+    }),
+  ),
+);
+
+/* H4 Verified Indian expert marketplace */
+router.get(
+  '/marketplace/experts',
+  route(async (req) =>
+    listIndiaExperts({
+      db,
+      userId: req.user.id,
+      role: typeof req.query.role === 'string' ? req.query.role : undefined,
+      q: typeof req.query.q === 'string' ? req.query.q : undefined,
+    }),
+  ),
+);
+
+router.get(
+  '/marketplace/experts/:id',
+  route(async (req) => getIndiaExpert({ db, userId: req.user.id, expertId: req.params.id })),
+);
+
+router.post(
+  '/marketplace/experts/:id/rate',
+  route(async (req) =>
+    rateIndiaExpert({
+      db,
+      userId: req.user.id,
+      expertId: req.params.id,
+      body: req.body || {},
+    }),
+  ),
+);
+
+router.post(
+  '/marketplace/experts/:id/book',
+  route(async (req) =>
+    bookIndiaExpert({
+      db,
+      userId: req.user.id,
+      expertId: req.params.id,
+      body: req.body || {},
+    }),
+  ),
+);
+
+module.exports = router;

@@ -103,6 +103,25 @@ const loadImageEditorRoute = () =>
   import('./ImageEditorRoute').then((m) => ({ Component: m.default }));
 const loadEnterpriseRoute = () =>
   import('~/components/Enterprise').then((m) => ({ Component: m.EnterpriseRoute }));
+const loadTodayRoute = () => import('./TodayRoute').then((m) => ({ Component: m.default }));
+const loadDocumentAIRoute = () =>
+  import('./DocumentAIRoute').then((m) => ({ Component: m.default }));
+const loadTrustRoute = () => import('./TrustRoute').then((m) => ({ Component: m.default }));
+const loadLanguageRoute = () => import('./LanguageRoute').then((m) => ({ Component: m.default }));
+const loadMessagingRoute = () => import('./MessagingRoute').then((m) => ({ Component: m.default }));
+const loadPaymentsRoute = () => import('./PaymentsRoute').then((m) => ({ Component: m.default }));
+const loadTemplatesRoute = () => import('./TemplatesRoute').then((m) => ({ Component: m.default }));
+const loadExpertsRoute = () => import('./ExpertsRoute').then((m) => ({ Component: m.default }));
+const loadIndiaConnectorsRoute = () =>
+  import('./IndiaConnectorsRoute').then((m) => ({ Component: m.default }));
+const loadStudentRoute = () => import('./StudentRoute').then((m) => ({ Component: m.default }));
+const loadMedicalRoute = () => import('./MedicalRoute').then((m) => ({ Component: m.default }));
+const loadEngineeringRoute = () =>
+  import('./EngineeringRoute').then((m) => ({ Component: m.default }));
+const loadResearchRoute = () => import('./ResearchRoute').then((m) => ({ Component: m.default }));
+const loadFounderRoute = () => import('./FounderRoute').then((m) => ({ Component: m.default }));
+const loadBusinessRoute = () => import('./BusinessRoute').then((m) => ({ Component: m.default }));
+const loadOfflineRoute = () => import('./OfflineRoute').then((m) => ({ Component: m.default }));
 
 const loadWorkflowRoute = () =>
   import('./WorkflowRoute').then((m) => ({
@@ -329,6 +348,70 @@ export const router = createBrowserRouter(
             {
               path: 'tools',
               lazy: loadToolsHubRoute,
+            },
+            {
+              path: 'today',
+              lazy: loadTodayRoute,
+            },
+            {
+              path: 'document-ai',
+              lazy: loadDocumentAIRoute,
+            },
+            {
+              path: 'trust',
+              lazy: loadTrustRoute,
+            },
+            {
+              path: 'language',
+              lazy: loadLanguageRoute,
+            },
+            {
+              path: 'messaging',
+              lazy: loadMessagingRoute,
+            },
+            {
+              path: 'payments',
+              lazy: loadPaymentsRoute,
+            },
+            {
+              path: 'templates',
+              lazy: loadTemplatesRoute,
+            },
+            {
+              path: 'experts',
+              lazy: loadExpertsRoute,
+            },
+            {
+              path: 'india-connectors',
+              lazy: loadIndiaConnectorsRoute,
+            },
+            {
+              path: 'student',
+              lazy: loadStudentRoute,
+            },
+            {
+              path: 'medical',
+              lazy: loadMedicalRoute,
+            },
+            {
+              path: 'engineering',
+              lazy: loadEngineeringRoute,
+            },
+            {
+              path: 'research',
+              lazy: loadResearchRoute,
+            },
+            {
+              path: 'founder',
+              lazy: loadFounderRoute,
+            },
+            {
+              path: 'business',
+              lazy: loadBusinessRoute,
+            },
+            {
+              path: 'offline',
+              lazy: loadOfflineRoute,
             },
             {
               path: 'connectors',

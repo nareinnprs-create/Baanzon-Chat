@@ -52,5 +52,6 @@ describe('ToolsHub', () => {
     expect(screen.getByTestId('tools-hub-role-student')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Recommended for Student')).toBeInTheDocument();
     expect(screen.getByTestId('tools-hub-recommended-study')).toBeInTheDocument();
+    expect(localStorage.getItem('baanzon.chatFirst.role')).toContain('student');
   });
 });

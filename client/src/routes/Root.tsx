@@ -43,6 +43,7 @@ import { TermsAndConditionsModal } from '~/components/ui';
 import useDrawerSwipe from '~/hooks/Nav/useDrawerSwipe';
 import { ExportPdf } from '~/components/ExportPdf';
 import Wordmark from '~/components/Brand/Wordmark';
+import { OfflineRoot } from '~/components/Offline';
 import { useHealthCheck } from '~/data-provider';
 import AtelierShell from '~/components/Atelier';
 import { Banner } from '~/components/Banners';
@@ -181,6 +182,7 @@ export default function Root() {
             <PromptGroupsProvider>
               <AtelierShell>
                 <Banner onHeightChange={setBannerHeight} />
+                <OfflineRoot />
                 <div className="flex" style={{ height: `calc(100dvh - ${bannerHeight}px)` }}>
                   <div
                     className="relative z-0 flex h-full w-full overflow-hidden"
