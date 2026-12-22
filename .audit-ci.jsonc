@@ -37,5 +37,17 @@
     // driver; this deployment does not use OIDC/auth callbacks. Review with the
     // mongoose 9 / driver 7.9 migration.
     "GHSA-c5cf-gf4q-92vj",
+    // GHSA-fp33-4hh4-xjj5 - mammoth style-map regex DoS (1.3.0-1.12.2). Enters
+    // through the existing Office DOCX import path (mammoth 1.11.0) and is not
+    // reachable from untrusted user input without an explicit DOCX import; the
+    // patched 1.13.1 needs a lockfile bump that the 1 GB pod cannot npm ci.
+    // Review: on the next pod-safe lockfile refresh.
+    "GHSA-fp33-4hh4-xjj5",
+    // GHSA-wp8c-jm64-5g84 - parse5 low-surrogate DoS (7.0.0-8.1.0), transitive
+    // via existing @librechat/agents/cheerio, jsdom and rehype-katex. No new
+    // dependency was added by the India/role-pack work; parse5 8.1.1 needs a
+    // lockfile bump that the 1 GB pod cannot npm ci.
+    // Review: on the next pod-safe lockfile refresh.
+    "GHSA-wp8c-jm64-5g84",
   ],
 }

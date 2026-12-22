@@ -1,12 +1,11 @@
 import {
   evaluateExpression,
-  formatNumber,
+  formatStudentNumber,
   parsePolynomial,
   polynomialToString,
   polyDerivative,
   polyIntegral,
   polySub,
-  type Polynomial,
 } from './math';
 import {
   clamp,
@@ -1189,7 +1188,7 @@ function solveAlgebra(problem: string, variables?: Record<string, unknown>): Ste
           },
           {
             title: 'Check constant equation',
-            expression: formatNumber(poly[0]),
+            expression: formatStudentNumber(poly[0]),
             explanation: identity ? 'Both sides are identical.' : 'The equation has no solution.',
           },
         ],
@@ -1212,16 +1211,16 @@ function solveAlgebra(problem: string, variables?: Record<string, unknown>): Ste
           },
           {
             title: 'Isolate the variable term',
-            expression: `${formatNumber(b)}${variable} = ${formatNumber(-c)}`,
+            expression: `${formatStudentNumber(b)}${variable} = ${formatStudentNumber(-c)}`,
             explanation: 'Move the constant term to the right.',
           },
           {
             title: 'Divide by the coefficient',
-            expression: `${variable} = ${formatNumber(-c)} / ${formatNumber(b)}`,
+            expression: `${variable} = ${formatStudentNumber(-c)} / ${formatStudentNumber(b)}`,
             explanation: 'Divide both sides by the coefficient of the variable.',
           },
         ],
-        `${variable} = ${formatNumber(root)}`,
+        `${variable} = ${formatStudentNumber(root)}`,
         { answerNumeric: root, unit: '' },
       );
     }
@@ -1238,12 +1237,12 @@ function solveAlgebra(problem: string, variables?: Record<string, unknown>): Ste
         },
         {
           title: 'Identify coefficients',
-          expression: `a = ${formatNumber(a)}, b = ${formatNumber(b)}, c = ${formatNumber(c)}`,
+          expression: `a = ${formatStudentNumber(a)}, b = ${formatStudentNumber(b)}, c = ${formatStudentNumber(c)}`,
           explanation: 'Compare with a·x² + b·x + c = 0.',
         },
         {
           title: 'Compute discriminant',
-          expression: `D = b² - 4ac = ${formatNumber(discriminant)}`,
+          expression: `D = b² - 4ac = ${formatStudentNumber(discriminant)}`,
           explanation: 'The sign of D determines the nature of roots.',
         },
       ];
@@ -1254,7 +1253,7 @@ function solveAlgebra(problem: string, variables?: Record<string, unknown>): Ste
           'algebra',
           problem,
           steps,
-          `${variable} = ${formatNumber(real)} ± ${formatNumber(imag)}i`,
+          `${variable} = ${formatStudentNumber(real)} ± ${formatStudentNumber(imag)}i`,
           { notes: ['Discriminant is negative, so roots are complex conjugates.'] },
         );
       }
@@ -1263,16 +1262,16 @@ function solveAlgebra(problem: string, variables?: Record<string, unknown>): Ste
       const r2 = (-b - sqrtD) / (2 * a);
       steps.push({
         title: 'Apply quadratic formula',
-        expression: `${variable} = (-b ± √D) / (2a) = (${formatNumber(-b)} ± ${formatNumber(sqrtD)}) / ${formatNumber(2 * a)}`,
+        expression: `${variable} = (-b ± √D) / (2a) = (${formatStudentNumber(-b)} ± ${formatStudentNumber(sqrtD)}) / ${formatStudentNumber(2 * a)}`,
         explanation: 'Substitute coefficients into the formula.',
       });
       const answer =
         Math.abs(r1 - r2) < 1e-12
-          ? `${variable} = ${formatNumber(r1)} (repeated root)`
-          : `${variable} = ${formatNumber(r1)} or ${variable} = ${formatNumber(r2)}`;
+          ? `${variable} = ${formatStudentNumber(r1)} (repeated root)`
+          : `${variable} = ${formatStudentNumber(r1)} or ${variable} = ${formatStudentNumber(r2)}`;
       return makeSolution('algebra', problem, steps, answer, {
         answerNumeric: r1,
-        notes: [`Roots: ${formatNumber(r1)}, ${formatNumber(r2)}`],
+        notes: [`Roots: ${formatStudentNumber(r1)}, ${formatStudentNumber(r2)}`],
       });
     }
     return null;
@@ -1300,11 +1299,11 @@ function solveAlgebra(problem: string, variables?: Record<string, unknown>): Ste
           },
           {
             title: 'Evaluate',
-            expression: formatNumber(value),
+            expression: formatStudentNumber(value),
             explanation: 'Simplify using order of operations.',
           },
         ],
-        formatNumber(value),
+        formatStudentNumber(value),
         { answerNumeric: value },
       );
     } catch {
@@ -1331,11 +1330,11 @@ function solveAlgebra(problem: string, variables?: Record<string, unknown>): Ste
           },
           {
             title: 'Evaluate',
-            expression: formatNumber(value),
+            expression: formatStudentNumber(value),
             explanation: 'Apply arithmetic operations.',
           },
         ],
-        formatNumber(value),
+        formatStudentNumber(value),
         { answerNumeric: value },
       );
     } catch {
@@ -1372,7 +1371,7 @@ function solveAlgebra(problem: string, variables?: Record<string, unknown>): Ste
           explanation: 'Apply order of operations.',
         },
       ],
-      formatNumber(value),
+      formatStudentNumber(value),
       { answerNumeric: value },
     );
   } catch {
@@ -1448,10 +1447,10 @@ function solveCalculus(problem: string, variables?: Record<string, unknown>): St
           answerNumeric = evaluateExpression(answer, {
             variables: { [pointVariable]: pointValue },
           });
-          answer = `${answer}  (at ${pointVariable} = ${pointValue}: ${formatNumber(answerNumeric)})`;
+          answer = `${answer}  (at ${pointVariable} = ${pointValue}: ${formatStudentNumber(answerNumeric)})`;
           steps.push({
             title: 'Evaluate at the given point',
-            expression: `f'(${pointValue}) = ${formatNumber(answerNumeric)}`,
+            expression: `f'(${pointValue}) = ${formatStudentNumber(answerNumeric)}`,
             explanation: 'Substitute the point into the derivative.',
           });
         } catch {
@@ -1488,7 +1487,7 @@ function solveCalculus(problem: string, variables?: Record<string, unknown>): St
         answerNumeric = evaluateExpression(polynomialToString(integral, variable), {
           variables: { [pointVariable]: pointValue },
         });
-        answer = `${answer}  (value at ${pointVariable} = ${pointValue}: ${formatNumber(answerNumeric)} + C)`;
+        answer = `${answer}  (value at ${pointVariable} = ${pointValue}: ${formatStudentNumber(answerNumeric)} + C)`;
       } catch {
         // ignore
       }
@@ -1736,7 +1735,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['mass', 'acceleration'],
     compute: (q) => q.mass * q.acceleration,
     unit: 'N',
-    substitution: (q) => `F = ${formatNumber(q.mass)} × ${formatNumber(q.acceleration)}`,
+    substitution: (q) =>
+      `F = ${formatStudentNumber(q.mass)} × ${formatStudentNumber(q.acceleration)}`,
   },
   {
     label: 'Acceleration from force',
@@ -1745,7 +1745,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['force', 'mass'],
     compute: (q) => q.force / q.mass,
     unit: 'm/s²',
-    substitution: (q) => `a = ${formatNumber(q.force)} / ${formatNumber(q.mass)}`,
+    substitution: (q) => `a = ${formatStudentNumber(q.force)} / ${formatStudentNumber(q.mass)}`,
   },
   {
     label: 'Mass from force and acceleration',
@@ -1754,7 +1754,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['force', 'acceleration'],
     compute: (q) => q.force / q.acceleration,
     unit: 'kg',
-    substitution: (q) => `m = ${formatNumber(q.force)} / ${formatNumber(q.acceleration)}`,
+    substitution: (q) =>
+      `m = ${formatStudentNumber(q.force)} / ${formatStudentNumber(q.acceleration)}`,
   },
   {
     label: 'Weight',
@@ -1764,7 +1765,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     compute: (q) => q.mass * (q.gravity ?? 9.8),
     unit: 'N',
     when: (problem) => /weight/i.test(problem),
-    substitution: (q) => `W = ${formatNumber(q.mass)} × ${formatNumber(q.gravity ?? 9.8)}`,
+    substitution: (q) =>
+      `W = ${formatStudentNumber(q.mass)} × ${formatStudentNumber(q.gravity ?? 9.8)}`,
   },
   {
     label: 'Final velocity (kinematics)',
@@ -1774,7 +1776,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     compute: (q) => q.initial_velocity + q.acceleration * q.time,
     unit: 'm/s',
     substitution: (q) =>
-      `v = ${formatNumber(q.initial_velocity)} + ${formatNumber(q.acceleration)} × ${formatNumber(q.time)}`,
+      `v = ${formatStudentNumber(q.initial_velocity)} + ${formatStudentNumber(q.acceleration)} × ${formatStudentNumber(q.time)}`,
   },
   {
     label: 'Displacement (kinematics)',
@@ -1784,7 +1786,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     compute: (q) => q.initial_velocity * q.time + 0.5 * q.acceleration * q.time * q.time,
     unit: 'm',
     substitution: (q) =>
-      `s = ${formatNumber(q.initial_velocity)} × ${formatNumber(q.time)} + 0.5 × ${formatNumber(q.acceleration)} × ${formatNumber(q.time)}²`,
+      `s = ${formatStudentNumber(q.initial_velocity)} × ${formatStudentNumber(q.time)} + 0.5 × ${formatStudentNumber(q.acceleration)} × ${formatStudentNumber(q.time)}²`,
   },
   {
     label: 'Final velocity from displacement',
@@ -1795,7 +1797,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
       Math.sqrt(Math.max(0, q.initial_velocity ** 2 + 2 * q.acceleration * q.distance)),
     unit: 'm/s',
     substitution: (q) =>
-      `v = √(${formatNumber(q.initial_velocity)}² + 2 × ${formatNumber(q.acceleration)} × ${formatNumber(q.distance)})`,
+      `v = √(${formatStudentNumber(q.initial_velocity)}² + 2 × ${formatStudentNumber(q.acceleration)} × ${formatStudentNumber(q.distance)})`,
   },
   {
     label: 'Acceleration from velocity change',
@@ -1805,7 +1807,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     compute: (q) => (q.velocity - q.initial_velocity) / q.time,
     unit: 'm/s²',
     substitution: (q) =>
-      `a = (${formatNumber(q.velocity)} - ${formatNumber(q.initial_velocity)}) / ${formatNumber(q.time)}`,
+      `a = (${formatStudentNumber(q.velocity)} - ${formatStudentNumber(q.initial_velocity)}) / ${formatStudentNumber(q.time)}`,
   },
   {
     label: 'Kinetic energy',
@@ -1815,7 +1817,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     compute: (q) => 0.5 * q.mass * q.velocity ** 2,
     unit: 'J',
     when: (problem) => /kinetic|\bKE\b/i.test(problem) || !/potential|\bPE\b|height/i.test(problem),
-    substitution: (q) => `KE = 0.5 × ${formatNumber(q.mass)} × ${formatNumber(q.velocity)}²`,
+    substitution: (q) =>
+      `KE = 0.5 × ${formatStudentNumber(q.mass)} × ${formatStudentNumber(q.velocity)}²`,
   },
   {
     label: 'Potential energy',
@@ -1826,7 +1829,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     unit: 'J',
     when: (problem) => /potential|\bPE\b|height/i.test(problem),
     substitution: (q) =>
-      `PE = ${formatNumber(q.mass)} × ${formatNumber(q.gravity ?? 9.8)} × ${formatNumber(q.height)}`,
+      `PE = ${formatStudentNumber(q.mass)} × ${formatStudentNumber(q.gravity ?? 9.8)} × ${formatStudentNumber(q.height)}`,
   },
   {
     label: 'Work done',
@@ -1835,7 +1838,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['force', 'distance'],
     compute: (q) => q.force * q.distance,
     unit: 'J',
-    substitution: (q) => `W = ${formatNumber(q.force)} × ${formatNumber(q.distance)}`,
+    substitution: (q) => `W = ${formatStudentNumber(q.force)} × ${formatStudentNumber(q.distance)}`,
   },
   {
     label: 'Electric power from voltage and current',
@@ -1844,7 +1847,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['voltage', 'current'],
     compute: (q) => q.voltage * q.current,
     unit: 'W',
-    substitution: (q) => `P = ${formatNumber(q.voltage)} × ${formatNumber(q.current)}`,
+    substitution: (q) =>
+      `P = ${formatStudentNumber(q.voltage)} × ${formatStudentNumber(q.current)}`,
   },
   {
     label: 'Electric power from current and resistance',
@@ -1853,7 +1857,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['current', 'resistance'],
     compute: (q) => q.current ** 2 * q.resistance,
     unit: 'W',
-    substitution: (q) => `P = ${formatNumber(q.current)}² × ${formatNumber(q.resistance)}`,
+    substitution: (q) =>
+      `P = ${formatStudentNumber(q.current)}² × ${formatStudentNumber(q.resistance)}`,
   },
   {
     label: 'Mechanical power',
@@ -1862,7 +1867,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['work', 'time'],
     compute: (q) => q.work / q.time,
     unit: 'W',
-    substitution: (q) => `P = ${formatNumber(q.work)} / ${formatNumber(q.time)}`,
+    substitution: (q) => `P = ${formatStudentNumber(q.work)} / ${formatStudentNumber(q.time)}`,
   },
   {
     label: 'Ohm’s law (voltage)',
@@ -1871,7 +1876,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['current', 'resistance'],
     compute: (q) => q.current * q.resistance,
     unit: 'V',
-    substitution: (q) => `V = ${formatNumber(q.current)} × ${formatNumber(q.resistance)}`,
+    substitution: (q) =>
+      `V = ${formatStudentNumber(q.current)} × ${formatStudentNumber(q.resistance)}`,
   },
   {
     label: 'Ohm’s law (current)',
@@ -1880,7 +1886,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['voltage', 'resistance'],
     compute: (q) => q.voltage / q.resistance,
     unit: 'A',
-    substitution: (q) => `I = ${formatNumber(q.voltage)} / ${formatNumber(q.resistance)}`,
+    substitution: (q) =>
+      `I = ${formatStudentNumber(q.voltage)} / ${formatStudentNumber(q.resistance)}`,
   },
   {
     label: 'Ohm’s law (resistance)',
@@ -1889,7 +1896,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['voltage', 'current'],
     compute: (q) => q.voltage / q.current,
     unit: 'Ω',
-    substitution: (q) => `R = ${formatNumber(q.voltage)} / ${formatNumber(q.current)}`,
+    substitution: (q) =>
+      `R = ${formatStudentNumber(q.voltage)} / ${formatStudentNumber(q.current)}`,
   },
   {
     label: 'Density',
@@ -1898,7 +1906,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['mass', 'volume'],
     compute: (q) => q.mass / (q.volume / 1000),
     unit: 'kg/m³',
-    substitution: (q) => `ρ = ${formatNumber(q.mass)} / (${formatNumber(q.volume)} L × 10⁻³ m³/L)`,
+    substitution: (q) =>
+      `ρ = ${formatStudentNumber(q.mass)} / (${formatStudentNumber(q.volume)} L × 10⁻³ m³/L)`,
   },
   {
     label: 'Pressure',
@@ -1907,7 +1916,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['force', 'area'],
     compute: (q) => q.force / q.area,
     unit: 'Pa',
-    substitution: (q) => `P = ${formatNumber(q.force)} / ${formatNumber(q.area)}`,
+    substitution: (q) => `P = ${formatStudentNumber(q.force)} / ${formatStudentNumber(q.area)}`,
   },
   {
     label: 'Wave speed',
@@ -1916,7 +1925,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['frequency', 'wavelength'],
     compute: (q) => q.frequency * q.wavelength,
     unit: 'm/s',
-    substitution: (q) => `v = ${formatNumber(q.frequency)} × ${formatNumber(q.wavelength)}`,
+    substitution: (q) =>
+      `v = ${formatStudentNumber(q.frequency)} × ${formatStudentNumber(q.wavelength)}`,
   },
   {
     label: 'Frequency from wave speed',
@@ -1925,7 +1935,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['velocity', 'wavelength'],
     compute: (q) => q.velocity / q.wavelength,
     unit: 'Hz',
-    substitution: (q) => `f = ${formatNumber(q.velocity)} / ${formatNumber(q.wavelength)}`,
+    substitution: (q) =>
+      `f = ${formatStudentNumber(q.velocity)} / ${formatStudentNumber(q.wavelength)}`,
   },
   {
     label: 'Wavelength',
@@ -1934,7 +1945,8 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['velocity', 'frequency'],
     compute: (q) => q.velocity / q.frequency,
     unit: 'm',
-    substitution: (q) => `λ = ${formatNumber(q.velocity)} / ${formatNumber(q.frequency)}`,
+    substitution: (q) =>
+      `λ = ${formatStudentNumber(q.velocity)} / ${formatStudentNumber(q.frequency)}`,
   },
   {
     label: 'Time period from frequency',
@@ -1943,7 +1955,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['frequency'],
     compute: (q) => 1 / q.frequency,
     unit: 's',
-    substitution: (q) => `T = 1 / ${formatNumber(q.frequency)}`,
+    substitution: (q) => `T = 1 / ${formatStudentNumber(q.frequency)}`,
   },
   {
     label: 'Frequency from time period',
@@ -1952,7 +1964,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     needs: ['period'],
     compute: (q) => 1 / q.period,
     unit: 'Hz',
-    substitution: (q) => `f = 1 / ${formatNumber(q.period)}`,
+    substitution: (q) => `f = 1 / ${formatStudentNumber(q.period)}`,
   },
   {
     label: 'Linear momentum',
@@ -1962,7 +1974,7 @@ const PHYSICS_FORMULAS: PhysicsFormula[] = [
     compute: (q) => q.mass * q.velocity,
     unit: 'kg·m/s',
     when: (problem) => /momentum/i.test(problem),
-    substitution: (q) => `p = ${formatNumber(q.mass)} × ${formatNumber(q.velocity)}`,
+    substitution: (q) => `p = ${formatStudentNumber(q.mass)} × ${formatStudentNumber(q.velocity)}`,
   },
 ];
 
@@ -1995,14 +2007,14 @@ function solvePhysics(problem: string, variables?: Record<string, unknown>): Ste
     },
     {
       title: 'Calculate',
-      expression: `${formatNumber(value)} ${chosen.unit}`,
+      expression: `${formatStudentNumber(value)} ${chosen.unit}`,
       explanation: 'Simplify and attach the correct unit.',
     },
   ];
-  return makeSolution('physics', problem, steps, `${formatNumber(value)} ${chosen.unit}`, {
+  return makeSolution('physics', problem, steps, `${formatStudentNumber(value)} ${chosen.unit}`, {
     answerNumeric: roundTo(value, 6),
     unit: chosen.unit,
-    notes: [`Assumed g = ${formatNumber(q.gravity ?? 9.8)} m/s² where needed.`],
+    notes: [`Assumed g = ${formatStudentNumber(q.gravity ?? 9.8)} m/s² where needed.`],
   });
 }
 
@@ -2143,16 +2155,16 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
           [
             {
               title: 'Compute molar mass',
-              expression: `M(${formulaMatch[1]}) = ${formatNumber(molarMass)} g/mol`,
+              expression: `M(${formulaMatch[1]}) = ${formatStudentNumber(molarMass)} g/mol`,
               explanation: 'Sum atomic masses of all atoms in the formula.',
             },
             {
               title: 'Use n = m / M',
-              expression: `n = ${formatNumber(mass)} / ${formatNumber(molarMass)}`,
+              expression: `n = ${formatStudentNumber(mass)} / ${formatStudentNumber(molarMass)}`,
               explanation: 'Divide given mass by molar mass.',
             },
           ],
-          `${formatNumber(moles)} mol`,
+          `${formatStudentNumber(moles)} mol`,
           { answerNumeric: roundTo(moles, 6), unit: 'mol' },
         );
       }
@@ -2167,11 +2179,11 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
           },
           {
             title: 'Sum atomic masses',
-            expression: `M = ${formatNumber(molarMass)} g/mol`,
+            expression: `M = ${formatStudentNumber(molarMass)} g/mol`,
             explanation: 'Multiply each atomic mass by atom count and add.',
           },
         ],
-        `${formatNumber(molarMass)} g/mol`,
+        `${formatStudentNumber(molarMass)} g/mol`,
         { answerNumeric: molarMass, unit: 'g/mol' },
       );
     }
@@ -2186,16 +2198,16 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
       let expression: string;
       if (target === 'c2') {
         value = (q.c1 * q.v1) / q.v2;
-        expression = `C2 = C1 × V1 / V2 = ${formatNumber(q.c1)} × ${formatNumber(q.v1)} / ${formatNumber(q.v2)}`;
+        expression = `C2 = C1 × V1 / V2 = ${formatStudentNumber(q.c1)} × ${formatStudentNumber(q.v1)} / ${formatStudentNumber(q.v2)}`;
       } else if (target === 'v2') {
         value = (q.c1 * q.v1) / q.c2;
-        expression = `V2 = C1 × V1 / C2 = ${formatNumber(q.c1)} × ${formatNumber(q.v1)} / ${formatNumber(q.c2)}`;
+        expression = `V2 = C1 × V1 / C2 = ${formatStudentNumber(q.c1)} × ${formatStudentNumber(q.v1)} / ${formatStudentNumber(q.c2)}`;
       } else if (target === 'c1') {
         value = (q.c2 * q.v2) / q.v1;
-        expression = `C1 = C2 × V2 / V1 = ${formatNumber(q.c2)} × ${formatNumber(q.v2)} / ${formatNumber(q.v1)}`;
+        expression = `C1 = C2 × V2 / V1 = ${formatStudentNumber(q.c2)} × ${formatStudentNumber(q.v2)} / ${formatStudentNumber(q.v1)}`;
       } else {
         value = (q.c2 * q.v2) / q.c1;
-        expression = `V1 = C2 × V2 / C1 = ${formatNumber(q.c2)} × ${formatNumber(q.v2)} / ${formatNumber(q.c1)}`;
+        expression = `V1 = C2 × V2 / C1 = ${formatStudentNumber(q.c2)} × ${formatStudentNumber(q.v2)} / ${formatStudentNumber(q.c1)}`;
       }
       const unit = target === 'c1' || target === 'c2' ? 'M' : 'L';
       return makeSolution(
@@ -2213,7 +2225,7 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
             explanation: 'Substitute the known values with consistent units.',
           },
         ],
-        `${formatNumber(value)} ${unit}`,
+        `${formatStudentNumber(value)} ${unit}`,
         { answerNumeric: roundTo(value, 6), unit },
       );
     }
@@ -2231,20 +2243,20 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
         [
           {
             title: isBase ? 'Compute pOH' : 'Compute pH',
-            expression: `pOH = -log10(${formatNumber(conc)}) = ${formatNumber(p)}`,
+            expression: `pOH = -log10(${formatStudentNumber(conc)}) = ${formatStudentNumber(p)}`,
             explanation: 'Use the negative log of hydroxide (or hydrogen) ion concentration.',
           },
           ...(isBase
             ? [
                 {
                   title: 'Relate pOH and pH',
-                  expression: `pH = 14 - pOH = ${formatNumber(ph)}`,
+                  expression: `pH = 14 - pOH = ${formatStudentNumber(ph)}`,
                   explanation: 'At 25 °C, pH + pOH = 14.',
                 },
               ]
             : []),
         ],
-        `pH = ${formatNumber(roundTo(ph, 3))}`,
+        `pH = ${formatStudentNumber(roundTo(ph, 3))}`,
         { answerNumeric: roundTo(ph, 3), unit: '' },
       );
     }
@@ -2265,16 +2277,16 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
       let expression: string;
       if (target === 'pressure') {
         value = (q.moles * R * q.temperature) / q.volume;
-        expression = `P = nRT / V = ${formatNumber(q.moles)} × 0.0821 × ${formatNumber(q.temperature)} / ${formatNumber(q.volume)}`;
+        expression = `P = nRT / V = ${formatStudentNumber(q.moles)} × 0.0821 × ${formatStudentNumber(q.temperature)} / ${formatStudentNumber(q.volume)}`;
       } else if (target === 'volume') {
         value = (q.moles * R * q.temperature) / q.pressure;
-        expression = `V = nRT / P = ${formatNumber(q.moles)} × 0.0821 × ${formatNumber(q.temperature)} / ${formatNumber(q.pressure)}`;
+        expression = `V = nRT / P = ${formatStudentNumber(q.moles)} × 0.0821 × ${formatStudentNumber(q.temperature)} / ${formatStudentNumber(q.pressure)}`;
       } else if (target === 'moles') {
         value = (q.pressure * q.volume) / (R * q.temperature);
-        expression = `n = PV / RT = ${formatNumber(q.pressure)} × ${formatNumber(q.volume)} / (0.0821 × ${formatNumber(q.temperature)})`;
+        expression = `n = PV / RT = ${formatStudentNumber(q.pressure)} × ${formatStudentNumber(q.volume)} / (0.0821 × ${formatStudentNumber(q.temperature)})`;
       } else {
         value = (q.pressure * q.volume) / (q.moles * R);
-        expression = `T = PV / nR = ${formatNumber(q.pressure)} × ${formatNumber(q.volume)} / (${formatNumber(q.moles)} × 0.0821)`;
+        expression = `T = PV / nR = ${formatStudentNumber(q.pressure)} × ${formatStudentNumber(q.volume)} / (${formatStudentNumber(q.moles)} × 0.0821)`;
       }
       const unit =
         target === 'pressure'
@@ -2299,7 +2311,7 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
             explanation: 'Solve for the missing variable.',
           },
         ],
-        `${formatNumber(value)} ${unit}`,
+        `${formatStudentNumber(value)} ${unit}`,
         { answerNumeric: roundTo(value, 6), unit },
       );
     }
@@ -2323,11 +2335,11 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
           },
           {
             title: 'Substitute values',
-            expression: `n = ${formatNumber(q.molarity)} × ${formatNumber(q.volume)}`,
+            expression: `n = ${formatStudentNumber(q.molarity)} × ${formatStudentNumber(q.volume)}`,
             explanation: 'Multiply molarity by volume in litres.',
           },
         ],
-        `${formatNumber(moles)} mol`,
+        `${formatStudentNumber(moles)} mol`,
         { answerNumeric: roundTo(moles, 6), unit: 'mol' },
       );
     }
@@ -2344,11 +2356,11 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
           },
           {
             title: 'Substitute values',
-            expression: `M = ${formatNumber(q.moles)} / ${formatNumber(q.volume)}`,
+            expression: `M = ${formatStudentNumber(q.moles)} / ${formatStudentNumber(q.volume)}`,
             explanation: 'Keep volume in litres.',
           },
         ],
-        `${formatNumber(molarity)} M`,
+        `${formatStudentNumber(molarity)} M`,
         { answerNumeric: roundTo(molarity, 6), unit: 'M' },
       );
     }
@@ -2369,11 +2381,11 @@ function solveChemistry(problem: string, variables?: Record<string, unknown>): S
           },
           {
             title: 'Substitute values',
-            expression: `n = ${formatNumber(q.mass)} / ${formatNumber(molarMass)}`,
+            expression: `n = ${formatStudentNumber(q.mass)} / ${formatStudentNumber(molarMass)}`,
             explanation: 'Mass must be in grams.',
           },
         ],
-        `${formatNumber(moles)} mol`,
+        `${formatStudentNumber(moles)} mol`,
         { answerNumeric: roundTo(moles, 6), unit: 'mol' },
       );
     }
@@ -2580,7 +2592,7 @@ function solveUnitConversion(problem: string): StemSolution | null {
       },
       {
         title: 'Convert',
-        expression: `${formatNumber(value)} ${from} = ${formatNumber(converted)} ${to}`,
+        expression: `${formatStudentNumber(value)} ${from} = ${formatStudentNumber(converted)} ${to}`,
         explanation: 'Apply Celsius/Fahrenheit/Kelvin conversion.',
       },
     ];
@@ -2588,7 +2600,7 @@ function solveUnitConversion(problem: string): StemSolution | null {
       'unit_conversion',
       problem,
       steps,
-      `${formatNumber(value)} ${from} = ${formatNumber(roundTo(converted, 6))} ${to}`,
+      `${formatStudentNumber(value)} ${from} = ${formatStudentNumber(roundTo(converted, 6))} ${to}`,
       {
         answerNumeric: roundTo(converted, 6),
         unit: to,
@@ -2607,12 +2619,12 @@ function solveUnitConversion(problem: string): StemSolution | null {
     },
     {
       title: 'Convert to base unit',
-      expression: `${formatNumber(value)} × ${fromEntry.factor} = ${formatNumber(base)}`,
+      expression: `${formatStudentNumber(value)} × ${fromEntry.factor} = ${formatStudentNumber(base)}`,
       explanation: 'Multiply by the factor from the source unit to the base unit.',
     },
     {
       title: 'Convert to target unit',
-      expression: `${formatNumber(base)} ÷ ${toEntry.factor} = ${formatNumber(converted)}`,
+      expression: `${formatStudentNumber(base)} ÷ ${toEntry.factor} = ${formatStudentNumber(converted)}`,
       explanation: 'Divide by the target unit factor.',
     },
   ];
@@ -2620,7 +2632,7 @@ function solveUnitConversion(problem: string): StemSolution | null {
     'unit_conversion',
     problem,
     steps,
-    `${formatNumber(value)} ${from} = ${formatNumber(roundTo(converted, 6))} ${to}`,
+    `${formatStudentNumber(value)} ${from} = ${formatStudentNumber(roundTo(converted, 6))} ${to}`,
     {
       answerNumeric: roundTo(converted, 6),
       unit: to,

@@ -1079,7 +1079,6 @@ export function generateExamSet(input: GenerateExamSetInput): ExamSet {
   const shuffled = seededShuffle(pool, `${seedBase}|bank`);
   const selected = shuffled.slice(0, requestedCount);
   const remaining = requestedCount - selected.length;
-  const fromBank = selected.length > 0;
 
   let templateQuestions: ExamQuestion[] = [];
   if (remaining > 0) {

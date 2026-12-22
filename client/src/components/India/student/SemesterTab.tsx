@@ -13,7 +13,6 @@ import {
   listOf,
   num,
   str,
-  unwrapRec,
   unwrapResult,
   useAsync,
 } from './shared';

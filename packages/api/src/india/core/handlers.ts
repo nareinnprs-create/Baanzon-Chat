@@ -273,7 +273,12 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
       return { ...task, dueToday };
     });
     const habits = habitRecords.map((record) => serializeHabit(record, todayKey));
-    return { tasks, studySets, habits, dateKey: todayKey };
+    return {
+      tasks,
+      studySets,
+      habits: habits as unknown as Array<Record<string, unknown>>,
+      dateKey: todayKey,
+    };
   }
 
   async function findOrCreateConversation(

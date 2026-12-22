@@ -104,6 +104,7 @@ function createApp(
     now: () => FIXED_NOW,
     ...(options.llm ? { llm: options.llm } : {}),
   });
+  const h = handlers as unknown as Record<string, express.RequestHandler>;
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -112,28 +113,28 @@ function createApp(
     }
     next();
   });
-  app.get('/api/india/messaging/:channel/webhook', handlers.messagingWebhookVerify);
-  app.post('/api/india/messaging/:channel/webhook', handlers.messagingWebhook);
-  app.get('/api/india/language/languages', handlers.getLanguages);
-  app.post('/api/india/language/detect', handlers.detectLanguage);
-  app.post('/api/india/language/transform', handlers.transformLanguage);
-  app.get('/api/india/messaging/status', handlers.getMessagingStatus);
-  app.post('/api/india/messaging/send', handlers.sendMessage);
-  app.get('/api/india/messaging/conversations', handlers.listConversations);
-  app.get('/api/india/messaging/conversations/:id/messages', handlers.listConversationMessages);
-  app.get('/api/india/today', handlers.getToday);
-  app.get('/api/india/habits', handlers.listHabits);
-  app.post('/api/india/habits', handlers.createHabit);
-  app.post('/api/india/habits/:id/checkin', handlers.checkinHabit);
-  app.get('/api/india/documents', handlers.listDocuments);
-  app.post('/api/india/documents/ocr', handlers.ocrDocument);
-  app.delete('/api/india/documents/:id', handlers.deleteDocument);
-  app.post('/api/india/documents/:id/actions', handlers.documentAction);
-  app.get('/api/india/trust/settings', handlers.getTrustSettings);
-  app.put('/api/india/trust/settings', handlers.updateTrustSettings);
-  app.post('/api/india/trust/redact', handlers.redactText);
-  app.get('/api/india/trust/audit', handlers.listTrustAudit);
-  app.post('/api/india/trust/citations/verify', handlers.verifyCitations);
+  app.get('/api/india/messaging/:channel/webhook', h.messagingWebhookVerify);
+  app.post('/api/india/messaging/:channel/webhook', h.messagingWebhook);
+  app.get('/api/india/language/languages', h.getLanguages);
+  app.post('/api/india/language/detect', h.detectLanguage);
+  app.post('/api/india/language/transform', h.transformLanguage);
+  app.get('/api/india/messaging/status', h.getMessagingStatus);
+  app.post('/api/india/messaging/send', h.sendMessage);
+  app.get('/api/india/messaging/conversations', h.listConversations);
+  app.get('/api/india/messaging/conversations/:id/messages', h.listConversationMessages);
+  app.get('/api/india/today', h.getToday);
+  app.get('/api/india/habits', h.listHabits);
+  app.post('/api/india/habits', h.createHabit);
+  app.post('/api/india/habits/:id/checkin', h.checkinHabit);
+  app.get('/api/india/documents', h.listDocuments);
+  app.post('/api/india/documents/ocr', h.ocrDocument);
+  app.delete('/api/india/documents/:id', h.deleteDocument);
+  app.post('/api/india/documents/:id/actions', h.documentAction);
+  app.get('/api/india/trust/settings', h.getTrustSettings);
+  app.put('/api/india/trust/settings', h.updateTrustSettings);
+  app.post('/api/india/trust/redact', h.redactText);
+  app.get('/api/india/trust/audit', h.listTrustAudit);
+  app.post('/api/india/trust/citations/verify', h.verifyCitations);
   return app;
 }
 

@@ -8,7 +8,7 @@ export type ConnectorCategory =
   | 'logistics'
   | 'messaging';
 
-export type ConnectorAuthMode = 'oauth' | 'api_key' | 'token' | 'webhook';
+export type IndiaConnectorAuthMode = 'oauth' | 'api_key' | 'token' | 'webhook';
 
 export interface ConnectorOperation {
   id: string;
@@ -20,7 +20,7 @@ export interface IndiaConnectorDefinition {
   id: string;
   name: string;
   category: ConnectorCategory;
-  authMode: ConnectorAuthMode;
+  authMode: IndiaConnectorAuthMode;
   envKeys: string[];
   operations: ConnectorOperation[];
   description: string;
@@ -202,7 +202,7 @@ export interface ConnectorStatus {
   provider: string;
   name: string;
   category: ConnectorCategory;
-  authMode: ConnectorAuthMode;
+  authMode: IndiaConnectorAuthMode;
   envKeys: string[];
   operations: ConnectorOperation[];
   description: string;

@@ -37,7 +37,7 @@ export interface ExpenseInput {
   source?: string;
   invoiceNumber?: string;
   gstin?: string;
-  confidence?: number;
+  confidence?: number | string;
 }
 
 export interface ExpenseData {

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Languages } from 'lucide-react';
 import { Button, Label, Textarea } from '@librechat/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -36,7 +36,7 @@ export default function LanguageWorkspace() {
       staleTime: 300_000,
     },
   );
-  const languages = languagesQuery.data?.languages ?? [];
+  const languages = useMemo(() => languagesQuery.data?.languages ?? [], [languagesQuery.data]);
 
   useEffect(() => {
     if (targetLanguage === '' && languages.length > 0) {

@@ -40,7 +40,7 @@ export interface IndiaStore {
   deleteIndiaRecord(userId: string, kind: string, id: string): Promise<boolean>;
 }
 
-export function hydrateRecord<T extends Record<string, unknown>>(
+export function hydrateRecord<T extends object>(
   record: IndiaStoreRecord,
 ): T & { id: string; createdAt?: string; updatedAt?: string } {
   return {

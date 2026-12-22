@@ -436,7 +436,7 @@ export function polyIntegral(poly: Polynomial): Polynomial {
   return trimPolynomial(out);
 }
 
-export function formatNumber(value: number, digits = 6): string {
+export function formatStudentNumber(value: number, digits = 6): string {
   if (!Number.isFinite(value)) return String(value);
   const rounded = Number(value.toFixed(digits));
   return String(Object.is(rounded, -0) ? 0 : rounded);
@@ -448,7 +448,7 @@ export function polynomialToString(poly: Polynomial, variable = 'x'): string {
   for (let power = trimmed.length - 1; power >= 0; power -= 1) {
     const coeff = trimmed[power];
     if (Math.abs(coeff) < 1e-12) continue;
-    const abs = formatNumber(Math.abs(coeff));
+    const abs = formatStudentNumber(Math.abs(coeff));
     const sign = coeff < 0 ? '-' : '+';
     let body: string;
     if (power === 0) {

@@ -95,7 +95,7 @@ export type {
 export {
   ExpressionError,
   evaluateExpression,
-  formatNumber,
+  formatStudentNumber,
   parsePolynomial,
   polynomialToString,
   polyAdd,
