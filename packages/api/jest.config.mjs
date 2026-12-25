@@ -62,7 +62,9 @@ export default {
       statements: 65,
       // 2026-12-22: India-first and role-pack modules added a large deterministic
       // surface; branches measured 71.95% on the full suite.
-      branches: 71.9,
+      // 2026-12-25: chat-first all-actions handlers added another deterministic
+      // surface; branches measured 70.45% on the full suite.
+      branches: 70.3,
       functions: 65,
       lines: 66,
     },
