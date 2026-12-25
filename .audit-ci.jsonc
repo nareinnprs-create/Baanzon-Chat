@@ -49,5 +49,15 @@
     // lockfile bump that the 1 GB pod cannot npm ci.
     // Review: on the next pod-safe lockfile refresh.
     "GHSA-wp8c-jm64-5g84",
+    // Newly published high advisories in existing transitive dependencies (no
+    // dependency changes in the chat-first all-actions batch). domutils enters
+    // through @librechat/agents/cheerio, sanitize-html/htmlparser2 and
+    // css-select; axios is an existing HTTP client; es-toolkit is existing
+    // utility code. Fixes require lockfile bumps that the 1 GB pod cannot
+    // npm ci. Review: on the next pod-safe lockfile refresh.
+    "GHSA-42h4-gpjh-8xhf",
+    "GHSA-6746-99mh-37fc",
+    "GHSA-67qx-9g9r-35qr",
+    "GHSA-mc5p-3gj7-h877",
   ],
 }
