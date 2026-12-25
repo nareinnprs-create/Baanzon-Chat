@@ -1,12 +1,25 @@
-import { assessActionApproval } from 'librechat-data-provider';
+import {
+  BROWSER_AGENT_TOOL_NAMES,
+  CHAT_FIRST_ACTION_TOOL_NAMES,
+  CHAT_FIRST_TOOL_NAMES,
+  CONNECTOR_TOOL_NAMES,
+  assessActionApproval,
+} from 'librechat-data-provider';
 import type { HookCallback } from '@librechat/agents';
 
 /**
- * Matches every chat-first tool name. Kept as a simple anchored prefix
- * alternation so the SDK's `new RegExp` matcher stays cheap and bounded.
+ * Matches every chat-first tool name (feature, action, connector and browser).
+ * Built as an anchored exact alternation from the provider lists so the SDK's
+ * `new RegExp` matcher stays cheap and bounded.
  */
-export const CHAT_FIRST_APPROVAL_HOOK_MATCHER =
-  '^(?:browser_|connector_|study_|task_|office_|audio_overview_|image_edit|collab_|data_lab_|deep_research_|canvas_|voice_|workflow_|developer_)';
+export const CHAT_FIRST_APPROVAL_HOOK_MATCHER = `^(?:${[
+  ...Object.values(CHAT_FIRST_TOOL_NAMES),
+  ...Object.values(CHAT_FIRST_ACTION_TOOL_NAMES),
+  ...BROWSER_AGENT_TOOL_NAMES,
+  ...CONNECTOR_TOOL_NAMES,
+  'task_delete',
+  'office_delete_document',
+].join('|')})$`;
 
 /**
  * Unified approval model for chat-first actions. Browser actions, sends,

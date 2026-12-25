@@ -1,6 +1,7 @@
 import { memo, useRef, useMemo, useEffect, useState, useCallback } from 'react';
 import { useAtom } from 'jotai';
 import { useWatch } from 'react-hook-form';
+import { useNavigate } from 'react-router-dom';
 import { Clock, SlidersHorizontal, Zap } from 'lucide-react';
 import { useRecoilState, useRecoilValue, useRecoilCallback } from 'recoil';
 import {
@@ -16,10 +17,11 @@ import {
   getChatFirstToolMeta,
   isAssistantsEndpoint,
   isAgentsEndpoint,
-  parseChatFirstSlashCommand,
 } from 'librechat-data-provider';
 import type { TChatProject, TMessage, TConversation } from 'librechat-data-provider';
 import type { SetterOrUpdater } from 'recoil';
+import type { ChatFirstClientAction, ChatFirstExecuteResult } from '~/components/ChatFirst/types';
+import type { ComposerSlashPickerHandle } from '~/components/ChatFirst/ComposerSlashPicker';
 import type { ExtendedFile, FileSetter, ConvoGenerator } from '~/common';
 import type { QueuedMessageContext } from '~/hooks/Chat/useSteering';
 import {
@@ -49,15 +51,20 @@ import {
   useAssistantsMapContext,
   BadgeRowProvider,
 } from '~/Providers';
+import ComposerSlashPicker, {
+  SLASH_PICKER_LISTBOX_ID,
+  getComposerSlashQuery,
+} from '~/components/ChatFirst/ComposerSlashPicker';
 import {
   PendingToolApprovalButton,
   PendingToolApprovalPanel,
 } from '~/components/Chat/approval/Review';
+import useChatFirstSlash, { isChatFirstSlashInput } from '~/components/ChatFirst/useChatFirstSlash';
 import { chatFirstRoleAtom, roleOnboardingDismissedAtom } from '~/components/ChatFirst/state';
 import { VoiceRealtimeOverlay, VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
 import ChatFirstSlashResult from '~/components/ChatFirst/ChatFirstSlashResult';
-import useChatFirstSlash from '~/components/ChatFirst/useChatFirstSlash';
 import PromptLab, { usePromptLabAction } from './PromptLab/PromptLab';
+import { printMarkdownDocument } from '~/components/ChatFirst/utils';
 import RoleOnboarding from '~/components/ChatFirst/RoleOnboarding';
 import PendingManualSkillsChips from './PendingManualSkillsChips';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
@@ -156,10 +163,13 @@ const ChatForm = memo(function ChatForm({
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
   /** Opens the existing attach flow from the unified `+` menu. */
   const attachOpenRef = useRef<(() => void) | null>(null);
+  const slashPickerRef = useRef<ComposerSlashPickerHandle>(null);
   useFocusChatEffect(textAreaRef);
+  const navigate = useNavigate();
   const localize = useLocalize();
   const { showToast } = useToastContext();
 
+  const [slashPickerDismissed, setSlashPickerDismissed] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [, setIsScrollable] = useState(false);
   const [visualRowCount, setVisualRowCount] = useState(1);
@@ -223,7 +233,33 @@ const ChatForm = memo(function ChatForm({
     () => conversation?.conversationId ?? Constants.NEW_CONVO,
     [conversation?.conversationId],
   );
-  const chatFirstSlash = useChatFirstSlash(conversationId);
+  const handleSlashClientAction = useCallback(
+    (action: ChatFirstClientAction, result: ChatFirstExecuteResult) => {
+      if (action.type === 'attachFile') {
+        // shortcut: workspace files only expose an id here, so open Files instead of staging an incomplete attachment; wire a metadata fetch when the files API returns filepath/type.
+        const url =
+          typeof result.url === 'string' && result.url.startsWith('/') ? result.url : '/files';
+        navigate(url);
+        return true;
+      }
+      if (action.type === 'printConversation') {
+        const data = result.data ?? {};
+        let markdown = result.summary ?? '';
+        if (typeof data.markdown === 'string') {
+          markdown = data.markdown;
+        } else if (typeof data.content === 'string') {
+          markdown = data.content;
+        }
+        printMarkdownDocument(result.title ?? 'Conversation', markdown);
+        return true;
+      }
+      return false;
+    },
+    [navigate],
+  );
+  const chatFirstSlash = useChatFirstSlash(conversationId, {
+    onClientAction: handleSlashClientAction,
+  });
   /**
    * The quote feature merges excerpts server-side in `BaseClient.sendMessage`,
    * which the Assistants endpoints bypass — so hide the UI there rather than
@@ -575,6 +611,33 @@ const ChatForm = memo(function ChatForm({
 
   const textValue = useWatch({ control: methods.control, name: 'text' });
 
+  const slashQuery = getComposerSlashQuery(typeof textValue === 'string' ? textValue : '');
+  const slashPickerOpen =
+    slashQuery != null &&
+    !slashPickerDismissed &&
+    !disableInputs &&
+    !answerMode.composerLocked &&
+    !composerReserved;
+
+  useEffect(() => {
+    if (slashQuery == null) {
+      setSlashPickerDismissed(false);
+    }
+  }, [slashQuery]);
+
+  const handleSlashSelect = useCallback(
+    (command: string) => {
+      editToComposer(`/${command} `);
+      setSlashPickerDismissed(true);
+    },
+    [editToComposer],
+  );
+
+  const handleSlashPickerClose = useCallback(() => {
+    setSlashPickerDismissed(true);
+    textAreaRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     if (textAreaRef.current) {
       const style = window.getComputedStyle(textAreaRef.current);
@@ -700,7 +763,7 @@ const ChatForm = memo(function ChatForm({
         }
         // Deterministic chat-first slash commands execute directly and render
         // an inline result card; failures fall back to the routed chat path.
-        if (parseChatFirstSlashCommand(data.text)) {
+        if (isChatFirstSlashInput(data.text)) {
           const outcome = await chatFirstSlash.execute(data.text);
           if (outcome.handled) {
             methods.reset();
@@ -731,7 +794,15 @@ const ChatForm = memo(function ChatForm({
             the composer (`bottom-full`) over the bottom of the thread. */}
         <div className="relative flex w-full flex-col">
           {index === 0 && <RoleOnboarding />}
-          {index === 0 && <ChatFirstSlashResult conversationId={conversationId} />}
+          {index === 0 && (
+            <ChatFirstSlashResult
+              conversationId={conversationId}
+              onApprove={() => {
+                void chatFirstSlash.approve();
+              }}
+              onReject={chatFirstSlash.reject}
+            />
+          )}
           {/* Run-scoped: `enabled` alone is any primary composer on a steerable
               endpoint, so a chip that outlives the run would strand a bubble. */}
           {steering.enabled && isSubmitting && (
@@ -743,6 +814,15 @@ const ChatForm = memo(function ChatForm({
           )}
           {/* Prompt Lab review floats above the composer, same anchor as the steer overlay. */}
           <PromptLabPanel onApply={(text) => editToComposer(text)} />
+          {slashPickerOpen && (
+            <ComposerSlashPicker
+              ref={slashPickerRef}
+              value={typeof textValue === 'string' ? textValue : ''}
+              onSelect={handleSlashSelect}
+              onClose={handleSlashPickerClose}
+              className="absolute bottom-full left-0 z-30 mb-1 w-full"
+            />
+          )}
           <div className={cn('flex w-full items-center', isRTL && 'flex-row-reverse')}>
             <Mention
               index={index}
@@ -877,6 +957,10 @@ const ChatForm = memo(function ChatForm({
                         disabled={disableInputs || isNotAppendable || answerMode.composerLocked}
                         onPaste={handlePaste}
                         onKeyDown={(e) => {
+                          // The slash picker owns navigation/accept keys while open.
+                          if (slashPickerOpen && slashPickerRef.current?.handleKeyDown(e)) {
+                            return;
+                          }
                           // Answer mode consumes option-navigation keys from the
                           // empty composer; everything else follows the normal path.
                           if (answerMode.handleComposerKeyDown(e)) {
@@ -884,11 +968,23 @@ const ChatForm = memo(function ChatForm({
                           }
                           handleKeyDown(e);
                         }}
-                        onKeyUp={handleKeyUp}
+                        onKeyUp={(e) => {
+                          // Typing a bare `/command` is owned by the slash picker,
+                          // not the saved-prompts popover.
+                          if (slashQuery != null) {
+                            return;
+                          }
+                          handleKeyUp(e);
+                        }}
                         onCompositionStart={handleCompositionStart}
                         onCompositionEnd={handleCompositionEnd}
                         id={mainTextareaId}
                         tabIndex={0}
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-haspopup="listbox"
+                        aria-expanded={slashPickerOpen}
+                        aria-controls={slashPickerOpen ? SLASH_PICKER_LISTBOX_ID : undefined}
                         data-testid="text-input"
                         rows={1}
                         onFocus={handleTextareaFocus}

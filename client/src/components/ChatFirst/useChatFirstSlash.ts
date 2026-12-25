@@ -1,8 +1,28 @@
-import { useCallback, useState } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
-import { parseChatFirstSlashCommand } from 'librechat-data-provider';
-import type { ChatFirstExecuteResult } from './types';
-import { chatFirstRoleAtom, chatFirstSlashStateAtom } from './state';
+import { useCallback, useRef, useState } from 'react';
+import { useAtom, useSetAtom } from 'jotai';
+import { useNavigate } from 'react-router-dom';
+import {
+  CHAT_FIRST_ROLE_IDS,
+  isChatFirstRoleId,
+  parseChatFirstSlashCommand,
+} from 'librechat-data-provider';
+import type { ChatFirstToolId } from 'librechat-data-provider';
+import type {
+  ChatFirstClientAction,
+  ChatFirstExecuteResult,
+  ChatFirstSlashState,
+  ChatFirstSlashStep,
+} from './types';
+import {
+  applyLowDataMode,
+  getLowDataPreference,
+  setLowDataPreference,
+} from '~/components/Offline/lowData';
+import { chatFirstRoleAtom, chatFirstSlashStateAtom, roleOnboardingDismissedAtom } from './state';
+import { isApprovalPendingResult, printMarkdownDocument } from './utils';
+import { voiceRealtimeOpenAtom } from '~/components/Voice/atoms';
+import { useNetworkStatus } from '~/hooks/useNetworkStatus';
+import { OFFLINE_CACHE_PREFIX } from '~/utils/offlineCache';
 import { useAuthContext } from '~/hooks/AuthContext';
 
 export interface ChatFirstSlashOutcome {
@@ -10,30 +30,140 @@ export interface ChatFirstSlashOutcome {
   error?: string;
 }
 
+export interface ChatFirstSlashOptions {
+  /**
+   * Lets the host (ChatForm) take over client actions. Return `true` when the
+   * action was handled; anything else falls through to the built-in handling.
+   */
+  onClientAction?: (
+    action: ChatFirstClientAction,
+    result: ChatFirstExecuteResult,
+  ) => boolean | void | Promise<boolean | void>;
+}
+
+interface ParsedSlash {
+  command: string;
+  prompt: string;
+  toolId: ChatFirstToolId;
+  raw: string;
+}
+
+const LOCAL_SLASH_PATTERN = /^\/(role|offline|low-data|clear-cache)(?:\s+([\s\S]*))?$/i;
+
+/** Splits `/cmd ... && /cmd2 ...` when every segment starts with `/`. */
+export function splitSlashWorkflow(text: string): string[] | null {
+  const segments = text
+    .split(/\s+&&\s+/)
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  if (segments.length < 2) {
+    return null;
+  }
+  if (!segments.every((segment) => segment.startsWith('/'))) {
+    return null;
+  }
+  return segments;
+}
+
+export function resolveChatFirstSlash(text: string): ParsedSlash | null {
+  const parsed = parseChatFirstSlashCommand(text);
+  if (parsed) {
+    return {
+      command: parsed.command,
+      prompt: parsed.prompt,
+      toolId: parsed.toolId,
+      raw: parsed.raw,
+    };
+  }
+  const trimmed = (text ?? '').trim();
+  const match = LOCAL_SLASH_PATTERN.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+  const command = match[1].toLowerCase();
+  return {
+    command,
+    prompt: (match[2] ?? '').trim(),
+    toolId: command === 'role' ? 'role' : 'offline',
+    raw: trimmed,
+  };
+}
+
+/** True when composer text should go through deterministic chat-first execution. */
+export function isChatFirstSlashInput(text: string): boolean {
+  const trimmed = (text ?? '').trim();
+  if (!trimmed) {
+    return false;
+  }
+  if (resolveChatFirstSlash(trimmed)) {
+    return true;
+  }
+  const segments = splitSlashWorkflow(trimmed);
+  return segments != null && segments.some((segment) => resolveChatFirstSlash(segment) != null);
+}
+
+/** Removes offline cache keys from localStorage and returns how many were removed. */
+export function clearOfflineCacheKeys(): number {
+  let cleared = 0;
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (
+        key != null &&
+        (key.startsWith('baanzon.offline.') ||
+          key.startsWith(OFFLINE_CACHE_PREFIX) ||
+          key.toLowerCase().includes('offlinecache'))
+      ) {
+        keys.push(key);
+      }
+    }
+    for (const key of keys) {
+      localStorage.removeItem(key);
+      cleared += 1;
+    }
+  } catch {
+    // Storage blocked: nothing to clear.
+  }
+  return cleared;
+}
+
 /**
- * Deterministic slash execution: a recognised `/command` posts straight to
- * `/api/chat-first/execute` and renders the structured result inline. Any
- * transport/HTTP failure returns `{ handled: false }` so the caller can fall
- * back to the existing model-routed chat path.
+ * Deterministic slash execution: recognised `/command`s either run locally
+ * (role switch, offline/low-data, cache clear) or post straight to
+ * `/api/chat-first/execute` and render structured results inline. Transport
+ * failures on the first step return `{ handled: false }` so the caller can
+ * fall back to the existing model-routed chat path.
  */
-export default function useChatFirstSlash(conversationId?: string | null) {
+export default function useChatFirstSlash(
+  conversationId?: string | null,
+  options?: ChatFirstSlashOptions,
+) {
   const { token } = useAuthContext();
-  const role = useAtomValue(chatFirstRoleAtom);
-  const [, setStates] = useAtom(chatFirstSlashStateAtom);
+  const navigate = useNavigate();
+  const network = useNetworkStatus();
+  const [role, setRole] = useAtom(chatFirstRoleAtom);
+  const setRoleOnboardingDismissed = useSetAtom(roleOnboardingDismissedAtom);
+  const setVoiceRealtimeOpen = useSetAtom(voiceRealtimeOpenAtom);
+  const [states, setStates] = useAtom(chatFirstSlashStateAtom);
   const [pending, setPending] = useState(false);
   const key = conversationId ?? 'new';
+  const onClientActionRef = useRef(options?.onClientAction);
+  onClientActionRef.current = options?.onClientAction;
 
-  const execute = useCallback(
-    async (text: string): Promise<ChatFirstSlashOutcome> => {
-      const slash = parseChatFirstSlashCommand(text);
-      if (!slash) {
-        return { handled: false };
-      }
-      setPending(true);
-      setStates((previous) => ({
-        ...previous,
-        [key]: { status: 'pending', toolId: slash.toolId },
-      }));
+  const publish = useCallback(
+    (state: ChatFirstSlashState | null) => {
+      setStates((previous) => ({ ...previous, [key]: state }));
+    },
+    [key, setStates],
+  );
+
+  const postExecute = useCallback(
+    async (
+      command: string,
+      prompt: string,
+      approved?: boolean,
+    ): Promise<{ ok: true; result: ChatFirstExecuteResult } | { ok: false; error?: string }> => {
       try {
         const response = await fetch('/api/chat-first/execute', {
           method: 'POST',
@@ -42,10 +172,11 @@ export default function useChatFirstSlash(conversationId?: string | null) {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify({
-            command: slash.command,
-            prompt: slash.prompt,
+            command,
+            prompt,
             ...(conversationId && conversationId !== 'new' ? { conversationId } : {}),
             ...(role ? { role } : {}),
+            ...(approved ? { approved: true } : {}),
           }),
         });
         const payload: unknown = await response.json().catch(() => null);
@@ -54,31 +185,462 @@ export default function useChatFirstSlash(conversationId?: string | null) {
             ? (payload as ChatFirstExecuteResult)
             : null;
         if (!response.ok || result == null || typeof result.toolId !== 'string') {
-          setStates((previous) => ({ ...previous, [key]: null }));
           return {
-            handled: false,
+            ok: false,
             error: result != null && typeof result.error === 'string' ? result.error : undefined,
           };
         }
-        setStates((previous) => ({
-          ...previous,
-          [key]: {
-            status: 'done',
-            toolId: result.toolId,
+        return { ok: true, result };
+      } catch {
+        return { ok: false };
+      }
+    },
+    [conversationId, role, token],
+  );
+
+  const runLocal = useCallback(
+    (slash: ParsedSlash): ChatFirstExecuteResult | null => {
+      if (slash.toolId === 'role') {
+        const requested = slash.prompt.trim().toLowerCase();
+        if (!isChatFirstRoleId(requested)) {
+          const summary = requested
+            ? `Unknown role "${slash.prompt.trim()}". Valid roles: ${CHAT_FIRST_ROLE_IDS.join(', ')}.`
+            : `Choose a role: ${CHAT_FIRST_ROLE_IDS.join(', ')}.`;
+          return {
+            ok: false,
+            toolId: 'role',
+            title: 'Role not changed',
+            summary,
+            error: summary,
+            code: 'VALIDATION',
+            data: { role: requested || null },
+            url: '/tools',
+          };
+        }
+        setRole(requested);
+        setRoleOnboardingDismissed(true);
+        return {
+          ok: true,
+          toolId: 'role',
+          title: 'Role switched',
+          summary: `Switched role to ${requested}.`,
+          data: { role: requested },
+          url: '/tools',
+        };
+      }
+      if (slash.toolId !== 'offline') {
+        return null;
+      }
+      const online =
+        network.online && (typeof navigator === 'undefined' || navigator.onLine !== false);
+      if (slash.command === 'low-data') {
+        const raw = slash.prompt.trim().toLowerCase();
+        let enabled: boolean | null = null;
+        if (['on', 'true', '1', 'enable', 'enabled'].includes(raw)) {
+          enabled = true;
+        } else if (['off', 'false', '0', 'disable', 'disabled'].includes(raw)) {
+          enabled = false;
+        }
+        if (enabled == null) {
+          const summary = 'Usage: /low-data on or /low-data off.';
+          return {
+            ok: false,
+            toolId: 'offline',
+            title: 'Low-data mode',
+            summary,
+            error: summary,
+            code: 'VALIDATION',
+            url: '/offline',
+          };
+        }
+        setLowDataPreference(enabled);
+        applyLowDataMode(enabled);
+        return {
+          ok: true,
+          toolId: 'offline',
+          title: 'Low-data mode',
+          summary: `Low-data mode ${enabled ? 'enabled' : 'disabled'}.`,
+          data: { lowData: enabled, online },
+          url: '/offline',
+        };
+      }
+      if (slash.command === 'clear-cache') {
+        const cleared = clearOfflineCacheKeys();
+        return {
+          ok: true,
+          toolId: 'offline',
+          title: 'Offline cache cleared',
+          summary:
+            cleared === 0
+              ? 'No offline cache entries were found.'
+              : `Cleared ${cleared} offline cache ${cleared === 1 ? 'entry' : 'entries'}.`,
+          data: { cleared },
+          url: '/offline',
+        };
+      }
+      const lowData = getLowDataPreference();
+      return {
+        ok: true,
+        toolId: 'offline',
+        title: 'Offline status',
+        summary: `${online ? 'Online' : 'Offline'}. Low-data mode is ${lowData ? 'on' : 'off'}.`,
+        data: {
+          online,
+          lowData,
+          saveData: network.saveData,
+          ...(network.effectiveType ? { effectiveType: network.effectiveType } : {}),
+        },
+        url: '/offline',
+      };
+    },
+    [network.effectiveType, network.online, network.saveData, setRole, setRoleOnboardingDismissed],
+  );
+
+  const applyClientAction = useCallback(
+    async (result: ChatFirstExecuteResult) => {
+      const action = result.clientAction;
+      if (!action || typeof action.type !== 'string') {
+        return;
+      }
+      try {
+        const handled = await onClientActionRef.current?.(action, result);
+        if (handled === true) {
+          return;
+        }
+      } catch {
+        // Host handler failed; fall through to the built-in handling.
+      }
+      switch (action.type) {
+        case 'setRole': {
+          if (isChatFirstRoleId(action.role)) {
+            setRole(action.role);
+            setRoleOnboardingDismissed(true);
+          }
+          break;
+        }
+        case 'setLowData': {
+          const enabled =
+            action.enabled === true || action.enabled === 'on' || action.enabled === '1';
+          setLowDataPreference(enabled);
+          applyLowDataMode(enabled);
+          break;
+        }
+        case 'clearCache': {
+          clearOfflineCacheKeys();
+          break;
+        }
+        case 'openVoice': {
+          setVoiceRealtimeOpen(true);
+          break;
+        }
+        case 'runAgent': {
+          const agentId = typeof action.agentId === 'string' ? action.agentId : undefined;
+          if (typeof result.url === 'string' && result.url.startsWith('/')) {
+            navigate(result.url);
+          } else if (agentId) {
+            navigate(`/c/new?agent_id=${encodeURIComponent(agentId)}`);
+          }
+          break;
+        }
+        case 'attachFile': {
+          navigate(
+            typeof result.url === 'string' && result.url.startsWith('/') ? result.url : '/files',
+          );
+          break;
+        }
+        case 'printConversation': {
+          const data = result.data ?? {};
+          let markdown = result.summary ?? '';
+          if (typeof data.markdown === 'string') {
+            markdown = data.markdown;
+          } else if (typeof data.content === 'string') {
+            markdown = data.content;
+          }
+          printMarkdownDocument(result.title ?? 'Conversation', markdown);
+          break;
+        }
+        default:
+          break;
+      }
+    },
+    [navigate, setRole, setRoleOnboardingDismissed, setVoiceRealtimeOpen],
+  );
+
+  const execute = useCallback(
+    async (text: string): Promise<ChatFirstSlashOutcome> => {
+      const trimmed = (text ?? '').trim();
+      if (!trimmed) {
+        return { handled: false };
+      }
+      const segments = splitSlashWorkflow(trimmed) ?? [trimmed];
+      const slashes: ParsedSlash[] = [];
+      for (const segment of segments) {
+        const slash = resolveChatFirstSlash(segment);
+        if (!slash) {
+          return { handled: false };
+        }
+        slashes.push(slash);
+      }
+      const multi = slashes.length > 1;
+      const first = slashes[0];
+      setPending(true);
+      if (multi) {
+        publish({
+          status: 'pending',
+          toolId: first.toolId,
+          steps: slashes.map((slash) => ({ toolId: slash.toolId })),
+        });
+      } else {
+        publish({ status: 'pending', toolId: first.toolId });
+      }
+      const steps: ChatFirstSlashStep[] = [];
+      const buildMultiState = (
+        status: ChatFirstSlashState['status'],
+        extra?: Partial<ChatFirstSlashState>,
+      ): ChatFirstSlashState => ({
+        status,
+        toolId: steps[0]?.toolId ?? first.toolId,
+        toolName: steps[0]?.toolName,
+        result: steps[0]?.result,
+        steps: steps.map((step) => ({ ...step })),
+        ...extra,
+      });
+      try {
+        for (let index = 0; index < slashes.length; index++) {
+          const slash = slashes[index];
+          let result: ChatFirstExecuteResult | null = runLocal(slash);
+          if (result == null) {
+            const posted = await postExecute(slash.command, slash.prompt);
+            if (!posted.ok) {
+              if (steps.length === 0) {
+                publish(null);
+                return posted.error != null
+                  ? { handled: false, error: posted.error }
+                  : { handled: false };
+              }
+              const failed: ChatFirstExecuteResult = {
+                ok: false,
+                toolId: slash.toolId,
+                title: 'Step failed',
+                summary: posted.error ?? 'The step could not be completed.',
+                ...(posted.error != null ? { error: posted.error } : {}),
+                code: 'ERROR',
+              };
+              steps.push({ toolId: slash.toolId, result: failed });
+              publish(buildMultiState('done'));
+              return { handled: true };
+            }
+            result = posted.result;
+            await applyClientAction(result);
+          }
+          steps.push({
+            toolId: result.toolId ?? slash.toolId,
             toolName: result.toolName,
             result,
-          },
-        }));
+          });
+          const remaining = slashes.slice(index + 1);
+          if (isApprovalPendingResult(result)) {
+            const approvalRequest = { command: slash.command, prompt: slash.prompt };
+            if (multi) {
+              publish(
+                buildMultiState('awaiting_approval', {
+                  approvalRequest,
+                  remainingCommands: remaining.map((item) => item.raw),
+                }),
+              );
+            } else {
+              publish({
+                status: 'awaiting_approval',
+                toolId: result.toolId ?? slash.toolId,
+                toolName: result.toolName,
+                result,
+                approvalRequest,
+              });
+            }
+            return { handled: true };
+          }
+          const status: ChatFirstSlashState['status'] =
+            index === slashes.length - 1 ? 'done' : 'pending';
+          if (multi) {
+            publish(buildMultiState(status));
+          } else {
+            publish({
+              status,
+              toolId: result.toolId ?? slash.toolId,
+              toolName: result.toolName,
+              result,
+            });
+          }
+        }
         return { handled: true };
       } catch {
-        setStates((previous) => ({ ...previous, [key]: null }));
+        if (steps.length > 0) {
+          publish(
+            multi
+              ? buildMultiState('done')
+              : {
+                  status: 'done',
+                  toolId: steps[0].toolId,
+                  toolName: steps[0].toolName,
+                  result: steps[0].result,
+                },
+          );
+          return { handled: true };
+        }
+        publish(null);
         return { handled: false };
       } finally {
         setPending(false);
       }
     },
-    [conversationId, key, role, setStates, token],
+    [applyClientAction, postExecute, publish, runLocal],
   );
 
-  return { execute, pending };
+  const approve = useCallback(async () => {
+    const current = states[key];
+    if (!current || current.status !== 'awaiting_approval' || !current.approvalRequest) {
+      return;
+    }
+    const { command, prompt } = current.approvalRequest;
+    const multi = current.steps != null;
+    const baseSteps: ChatFirstSlashStep[] = multi
+      ? (current.steps ?? []).map((step) => ({ ...step }))
+      : [];
+    const pendingIndex = baseSteps.findIndex((step) => isApprovalPendingResult(step.result));
+    const pendingStep = pendingIndex >= 0 ? baseSteps[pendingIndex] : undefined;
+    const toolId = pendingStep?.toolId ?? current.toolId;
+    const toolName = pendingStep?.toolName ?? current.toolName;
+    setPending(true);
+    setStates((previous) => {
+      const latest = previous[key];
+      if (!latest) {
+        return previous;
+      }
+      return { ...previous, [key]: { ...latest, status: 'pending' } };
+    });
+    try {
+      const posted = await postExecute(command, prompt, true);
+      if (!posted.ok) {
+        const failed: ChatFirstExecuteResult = {
+          ok: false,
+          toolId,
+          ...(toolName ? { toolName } : {}),
+          title: 'Action failed',
+          summary: posted.error ?? 'The action could not be completed.',
+          ...(posted.error != null ? { error: posted.error } : {}),
+          code: 'ERROR',
+        };
+        if (multi) {
+          const nextSteps = baseSteps.map((step, index) =>
+            index === pendingIndex ? { ...step, result: failed } : step,
+          );
+          setStates((previous) => ({
+            ...previous,
+            [key]: {
+              status: 'done',
+              toolId: nextSteps[0]?.toolId ?? toolId,
+              toolName: nextSteps[0]?.toolName,
+              result: nextSteps[0]?.result,
+              steps: nextSteps,
+            },
+          }));
+        } else {
+          setStates((previous) => ({
+            ...previous,
+            [key]: { status: 'done', toolId, toolName, result: failed },
+          }));
+        }
+        return;
+      }
+      const result = posted.result;
+      await applyClientAction(result);
+      if (!multi) {
+        setStates((previous) => ({
+          ...previous,
+          [key]: {
+            status: 'done',
+            toolId: result.toolId ?? toolId,
+            toolName: result.toolName ?? toolName,
+            result,
+          },
+        }));
+        return;
+      }
+      if (pendingIndex >= 0) {
+        baseSteps[pendingIndex] = {
+          toolId: result.toolId ?? toolId,
+          toolName: result.toolName ?? toolName,
+          result,
+        };
+      } else {
+        baseSteps.push({
+          toolId: result.toolId ?? toolId,
+          toolName: result.toolName ?? toolName,
+          result,
+        });
+      }
+      const remaining = current.remainingCommands ?? [];
+      const publishSteps = (
+        status: ChatFirstSlashState['status'],
+        extra?: Partial<ChatFirstSlashState>,
+      ) => {
+        const next: ChatFirstSlashState = {
+          status,
+          toolId: baseSteps[0]?.toolId ?? toolId,
+          toolName: baseSteps[0]?.toolName,
+          result: baseSteps[0]?.result,
+          steps: baseSteps.map((step) => ({ ...step })),
+          ...extra,
+        };
+        setStates((previous) => ({ ...previous, [key]: next }));
+      };
+      publishSteps(remaining.length > 0 ? 'pending' : 'done');
+      for (let index = 0; index < remaining.length; index++) {
+        const slash = resolveChatFirstSlash(remaining[index]);
+        if (!slash) {
+          continue;
+        }
+        let stepResult: ChatFirstExecuteResult | null = runLocal(slash);
+        if (stepResult == null) {
+          const postedStep = await postExecute(slash.command, slash.prompt);
+          if (!postedStep.ok) {
+            const failed: ChatFirstExecuteResult = {
+              ok: false,
+              toolId: slash.toolId,
+              title: 'Step failed',
+              summary: postedStep.error ?? 'The step could not be completed.',
+              ...(postedStep.error != null ? { error: postedStep.error } : {}),
+              code: 'ERROR',
+            };
+            baseSteps.push({ toolId: slash.toolId, result: failed });
+            publishSteps('done');
+            return;
+          }
+          stepResult = postedStep.result;
+          await applyClientAction(stepResult);
+        }
+        baseSteps.push({
+          toolId: stepResult.toolId ?? slash.toolId,
+          toolName: stepResult.toolName,
+          result: stepResult,
+        });
+        if (isApprovalPendingResult(stepResult)) {
+          publishSteps('awaiting_approval', {
+            approvalRequest: { command: slash.command, prompt: slash.prompt },
+            remainingCommands: remaining.slice(index + 1),
+          });
+          return;
+        }
+        publishSteps(index === remaining.length - 1 ? 'done' : 'pending');
+      }
+    } finally {
+      setPending(false);
+    }
+  }, [applyClientAction, key, postExecute, runLocal, setStates, states]);
+
+  const reject = useCallback(() => {
+    publish(null);
+  }, [publish]);
+
+  return { execute, approve, reject, pending };
 }

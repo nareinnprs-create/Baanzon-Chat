@@ -23,9 +23,17 @@ const mockCreateIndiaRecord = jest.fn(async (userId, kind, data) => ({
   kind,
   data,
 }));
+const mockListIndiaRecords = jest.fn(async () => [
+  {
+    id: 'audit-1',
+    createdAt: '2026-12-25T00:00:00.000Z',
+    data: { toolId: 'study', ok: true, source: 'execute' },
+  },
+]);
 
 jest.mock('~/models', () => ({
   createIndiaRecord: (...args) => mockCreateIndiaRecord(...args),
+  listIndiaRecords: (...args) => mockListIndiaRecords(...args),
 }));
 
 const express = require('express');
@@ -45,6 +53,7 @@ describe('chat-first execute route', () => {
     mockInvoke.mockReset();
     mockCreateChatFirstTools.mockClear();
     mockCreateIndiaRecord.mockClear();
+    mockListIndiaRecords.mockClear();
   });
 
   it('validates the allowlist and request shape', async () => {
@@ -98,7 +107,27 @@ describe('chat-first execute route', () => {
     );
   });
 
-  it('returns approval metadata for risky browser actions', async () => {
+  it('pauses risky browser actions for approval before invoking the tool', async () => {
+    const res = await request(app())
+      .post('/execute')
+      .send({ command: 'browse', prompt: 'open https://example.com' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      ok: true,
+      toolId: 'browser-agent',
+      toolName: 'browser_navigate',
+      pendingApproval: true,
+      approval: { category: 'browser', requiresApproval: true },
+    });
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(mockCreateIndiaRecord).toHaveBeenCalledWith(
+      'user-1',
+      'chat_first_audit_log',
+      expect.objectContaining({ code: 'APPROVAL_REQUIRED', toolId: 'browser-agent' }),
+    );
+  });
+
+  it('invokes the tool after explicit approval and keeps approval metadata', async () => {
     mockInvoke.mockResolvedValueOnce(
       JSON.stringify({
         runId: 'run-1',
@@ -110,7 +139,7 @@ describe('chat-first execute route', () => {
     );
     const res = await request(app())
       .post('/execute')
-      .send({ command: 'browse', prompt: 'open https://example.com' });
+      .send({ command: 'browse', prompt: 'open https://example.com', approved: true });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       ok: true,
@@ -118,6 +147,27 @@ describe('chat-first execute route', () => {
       toolName: 'browser_navigate',
       approval: { category: 'browser', requiresApproval: true },
       data: { runId: 'run-1', status: 'pending_approval' },
+    });
+    expect(mockInvoke).toHaveBeenCalledWith({
+      url: 'https://example.com',
+      goal: 'open https://example.com',
+    });
+  });
+
+  it('lists recent chat-first audit entries for the signed-in user', async () => {
+    const res = await request(app()).get('/audit?limit=10');
+    expect(res.status).toBe(200);
+    expect(res.body.entries).toEqual([
+      expect.objectContaining({
+        id: 'audit-1',
+        toolId: 'study',
+        ok: true,
+        source: 'execute',
+      }),
+    ]);
+    expect(mockListIndiaRecords).toHaveBeenCalledWith('user-1', 'chat_first_audit_log', {
+      limit: 10,
+      sort: 'desc',
     });
   });
 
@@ -133,7 +183,7 @@ describe('chat-first execute route', () => {
     );
     const res = await request(app())
       .post('/execute')
-      .send({ command: 'image', prompt: 'remove background' });
+      .send({ command: 'image', prompt: 'remove background', approved: true });
     expect(res.status).toBe(503);
     expect(res.body).toMatchObject({
       ok: false,

@@ -2,6 +2,7 @@ import { CHAT_FIRST_TOOL_NAMES } from 'librechat-data-provider';
 import type { JsonSchemaType, LCTool } from '@librechat/agents';
 import { getBrowserAgentToolDefinitions } from '~/browserAgent/toolProvider';
 import { getConnectorToolDefinitions } from '~/connectors/providers';
+import { ACTION_TOOL_DEFINITIONS } from './actionDefinitions';
 
 const objectSchema = (properties: Record<string, unknown>, required?: string[]): JsonSchemaType =>
   ({
@@ -248,6 +249,7 @@ const FEATURE_TOOL_DEFINITIONS: LCTool[] = [
     description: "Show the user's all-time message and token usage summary.",
     parameters: objectSchema({}),
   },
+  ...ACTION_TOOL_DEFINITIONS,
 ];
 
 let cachedDefinitions: LCTool[] | null = null;

@@ -2,6 +2,7 @@ const { z } = require('zod');
 const { tool } = require('@librechat/agents/langchain/tools');
 const { logger } = require('@librechat/data-schemas');
 const {
+  CHAT_FIRST_ACTION_TOOL_NAMES,
   CHAT_FIRST_TOOL_NAMES,
   getChatFirstToolIdForToolName,
   getChatFirstToolMeta,
@@ -30,6 +31,7 @@ const {
   ImageEditError,
   resolveResearchTemplate,
   capToolResult,
+  createChatFirstActionHandlers,
   createRateLimiter,
   recordChatFirstAudit,
 } = require('@librechat/api');
@@ -41,6 +43,7 @@ const { synthesize: synthesizeSpeech } = require('~/server/services/Voice/ttsLad
 const db = require('~/models');
 
 const toolIdFor = (toolName) => getChatFirstToolIdForToolName(toolName) ?? 'chat';
+const ACTION_TOOL_NAME_SET = new Set(Object.values(CHAT_FIRST_ACTION_TOOL_NAMES));
 
 function ok(toolName, title, summary, extra = {}) {
   const toolId = toolIdFor(toolName);
@@ -212,6 +215,306 @@ const browserService = createBrowserAgentService({
   engine: createPlaywrightBrowserEngine(),
   artifacts: createDiskBrowserArtifactStore(browserSettings.screenshotDir),
 });
+
+let cachedActionHandlers = null;
+
+let ragRuntimeCache;
+
+function buildRagRuntime() {
+  if (ragRuntimeCache !== undefined) {
+    return ragRuntimeCache;
+  }
+  try {
+    const rag = require('@librechat/api');
+    if (
+      typeof rag.createRagRuntime !== 'function' ||
+      typeof rag.InMemoryVectorStore !== 'function' ||
+      typeof rag.createRagIntegration !== 'function'
+    ) {
+      ragRuntimeCache = null;
+      return ragRuntimeCache;
+    }
+    const mongoose = require('mongoose');
+    const maxCollections = rag.RAG_DEFAULTS?.inMemoryMaxCollections;
+    const maxChunks = rag.RAG_DEFAULTS?.inMemoryMaxChunks;
+    const memoryStore = new rag.InMemoryVectorStore({ maxCollections, maxChunks });
+    const useMemory = (process.env.RAG_VECTOR_STORE || '').toLowerCase() === 'memory';
+    const mongoStore =
+      !useMemory && typeof rag.MongoVectorStore === 'function'
+        ? new rag.MongoVectorStore({
+            collection: () =>
+              mongoose.connection.db.collection(rag.DEFAULT_MONGO_VECTOR_COLLECTION),
+            maxCollections,
+            maxChunks,
+          })
+        : null;
+    const active = () =>
+      mongoStore != null && mongoose.connection?.db != null ? mongoStore : memoryStore;
+    const vectorStore = {
+      upsertChunk: (collectionId, chunk) => active().upsertChunk(collectionId, chunk),
+      upsertChunks: (collectionId, chunks) => active().upsertChunks(collectionId, chunks),
+      semanticSearch: (collectionId, query, limit) =>
+        active().semanticSearch(collectionId, query, limit),
+      deleteDocument: (collectionId, documentId) =>
+        active().deleteDocument(collectionId, documentId),
+      deleteCollection: (collectionId) => active().deleteCollection(collectionId),
+      countChunks: (collectionId) => active().countChunks(collectionId),
+      applyLimits: (options) => active().applyLimits?.(options),
+    };
+    const integration = rag.createRagIntegration({ vectorStore });
+    ragRuntimeCache = rag.createRagRuntime(
+      {
+        knowledgeMethods: db,
+        vectorStore,
+        ...(integration.semantic ? { semantic: integration.semantic } : {}),
+        ...(integration.embedder ? { embedder: integration.embedder } : {}),
+        ...(integration.reranker ? { reranker: integration.reranker } : {}),
+      },
+      {},
+    );
+  } catch (error) {
+    logger.warn('[chatFirstTools] RAG runtime unavailable:', error?.message);
+    ragRuntimeCache = null;
+  }
+  return ragRuntimeCache;
+}
+
+async function webSearchService({ query, limit, userId, req }) {
+  try {
+    const { createSearchTool } = require('@librechat/agents');
+    const { loadWebSearchAuth, resolveWebSearchSSRFAgents } = require('@librechat/api');
+    const { loadAuthValues } = require('~/server/services/Tools/credentials');
+    const webSearchConfig = req?.config?.webSearch;
+    const auth = await loadWebSearchAuth({ userId, loadAuthValues, webSearchConfig });
+    if (!auth?.authenticated) {
+      return {
+        ok: false,
+        code: 'NOT_CONFIGURED',
+        summary: 'Web search is not configured on this deployment.',
+      };
+    }
+    const { httpAgent, httpsAgent } = resolveWebSearchSSRFAgents(
+      auth.authResult,
+      webSearchConfig?.allowedAddresses,
+    );
+    const searchTool = createSearchTool({
+      ...auth.authResult,
+      httpAgent,
+      httpsAgent,
+      logger,
+    });
+    const output = await searchTool.invoke({ query });
+    let raw = output;
+    if (typeof output === 'string') {
+      try {
+        raw = JSON.parse(output);
+      } catch {
+        raw = { results: [{ title: 'Search result', url: '', snippet: output.slice(0, 2000) }] };
+      }
+    }
+    const data = raw?.data ?? raw;
+    if (Array.isArray(data?.organic)) {
+      return {
+        results: data.organic.slice(0, limit).map((item) => ({
+          title: item?.title ?? '',
+          url: item?.link ?? item?.url ?? '',
+          snippet: item?.snippet ?? item?.description ?? '',
+        })),
+      };
+    }
+    if (Array.isArray(data?.results)) {
+      return { results: data.results.slice(0, limit) };
+    }
+    if (Array.isArray(data?.items)) {
+      return { results: data.items.slice(0, limit) };
+    }
+    return { results: Array.isArray(data) ? data.slice(0, limit) : [] };
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'SEARCH_FAILED',
+      summary: error?.message || 'Web search failed.',
+    };
+  }
+}
+
+async function fileSearchService({ query, fileIds, limit, userId }) {
+  try {
+    const ragUrl = process.env.RAG_API_URL;
+    if (!ragUrl) {
+      return {
+        ok: false,
+        code: 'NOT_CONFIGURED',
+        summary: 'File search is not configured on this deployment.',
+      };
+    }
+    const { generateShortLivedToken } = require('@librechat/api');
+    const jwtToken = generateShortLivedToken(userId);
+    if (!jwtToken) {
+      return { ok: false, code: 'SEARCH_FAILED', summary: 'Could not authenticate file search.' };
+    }
+    const filter =
+      Array.isArray(fileIds) && fileIds.length > 0
+        ? { file_id: { $in: fileIds }, user: userId }
+        : { user: userId };
+    const files = (await db.getFiles(filter, null, { text: 0 })) ?? [];
+    const targets = files.slice(0, 20);
+    const results = [];
+    for (const file of targets) {
+      try {
+        const response = await fetch(`${ragUrl.replace(/\/+$/, '')}/query`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${jwtToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ file_id: file.file_id, query, k: limit || 5 }),
+        });
+        if (!response.ok) {
+          continue;
+        }
+        const data = await response.json();
+        for (const entry of Array.isArray(data) ? data : []) {
+          const docInfo = Array.isArray(entry) ? entry[0] : entry;
+          const distance = Array.isArray(entry) ? entry[1] : 0;
+          results.push({
+            filename: file.filename,
+            fileId: file.file_id,
+            content: docInfo?.page_content ?? '',
+            distance,
+            page: Number.isInteger(docInfo?.metadata?.page) ? docInfo.metadata.page + 1 : null,
+          });
+        }
+      } catch {
+        // Skip a file that the RAG API cannot query; other files still return.
+      }
+    }
+    results.sort((a, b) => Number(a.distance) - Number(b.distance));
+    return { results: results.slice(0, limit || 5) };
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'FILE_SEARCH_FAILED',
+      summary: error?.message || 'File search failed.',
+    };
+  }
+}
+
+function actionServices() {
+  const services = {
+    persistGeneratedImage,
+    webSearch: webSearchService,
+    fileSearch: fileSearchService,
+  };
+  Object.defineProperty(services, 'ragRuntime', {
+    enumerable: true,
+    get: () => buildRagRuntime(),
+  });
+  try {
+    const schedules = require('~/server/services/Schedules');
+    if (typeof schedules.getLimits === 'function') {
+      services.getLimits = schedules.getLimits;
+    }
+    if (typeof schedules.fireScheduleNow === 'function') {
+      services.fireScheduleNow = schedules.fireScheduleNow;
+    }
+    if (typeof schedules.deleteScheduleForOwner === 'function') {
+      services.deleteScheduleForOwner = schedules.deleteScheduleForOwner;
+    }
+    if (typeof schedules.isUserDeleting === 'function') {
+      services.isUserDeleting = schedules.isUserDeleting;
+    }
+  } catch (error) {
+    logger.warn('[chatFirstTools] schedule services unavailable:', error?.message);
+  }
+  services.resolveDefaultAgentId = async (ctx) => {
+    if (process.env.CHAT_FIRST_DEFAULT_AGENT_ID) {
+      return process.env.CHAT_FIRST_DEFAULT_AGENT_ID;
+    }
+    try {
+      if (typeof db.getAgents === 'function') {
+        const agents = await db.getAgents({ author: ctx?.userId });
+        const first = Array.isArray(agents) ? agents[0] : null;
+        return String(first?.id ?? first?._id?.toString?.() ?? '');
+      }
+    } catch {
+      // Fall through to empty id; the action returns a clear validation error.
+    }
+    return '';
+  };
+  return services;
+}
+
+function getActionHandlers() {
+  if (cachedActionHandlers != null) {
+    return cachedActionHandlers;
+  }
+  if (typeof createChatFirstActionHandlers !== 'function') {
+    cachedActionHandlers = {};
+    return cachedActionHandlers;
+  }
+  cachedActionHandlers = createChatFirstActionHandlers({
+    db,
+    env: process.env,
+    services: actionServices(),
+  });
+  return cachedActionHandlers;
+}
+
+function actionToolInstances(userId, req, wanted) {
+  const handlers = getActionHandlers();
+  const instances = [];
+  for (const [toolName, handler] of Object.entries(handlers)) {
+    if (!wanted.has(toolName)) {
+      continue;
+    }
+    const toolId = getChatFirstToolIdForToolName(toolName);
+    const meta = toolId ? getChatFirstToolMeta(toolId) : undefined;
+    instances.push(
+      tool(
+        async (input) => {
+          try {
+            const result = await handler(input ?? {}, {
+              userId,
+              req,
+              body: req?.body ?? {},
+              env: process.env,
+              now: () => new Date(),
+            });
+            if (result && result.ok === false) {
+              return fail(
+                toolName,
+                result.summary || result.error || 'Action failed.',
+                result.code || 'TOOL_ERROR',
+              );
+            }
+            return capToolResult(
+              JSON.stringify({
+                ok: true,
+                toolId,
+                toolName,
+                title: result?.title || meta?.fallbackTitle || 'Result',
+                summary: result?.summary || 'Completed.',
+                ...(result?.data !== undefined ? { data: result.data } : {}),
+                ...(result?.url || meta?.route ? { url: result?.url || meta?.route } : {}),
+                ...(result?.clientAction ? { clientAction: result.clientAction } : {}),
+              }),
+            );
+          } catch (error) {
+            logger.error(`[chatFirstTools] ${toolName} failed:`, error);
+            return fail(toolName, error?.message || 'Action failed.', error?.code || 'TOOL_ERROR');
+          }
+        },
+        {
+          name: toolName,
+          description: meta?.fallbackDescription || `Run ${toolName}`,
+          schema: z.object({}).passthrough(),
+        },
+      ),
+    );
+  }
+  return instances;
+}
 
 function studyTools(userId) {
   return [
@@ -1363,6 +1666,9 @@ async function createChatFirstTools({ toolNames, userId, req }) {
     instances.push(
       ...developerTools(resolvedUserId).filter((instance) => wanted.has(instance.name)),
     );
+  }
+  if ([...wanted].some((name) => ACTION_TOOL_NAME_SET.has(name))) {
+    instances.push(...actionToolInstances(resolvedUserId, req, wanted));
   }
   if (hasFeature('connector_')) {
     const connectorTools = await connectorProvider.loadTools({

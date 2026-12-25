@@ -2,6 +2,16 @@ export { getChatFirstToolDefinitions, getChatFirstToolDefinition } from './toolD
 export { CHAT_FIRST_APPROVAL_HOOK_MATCHER, createChatFirstApprovalHook } from './approvalHook';
 export { buildChatFirstInstructions } from './instructions';
 export { planChatFirstExecution } from './execute';
+export { planActionExecution, listActionToolIds } from './actionPlan';
+export type { ActionPlanOutcome, ActionPlanParams } from './actionPlan';
+export { createChatFirstActionHandlers } from './actions';
+export type {
+  ChatFirstActionContext,
+  ChatFirstActionDeps,
+  ChatFirstActionHandler,
+  ChatFirstActionHandlerMap,
+  ChatFirstActionResult,
+} from './actions';
 export type {
   ChatFirstExecuteRequest,
   ChatFirstExecutionPlan,

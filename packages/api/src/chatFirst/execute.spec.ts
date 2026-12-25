@@ -18,8 +18,14 @@ describe('planChatFirstExecution', () => {
     expect(
       planChatFirstExecution({ command: 'invoice', prompt: 'GST bill for 12 items' }),
     ).toMatchObject({
+      toolId: 'business',
+      toolName: 'business_actions',
+      input: { action: 'invoice_create', docType: 'invoice' },
+    });
+    expect(planChatFirstExecution({ command: 'doc', prompt: 'Project report' })).toMatchObject({
+      toolId: 'office',
       toolName: CHAT_FIRST_TOOL_NAMES.officeCreateDocument,
-      input: { kind: 'sheet', prompt: 'GST bill for 12 items' },
+      input: { kind: 'doc', prompt: 'Project report' },
     });
     expect(planChatFirstExecution({ command: 'slides', prompt: 'Climate change' })).toMatchObject({
       toolName: CHAT_FIRST_TOOL_NAMES.officeCreateDocument,

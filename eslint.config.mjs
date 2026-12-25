@@ -314,6 +314,15 @@ export default [
     },
   },
   {
+    // Chat-first action handlers reuse the existing India handler shapes and
+    // db/service seams; explicit any and compact ternaries are intentional here.
+    files: ['./packages/api/src/chatFirst/actions/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'off',
+      'no-nested-ternary': 'off',
+    },
+  },
+  {
     // **Data-provider specific configuration block**
     files: ['./packages/data-provider/**/*.ts'],
     languageOptions: {

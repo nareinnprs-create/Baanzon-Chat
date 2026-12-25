@@ -78,6 +78,8 @@ function normalizeResult(parsed, plan) {
     ...(error ? { error } : {}),
     ...(typeof raw.code === 'string' ? { code: raw.code } : {}),
     ...(data !== undefined ? { data } : {}),
+    ...(raw.clientAction !== undefined ? { clientAction: raw.clientAction } : {}),
+    ...(raw.pendingApproval === true ? { pendingApproval: true } : {}),
     url: raw.url || meta?.route || null,
     ...(approval ? { approval } : {}),
   };
@@ -138,6 +140,34 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
       error: plan.error,
       code: plan.code,
     });
+  }
+
+  if (plan.approval && body.approved !== true) {
+    const meta = getChatFirstToolMeta(plan.toolId);
+    const payload = {
+      ok: true,
+      toolId: plan.toolId,
+      toolName: plan.toolName,
+      title: meta?.fallbackTitle ?? 'Approval required',
+      summary: plan.approval.reason,
+      approval: plan.approval,
+      pendingApproval: true,
+      url: meta?.route ?? null,
+    };
+    await recordChatFirstAudit(auditDeps(), {
+      userId,
+      source: 'execute',
+      toolId: plan.toolId,
+      toolName: plan.toolName,
+      ok: true,
+      code: 'APPROVAL_REQUIRED',
+      status: 200,
+      durationMs: Date.now() - startedAt,
+      conversationId,
+      role: plan.role,
+      promptPreview: plan.prompt,
+    });
+    return res.status(200).json(payload);
   }
 
   try {
@@ -231,6 +261,33 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
       code: 'TOOL_ERROR',
       error: 'The chat-first tool failed unexpectedly. Please try again.',
     });
+  }
+});
+
+router.get('/audit', requireJwtAuth, async (req, res) => {
+  const userId = String(req.user?._id?.toString?.() ?? req.user?.id ?? '');
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  const rawLimit = Number(req.query?.limit);
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 200) : 50;
+  try {
+    const records =
+      typeof db.listIndiaRecords === 'function'
+        ? await db.listIndiaRecords(userId, 'chat_first_audit_log', { limit, sort: 'desc' })
+        : [];
+    return res.json({
+      entries: records.map((record) => ({
+        id: record.id,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+        ...(record.data && typeof record.data === 'object' ? record.data : {}),
+      })),
+    });
+  } catch (error) {
+    logger.error('[chatFirst] audit lookup failed:', error);
+    return res.status(500).json({ error: 'Could not load chat activity.' });
   }
 });
 

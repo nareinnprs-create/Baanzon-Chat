@@ -36,6 +36,26 @@ export const CHAT_FIRST_TOOL_IDS = [
   'founder',
   'business',
   'offline',
+  'projects',
+  'knowledge',
+  'prompts',
+  'bookmarks',
+  'memories',
+  'schedules',
+  'share',
+  'files',
+  'notifications',
+  'insights',
+  'personalization',
+  'agents',
+  'web-search',
+  'code-interpreter',
+  'file-search',
+  'billing',
+  'mcp',
+  'export',
+  'role',
+  'admin',
 ] as const;
 
 export type ChatFirstToolId = (typeof CHAT_FIRST_TOOL_IDS)[number];
@@ -99,8 +119,53 @@ export const CHAT_FIRST_TOOL_NAMES = {
   developerGetUsage: 'developer_get_usage',
 } as const;
 
-export const CHAT_FIRST_FEATURE_TOOL_NAMES: readonly string[] =
-  Object.values(CHAT_FIRST_TOOL_NAMES);
+/** One generic action tool per workspace/group, keyed by chat-first tool id. */
+export const CHAT_FIRST_ACTION_TOOL_NAMES = {
+  today: 'today_actions',
+  'document-ai': 'document_ai_actions',
+  trust: 'trust_actions',
+  language: 'language_actions',
+  messaging: 'messaging_actions',
+  payments: 'payments_actions',
+  templates: 'templates_actions',
+  experts: 'experts_actions',
+  'india-connectors': 'india_connectors_actions',
+  student: 'student_actions',
+  medical: 'medical_actions',
+  engineering: 'engineering_actions',
+  'research-studio': 'research_actions',
+  founder: 'founder_actions',
+  business: 'business_actions',
+  offline: 'offline_actions',
+  projects: 'projects_actions',
+  knowledge: 'knowledge_actions',
+  prompts: 'prompts_actions',
+  bookmarks: 'bookmarks_actions',
+  memories: 'memories_actions',
+  schedules: 'schedules_actions',
+  share: 'share_actions',
+  files: 'files_actions',
+  notifications: 'notifications_actions',
+  insights: 'insights_actions',
+  personalization: 'personalization_actions',
+  agents: 'agents_actions',
+  'image-editor': 'image_generate',
+  'web-search': 'web_search_run',
+  'code-interpreter': 'code_run',
+  'file-search': 'file_search_run',
+  voice: 'voice_realtime_actions',
+  billing: 'billing_actions',
+  developer: 'developer_actions',
+  mcp: 'mcp_actions',
+  export: 'export_actions',
+  role: 'role_actions',
+  admin: 'admin_actions',
+} as const satisfies Partial<Record<ChatFirstToolId, string>>;
+
+export const CHAT_FIRST_FEATURE_TOOL_NAMES: readonly string[] = [
+  ...Object.values(CHAT_FIRST_TOOL_NAMES),
+  ...Object.values(CHAT_FIRST_ACTION_TOOL_NAMES),
+];
 
 export const BROWSER_AGENT_TOOL_NAMES = [
   'browser_navigate',
@@ -139,6 +204,11 @@ export const CONNECTOR_TOOL_NAMES = [
 const CONNECTOR_TOOL_NAME_SET = new Set<string>(CONNECTOR_TOOL_NAMES);
 const BROWSER_TOOL_NAME_SET = new Set<string>(BROWSER_AGENT_TOOL_NAMES);
 const FEATURE_TOOL_NAME_SET = new Set<string>(CHAT_FIRST_FEATURE_TOOL_NAMES);
+const ACTION_TOOL_ID_BY_NAME = new Map<string, ChatFirstToolId>(
+  (Object.entries(CHAT_FIRST_ACTION_TOOL_NAMES) as Array<[ChatFirstToolId, string]>).map(
+    ([id, name]) => [name, id],
+  ),
+);
 
 export function isChatFirstToolName(toolName: string): boolean {
   if (!toolName) {
@@ -154,6 +224,10 @@ export function isChatFirstToolName(toolName: string): boolean {
 export function getChatFirstToolIdForToolName(toolName: string): ChatFirstToolId | null {
   if (!toolName) {
     return null;
+  }
+  const actionToolId = ACTION_TOOL_ID_BY_NAME.get(toolName);
+  if (actionToolId) {
+    return actionToolId;
   }
   if (toolName.startsWith('connector_')) {
     return 'connectors';
@@ -296,7 +370,7 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
       'outpaint',
       'object removal',
     ],
-    toolNames: [CHAT_FIRST_TOOL_NAMES.imageEdit],
+    toolNames: [CHAT_FIRST_TOOL_NAMES.imageEdit, CHAT_FIRST_ACTION_TOOL_NAMES['image-editor']],
     slash: 'image',
     starterPrompt: 'Remove the background from ',
   },
@@ -424,7 +498,7 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/voice',
     icon: 'Mic',
     keywords: ['live voice', 'voice mode', 'camera', 'screen share'],
-    toolNames: [CHAT_FIRST_TOOL_NAMES.voiceOpenGuide],
+    toolNames: [CHAT_FIRST_TOOL_NAMES.voiceOpenGuide, CHAT_FIRST_ACTION_TOOL_NAMES.voice],
     slash: 'voice',
     starterPrompt: 'Start a voice session about ',
   },
@@ -455,6 +529,7 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     toolNames: [
       CHAT_FIRST_TOOL_NAMES.developerListApiKeys,
       CHAT_FIRST_TOOL_NAMES.developerGetUsage,
+      CHAT_FIRST_ACTION_TOOL_NAMES.developer,
     ],
     slash: 'api',
     starterPrompt: 'Create an API key for ',
@@ -469,8 +544,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/today',
     icon: 'CalendarDays',
     keywords: ['today', 'dashboard', 'daily brief', 'habits', 'routine', 'day'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.today],
+    slash: 'today',
     starterPrompt: 'Plan my day',
   },
   {
@@ -483,8 +558,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/document-ai',
     icon: 'ScanText',
     keywords: ['ocr', 'scan', 'marksheet', 'invoice', 'receipt', 'prescription', 'document'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES['document-ai']],
+    slash: 'scan',
     starterPrompt: 'Scan this document',
   },
   {
@@ -497,8 +572,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/trust',
     icon: 'ShieldCheck',
     keywords: ['privacy', 'pii', 'redact', 'trust', 'citation', 'data residency'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.trust],
+    slash: 'trust',
     starterPrompt: 'Check this answer for citations',
   },
   {
@@ -511,8 +586,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/language',
     icon: 'Languages',
     keywords: ['hindi', 'hinglish', 'tamil', 'telugu', 'bengali', 'marathi', 'language'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.language],
+    slash: 'translate',
     starterPrompt: 'Translate this to Hinglish',
   },
   {
@@ -525,8 +600,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/messaging',
     icon: 'MessageCircle',
     keywords: ['whatsapp', 'telegram', 'chat', 'bot', 'reminders'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.messaging],
+    slash: 'whatsapp',
     starterPrompt: 'Connect my WhatsApp',
   },
   {
@@ -539,8 +614,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/payments',
     icon: 'IndianRupee',
     keywords: ['upi', 'payment', 'plan', 'credits', 'inr', 'pricing'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.payments],
+    slash: 'plans',
     starterPrompt: 'Show student plans',
   },
   {
@@ -554,8 +629,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/templates',
     icon: 'LayoutTemplate',
     keywords: ['template', 'format', 'dpr', 'invoice', 'assignment', 'thesis'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.templates],
+    slash: 'template',
     starterPrompt: 'Find a template for ',
   },
   {
@@ -568,8 +643,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/experts',
     icon: 'BadgeCheck',
     keywords: ['expert', 'ca', 'gst', 'mentor', 'coach', 'advisor', 'marketplace'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.experts],
+    slash: 'expert',
     starterPrompt: 'Find a CA for GST',
   },
   {
@@ -583,8 +658,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/india-connectors',
     icon: 'Cable',
     keywords: ['digilocker', 'abc', 'nptel', 'tally', 'zoho', 'razorpay', 'phonepe', 'paytm'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES['india-connectors']],
+    slash: 'india-connectors',
     starterPrompt: 'Connect DigiLocker',
   },
   {
@@ -597,8 +672,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/student',
     icon: 'GraduationCap',
     keywords: ['semester', 'attendance', 'exam', 'jee', 'neet', 'upsc', 'gate', 'placement'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.student],
+    slash: 'student',
     starterPrompt: 'Show my semester summary',
   },
   {
@@ -611,8 +686,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/medical',
     icon: 'Stethoscope',
     keywords: ['medical', 'mbbs', 'viva', 'osce', 'clinical case', 'nursing'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.medical],
+    slash: 'viva',
     starterPrompt: 'Start a clinical viva',
   },
   {
@@ -625,8 +700,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/engineering',
     icon: 'Cpu',
     keywords: ['lab report', 'viva', 'stem', 'dsa', 'coding', 'gate', 'engineering'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.engineering],
+    slash: 'lab-report',
     starterPrompt: 'Write a lab report for ',
   },
   {
@@ -639,8 +714,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/research',
     icon: 'BookOpenCheck',
     keywords: ['literature', 'thesis', 'paper', 'bibtex', 'citation', 'phd'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES['research-studio']],
+    slash: 'paper',
     starterPrompt: 'Build a literature matrix',
   },
   {
@@ -653,8 +728,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/founder',
     icon: 'Rocket',
     keywords: ['startup', 'business plan', 'dpr', 'mudra', 'msme', 'loan', 'scheme'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.founder],
+    slash: 'validate-idea',
     starterPrompt: 'Validate my startup idea',
   },
   {
@@ -667,8 +742,8 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/business',
     icon: 'Store',
     keywords: ['invoice', 'gst', 'udhaar', 'billing', 'expense', 'cashflow', 'sme'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.business],
+    slash: 'invoice',
     starterPrompt: 'Create a GST invoice',
   },
   {
@@ -681,9 +756,290 @@ export const CHAT_FIRST_TOOLS: readonly ChatFirstToolMeta[] = [
     route: '/offline',
     icon: 'WifiOff',
     keywords: ['offline', 'low data', '2g', 'cache', 'queue', 'save data'],
-    toolNames: [],
-    slash: '',
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.offline],
+    slash: 'offline',
     starterPrompt: 'Open offline settings',
+  },
+  {
+    id: 'projects',
+    titleKey: 'com_ui_chat_first_projects_title',
+    fallbackTitle: 'Projects',
+    descriptionKey: 'com_ui_chat_first_projects_desc',
+    fallbackDescription: 'Group conversations into projects, assign chats and record decisions.',
+    category: 'work',
+    route: '/projects',
+    icon: 'Briefcase',
+    keywords: ['project', 'projects', 'workspace', 'decision', 'assign conversation'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.projects],
+    slash: 'project',
+    starterPrompt: 'Create a project for ',
+  },
+  {
+    id: 'knowledge',
+    titleKey: 'com_ui_chat_first_knowledge_title',
+    fallbackTitle: 'Knowledge',
+    descriptionKey: 'com_ui_chat_first_knowledge_desc',
+    fallbackDescription: 'Create knowledge collections, add documents and retrieve cited answers.',
+    category: 'work',
+    route: '/knowledge',
+    icon: 'BookOpenCheck',
+    keywords: ['knowledge', 'knowledge base', 'collection', 'retrieve', 'rag'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.knowledge],
+    slash: 'knowledge',
+    starterPrompt: 'Create a knowledge base for ',
+  },
+  {
+    id: 'prompts',
+    titleKey: 'com_ui_chat_first_prompts_title',
+    fallbackTitle: 'Prompts',
+    descriptionKey: 'com_ui_chat_first_prompts_desc',
+    fallbackDescription: 'Save, list, reuse and delete your reusable prompts.',
+    category: 'work',
+    route: '/prompts',
+    icon: 'LayoutTemplate',
+    keywords: ['prompt', 'prompts', 'saved prompt', 'prompt library'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.prompts],
+    slash: 'prompt',
+    starterPrompt: 'Save a prompt for ',
+  },
+  {
+    id: 'bookmarks',
+    titleKey: 'com_ui_chat_first_bookmarks_title',
+    fallbackTitle: 'Bookmarks',
+    descriptionKey: 'com_ui_chat_first_bookmarks_desc',
+    fallbackDescription: 'Bookmark important messages and conversations for quick recall.',
+    category: 'work',
+    route: '/tools',
+    icon: 'ListChecks',
+    keywords: ['bookmark', 'bookmarks', 'saved message', 'favorite'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.bookmarks],
+    slash: 'bookmark',
+    starterPrompt: 'Bookmark this message as ',
+  },
+  {
+    id: 'memories',
+    titleKey: 'com_ui_chat_first_memories_title',
+    fallbackTitle: 'Memories',
+    descriptionKey: 'com_ui_chat_first_memories_desc',
+    fallbackDescription: 'Remember preferences and facts, list them and forget what you choose.',
+    category: 'work',
+    route: '/tools',
+    icon: 'BookOpenCheck',
+    keywords: ['memory', 'memories', 'remember', 'forget', 'preferences'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.memories],
+    slash: 'remember',
+    starterPrompt: 'Remember that ',
+  },
+  {
+    id: 'schedules',
+    titleKey: 'com_ui_chat_first_schedules_title',
+    fallbackTitle: 'Scheduled Prompts',
+    descriptionKey: 'com_ui_chat_first_schedules_desc',
+    fallbackDescription: 'Create recurring prompts and run them on a schedule.',
+    category: 'work',
+    route: '/tools',
+    icon: 'CalendarDays',
+    keywords: ['schedule', 'scheduled prompt', 'recurring', 'cron', 'automation'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.schedules],
+    slash: 'schedule',
+    starterPrompt: 'Schedule a prompt to ',
+  },
+  {
+    id: 'share',
+    titleKey: 'com_ui_chat_first_share_title',
+    fallbackTitle: 'Share',
+    descriptionKey: 'com_ui_chat_first_share_desc',
+    fallbackDescription: 'Create, update, inspect and revoke conversation share links.',
+    category: 'work',
+    route: '/tools',
+    icon: 'Users',
+    keywords: ['share', 'share link', 'public link', 'revoke share'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.share],
+    slash: 'share',
+    starterPrompt: 'Share this conversation',
+  },
+  {
+    id: 'files',
+    titleKey: 'com_ui_chat_first_files_title',
+    fallbackTitle: 'Files',
+    descriptionKey: 'com_ui_chat_first_files_desc',
+    fallbackDescription: 'List, search, attach and delete your uploaded files.',
+    category: 'work',
+    route: '/tools',
+    icon: 'FileText',
+    keywords: ['file', 'files', 'upload', 'attach', 'delete file'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.files],
+    slash: 'files',
+    starterPrompt: 'List my files',
+  },
+  {
+    id: 'notifications',
+    titleKey: 'com_ui_chat_first_notifications_title',
+    fallbackTitle: 'Notifications',
+    descriptionKey: 'com_ui_chat_first_notifications_desc',
+    fallbackDescription: 'Read notifications, check unread counts and clear them.',
+    category: 'work',
+    route: '/tools',
+    icon: 'MessageCircle',
+    keywords: ['notification', 'notifications', 'unread', 'mark read'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.notifications],
+    slash: 'notifications',
+    starterPrompt: 'Show my notifications',
+  },
+  {
+    id: 'insights',
+    titleKey: 'com_ui_chat_first_insights_title',
+    fallbackTitle: 'Insights',
+    descriptionKey: 'com_ui_chat_first_insights_desc',
+    fallbackDescription: 'See usage summaries and breakdowns across your workspace.',
+    category: 'work',
+    route: '/insights',
+    icon: 'Table2',
+    keywords: ['insights', 'usage', 'analytics', 'breakdown', 'stats'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.insights],
+    slash: 'insights',
+    starterPrompt: 'Show my usage insights',
+  },
+  {
+    id: 'personalization',
+    titleKey: 'com_ui_chat_first_personalization_title',
+    fallbackTitle: 'Personalization',
+    descriptionKey: 'com_ui_chat_first_personalization_desc',
+    fallbackDescription: 'Manage your profile, response styles and custom instructions.',
+    category: 'work',
+    route: '/tools',
+    icon: 'Wrench',
+    keywords: ['personalize', 'profile', 'writing style', 'custom instructions', 'preferences'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.personalization],
+    slash: 'personalize',
+    starterPrompt: 'Show my personalization profile',
+  },
+  {
+    id: 'agents',
+    titleKey: 'com_ui_chat_first_agents_title',
+    fallbackTitle: 'Agents & Skills',
+    descriptionKey: 'com_ui_chat_first_agents_desc',
+    fallbackDescription: 'Create and run custom agents and enable skills.',
+    category: 'work',
+    route: '/agents',
+    icon: 'Bot',
+    keywords: ['agent', 'agents', 'skills', 'enable skill', 'custom agent'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.agents],
+    slash: 'agent',
+    starterPrompt: 'List my agents',
+  },
+  {
+    id: 'web-search',
+    titleKey: 'com_ui_chat_first_web_search_title',
+    fallbackTitle: 'Web Search',
+    descriptionKey: 'com_ui_chat_first_web_search_desc',
+    fallbackDescription: 'Search the live web and summarize current results.',
+    category: 'research',
+    route: '/search',
+    icon: 'Microscope',
+    keywords: ['web search', 'search the web', 'google', 'online', 'news'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES['web-search']],
+    slash: 'search',
+    starterPrompt: 'Search the web for ',
+  },
+  {
+    id: 'code-interpreter',
+    titleKey: 'com_ui_chat_first_code_interpreter_title',
+    fallbackTitle: 'Code Interpreter',
+    descriptionKey: 'com_ui_chat_first_code_interpreter_desc',
+    fallbackDescription: 'Run code in Python or JavaScript and inspect the output.',
+    category: 'build',
+    route: '/tools',
+    icon: 'Code2',
+    keywords: ['code', 'python', 'javascript', 'run code', 'execute code'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES['code-interpreter']],
+    slash: 'code',
+    starterPrompt: 'Run this code: ',
+  },
+  {
+    id: 'file-search',
+    titleKey: 'com_ui_chat_first_file_search_title',
+    fallbackTitle: 'File Search',
+    descriptionKey: 'com_ui_chat_first_file_search_desc',
+    fallbackDescription: 'Search across your uploaded files for relevant passages.',
+    category: 'work',
+    route: '/tools',
+    icon: 'FileText',
+    keywords: ['file search', 'search files', 'find in files', 'documents search'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES['file-search']],
+    slash: 'files-search',
+    starterPrompt: 'Search my files for ',
+  },
+  {
+    id: 'billing',
+    titleKey: 'com_ui_chat_first_billing_title',
+    fallbackTitle: 'Billing',
+    descriptionKey: 'com_ui_chat_first_billing_desc',
+    fallbackDescription: 'Check subscription status, plans and billing details.',
+    category: 'work',
+    route: '/plans',
+    icon: 'IndianRupee',
+    keywords: ['billing', 'subscription', 'plan status', 'invoice history'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.billing],
+    slash: 'billing',
+    starterPrompt: 'Show my billing status',
+  },
+  {
+    id: 'mcp',
+    titleKey: 'com_ui_chat_first_mcp_title',
+    fallbackTitle: 'MCP',
+    descriptionKey: 'com_ui_chat_first_mcp_desc',
+    fallbackDescription: 'List connected MCP servers and tools and run them from chat.',
+    category: 'work',
+    route: '/tools',
+    icon: 'Plug',
+    keywords: ['mcp', 'model context protocol', 'mcp server', 'mcp tool'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.mcp],
+    slash: 'mcp',
+    starterPrompt: 'List MCP tools',
+  },
+  {
+    id: 'export',
+    titleKey: 'com_ui_chat_first_export_title',
+    fallbackTitle: 'Export',
+    descriptionKey: 'com_ui_chat_first_export_desc',
+    fallbackDescription: 'Export conversations as Markdown, JSON or PDF.',
+    category: 'work',
+    route: '/tools',
+    icon: 'FileText',
+    keywords: ['export', 'download conversation', 'markdown', 'pdf'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.export],
+    slash: 'export',
+    starterPrompt: 'Export this conversation as PDF',
+  },
+  {
+    id: 'role',
+    titleKey: 'com_ui_chat_first_role_title',
+    fallbackTitle: 'Role Presets',
+    descriptionKey: 'com_ui_chat_first_role_desc',
+    fallbackDescription:
+      'Switch between student, medical, engineering, research, business and SME presets.',
+    category: 'work',
+    route: '/tools',
+    icon: 'Users',
+    keywords: ['role', 'preset', 'switch role', 'student role', 'business role'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.role],
+    slash: 'role',
+    starterPrompt: 'Switch to the student role',
+  },
+  {
+    id: 'admin',
+    titleKey: 'com_ui_chat_first_admin_title',
+    fallbackTitle: 'Admin',
+    descriptionKey: 'com_ui_chat_first_admin_desc',
+    fallbackDescription: 'Admin audit summaries, user lookup and retention status.',
+    category: 'work',
+    route: '/admin/enterprise',
+    icon: 'ShieldCheck',
+    keywords: ['admin', 'audit', 'users lookup', 'retention'],
+    toolNames: [CHAT_FIRST_ACTION_TOOL_NAMES.admin],
+    slash: 'admin',
+    starterPrompt: 'Show the admin audit summary',
   },
 ];
 
@@ -737,6 +1093,10 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
       'today',
       'document-ai',
       'templates',
+      'web-search',
+      'prompts',
+      'schedules',
+      'files',
     ],
     starterPrompts: [
       {
@@ -767,6 +1127,7 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
       'medical',
       'today',
       'document-ai',
+      'web-search',
     ],
     starterPrompts: [
       { key: 'com_ui_role_medical_starter_1', fallback: 'Quiz me on this clinical case' },
@@ -791,6 +1152,8 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
       'engineering',
       'today',
       'templates',
+      'code-interpreter',
+      'web-search',
     ],
     starterPrompts: [
       {
@@ -818,6 +1181,9 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
       'research-studio',
       'today',
       'templates',
+      'knowledge',
+      'web-search',
+      'files',
     ],
     starterPrompts: [
       { key: 'com_ui_role_research_starter_1', fallback: 'Do a literature review on this topic' },
@@ -842,6 +1208,11 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
       'business',
       'founder',
       'today',
+      'billing',
+      'projects',
+      'knowledge',
+      'schedules',
+      'share',
     ],
     starterPrompts: [
       { key: 'com_ui_role_business_starter_1', fallback: 'Draft a business plan for my idea' },
@@ -867,6 +1238,9 @@ export const CHAT_FIRST_ROLE_PRESETS: readonly ChatFirstRolePreset[] = [
       'payments',
       'templates',
       'today',
+      'billing',
+      'messaging',
+      'experts',
     ],
     starterPrompts: [
       { key: 'com_ui_role_sme_starter_1', fallback: 'Create a GST invoice for this order' },
@@ -894,39 +1268,289 @@ export interface ChatFirstSlashCommand {
   raw: string;
 }
 
-const SLASH_COMMANDS: Record<string, ChatFirstToolId> = {
-  study: 'study',
-  quiz: 'study',
-  flashcards: 'study',
-  task: 'tasks',
-  tasks: 'tasks',
-  todo: 'tasks',
-  remind: 'tasks',
-  doc: 'office',
-  docs: 'office',
-  slides: 'office',
-  sheet: 'office',
-  sheets: 'office',
-  office: 'office',
-  invoice: 'office',
-  audio: 'audio-overviews',
-  podcast: 'audio-overviews',
-  image: 'image-editor',
-  'edit-image': 'image-editor',
-  browse: 'browser-agent',
-  browser: 'browser-agent',
-  connect: 'connectors',
-  connectors: 'connectors',
-  collab: 'collaboration',
-  collaborate: 'collaboration',
-  research: 'deep-research',
-  data: 'data-lab',
-  canvas: 'canvas',
-  voice: 'voice',
-  workflow: 'workflow',
-  api: 'developer',
-  developer: 'developer',
-};
+const SLASH_COMMAND_DEFINITIONS: ReadonlyArray<{
+  command: string;
+  toolId: ChatFirstToolId;
+  description: string;
+}> = [
+  { command: 'study', toolId: 'study', description: 'Create a study plan, quiz and flashcards' },
+  { command: 'quiz', toolId: 'study', description: 'Quiz yourself on a topic' },
+  { command: 'flashcards', toolId: 'study', description: 'Generate flashcards from notes' },
+  { command: 'task', toolId: 'tasks', description: 'Create a task or reminder' },
+  { command: 'tasks', toolId: 'tasks', description: 'List or manage tasks' },
+  { command: 'todo', toolId: 'tasks', description: 'Add a to-do item' },
+  { command: 'remind', toolId: 'tasks', description: 'Set a reminder' },
+  { command: 'doc', toolId: 'office', description: 'Create or list Office documents' },
+  { command: 'docs', toolId: 'office', description: 'Create or list Office documents' },
+  { command: 'slides', toolId: 'office', description: 'Create a presentation' },
+  { command: 'sheet', toolId: 'office', description: 'Create a spreadsheet' },
+  { command: 'sheets', toolId: 'office', description: 'Create a spreadsheet' },
+  { command: 'office', toolId: 'office', description: 'Open Office document actions' },
+  { command: 'audio', toolId: 'audio-overviews', description: 'Create an audio overview' },
+  {
+    command: 'podcast',
+    toolId: 'audio-overviews',
+    description: 'Create a podcast-style audio overview',
+  },
+  { command: 'image', toolId: 'image-editor', description: 'Edit or generate an image' },
+  { command: 'edit-image', toolId: 'image-editor', description: 'Edit an image' },
+  { command: 'browse', toolId: 'browser-agent', description: 'Browse a website with approval' },
+  { command: 'browser', toolId: 'browser-agent', description: 'Browse a website with approval' },
+  {
+    command: 'connect',
+    toolId: 'connectors',
+    description: 'Use connected apps like Gmail or Drive',
+  },
+  {
+    command: 'connectors',
+    toolId: 'connectors',
+    description: 'Use connected apps like Gmail or Drive',
+  },
+  { command: 'collab', toolId: 'collaboration', description: 'Create or list collaboration rooms' },
+  {
+    command: 'collaborate',
+    toolId: 'collaboration',
+    description: 'Create or list collaboration rooms',
+  },
+  { command: 'research', toolId: 'deep-research', description: 'Run deep research on a topic' },
+  { command: 'data', toolId: 'data-lab', description: 'Analyze CSV or spreadsheet data' },
+  { command: 'canvas', toolId: 'canvas', description: 'Create a long-form canvas draft' },
+  { command: 'voice', toolId: 'voice', description: 'Start a live voice session' },
+  { command: 'workflow', toolId: 'workflow', description: 'List or create workflows' },
+  { command: 'api', toolId: 'developer', description: 'Manage developer API keys' },
+  {
+    command: 'developer',
+    toolId: 'developer',
+    description: 'Manage developer API keys and webhooks',
+  },
+  { command: 'today', toolId: 'today', description: 'Show your daily summary' },
+  { command: 'habit', toolId: 'today', description: 'List, add or check in habits' },
+  { command: 'scan', toolId: 'document-ai', description: 'OCR a note, marksheet or receipt' },
+  { command: 'documents', toolId: 'document-ai', description: 'List your documents' },
+  { command: 'document-action', toolId: 'document-ai', description: 'Run an action on a document' },
+  { command: 'document-delete', toolId: 'document-ai', description: 'Delete a document' },
+  { command: 'trust', toolId: 'trust', description: 'Show trust and privacy settings' },
+  { command: 'redact', toolId: 'trust', description: 'Redact personal information from text' },
+  { command: 'verify-citations', toolId: 'trust', description: 'Verify citations in text' },
+  { command: 'trust-audit', toolId: 'trust', description: 'Show the privacy audit log' },
+  { command: 'translate', toolId: 'language', description: 'Translate text' },
+  { command: 'hinglish', toolId: 'language', description: 'Convert text to Hinglish' },
+  { command: 'transliterate', toolId: 'language', description: 'Transliterate text' },
+  { command: 'language', toolId: 'language', description: 'Detect or transform language' },
+  { command: 'whatsapp', toolId: 'messaging', description: 'Show WhatsApp and Telegram status' },
+  { command: 'send-whatsapp', toolId: 'messaging', description: 'Send a WhatsApp message' },
+  { command: 'send-telegram', toolId: 'messaging', description: 'Send a Telegram message' },
+  { command: 'conversations', toolId: 'messaging', description: 'List messaging conversations' },
+  { command: 'plans', toolId: 'payments', description: 'Show plans and pricing' },
+  { command: 'credits', toolId: 'payments', description: 'Show your credits' },
+  { command: 'transactions', toolId: 'payments', description: 'List payment transactions' },
+  { command: 'upi', toolId: 'payments', description: 'Create a UPI payment' },
+  { command: 'upi-verify', toolId: 'payments', description: 'Verify a UPI payment' },
+  { command: 'template', toolId: 'templates', description: 'Search Indian templates' },
+  { command: 'template-apply', toolId: 'templates', description: 'Apply a template' },
+  { command: 'template-save', toolId: 'templates', description: 'Save a template' },
+  { command: 'expert', toolId: 'experts', description: 'Search expert agents' },
+  { command: 'expert-book', toolId: 'experts', description: 'Book an expert agent' },
+  { command: 'india-connectors', toolId: 'india-connectors', description: 'List India connectors' },
+  {
+    command: 'digilocker',
+    toolId: 'india-connectors',
+    description: 'Check DigiLocker connector status',
+  },
+  { command: 'nptel', toolId: 'india-connectors', description: 'Check NPTEL connector status' },
+  { command: 'tally', toolId: 'india-connectors', description: 'Check Tally connector status' },
+  {
+    command: 'razorpay',
+    toolId: 'india-connectors',
+    description: 'Check Razorpay connector status',
+  },
+  { command: 'phonepe', toolId: 'india-connectors', description: 'Check PhonePe connector status' },
+  { command: 'paytm', toolId: 'india-connectors', description: 'Check Paytm connector status' },
+  { command: 'zoho', toolId: 'india-connectors', description: 'Check Zoho connector status' },
+  {
+    command: 'shiprocket',
+    toolId: 'india-connectors',
+    description: 'Check Shiprocket connector status',
+  },
+  {
+    command: 'delhivery',
+    toolId: 'india-connectors',
+    description: 'Check Delhivery connector status',
+  },
+  { command: 'swayam', toolId: 'india-connectors', description: 'Check SWAYAM connector status' },
+  { command: 'abc', toolId: 'india-connectors', description: 'Check ABC connector status' },
+  { command: 'semester', toolId: 'student', description: 'Show semester summary' },
+  { command: 'attendance', toolId: 'student', description: 'Show attendance summary' },
+  { command: 'course', toolId: 'student', description: 'Add or list courses' },
+  { command: 'course-list', toolId: 'student', description: 'List courses' },
+  { command: 'course-delete', toolId: 'student', description: 'Delete a course' },
+  { command: 'exam', toolId: 'student', description: 'Generate an exam' },
+  { command: 'exam-list', toolId: 'student', description: 'List exams' },
+  { command: 'exam-attempt', toolId: 'student', description: 'Attempt an exam' },
+  { command: 'exam-analytics', toolId: 'student', description: 'Show exam analytics' },
+  { command: 'jobs', toolId: 'student', description: 'List job applications' },
+  { command: 'job-add', toolId: 'student', description: 'Add a job application' },
+  { command: 'resume', toolId: 'student', description: 'Build a resume' },
+  { command: 'mock-interview', toolId: 'student', description: 'Practice a mock interview' },
+  { command: 'viva', toolId: 'medical', description: 'List clinical cases' },
+  { command: 'viva-start', toolId: 'medical', description: 'Start a clinical viva' },
+  { command: 'viva-grade', toolId: 'medical', description: 'Grade a clinical viva' },
+  { command: 'clinical-case', toolId: 'medical', description: 'Search clinical cases' },
+  { command: 'medical-reference', toolId: 'medical', description: 'Look up a medical reference' },
+  { command: 'lab-report', toolId: 'engineering', description: 'Write a lab report' },
+  { command: 'eng-viva', toolId: 'engineering', description: 'Practice an engineering viva' },
+  { command: 'solve', toolId: 'engineering', description: 'Solve a STEM problem' },
+  { command: 'dsa', toolId: 'engineering', description: 'Practice DSA problems' },
+  { command: 'paper', toolId: 'research-studio', description: 'List or add papers' },
+  { command: 'paper-delete', toolId: 'research-studio', description: 'Delete a paper' },
+  { command: 'matrix', toolId: 'research-studio', description: 'Build a literature matrix' },
+  { command: 'bibtex', toolId: 'research-studio', description: 'Import or export BibTeX' },
+  { command: 'thesis', toolId: 'research-studio', description: 'List or add thesis chapters' },
+  {
+    command: 'thesis-comment',
+    toolId: 'research-studio',
+    description: 'Add a comment to a thesis chapter',
+  },
+  { command: 'originality', toolId: 'research-studio', description: 'Check originality of text' },
+  { command: 'format-thesis', toolId: 'research-studio', description: 'Format a thesis' },
+  { command: 'validate-idea', toolId: 'founder', description: 'Validate a startup idea' },
+  { command: 'business-plan', toolId: 'founder', description: 'Create a business plan' },
+  { command: 'dpr', toolId: 'founder', description: 'Create a detailed project report' },
+  { command: 'schemes', toolId: 'founder', description: 'Match government schemes' },
+  { command: 'wa-reply', toolId: 'business', description: 'Draft a WhatsApp reply' },
+  { command: 'wa-campaign', toolId: 'business', description: 'Draft a WhatsApp campaign' },
+  { command: 'wa-product', toolId: 'business', description: 'Draft a WhatsApp product message' },
+  { command: 'invoice', toolId: 'business', description: 'Create a GST invoice' },
+  { command: 'quotation', toolId: 'business', description: 'Create a quotation' },
+  { command: 'po', toolId: 'business', description: 'Create a purchase order' },
+  { command: 'invoices', toolId: 'business', description: 'List invoices' },
+  { command: 'invoice-pay', toolId: 'business', description: 'Record an invoice payment' },
+  { command: 'invoice-export', toolId: 'business', description: 'Export an invoice' },
+  { command: 'udhaar', toolId: 'business', description: 'List or add udhaar entries' },
+  {
+    command: 'udhaar-reminder',
+    toolId: 'business',
+    description: 'Draft an udhaar payment reminder',
+  },
+  { command: 'expense', toolId: 'business', description: 'Add an expense' },
+  { command: 'expenses', toolId: 'business', description: 'List expenses' },
+  { command: 'bill-scan', toolId: 'business', description: 'Scan a bill or receipt' },
+  { command: 'cashflow', toolId: 'business', description: 'Show cashflow summary' },
+  { command: 'gst-report', toolId: 'business', description: 'Show GST report' },
+  { command: 'offline', toolId: 'offline', description: 'Show offline and low-data status' },
+  { command: 'low-data', toolId: 'offline', description: 'Turn low-data mode on or off' },
+  { command: 'clear-cache', toolId: 'offline', description: 'Clear offline cache' },
+  { command: 'project', toolId: 'projects', description: 'Create or list projects' },
+  {
+    command: 'project-assign',
+    toolId: 'projects',
+    description: 'Assign a conversation to a project',
+  },
+  { command: 'project-delete', toolId: 'projects', description: 'Delete a project' },
+  {
+    command: 'knowledge',
+    toolId: 'knowledge',
+    description: 'Create or list knowledge collections',
+  },
+  {
+    command: 'knowledge-search',
+    toolId: 'knowledge',
+    description: 'Search a knowledge collection',
+  },
+  {
+    command: 'knowledge-delete',
+    toolId: 'knowledge',
+    description: 'Delete a knowledge collection',
+  },
+  { command: 'prompt', toolId: 'prompts', description: 'Save or list prompts' },
+  { command: 'prompt-use', toolId: 'prompts', description: 'Use a saved prompt' },
+  { command: 'prompt-delete', toolId: 'prompts', description: 'Delete a saved prompt' },
+  { command: 'bookmark', toolId: 'bookmarks', description: 'Bookmark a message' },
+  { command: 'bookmarks', toolId: 'bookmarks', description: 'List bookmarks' },
+  { command: 'bookmark-remove', toolId: 'bookmarks', description: 'Remove a bookmark' },
+  { command: 'remember', toolId: 'memories', description: 'Save a memory' },
+  { command: 'forget', toolId: 'memories', description: 'Forget a memory' },
+  { command: 'memories', toolId: 'memories', description: 'List memories' },
+  { command: 'schedule', toolId: 'schedules', description: 'Create or list scheduled prompts' },
+  { command: 'schedule-delete', toolId: 'schedules', description: 'Delete a scheduled prompt' },
+  { command: 'schedule-run', toolId: 'schedules', description: 'Run a scheduled prompt now' },
+  { command: 'share', toolId: 'share', description: 'Share a conversation' },
+  { command: 'share-link', toolId: 'share', description: 'Get a conversation share link' },
+  { command: 'share-revoke', toolId: 'share', description: 'Revoke a share link' },
+  { command: 'files', toolId: 'files', description: 'List your files' },
+  { command: 'file', toolId: 'files', description: 'Search or attach a file' },
+  { command: 'file-attach', toolId: 'files', description: 'Attach a file to chat' },
+  { command: 'file-delete', toolId: 'files', description: 'Delete a file' },
+  { command: 'notifications', toolId: 'notifications', description: 'List notifications' },
+  {
+    command: 'notifications-read',
+    toolId: 'notifications',
+    description: 'Mark all notifications as read',
+  },
+  { command: 'notification-delete', toolId: 'notifications', description: 'Delete a notification' },
+  { command: 'insights', toolId: 'insights', description: 'Show usage insights' },
+  { command: 'usage', toolId: 'insights', description: 'Show usage summary' },
+  {
+    command: 'personalize',
+    toolId: 'personalization',
+    description: 'Show personalization profile',
+  },
+  {
+    command: 'personalize-set',
+    toolId: 'personalization',
+    description: 'Update personalization profile',
+  },
+  { command: 'agent', toolId: 'agents', description: 'Create or run an agent' },
+  { command: 'agents', toolId: 'agents', description: 'List agents' },
+  { command: 'skills', toolId: 'agents', description: 'List agent skills' },
+  { command: 'skill-enable', toolId: 'agents', description: 'Enable or disable a skill' },
+  {
+    command: 'generate-image',
+    toolId: 'image-editor',
+    description: 'Generate an image from a prompt',
+  },
+  { command: 'search', toolId: 'web-search', description: 'Search the web' },
+  { command: 'code', toolId: 'code-interpreter', description: 'Run code in the code interpreter' },
+  { command: 'files-search', toolId: 'file-search', description: 'Search your files' },
+  { command: 'call', toolId: 'voice', description: 'Start a realtime voice call' },
+  { command: 'billing', toolId: 'billing', description: 'Show billing status and plans' },
+  { command: 'api-key', toolId: 'developer', description: 'Create a developer API key' },
+  { command: 'api-revoke', toolId: 'developer', description: 'Revoke a developer API key' },
+  { command: 'webhook', toolId: 'developer', description: 'Create a webhook' },
+  { command: 'webhooks', toolId: 'developer', description: 'List webhooks' },
+  { command: 'batch', toolId: 'developer', description: 'Submit a batch job' },
+  { command: 'mcp', toolId: 'mcp', description: 'List MCP tools and servers' },
+  { command: 'mcp-run', toolId: 'mcp', description: 'Run an MCP tool' },
+  { command: 'export', toolId: 'export', description: 'Export a conversation' },
+  { command: 'role', toolId: 'role', description: 'Switch your role preset' },
+  {
+    command: 'admin',
+    toolId: 'admin',
+    description: 'Run admin audit, user lookup or retention status',
+  },
+];
+
+const SLASH_COMMANDS: Record<string, ChatFirstToolId> = Object.fromEntries(
+  SLASH_COMMAND_DEFINITIONS.map((entry) => [entry.command, entry.toolId]),
+);
+
+/** Unique slash commands in a stable order for the client command picker. */
+export function getChatFirstSlashCommands(): Array<{
+  command: string;
+  toolId: ChatFirstToolId;
+  description: string;
+}> {
+  const seen = new Set<string>();
+  const commands: Array<{ command: string; toolId: ChatFirstToolId; description: string }> = [];
+  for (const entry of SLASH_COMMAND_DEFINITIONS) {
+    if (seen.has(entry.command)) {
+      continue;
+    }
+    seen.add(entry.command);
+    commands.push({ ...entry });
+  }
+  return commands;
+}
 
 export function parseChatFirstSlashCommand(text: string): ChatFirstSlashCommand | null {
   const trimmed = (text ?? '').trim();
@@ -995,6 +1619,11 @@ const INTENT_RULES: Array<{ toolId: ChatFirstToolId; pattern: RegExp; reason: st
     reason: 'study request',
   },
   {
+    toolId: 'today',
+    pattern: /\b(today|daily brief|daily summary|plan my day|my day|habits?|routine)\b/i,
+    reason: 'today dashboard request',
+  },
+  {
     toolId: 'tasks',
     pattern:
       /\b(remind me|reminder|add (a )?task|create (a )?task|todo|to-do|deadline|due date|daily brief)\b/i,
@@ -1007,10 +1636,220 @@ const INTENT_RULES: Array<{ toolId: ChatFirstToolId; pattern: RegExp; reason: st
     reason: 'connector request',
   },
   {
+    toolId: 'trust',
+    pattern:
+      /\b(redact|pii|privacy (settings|audit)|trust (settings|audit)|verify citations?|citation check|data residency)\b|\b(check|verify)\b[^.!?]{0,30}\bcitations?\b/i,
+    reason: 'trust and privacy request',
+  },
+  {
+    toolId: 'language',
+    pattern:
+      /\b(translate|translation|hinglish|transliterate|transliteration|detect (the )?language|language (detect|transform))\b/i,
+    reason: 'language request',
+  },
+  {
+    toolId: 'business',
+    pattern:
+      /\b(invoices?|quotation|purchase order|gst bill|gst billing|gst report|udhaar|expenses?|cashflow|bill scan|scan (a |the )?bill|wa[- ]reply|whatsapp reply|wa[- ]campaign|wa[- ]product|sme)\b/i,
+    reason: 'business request',
+  },
+  {
+    toolId: 'founder',
+    pattern:
+      /\b(validate (my |an? )?(startup )?idea|startup idea|business plan|dpr|detailed project report|government schemes?|scheme match|mudra|msme loan|stand[- ]?up india)\b/i,
+    reason: 'founder request',
+  },
+  {
+    toolId: 'document-ai',
+    pattern:
+      /\b(ocr|scan (this |a |the )?(document|note|notes|marksheet|prescription|page)|document ai|marksheet)\b/i,
+    reason: 'document AI request',
+  },
+  {
+    toolId: 'student',
+    pattern:
+      /\b(semester|attendance|my courses?|course (add|list|delete|update)|exam (generate|list|attempt|analytics)|generate (an? )?exam|create (an? )?exam|jobs?|job (add|list|application)|resume|mock interview|placement)\b/i,
+    reason: 'student workspace request',
+  },
+  {
+    toolId: 'engineering',
+    pattern:
+      /\b(lab report|engineering viva|eng[- ]viva|stem (solver|problem)|dsa|data structures|coding practice|gate (exam|prep)|solve (this |the )?(problem|equation|expression)|engineering)\b/i,
+    reason: 'engineering workspace request',
+  },
+  {
+    toolId: 'medical',
+    pattern:
+      /\b(clinical cases?|clinical viva|medical viva|viva|osce|mbbs|nursing|medical reference|medical)\b/i,
+    reason: 'medical workspace request',
+  },
+  {
     toolId: 'office',
     pattern:
       /\b(create|make|draft|write|generate|build)\b[^.!?]{0,50}\b(document|doc|slides?|presentation|deck|spreadsheet|sheet|excel|invoice|report|resume)\b|^\s*(invoice|quotation|purchase order)\b/i,
     reason: 'document creation request',
+  },
+  {
+    toolId: 'deep-research',
+    pattern:
+      /\b(deep research|literature review|systematic review|research paper|cite sources|find papers?)\b/i,
+    reason: 'research request',
+  },
+  {
+    toolId: 'research-studio',
+    pattern:
+      /\b(thesis|bibtex|literature matrix|research matrix|originality|my papers?|paper list|add (a )?paper|chapter (list|add|comment)|format thesis|phd)\b/i,
+    reason: 'research studio request',
+  },
+  {
+    toolId: 'templates',
+    pattern: /\btemplates?\b/i,
+    reason: 'template request',
+  },
+  {
+    toolId: 'experts',
+    pattern:
+      /\b(expert agents?|experts?|find a ca|chartered accountant|mentor|advisor|book .* expert|gst expert)\b/i,
+    reason: 'expert request',
+  },
+  {
+    toolId: 'india-connectors',
+    pattern:
+      /\b(digilocker|nptel|tally|razorpay|phonepe|paytm|zoho|shiprocket|delhivery|swayam|abc (portal|id)|india connectors?)\b/i,
+    reason: 'india connector request',
+  },
+  {
+    toolId: 'share',
+    pattern:
+      /\b(share (this |the |my )?(conversation|chat)|share link|share chat|revoke (a )?share)\b/i,
+    reason: 'share request',
+  },
+  {
+    toolId: 'messaging',
+    pattern: /\b(whatsapp|telegram|send (a )?(message|text)|messaging|conversations)\b/i,
+    reason: 'messaging request',
+  },
+  {
+    toolId: 'payments',
+    pattern:
+      /\b(upi|credits?|transactions?|pricing|student plans?|payment plans?|show plans|plans and pricing)\b/i,
+    reason: 'payments request',
+  },
+  {
+    toolId: 'billing',
+    pattern: /\b(billing|subscription)\b/i,
+    reason: 'billing request',
+  },
+  {
+    toolId: 'offline',
+    pattern: /\b(offline|low[- ]data|save data|clear cache)\b/i,
+    reason: 'offline request',
+  },
+  {
+    toolId: 'projects',
+    pattern:
+      /\b(my projects?|project list|create (a )?project|add .* to (a )?project|project decision|delete (a )?project)\b/i,
+    reason: 'project request',
+  },
+  {
+    toolId: 'knowledge',
+    pattern: /\b(knowledge base|knowledge collections?|my knowledge|search knowledge|knowledge)\b/i,
+    reason: 'knowledge request',
+  },
+  {
+    toolId: 'prompts',
+    pattern: /\b(prompt library|my prompts|saved prompts?|save (a )?prompt|use (a )?prompt)\b/i,
+    reason: 'prompt request',
+  },
+  {
+    toolId: 'bookmarks',
+    pattern: /\b(bookmarks?|saved messages?|favorite (this )?message)\b/i,
+    reason: 'bookmark request',
+  },
+  {
+    toolId: 'memories',
+    pattern:
+      /\b(memories|save (this )?to memory|remember (that|this)|forget (this|that|my memory))\b/i,
+    reason: 'memory request',
+  },
+  {
+    toolId: 'schedules',
+    pattern:
+      /\b(schedule (a |my )?(prompt|task|reminder|recurring)|scheduled prompts?|recurring prompt|cron|run schedule|schedule list)\b/i,
+    reason: 'schedule request',
+  },
+  {
+    toolId: 'file-search',
+    pattern:
+      /\b(file search|search (my |the )?files|find (in|across) (my )?files|search inside files)\b/i,
+    reason: 'file search request',
+  },
+  {
+    toolId: 'files',
+    pattern:
+      /\b(my files|list files|uploaded files|attach (a )?file|delete (a )?file|file attach)\b/i,
+    reason: 'files request',
+  },
+  {
+    toolId: 'notifications',
+    pattern: /\b(notifications?|unread count|mark (all )?(as )?read)\b/i,
+    reason: 'notifications request',
+  },
+  {
+    toolId: 'personalization',
+    pattern:
+      /\b(personaliz\w*|writing style|response style|custom instructions|my profile|response preferences)\b/i,
+    reason: 'personalization request',
+  },
+  {
+    toolId: 'agents',
+    pattern:
+      /\b(agent marketplace|create (an )?agent|run (an )?agent|my agents|list agents|agent skills|enable skill|skills)\b/i,
+    reason: 'agents request',
+  },
+  {
+    toolId: 'web-search',
+    pattern: /\b(web search|search the web|search online|google|look up online|latest news)\b/i,
+    reason: 'web search request',
+  },
+  {
+    toolId: 'code-interpreter',
+    pattern:
+      /\b(run (this |the )?code|execute (this |the )?code|code interpreter|python|javascript|debug (this )?code)\b/i,
+    reason: 'code interpreter request',
+  },
+  {
+    toolId: 'developer',
+    pattern: /\b(api keys?|api usage|public api|webhooks?)\b/i,
+    reason: 'developer request',
+  },
+  {
+    toolId: 'insights',
+    pattern: /\b(insights|usage breakdown|usage analytics|token usage|usage summary|my usage)\b/i,
+    reason: 'insights request',
+  },
+  {
+    toolId: 'mcp',
+    pattern: /\b(mcp|model context protocol|mcp servers?|mcp tools?)\b/i,
+    reason: 'mcp request',
+  },
+  {
+    toolId: 'export',
+    pattern:
+      /\b(export (this |the |my )?(conversation|chat)|download (this |the |my )?conversation|export as (pdf|markdown|json))\b/i,
+    reason: 'export request',
+  },
+  {
+    toolId: 'role',
+    pattern:
+      /\b(set (my )?role|switch (my |to )?role|change (my )?role|role preset|student role|business role)\b/i,
+    reason: 'role preset request',
+  },
+  {
+    toolId: 'admin',
+    pattern:
+      /\b(admin (audit|users|retention|panel)|audit summary|user lookup|retention status|audit log)\b/i,
+    reason: 'admin request',
   },
   {
     toolId: 'browser-agent',
@@ -1023,12 +1862,6 @@ const INTENT_RULES: Array<{ toolId: ChatFirstToolId; pattern: RegExp; reason: st
     pattern:
       /\b(collab|collaborate|shared room|team room|comment on|review with (my )?team|invite .* to (the )?room)\b/i,
     reason: 'collaboration request',
-  },
-  {
-    toolId: 'deep-research',
-    pattern:
-      /\b(deep research|literature review|systematic review|research paper|cite sources|find papers?)\b/i,
-    reason: 'research request',
   },
   {
     toolId: 'data-lab',
@@ -1052,16 +1885,11 @@ const INTENT_RULES: Array<{ toolId: ChatFirstToolId; pattern: RegExp; reason: st
     pattern: /\b(workflow|automation|automate (a |my )?(pipeline|task|process))\b/i,
     reason: 'workflow request',
   },
-  {
-    toolId: 'developer',
-    pattern: /\b(api keys?|api usage|public api|webhooks?)\b/i,
-    reason: 'developer request',
-  },
 ];
 
 export function routeChatFirstIntent(
   text: string,
-  options: { hasImages?: boolean } = {},
+  options: { hasImages?: boolean; hasDocuments?: boolean } = {},
 ): ChatFirstIntent {
   const slash = parseChatFirstSlashCommand(text);
   if (slash) {
@@ -1104,6 +1932,17 @@ export function routeChatFirstIntent(
       };
     }
   }
+  if (options.hasDocuments) {
+    const meta = getChatFirstToolMeta('document-ai');
+    return {
+      intent: 'document-ai',
+      toolId: 'document-ai',
+      toolNames: getChatFirstToolNamesForId('document-ai'),
+      route: meta?.route ?? null,
+      confidence: 0.7,
+      reason: 'document attached',
+    };
+  }
   return {
     intent: 'chat',
     toolId: null,
@@ -1118,10 +1957,15 @@ export function routeChatFirstIntent(
 export function resolveChatFirstToolNames(input: {
   text?: string | null;
   hasImages?: boolean;
+  hasDocuments?: boolean;
+  role?: ChatFirstRoleId | null;
   requestedToolIds?: readonly string[] | null;
   requestedToolNames?: readonly string[] | null;
 }): { toolNames: string[]; intent: ChatFirstIntent } {
-  const intent = routeChatFirstIntent(input.text ?? '', { hasImages: input.hasImages });
+  const intent = routeChatFirstIntent(input.text ?? '', {
+    hasImages: input.hasImages,
+    hasDocuments: input.hasDocuments,
+  });
   const names = new Set<string>();
   for (const name of intent.toolNames) {
     if (isChatFirstToolName(name)) {
@@ -1132,6 +1976,16 @@ export function resolveChatFirstToolNames(input: {
     if (isChatFirstToolId(id)) {
       for (const name of getChatFirstToolNamesForId(id)) {
         names.add(name);
+      }
+    }
+  }
+  if (isChatFirstRoleId(input.role)) {
+    const preset = getChatFirstRolePreset(input.role);
+    for (const id of preset?.toolIds ?? []) {
+      for (const name of getChatFirstToolNamesForId(id)) {
+        if (isChatFirstToolName(name)) {
+          names.add(name);
+        }
       }
     }
   }
@@ -1170,7 +2024,100 @@ export const CHAT_FIRST_APPROVAL_ASK_PATTERNS: readonly string[] = [
   'collab_add_comment',
   'task_delete',
   'office_delete_document',
+  'business_actions',
+  'payments_actions',
+  'messaging_actions',
+  'experts_actions',
+  'share_actions',
+  'india_connectors_actions',
+  'admin_actions',
+  'document_ai_actions',
+  'student_actions',
+  'research_actions',
+  'projects_actions',
+  'knowledge_actions',
+  'prompts_actions',
+  'bookmarks_actions',
+  'memories_actions',
+  'schedules_actions',
+  'files_actions',
+  'notifications_actions',
+  'developer_actions',
+  'offline_actions',
 ];
+
+const ACTION_TOOL_NAME_SET = new Set<string>(Object.values(CHAT_FIRST_ACTION_TOOL_NAMES));
+const ACTION_DESTRUCTIVE_FRAGMENTS = [
+  'delete',
+  'remove',
+  'revoke',
+  'disconnect',
+  'reset',
+  'clear',
+] as const;
+const ACTION_PAYMENT_ACTIONS = new Set([
+  'upi_create',
+  'upi_verify',
+  'invoice_payment',
+  'expert_book',
+]);
+const ADMIN_SAFE_ACTIONS = new Set(['audit_summary', 'users_lookup', 'retention_status']);
+
+function isActionToolName(toolName: string): boolean {
+  return ACTION_TOOL_NAME_SET.has(toolName) || toolName.endsWith('_actions');
+}
+
+function actionApprovalAssessment(
+  category: 'destructive' | 'payment' | 'send' | 'share' | 'publish',
+): ActionApprovalAssessment {
+  switch (category) {
+    case 'payment':
+      return {
+        category: 'payment',
+        requiresApproval: true,
+        allowedDecisions: ['approve', 'reject'],
+        labelKey: 'com_ui_approval_category_payment',
+        fallbackLabel: 'Payment or money movement',
+        reason: 'Payments and money movement need explicit approval.',
+      };
+    case 'destructive':
+      return {
+        category: 'destructive',
+        requiresApproval: true,
+        allowedDecisions: ['approve', 'reject'],
+        labelKey: 'com_ui_approval_category_destructive',
+        fallbackLabel: 'Destructive action',
+        reason: 'This action can delete or overwrite data and needs explicit approval.',
+      };
+    case 'publish':
+      return {
+        category: 'publish',
+        requiresApproval: true,
+        allowedDecisions: ['approve', 'reject', 'edit'],
+        labelKey: 'com_ui_approval_category_publish',
+        fallbackLabel: 'Publish action',
+        reason: 'Publishing makes this content visible to others and needs approval.',
+      };
+    case 'share':
+      return {
+        category: 'share',
+        requiresApproval: true,
+        allowedDecisions: ['approve', 'reject', 'edit'],
+        labelKey: 'com_ui_approval_category_share',
+        fallbackLabel: 'Share or invite',
+        reason: 'Sharing or inviting people needs your approval.',
+      };
+    case 'send':
+      return {
+        category: 'send',
+        requiresApproval: true,
+        allowedDecisions: ['approve', 'reject', 'edit'],
+        labelKey: 'com_ui_approval_category_send',
+        fallbackLabel: 'Send or write action',
+        reason: 'Sending or writing to a connected service needs approval.',
+      };
+  }
+}
 
 const PAYMENT_PATTERN = /\b(payment|pay|upi|checkout|transfer|refund|invoice\s+pay|purchase)\b/i;
 const DESTRUCTIVE_PATTERN =
@@ -1216,6 +2163,42 @@ export function assessActionApproval(input: {
       fallbackLabel: 'Browser action',
       reason: 'Browser actions need your approval before Baanzon controls a page.',
     };
+  }
+  if (isActionToolName(toolName)) {
+    const argsRecord =
+      input.args != null && typeof input.args === 'object'
+        ? (input.args as Record<string, unknown>)
+        : null;
+    const action =
+      typeof argsRecord?.action === 'string' ? argsRecord.action.trim().toLowerCase() : '';
+    if (!action) {
+      return null;
+    }
+    if (toolName === 'admin_actions' && !ADMIN_SAFE_ACTIONS.has(action)) {
+      return actionApprovalAssessment('destructive');
+    }
+    if (ACTION_DESTRUCTIVE_FRAGMENTS.some((fragment) => action.includes(fragment))) {
+      return actionApprovalAssessment('destructive');
+    }
+    if (
+      ACTION_PAYMENT_ACTIONS.has(action) ||
+      (toolName === 'experts_actions' && action === 'book')
+    ) {
+      return actionApprovalAssessment('payment');
+    }
+    if (
+      (toolName === 'messaging_actions' && action === 'send') ||
+      (toolName === 'business_actions' && action === 'udhaar_reminder')
+    ) {
+      return actionApprovalAssessment('send');
+    }
+    if (toolName === 'share_actions' && (action === 'create' || action === 'update')) {
+      return actionApprovalAssessment('share');
+    }
+    if (action.includes('publish')) {
+      return actionApprovalAssessment('publish');
+    }
+    return null;
   }
   if (PAYMENT_PATTERN.test(haystack)) {
     return {

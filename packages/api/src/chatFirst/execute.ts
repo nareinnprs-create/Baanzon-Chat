@@ -12,6 +12,7 @@ import type {
   ChatFirstRoleId,
   ChatFirstToolId,
 } from 'librechat-data-provider';
+import { planActionExecution } from './actionPlan';
 
 const MAX_PROMPT_CHARS = 50_000;
 
@@ -317,6 +318,18 @@ export function planChatFirstExecution(body: ChatFirstExecuteRequest): ChatFirst
   }
 
   const action = str(args.action).toLowerCase();
+  const conversationId = str(body.conversationId) || undefined;
+  const actionPlan = planActionExecution(toolId, { command, prompt, args, conversationId });
+  if (actionPlan != null) {
+    if (!actionPlan.ok) {
+      return fail(actionPlan.status, actionPlan.code, actionPlan.error, toolId);
+    }
+    const result = finish(toolId, actionPlan.toolName, actionPlan.input, prompt, command);
+    if (role) {
+      result.role = role;
+    }
+    return result;
+  }
   let result: ChatFirstPlanResult;
 
   switch (toolId) {

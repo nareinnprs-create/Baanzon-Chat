@@ -87,6 +87,8 @@ const loadUiKit = () => import('~/components/UiKit').then((m) => ({ Component: m
 const loadLibraryRoute = () => import('./LibraryRoute').then((m) => ({ Component: m.default }));
 const loadToolsHubRoute = () =>
   import('~/components/ChatFirst/ToolsHub').then((m) => ({ Component: m.default }));
+const loadChatFirstAuditRoute = () =>
+  import('~/components/ChatFirst/ChatFirstAuditHistory').then((m) => ({ Component: m.default }));
 const loadConnectorsRoute = () =>
   import('./ConnectorsRoute').then((m) => ({ Component: m.default }));
 const loadStudyRoute = () => import('./StudyRoute').then((m) => ({ Component: m.default }));
@@ -348,6 +350,10 @@ export const router = createBrowserRouter(
             {
               path: 'tools',
               lazy: loadToolsHubRoute,
+            },
+            {
+              path: 'chat-first/audit',
+              lazy: loadChatFirstAuditRoute,
             },
             {
               path: 'today',

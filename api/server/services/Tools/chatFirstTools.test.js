@@ -54,6 +54,15 @@ jest.mock('@librechat/api', () => ({
     guidance: '',
   })),
   capToolResult: jest.fn((value) => (typeof value === 'string' ? value : JSON.stringify(value))),
+  createChatFirstActionHandlers: jest.fn(() => ({
+    today_actions: async (input, ctx) => ({
+      ok: true,
+      title: 'Today',
+      summary: `Planned ${input.action}.`,
+      data: { action: input.action, userId: ctx.userId },
+      url: '/today',
+    }),
+  })),
   createRateLimiter: jest.fn(() => ({ check: mockRateCheck, reset: jest.fn() })),
   recordChatFirstAudit: jest.fn(async () => undefined),
 }));
@@ -357,6 +366,19 @@ describe('chatFirstTools', () => {
     const result = await invoke(CHAT_FIRST_TOOL_NAMES.studyListSets, {});
     expect(result.ok).toBe(false);
     expect(result.code).toBe('RATE_LIMITED');
+  });
+
+  it('runs generic action tools through the shared handler map', async () => {
+    const result = await invoke('today_actions', { action: 'summary' });
+    expect(result).toMatchObject({
+      ok: true,
+      toolId: 'today',
+      toolName: 'today_actions',
+      title: 'Today',
+      summary: 'Planned summary.',
+      data: { action: 'summary', userId: 'user-1' },
+      url: '/today',
+    });
   });
 
   it('ignores unknown tool names', async () => {

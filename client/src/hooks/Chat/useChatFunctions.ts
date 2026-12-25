@@ -1,5 +1,6 @@
 import { v4 } from 'uuid';
 import { cloneDeep } from 'lodash';
+import { useAtomValue } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSetRecoilState, useRecoilValue, useRecoilCallback } from 'recoil';
@@ -42,6 +43,7 @@ import useFocusRegeneratedResponse from '~/hooks/Chat/useFocusRegeneratedRespons
 import useGetConversation from '~/hooks/Conversations/useGetConversation';
 import useCodeApprovalMode from '~/hooks/Agents/useCodeApprovalMode';
 import useSetFilesToDelete from '~/hooks/Files/useSetFilesToDelete';
+import { chatFirstRoleAtom } from '~/components/ChatFirst/state';
 import useCodeWorkspace from '~/hooks/Agents/useCodeWorkspace';
 import useGetSender from '~/hooks/Conversations/useGetSender';
 import store, { useGetEphemeralAgent } from '~/store';
@@ -108,6 +110,39 @@ const isAssistantResponseForParent = (
   !message.isCreatedByUser &&
   !!parentMessageId &&
   message.parentMessageId === parentMessageId;
+
+const DOCUMENT_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/msword',
+  'application/vnd.ms-excel',
+  'application/vnd.ms-powerpoint',
+  'text/plain',
+  'text/csv',
+]);
+const DOCUMENT_EXTENSION_PATTERN = /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i;
+
+/** PDFs, Office docs, txt and csv route to document-ai when no tool matched. */
+const isDocumentFile = (file: { type?: string; filename?: string } | null | undefined): boolean => {
+  if (file == null) {
+    return false;
+  }
+  const type = String(file.type ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (type.startsWith('image/')) {
+    return false;
+  }
+  if (
+    type !== '' &&
+    (DOCUMENT_MIME_TYPES.has(type) ||
+      type.startsWith('application/vnd.openxmlformats') ||
+      type.startsWith('application/vnd.ms-'))
+  ) {
+    return true;
+  }
+  return DOCUMENT_EXTENSION_PATTERN.test(String(file.filename ?? ''));
+};
 
 export function getPreliminaryRegenerateResponseMessageId(
   responseMessageId?: string | null,
@@ -218,6 +253,7 @@ export default function useChatFunctions({
   setSubmission: SetterOrUpdater<TSubmission | null>;
 }) {
   const navigate = useNavigate();
+  const chatFirstRole = useAtomValue(chatFirstRoleAtom);
   const getSender = useGetSender();
   const { user } = useAuthContext();
   const queryClient = useQueryClient();
@@ -408,14 +444,20 @@ export default function useChatFunctions({
     setShowStopButton(false);
 
     const baseEphemeralAgent = getEphemeralAgent(conversationId ?? Constants.NEW_CONVO);
-    const hasImageFiles = Array.from(files instanceof Map ? files.values() : []).some((file) =>
+    const attachedFiles = Array.from(files instanceof Map ? files.values() : []);
+    const hasImageFiles = attachedFiles.some((file) =>
       String((file as { type?: string })?.type ?? '').startsWith('image'),
+    );
+    const hasDocumentFiles = attachedFiles.some((file) =>
+      isDocumentFile(file as { type?: string; filename?: string }),
     );
     const chatFirstToolNames = resolveChatFirstToolNames({
       text,
       hasImages: hasImageFiles,
+      hasDocuments: hasDocumentFiles,
       requestedToolIds: slashCommand ? [slashCommand.toolId] : undefined,
       requestedToolNames: baseEphemeralAgent?.chatFirstTools,
+      role: chatFirstRole,
     }).toolNames;
     const ephemeralAgent =
       baseEphemeralAgent != null || chatFirstToolNames.length > 0

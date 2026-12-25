@@ -1,6 +1,11 @@
-import { CHAT_FIRST_TOOL_NAMES } from 'librechat-data-provider';
+import {
+  BROWSER_AGENT_TOOL_NAMES,
+  CHAT_FIRST_ACTION_TOOL_NAMES,
+  CHAT_FIRST_TOOL_NAMES,
+  CONNECTOR_TOOL_NAMES,
+} from 'librechat-data-provider';
+import { CHAT_FIRST_APPROVAL_HOOK_MATCHER, createChatFirstApprovalHook } from './approvalHook';
 import { getChatFirstToolDefinition, getChatFirstToolDefinitions } from './toolDefinitions';
-import { createChatFirstApprovalHook } from './approvalHook';
 import { buildChatFirstInstructions } from './instructions';
 
 const signal = new AbortController().signal;
@@ -44,6 +49,74 @@ describe('chat-first approval hook', () => {
     ).resolves.toMatchObject({ decision: 'ask', allowedDecisions: ['approve', 'reject'] });
   });
 
+  it('assesses action tools by their action argument', async () => {
+    await expect(
+      hook(
+        {
+          toolName: CHAT_FIRST_ACTION_TOOL_NAMES.messaging,
+          toolInput: { action: 'send', channel: 'whatsapp', to: '+91', text: 'Hi' },
+        } as never,
+        signal,
+      ),
+    ).resolves.toMatchObject({
+      decision: 'ask',
+      allowedDecisions: ['approve', 'reject', 'edit'],
+    });
+
+    await expect(
+      hook(
+        {
+          toolName: CHAT_FIRST_ACTION_TOOL_NAMES.payments,
+          toolInput: { action: 'upi_create', planId: 'student' },
+        } as never,
+        signal,
+      ),
+    ).resolves.toMatchObject({ decision: 'ask', allowedDecisions: ['approve', 'reject'] });
+
+    await expect(
+      hook(
+        {
+          toolName: CHAT_FIRST_ACTION_TOOL_NAMES.share,
+          toolInput: { action: 'create', conversationId: 'c1' },
+        } as never,
+        signal,
+      ),
+    ).resolves.toMatchObject({
+      decision: 'ask',
+      allowedDecisions: ['approve', 'reject', 'edit'],
+    });
+
+    await expect(
+      hook(
+        {
+          toolName: CHAT_FIRST_ACTION_TOOL_NAMES.projects,
+          toolInput: { action: 'delete', projectId: 'p1' },
+        } as never,
+        signal,
+      ),
+    ).resolves.toMatchObject({ decision: 'ask', allowedDecisions: ['approve', 'reject'] });
+
+    await expect(
+      hook(
+        {
+          toolName: CHAT_FIRST_ACTION_TOOL_NAMES.business,
+          toolInput: { action: 'invoice_list' },
+        } as never,
+        signal,
+      ),
+    ).resolves.toEqual({});
+
+    await expect(
+      hook(
+        {
+          toolName: CHAT_FIRST_ACTION_TOOL_NAMES.today,
+          toolInput: { action: 'summary' },
+        } as never,
+        signal,
+      ),
+    ).resolves.toEqual({});
+  });
+
   it('lets safe lookups and non-chat tools fall through', async () => {
     await expect(
       hook({ toolName: CHAT_FIRST_TOOL_NAMES.taskList, toolInput: {} } as never, signal),
@@ -52,16 +125,52 @@ describe('chat-first approval hook', () => {
       hook({ toolName: 'web_search', toolInput: { query: 'news' } } as never, signal),
     ).resolves.toEqual({});
   });
+
+  it('matches every chat-first tool name with the hook matcher', () => {
+    const matcher = new RegExp(CHAT_FIRST_APPROVAL_HOOK_MATCHER);
+    for (const name of [
+      ...Object.values(CHAT_FIRST_TOOL_NAMES),
+      ...Object.values(CHAT_FIRST_ACTION_TOOL_NAMES),
+      ...BROWSER_AGENT_TOOL_NAMES,
+      ...CONNECTOR_TOOL_NAMES,
+    ]) {
+      expect(matcher.test(name)).toBe(true);
+    }
+    expect(matcher.test('delete_everything')).toBe(false);
+    expect(matcher.test('web_search')).toBe(false);
+  });
 });
 
 describe('chat-first tool definitions and guidance', () => {
-  it('registers every feature, connector and browser tool', () => {
-    const names = new Set(getChatFirstToolDefinitions().map((definition) => definition.name));
+  it('registers every feature, action, connector and browser tool', () => {
+    const definitions = getChatFirstToolDefinitions();
+    const names = new Set(definitions.map((definition) => definition.name));
     for (const name of Object.values(CHAT_FIRST_TOOL_NAMES)) {
       expect(names.has(name)).toBe(true);
     }
-    expect(names.has('connector_gmail_list_mail')).toBe(true);
-    expect(names.has('browser_navigate')).toBe(true);
+    for (const name of Object.values(CHAT_FIRST_ACTION_TOOL_NAMES)) {
+      expect(names.has(name)).toBe(true);
+    }
+    for (const name of BROWSER_AGENT_TOOL_NAMES) {
+      expect(names.has(name)).toBe(true);
+    }
+    for (const name of CONNECTOR_TOOL_NAMES) {
+      expect(names.has(name)).toBe(true);
+    }
+    expect(names.size).toBe(definitions.length);
+
+    for (const name of Object.values(CHAT_FIRST_ACTION_TOOL_NAMES)) {
+      const definition = getChatFirstToolDefinition(name);
+      expect(definition).toBeDefined();
+      expect(definition?.description).toBeTruthy();
+      const parameters = definition?.parameters as {
+        properties?: { action?: { enum?: string[] } };
+        required?: string[];
+      };
+      expect(parameters.required).toContain('action');
+      expect((parameters.properties?.action?.enum ?? []).length).toBeGreaterThan(0);
+    }
+
     expect(getChatFirstToolDefinition(CHAT_FIRST_TOOL_NAMES.studyCreateSet)?.description).toMatch(
       /Study Mode/,
     );
@@ -74,6 +183,12 @@ describe('chat-first tool definitions and guidance', () => {
     expect(
       getChatFirstToolDefinition(CHAT_FIRST_TOOL_NAMES.developerListApiKeys)?.description,
     ).toMatch(/API keys/);
+    expect(getChatFirstToolDefinition(CHAT_FIRST_ACTION_TOOL_NAMES.business)?.description).toMatch(
+      /invoice_create/,
+    );
+    expect(
+      getChatFirstToolDefinition(CHAT_FIRST_ACTION_TOOL_NAMES['research-studio'])?.description,
+    ).toMatch(/bibtex_import/);
   });
 
   it('builds role-agnostic tool guidance for routed tools', () => {
@@ -93,6 +208,15 @@ describe('chat-first tool definitions and guidance', () => {
         CHAT_FIRST_TOOL_NAMES.developerGetUsage,
       ]),
     ).toContain('Data Lab');
+    expect(buildChatFirstInstructions([CHAT_FIRST_ACTION_TOOL_NAMES.business])).toContain(
+      'business_actions',
+    );
+    expect(buildChatFirstInstructions([CHAT_FIRST_ACTION_TOOL_NAMES['web-search']])).toContain(
+      'web_search_run',
+    );
+    expect(buildChatFirstInstructions([CHAT_FIRST_ACTION_TOOL_NAMES.admin])).toContain(
+      'admin_actions',
+    );
     expect(buildChatFirstInstructions(['web_search'])).toBe('');
   });
 });

@@ -27,6 +27,9 @@ interface ChatFirstToolCardProps {
   runStepStatus?: string;
   toolCallId?: string;
   attachments?: TAttachment[];
+  approvalPending?: boolean;
+  onApprove?: () => void;
+  onReject?: () => void;
 }
 
 interface ParsedToolResult {
@@ -42,9 +45,54 @@ interface ParsedToolResult {
   status?: string;
   message?: string;
   approval?: ActionApprovalAssessment | null;
+  pendingApproval?: boolean;
   truncated?: boolean;
   data?: Record<string, unknown>;
 }
+
+/** Workspace routes for the action-catalog toolIds (meta routes stay the fallback). */
+const TOOL_ROUTES: Record<string, string> = {
+  projects: '/projects',
+  knowledge: '/knowledge',
+  prompts: '/prompts',
+  schedules: '/schedules',
+  share: '/share',
+  files: '/files',
+  notifications: '/notifications',
+  insights: '/insights',
+  personalization: '/personalization',
+  agents: '/agents',
+  'web-search': '/search',
+  'code-interpreter': '/code',
+  'file-search': '/files-search',
+  billing: '/billing',
+  mcp: '/mcp',
+  export: '/export',
+  admin: '/admin',
+  role: '/tools',
+};
+
+const TOOL_ID_PARAMS: Record<string, string> = {
+  projects: 'projectId',
+  knowledge: 'collectionId',
+  prompts: 'promptId',
+  schedules: 'scheduleId',
+  share: 'shareId',
+  files: 'fileId',
+  agents: 'agentId',
+};
+
+const TOOL_TAB_ROUTES = new Set(['student', 'business', 'engineering', 'founder']);
+
+const TOOL_SINGLE_PARAMS: Record<string, string> = {
+  medical: 'caseId',
+  'research-studio': 'paperId',
+  templates: 'templateId',
+  experts: 'expertId',
+  payments: 'transactionId',
+  messaging: 'conversationId',
+  'document-ai': 'documentId',
+};
 
 function parseResult(output: string | null | undefined): ParsedToolResult | null {
   if (!output) {
@@ -101,9 +149,28 @@ function workspaceHref(
     params.set('topic', data.topic);
   } else if (toolId === 'developer') {
     params.set('tab', toolName.includes('usage') ? 'usage' : 'keys');
+  } else if (toolId != null && toolId in TOOL_ID_PARAMS) {
+    const param = TOOL_ID_PARAMS[toolId];
+    const value = data[param];
+    if (typeof value === 'string') {
+      params.set(param, value);
+    }
+  } else if (toolId != null && TOOL_TAB_ROUTES.has(toolId)) {
+    if (typeof data.tab === 'string') {
+      params.set('tab', data.tab);
+    }
+  } else if (toolId != null && toolId in TOOL_SINGLE_PARAMS) {
+    const param = TOOL_SINGLE_PARAMS[toolId];
+    const value = data[param];
+    if (typeof value === 'string') {
+      params.set(param, value);
+    }
   }
+  const baseRoute = (toolId != null ? TOOL_ROUTES[toolId] : undefined) ?? route;
+  const safeRoute =
+    typeof baseRoute === 'string' && baseRoute.startsWith('/') ? baseRoute : '/tools';
   const query = params.toString();
-  return query ? `${route}?${query}` : route;
+  return query ? `${safeRoute}?${query}` : safeRoute;
 }
 
 /**
@@ -120,6 +187,9 @@ export default function ChatFirstToolCard({
   runStepStatus,
   toolCallId,
   attachments,
+  approvalPending = false,
+  onApprove,
+  onReject,
 }: ChatFirstToolCardProps) {
   const localize = useLocalize();
   const navigate = useNavigate();
@@ -143,11 +213,13 @@ export default function ChatFirstToolCard({
     return null;
   }
 
+  const pending = approvalPending === true || result?.pendingApproval === true;
   const failed =
-    runStepStatus === 'failed' ||
-    result?.ok === false ||
-    (typeof output === 'string' && /^\s*\{[^}]*"error"/.test(output) && result == null);
-  const running = !output && !failed && isSubmitting;
+    !pending &&
+    (runStepStatus === 'failed' ||
+      result?.ok === false ||
+      (typeof output === 'string' && /^\s*\{[^}]*"error"/.test(output) && result == null));
+  const running = !output && !failed && !pending && isSubmitting;
   let title = result?.title;
   if (!title) {
     title = failed
@@ -169,6 +241,8 @@ export default function ChatFirstToolCard({
     statusIcon = <Loader2 className="size-4 animate-spin" aria-hidden="true" />;
   } else if (failed) {
     statusIcon = <TriangleAlert className="size-4" aria-hidden="true" />;
+  } else if (pending) {
+    statusIcon = <ShieldAlert className="size-4 text-status-warning" aria-hidden="true" />;
   }
 
   const dataEntries = result?.data
@@ -201,10 +275,10 @@ export default function ChatFirstToolCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate text-sm font-semibold text-text-primary">{title}</h3>
-            {!running && !failed && (
+            {!running && !failed && !pending && (
               <CheckCircle2 className="size-3.5 text-status-success" aria-hidden="true" />
             )}
-            {approval != null && (
+            {approval != null && !pending && (
               <span className="inline-flex items-center gap-1 rounded-full border border-border-light bg-surface-primary px-2 py-0.5 text-[11px] font-medium text-text-secondary">
                 <ShieldAlert className="size-3" aria-hidden="true" />
                 {localizeOrFallback(localize, approval.labelKey, approval.fallbackLabel)}
@@ -237,6 +311,22 @@ export default function ChatFirstToolCard({
           )}
         </div>
         <div className="flex shrink-0 flex-col gap-1.5">
+          {pending && (
+            <>
+              <Button type="button" size="sm" data-testid="chat-first-approve" onClick={onApprove}>
+                {localizeOrFallback(localize, 'com_ui_approve', 'Approve')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="chat-first-reject"
+                onClick={onReject}
+              >
+                {localizeOrFallback(localize, 'com_ui_reject', 'Reject')}
+              </Button>
+            </>
+          )}
           <Button
             type="button"
             size="sm"

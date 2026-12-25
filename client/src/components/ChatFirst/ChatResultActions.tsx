@@ -1,7 +1,14 @@
 import { useCallback, useContext, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
-import { FileText, Headphones, GraduationCap, ListChecks, Wrench } from 'lucide-react';
+import {
+  FileText,
+  Headphones,
+  GraduationCap,
+  LayoutTemplate,
+  ListChecks,
+  Wrench,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ChatContext, useOptionalChatFormContext } from '~/Providers';
 import { localizeOrFallback } from './utils';
@@ -68,6 +75,13 @@ export default function ChatResultActions({
         fallbackLabel: 'Task',
         icon: ListChecks,
         prompt: `/task ${excerpt.slice(0, 160)}`,
+      },
+      {
+        id: 'template',
+        labelKey: 'com_ui_turn_into_template',
+        fallbackLabel: 'Save to templates',
+        icon: LayoutTemplate,
+        prompt: `/template-save Chat result ${excerpt}`,
       },
     ],
     [excerpt],

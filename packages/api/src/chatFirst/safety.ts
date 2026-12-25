@@ -105,6 +105,8 @@ export function capToolResult(value: unknown, maxChars: number = MAX_TOOL_OUTPUT
         'runId',
         'status',
         'approval',
+        'pendingApproval',
+        'clientAction',
       ]) {
         if (source[key] !== undefined) {
           capped[key] = source[key];
