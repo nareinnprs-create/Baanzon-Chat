@@ -54,10 +54,16 @@ jest.mock(
   () => ({
     createIndiaResearchHandlers: (...args) => mockCreateIndiaResearchHandlers(...args),
     createDeepResearchLlm: (...args) => mockCreateDeepResearchLlm(...args),
+    createIndiaCreditEnforcement: jest.fn(() => ({})),
+    runIndiaCreditedAction: jest.fn(async ({ execute }) => execute()),
   }),
   { virtual: true },
 );
 jest.mock('~/server/middleware/requireJwtAuth', () => mockRequireJwtAuth);
+jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
+  req.config = {};
+  next();
+});
 jest.mock('~/models', () => mockDb);
 
 const envKeys = ['OPRAIZ_BASEURL', 'OPRAIZ_API_KEY', 'INDIA_RESEARCH_MODEL', 'DEEP_RESEARCH_MODEL'];

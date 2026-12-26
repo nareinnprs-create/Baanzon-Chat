@@ -3420,11 +3420,11 @@ describe('HITL wiring is gated on hitlCapable', () => {
         .subagentConfigs as Array<Record<string, unknown>>
     ).find((entry) => entry.configId === lazyChild.configId);
 
-    expect(hooks.getMatchers('PreToolUse')).toHaveLength(1);
+    expect(hooks.getMatchers('PreToolUse')).toHaveLength(2);
     await (lazyConfig?.resolveAgentInputs as (context: never) => Promise<unknown>)({
       signal: new AbortController().signal,
     } as never);
-    expect(hooks.getMatchers('PreToolUse')).toHaveLength(1);
+    expect(hooks.getMatchers('PreToolUse')).toHaveLength(2);
   });
 });
 

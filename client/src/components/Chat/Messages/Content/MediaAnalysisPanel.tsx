@@ -200,7 +200,7 @@ export default function MediaAnalysisPanel({
                   const end = formatTimestamp(segment.endMs);
                   let range: string | null = null;
                   if (start) {
-                    range = end ? `${start} - ${end}` : start;
+                    range = end ? `${start} \u2013 ${end}` : start;
                   }
                   return (
                     <li

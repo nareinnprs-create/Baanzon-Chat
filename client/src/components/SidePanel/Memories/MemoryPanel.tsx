@@ -92,6 +92,9 @@ export default function MemoryPanel() {
 
   const memories: TUserMemory[] = useMemo(() => memData?.memories ?? [], [memData]);
   const expiringSoon = useMemo(() => memData?.expiringSoon ?? [], [memData]);
+  const expiringSoonKey = localize('com_ui_memory_expiring_soon');
+  const expiringSoonLabel =
+    expiringSoonKey === 'com_ui_memory_expiring_soon' ? 'Expiring soon' : expiringSoonKey;
 
   /** Data portability: the same JSON `POST /memories` accepts, one click. */
   const handleExport = useCallback(async () => {
@@ -246,9 +249,7 @@ export default function MemoryPanel() {
             data-testid="memory-expiring-soon"
             className="rounded-lg border border-border-light bg-surface-secondary px-3 py-2"
           >
-            <p className="text-xs font-medium text-text-primary">
-              {localize('com_ui_memory_expiring_soon')}
-            </p>
+            <p className="text-xs font-medium text-text-primary">{expiringSoonLabel}</p>
             <ul className="mt-1 space-y-0.5 text-xs text-text-secondary">
               {expiringSoon.map((item) => (
                 <li

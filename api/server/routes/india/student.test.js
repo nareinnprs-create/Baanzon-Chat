@@ -13,6 +13,8 @@ jest.mock(
     return {
       ...student,
       createDeepResearchLlm: (...args) => mockCreateDeepResearchLlm(...args),
+      createIndiaCreditEnforcement: jest.fn(() => ({})),
+      runIndiaCreditedAction: jest.fn(async ({ execute }) => execute()),
     };
   },
   { virtual: true },
@@ -26,6 +28,11 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {
 jest.mock('~/server/services/billing/modelRouter', () => ({
   resolveModelChain: () => ['test-model'],
 }));
+
+jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
+  req.config = {};
+  next();
+});
 
 jest.mock('~/models', () => {
   const nextId = () => {
