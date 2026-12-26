@@ -234,12 +234,12 @@ export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): W
     if (!isValidObjectIdString(input.user)) {
       throw new Error('A valid user is required');
     }
-    const at =
-      input.at instanceof Date
-        ? input.at
-        : typeof input.at === 'string' && !Number.isNaN(Date.parse(input.at))
-          ? new Date(input.at)
-          : new Date();
+    let at = new Date();
+    if (input.at instanceof Date) {
+      at = input.at;
+    } else if (typeof input.at === 'string' && !Number.isNaN(Date.parse(input.at))) {
+      at = new Date(input.at);
+    }
     const doc: Record<string, unknown> = {
       user: input.user,
       runId: input.runId,
