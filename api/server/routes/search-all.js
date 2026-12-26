@@ -11,6 +11,8 @@ const handlers = createSearchHandlers({
     searchConversationsByTitle: db.searchConversationsByTitle,
     searchChatProjectsByTitle: db.searchChatProjectsByTitle,
     searchMemoriesByKeyOrValue: db.searchMemoriesByKeyOrValue,
+    searchFilesByFilename: db.searchFilesByFilename,
+    searchArtifactsByTitle: db.searchArtifactsByTitle,
   },
 });
 

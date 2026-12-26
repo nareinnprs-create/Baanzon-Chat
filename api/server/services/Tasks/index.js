@@ -5,7 +5,11 @@ const {
   startTaskScheduler,
 } = require('@librechat/api');
 const { getAppConfig } = require('~/server/services/Config/app');
-const { service: notificationService, hub } = require('~/server/services/Notifications/handlers');
+const {
+  service: notificationService,
+  hub,
+  digestDelivery,
+} = require('~/server/services/Notifications/handlers');
 const methods = require('~/models');
 
 async function loadUser(userId) {
@@ -57,6 +61,9 @@ function initializeTaskScheduler() {
     service: createTaskService(),
     notifications: notificationService,
     hub,
+    digestDelivery: {
+      runDue: (now) => digestDelivery.runDueDigests({ now }),
+    },
   });
 }
 

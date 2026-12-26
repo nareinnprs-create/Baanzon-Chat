@@ -17,6 +17,7 @@ Status legend: `pending` / `in progress` / `done` / `external` / `held`
 - E1/E6/E7 partial depth (student study plan, research CSV export, founder scheme match scoring/checklist); G3 (H5 plans + referral backend + client UI)
 - Q1-Q7 (coverage tests, authenticated E2E, provider contracts, failure injection, load smoke script, release/native/enterprise/QA docs)
 - Batch 5: C6/C7/C19/C20 implemented and tested; C5/C8-C15 documented in `docs/batch5-depth-status.md`
+- Wave 2 (`91ca15efd`): C13 workflow MCP runtime seam wired + tested; C15 collaboration Redis pub/sub bridge + tests; N1/N5 admin usage rollup endpoint + audit JSON export parity + RBAC route tests; E2/E3/E4 depth (exam timing/revision sets, ATS HTML export + cover letter, medical viva grade breakdown) with tests/docs.
 
 **Pending / next wave**
 - C5 proactive assistant, C8 multimodal depth, C9 research depth, C10 Office depth, C11 Data Lab depth, C12 Canvas/Artifacts depth, C13 workflow MCP runtime wiring, C14 agent depth, C15 collaboration multi-replica, C19 files/artifacts search UI, C20 digest delivery/scheduler/UI

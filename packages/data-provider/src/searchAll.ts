@@ -14,13 +14,13 @@ export const CROSS_ENTITY_SEARCH_DEFAULT_LIMIT = 10;
 /** The longest `q` wire value; longer queries answer 400 instead of being clamped. */
 export const CROSS_ENTITY_SEARCH_MAX_QUERY_LENGTH = 120;
 
-export type TSearchAllRecordType = 'conversation' | 'project' | 'memory';
+export type TSearchAllRecordType = 'conversation' | 'project' | 'memory' | 'file' | 'artifact';
 
 /**
  * One cross-entity search hit: enough for the palette to list, label, sort and
  * navigate. `href` is client navigation (`/c/:conversationId`, `/projects/:id`,
- * `/library?tab=memories`), `updatedAt` feeds result ordering — all plain JSON,
- * no storage types.
+ * `/library?tab=memories`, `/canvas?artifactId=:id`), `updatedAt` feeds result
+ * ordering — all plain JSON, no storage types.
  */
 export type TSearchAllRecord = {
   type: TSearchAllRecordType;

@@ -2163,6 +2163,10 @@ export function getNotificationPreferences(): Promise<{
   return request.get(`${endpoints.apiBaseUrl()}/api/notifications/preferences`);
 }
 
+export function getNotificationDigest(): Promise<nt.TNotificationDigestResponse> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/notifications/digest`);
+}
+
 export function updateNotificationPreferences(
   preferences: nt.TNotificationPreferences,
 ): Promise<{ preferences: nt.TNotificationPreferences }> {

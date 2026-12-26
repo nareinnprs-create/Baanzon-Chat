@@ -59,6 +59,8 @@ function store(overrides: Partial<jest.Mocked<SearchStore>> = {}): jest.Mocked<S
       },
     ]),
     searchMemoriesByKeyOrValue: jest.fn().mockResolvedValue([]),
+    searchFilesByFilename: jest.fn().mockResolvedValue([]),
+    searchArtifactsByTitle: jest.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as jest.Mocked<SearchStore>;
 }
@@ -234,6 +236,77 @@ describe('search handlers — GET /api/search/all', () => {
 
     expect(state.statusCode).toBe(200);
     expect(state.body).toEqual({ results: [] });
+  });
+
+  it('merges file and artifact hits with freshest activity first', async () => {
+    const { handlers, deps } = make({
+      store: store({
+        searchFilesByFilename: jest.fn().mockResolvedValue([
+          {
+            id: 'file-1',
+            filename: 'Q3 budget.xlsx',
+            conversationId: 'convo-1',
+            updatedAt: '2026-10-08T10:00:00.000Z',
+          },
+          {
+            id: 'file-2',
+            filename: 'budget-notes.txt',
+            conversationId: null,
+            updatedAt: '2026-10-04T10:00:00.000Z',
+          },
+        ]),
+        searchArtifactsByTitle: jest.fn().mockResolvedValue([
+          {
+            id: 'artifact-1',
+            title: 'Budget report',
+            updatedAt: '2026-10-09T10:00:00.000Z',
+          },
+        ]),
+      }),
+    });
+    const state = mockResponse();
+
+    await handlers.searchAll(serverRequest({ query: { q: 'budget' } }), state.res);
+
+    expect(state.statusCode).toBe(200);
+    const body = state.body as { results: Array<Record<string, unknown>> };
+    expect(body.results[0]).toEqual({
+      type: 'artifact',
+      id: 'artifact-1',
+      title: 'Budget report',
+      updatedAt: '2026-10-09T10:00:00.000Z',
+      href: '/canvas?artifactId=artifact-1',
+    });
+    expect(body.results.find((hit) => hit.id === 'file-1')).toEqual({
+      type: 'file',
+      id: 'file-1',
+      title: 'Q3 budget.xlsx',
+      updatedAt: '2026-10-08T10:00:00.000Z',
+      href: '/c/convo-1',
+    });
+    expect(body.results.find((hit) => hit.id === 'file-2')).toEqual({
+      type: 'file',
+      id: 'file-2',
+      title: 'budget-notes.txt',
+      updatedAt: '2026-10-04T10:00:00.000Z',
+      href: '/library',
+    });
+    expect(deps.store.searchFilesByFilename).toHaveBeenCalledWith(USER_ID, 'budget', 10);
+    expect(deps.store.searchArtifactsByTitle).toHaveBeenCalledWith(USER_ID, 'budget', 10);
+  });
+
+  it('degrades a file or artifact search failure to 500', async () => {
+    const { handlers } = make({
+      store: store({
+        searchFilesByFilename: jest.fn().mockRejectedValue(new Error('file store down')),
+      }),
+    });
+    const state = mockResponse();
+
+    await handlers.searchAll(serverRequest({ query: { q: 'kickoff' } }), state.res);
+
+    expect(state.statusCode).toBe(500);
+    expect(state.body).toEqual({ error: 'Error searching' });
   });
 
   it('degrades a memory search failure to 500', async () => {

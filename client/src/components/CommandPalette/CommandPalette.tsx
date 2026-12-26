@@ -1,6 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
-import { Bot, BookOpen, Clock, Folder, MessageSquare, Search, Sparkles } from 'lucide-react';
 import {
   OGDialog,
   OGDialogContent,
@@ -8,8 +7,20 @@ import {
   OGDialogTitle,
   Spinner,
 } from '@librechat/client';
+import {
+  Bot,
+  BookOpen,
+  Brain,
+  Clock,
+  FileText,
+  Folder,
+  LayoutTemplate,
+  MessageSquare,
+  Search,
+  Sparkles,
+} from 'lucide-react';
+import type { TRecallHit, TSearchAllRecord, TSearchAllRecordType } from 'librechat-data-provider';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import type { TRecallHit, TSearchAllRecord } from 'librechat-data-provider';
 import type {
   CommandPaletteEntry,
   CommandPaletteGroupId,
@@ -63,6 +74,14 @@ type PaletteRow =
   | { kind: 'entry'; id: string; entry: CommandPaletteEntry }
   | { kind: 'recall'; id: string; hit: TRecallHit }
   | { kind: 'ask'; id: string };
+
+const RESULT_ICONS: Record<TSearchAllRecordType, typeof MessageSquare> = {
+  conversation: MessageSquare,
+  project: Folder,
+  memory: Brain,
+  file: FileText,
+  artifact: LayoutTemplate,
+};
 
 const RECENTS_KEY = 'baanzon.paletteRecents';
 const RECENT_COMMANDS_KEY = 'baanzon.paletteRecentCommands';
@@ -155,7 +174,7 @@ export default function CommandPalette({
   const [tab, setTab] = useAtom(commandPaletteTabAtom);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
-  const [typeFilter, setTypeFilter] = useState<'all' | 'conversation' | 'project'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | TSearchAllRecordType>('all');
   const [recents, setRecents] = useState<string[]>(() => readRecentSearches());
   const [recentCommands, setRecentCommands] = useState<RecentCommand[]>(() => readRecentCommands());
   const inputRef = useRef<HTMLInputElement>(null);
@@ -573,7 +592,7 @@ export default function CommandPalette({
             {resultRecords.map((record) => {
               const id = `${record.type}-${record.id}`;
               const index = indexById.get(id) ?? 0;
-              const ResultIcon = record.type === 'project' ? Folder : MessageSquare;
+              const ResultIcon = RESULT_ICONS[record.type] ?? MessageSquare;
               return renderOption(
                 { kind: 'result', id, record },
                 index,
@@ -613,7 +632,7 @@ export default function CommandPalette({
             {resultRecords.map((record) => {
               const id = `${record.type}-${record.id}`;
               const index = indexById.get(id) ?? 0;
-              const ResultIcon = record.type === 'project' ? Folder : MessageSquare;
+              const ResultIcon = RESULT_ICONS[record.type] ?? MessageSquare;
               return renderOption(
                 { kind: 'result', id, record },
                 index,
@@ -993,6 +1012,9 @@ export default function CommandPalette({
                   ['all', 'com_ui_command_palette_filter_all'],
                   ['conversation', 'com_ui_command_palette_filter_chats'],
                   ['project', 'com_ui_command_palette_filter_projects'],
+                  ['memory', 'com_ui_memories'],
+                  ['file', 'com_ui_files'],
+                  ['artifact', 'com_ui_artifacts'],
                 ] as const
               ).map(([value, key]) => (
                 <button

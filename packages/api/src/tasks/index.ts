@@ -2,6 +2,7 @@ export * from './brief';
 export * from './handlers';
 export * from './jobs';
 export * from './llm';
+export * from './proactive';
 export * from './recurrence';
 export * from './service';
 export * from './time';

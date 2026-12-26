@@ -325,3 +325,41 @@ describe('task scheduler daily brief job', () => {
     expect(ctx.briefs.size).toBe(0);
   });
 });
+
+describe('task scheduler digest delivery hook', () => {
+  it('runs the injected digest pass on each tick and reports sent count', async () => {
+    const now = new Date('2026-12-21T14:00:00.000Z');
+    const fake = createFakeMethods();
+    const runDue = jest.fn(async () => ({ sent: 2 }));
+    const scheduler = createTaskScheduler({
+      methods: fake.methods,
+      service: createTasksService({ methods: fake.methods, now: () => now }),
+      digestDelivery: { runDue },
+      now: () => now,
+    });
+
+    const result = await scheduler.runTick();
+
+    expect(runDue).toHaveBeenCalledWith(now);
+    expect(result.digestsSent).toBe(2);
+  });
+
+  it('isolates a failing digest pass from reminders and briefs', async () => {
+    const now = new Date('2026-12-21T14:00:00.000Z');
+    const fake = createFakeMethods();
+    const runDue = jest.fn(async () => {
+      throw new Error('smtp down');
+    });
+    const scheduler = createTaskScheduler({
+      methods: fake.methods,
+      service: createTasksService({ methods: fake.methods, now: () => now }),
+      digestDelivery: { runDue },
+      now: () => now,
+      logger: { error: jest.fn(), warn: jest.fn() },
+    });
+
+    const result = await scheduler.runTick();
+
+    expect(result.digestsSent).toBe(0);
+  });
+});

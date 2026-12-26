@@ -2332,4 +2332,72 @@ describe('File Methods', () => {
       });
     });
   });
+
+  describe('searchFilesByFilename', () => {
+    it('returns bounded user-scoped hits and skips expired rows', async () => {
+      const userId = new mongoose.Types.ObjectId();
+      const otherId = new mongoose.Types.ObjectId();
+      await fileMethods.createFile(
+        {
+          file_id: uuidv4(),
+          user: userId,
+          filename: 'Q3 Budget (final).xlsx',
+          conversationId: 'conv-1',
+          filepath: '/uploads/q3.xlsx',
+          type: 'application/vnd.ms-excel',
+          bytes: 10,
+        },
+        true,
+      );
+      await fileMethods.createFile(
+        {
+          file_id: uuidv4(),
+          user: userId,
+          filename: 'budget-notes.txt',
+          filepath: '/uploads/notes.txt',
+          type: 'text/plain',
+          bytes: 10,
+        },
+        true,
+      );
+      await fileMethods.createFile(
+        {
+          file_id: uuidv4(),
+          user: otherId,
+          filename: 'budget-secret.txt',
+          filepath: '/uploads/secret.txt',
+          type: 'text/plain',
+          bytes: 10,
+        },
+        true,
+      );
+      await fileMethods.createFile(
+        {
+          file_id: uuidv4(),
+          user: userId,
+          filename: 'budget-expired.txt',
+          filepath: '/uploads/expired.txt',
+          type: 'text/plain',
+          bytes: 10,
+          expiredAt: new Date(),
+        },
+        true,
+      );
+
+      const hits = await fileMethods.searchFilesByFilename(userId.toString(), 'BUDGET');
+      expect(hits.map((hit) => hit.filename).sort()).toEqual([
+        'Q3 Budget (final).xlsx',
+        'budget-notes.txt',
+      ]);
+      expect(hits.find((hit) => hit.filename.startsWith('Q3'))?.conversationId).toBe('conv-1');
+      expect(hits.find((hit) => hit.filename === 'budget-notes.txt')?.conversationId).toBeNull();
+
+      expect(await fileMethods.searchFilesByFilename(userId.toString(), '(final)')).toHaveLength(1);
+      expect(await fileMethods.searchFilesByFilename(userId.toString(), '.*')).toEqual([]);
+      expect(await fileMethods.searchFilesByFilename(userId.toString(), '   ')).toEqual([]);
+
+      const capped = await fileMethods.searchFilesByFilename(userId.toString(), 'budget', 500);
+      expect(capped).toHaveLength(2);
+    });
+  });
 });

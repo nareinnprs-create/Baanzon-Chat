@@ -149,6 +149,35 @@ describe('listArtifactsForUser / listArtifactsForConversation', () => {
   });
 });
 
+describe('searchArtifactsByTitle', () => {
+  it('returns bounded user-scoped literal title hits', async () => {
+    const first = await methods.createArtifact({
+      title: 'Quarterly Report (final)',
+      type: 'document',
+      user,
+    });
+    await methods.createArtifact({ title: 'report draft', type: 'document', user });
+    await methods.createArtifact({
+      title: 'Quarterly Report secret',
+      type: 'document',
+      user: otherUser,
+    });
+
+    const hits = await methods.searchArtifactsByTitle(user, 'REPORT');
+    expect(hits.map((hit) => hit.title).sort()).toEqual([
+      'Quarterly Report (final)',
+      'report draft',
+    ]);
+    expect(hits.find((hit) => hit.id === first._id!.toString())?.updatedAt).toBeTruthy();
+
+    expect(await methods.searchArtifactsByTitle(user, '(final)')).toHaveLength(1);
+    expect(await methods.searchArtifactsByTitle(user, '.*')).toEqual([]);
+    expect(await methods.searchArtifactsByTitle(user, '   ')).toEqual([]);
+    expect(await methods.searchArtifactsByTitle('bad', 'report')).toEqual([]);
+    expect(await methods.searchArtifactsByTitle(user, 'report', 1)).toHaveLength(1);
+  });
+});
+
 describe('tenant isolation', () => {
   it('keeps artifacts invisible across tenants', async () => {
     await runAs(TENANT_A, () => methods.createArtifact({ title: 'alpha', type: 'code', user }));

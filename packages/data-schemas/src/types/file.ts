@@ -1,6 +1,13 @@
 import { Document, Types } from 'mongoose';
 import type { CodeEnvRef, CodeEnvRefMap } from 'librechat-data-provider';
 
+export interface FileSearchHit {
+  id: string;
+  filename: string;
+  conversationId: string | null;
+  updatedAt: string | null;
+}
+
 export interface IMongoFile extends Omit<Document, 'model'> {
   user: Types.ObjectId;
   conversationId?: string;

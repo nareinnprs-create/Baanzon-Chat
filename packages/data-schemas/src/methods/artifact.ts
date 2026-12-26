@@ -2,10 +2,12 @@ import type { Model } from 'mongoose';
 import type {
   IArtifact,
   IArtifactDocument,
+  ArtifactSearchHit,
   CreateArtifactInput,
   UpdateArtifactInput,
 } from '~/types/artifact';
 import { isValidObjectIdString } from '~/utils/objectId';
+import { escapeRegExp } from '~/utils/string';
 
 /** Default page size for an artifact library. */
 export const ARTIFACT_LIST_DEFAULT_LIMIT = 50;
@@ -24,6 +26,12 @@ export interface ArtifactMethods {
   getArtifact(userId: string, artifactId: string): Promise<IArtifact | null>;
   /** A user's artifacts, newest first. */
   listArtifactsForUser(userId: string, options?: { limit?: number }): Promise<IArtifact[]>;
+  /** Cross-entity palette search: bounded case-insensitive title hits for one user. */
+  searchArtifactsByTitle(
+    userId: string,
+    query: string,
+    limit?: number,
+  ): Promise<ArtifactSearchHit[]>;
   listArtifactsForConversation(userId: string, conversationId: string): Promise<IArtifact[]>;
   updateArtifact(
     userId: string,
@@ -77,6 +85,31 @@ export function createArtifactMethods(mongoose: typeof import('mongoose')): Arti
       .sort({ createdAt: -1, _id: -1 })
       .limit(normalizeLimit(options?.limit))
       .lean<IArtifact[]>();
+  }
+
+  async function searchArtifactsByTitle(
+    userId: string,
+    query: string,
+    limit?: number,
+  ): Promise<ArtifactSearchHit[]> {
+    const trimmed = typeof query === 'string' ? query.trim() : '';
+    if (!trimmed || !isValidObjectIdString(userId)) {
+      return [];
+    }
+    const pageSize = Number.isFinite(limit)
+      ? Math.min(Math.max(Math.trunc(limit as number), 1), 20)
+      : 10;
+    const rows = await Artifact()
+      .find({ user: userId, title: { $regex: escapeRegExp(trimmed), $options: 'i' } })
+      .select('title updatedAt')
+      .sort({ updatedAt: -1, _id: -1 })
+      .limit(pageSize)
+      .lean<Array<Pick<IArtifact, '_id' | 'title' | 'updatedAt'>>>();
+    return rows.map((row) => ({
+      id: String(row._id),
+      title: row.title,
+      updatedAt: row.updatedAt ? new Date(row.updatedAt).toISOString() : null,
+    }));
   }
 
   async function listArtifactsForConversation(
@@ -142,6 +175,7 @@ export function createArtifactMethods(mongoose: typeof import('mongoose')): Arti
     createArtifact,
     getArtifact,
     listArtifactsForUser,
+    searchArtifactsByTitle,
     listArtifactsForConversation,
     updateArtifact,
     deleteArtifact,

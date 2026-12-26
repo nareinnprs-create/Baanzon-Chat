@@ -1,4 +1,5 @@
 export * from './config';
+export * from './delivery';
 export * from './digest';
 export * from './handlers';
 export * from './preferences';

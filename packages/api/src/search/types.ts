@@ -22,6 +22,21 @@ export interface SearchProjectRow {
   lastConversationAt?: Date | null;
 }
 
+/** Storage-shaped file hit from `searchFilesByFilename`. */
+export interface SearchFileRow {
+  id: string;
+  filename: string;
+  conversationId?: string | null;
+  updatedAt?: string | Date | null;
+}
+
+/** Storage-shaped artifact hit from `searchArtifactsByTitle`. */
+export interface SearchArtifactRow {
+  id: string;
+  title: string;
+  updatedAt?: string | Date | null;
+}
+
 /** Storage-shaped memory hit from `searchMemoriesByKeyOrValue`. */
 export interface SearchMemoryRow {
   id: string;
@@ -48,6 +63,12 @@ export interface SearchStore {
     query: string,
     limit?: number,
   ): Promise<SearchMemoryRow[]>;
+  searchFilesByFilename?(user: string, query: string, limit?: number): Promise<SearchFileRow[]>;
+  searchArtifactsByTitle?(
+    user: string,
+    query: string,
+    limit?: number,
+  ): Promise<SearchArtifactRow[]>;
 }
 
 export interface SearchHandlersDeps {

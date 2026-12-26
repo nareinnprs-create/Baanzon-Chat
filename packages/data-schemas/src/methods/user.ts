@@ -169,6 +169,8 @@ export function createUserMethods(
     userId: string,
     prefs: NotificationPrefs,
   ) => Promise<NotificationPrefs | null>;
+  /** Records a successful digest delivery so the next one waits for the next local day. */
+  markNotificationDigestSent: (userId: string, sentAt: Date) => Promise<boolean>;
   /** The user's personalization profile; `{}` when never set. */
   getUserPersonalizationProfile: (userId: string) => Promise<UserPersonalization | null>;
   /** Partial write of personalization profile fields; leaves memories/statefulCodeEnvironment intact. */
@@ -773,6 +775,22 @@ export function createUserMethods(
     return updated.notificationPrefs ?? {};
   }
 
+  async function markNotificationDigestSent(userId: string, sentAt: Date): Promise<boolean> {
+    const User = mongoose.models.User;
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      { $set: { 'notificationPrefs.digestLastSentAt': sentAt } },
+      { new: true },
+    )
+      .select('_id')
+      .lean();
+    if (!updated) {
+      return false;
+    }
+    await invalidateAuthUserDocCache(userId);
+    return true;
+  }
+
   async function getUserPersonalizationProfile(
     userId: string,
   ): Promise<UserPersonalization | null> {
@@ -1036,6 +1054,7 @@ export function createUserMethods(
     updateUserStatefulCodeEnvironment,
     getUserNotificationPrefs,
     setUserNotificationPrefs,
+    markNotificationDigestSent,
     getUserPersonalizationProfile,
     updateUserPersonalizationProfile,
   };

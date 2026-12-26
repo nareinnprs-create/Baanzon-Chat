@@ -1,8 +1,9 @@
 import { EToolResources, FileContext } from 'librechat-data-provider';
 import type { FilterQuery, SortOrder, Model } from 'mongoose';
 import type { CodeEnvRef } from 'librechat-data-provider';
-import type { IMongoFile } from '~/types/file';
+import type { FileSearchHit, IMongoFile } from '~/types/file';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
+import { escapeRegExp } from '~/utils/string';
 import logger from '../config/winston';
 
 export type FileOwnerScope = {
@@ -46,6 +47,11 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
     _sortOptions?: Record<string, SortOrder> | null,
     selectFields?: Record<string, 0 | 1> | string | null,
   ) => Promise<IMongoFile[] | null>;
+  searchFilesByFilename: (
+    userId: string,
+    query: string,
+    limit?: number,
+  ) => Promise<FileSearchHit[]>;
   getExpiredFiles: (limit?: number, options?: ExpiredFileQueryOptions) => Promise<IMongoFile[]>;
   incrementFileDeletionAttempts: (file_id: string) => Promise<number>;
   deferExpiredFile: (file_id: string, deletionRetryAt: Date) => Promise<void>;
@@ -162,6 +168,41 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
       query.select({ text: 0 });
     }
     return await query.sort(sortOptions).lean<IMongoFile[]>();
+  }
+
+  /**
+   * Cross-entity palette search over a user's live file names. Literal
+   * (regex-escaped) case-insensitive match scoped to the owner and capped to a
+   * small bounded result set; tenant isolation still applies at the model layer.
+   */
+  async function searchFilesByFilename(
+    userId: string,
+    query: string,
+    limit?: number,
+  ): Promise<FileSearchHit[]> {
+    const trimmed = typeof query === 'string' ? query.trim() : '';
+    if (!trimmed || !userId) {
+      return [];
+    }
+    const pageSize = Number.isFinite(limit)
+      ? Math.min(Math.max(Math.trunc(limit as number), 1), 20)
+      : 10;
+    const File = mongoose.models.File as Model<IMongoFile>;
+    const rows = await File.find({
+      user: userId,
+      filename: { $regex: escapeRegExp(trimmed), $options: 'i' },
+      expiredAt: null,
+    })
+      .select('file_id filename conversationId updatedAt')
+      .sort({ updatedAt: -1, _id: -1 })
+      .limit(pageSize)
+      .lean<Array<Pick<IMongoFile, 'file_id' | 'filename' | 'conversationId' | 'updatedAt'>>>();
+    return rows.map((row) => ({
+      id: row.file_id,
+      filename: row.filename,
+      conversationId: row.conversationId ?? null,
+      updatedAt: row.updatedAt ? new Date(row.updatedAt).toISOString() : null,
+    }));
   }
 
   /**
@@ -966,6 +1007,7 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
   return {
     findFileById,
     getFiles,
+    searchFilesByFilename,
     getExpiredFiles,
     incrementFileDeletionAttempts,
     deferExpiredFile,

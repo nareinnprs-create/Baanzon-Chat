@@ -66,11 +66,17 @@ export function createSearchHandlers(deps: SearchHandlersDeps): SearchHandlers {
        * freshly-activity-first, so the palette shows the most recently touched
        * hits without either entity starving the other.
        */
-      const [conversations, projects, memories] = await Promise.all([
+      const [conversations, projects, memories, files, artifacts] = await Promise.all([
         store.searchConversationsByTitle(user, query, limit),
         store.searchChatProjectsByTitle(user, query, limit),
         store.searchMemoriesByKeyOrValue
           ? store.searchMemoriesByKeyOrValue(user, query, limit)
+          : Promise.resolve([]),
+        store.searchFilesByFilename
+          ? store.searchFilesByFilename(user, query, limit)
+          : Promise.resolve([]),
+        store.searchArtifactsByTitle
+          ? store.searchArtifactsByTitle(user, query, limit)
           : Promise.resolve([]),
       ]);
       const rows: SearchRecord[] = [
@@ -94,6 +100,20 @@ export function createSearchHandlers(deps: SearchHandlersDeps): SearchHandlers {
           title: hit.key ? `${hit.key}: ${hit.value}` : hit.value,
           updatedAt: hit.updatedAt ? new Date(hit.updatedAt).toISOString() : null,
           href: '/library?tab=memories',
+        })),
+        ...files.map<TSearchAllRecord>((hit) => ({
+          type: 'file',
+          id: hit.id,
+          title: hit.filename,
+          updatedAt: hit.updatedAt ? new Date(hit.updatedAt).toISOString() : null,
+          href: hit.conversationId ? `/c/${hit.conversationId}` : '/library',
+        })),
+        ...artifacts.map<TSearchAllRecord>((hit) => ({
+          type: 'artifact',
+          id: hit.id,
+          title: hit.title,
+          updatedAt: hit.updatedAt ? new Date(hit.updatedAt).toISOString() : null,
+          href: `/canvas?artifactId=${encodeURIComponent(hit.id)}`,
         })),
       ];
       const results = rows.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));

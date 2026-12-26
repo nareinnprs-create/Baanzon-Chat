@@ -39,11 +39,17 @@ export interface TaskJobsLogger {
   debug?: (...args: unknown[]) => void;
 }
 
+export interface TaskDigestDelivery {
+  /** Runs one digest delivery pass; returns how many digests were actually sent. */
+  runDue: (now: Date) => Promise<{ sent?: number; failed?: number } | void>;
+}
+
 export interface TaskJobsDeps {
   methods: TaskMethodsLike;
   service: TasksService;
   notifications?: TaskNotificationsService;
   hub?: TaskNotificationHub;
+  digestDelivery?: TaskDigestDelivery;
   now?: () => Date;
   intervalMs?: number;
   logger?: TaskJobsLogger;
@@ -52,6 +58,7 @@ export interface TaskJobsDeps {
 export interface TaskTickResult {
   remindersSent: number;
   briefsGenerated: number;
+  digestsSent: number;
 }
 
 export interface TaskScheduler {
@@ -208,9 +215,22 @@ export function createTaskScheduler(deps: TaskJobsDeps): TaskScheduler {
     return generated;
   }
 
+  async function runDigestDelivery(current: Date): Promise<number> {
+    if (deps.digestDelivery == null) {
+      return 0;
+    }
+    try {
+      const result = await deps.digestDelivery.runDue(current);
+      return result != null && typeof result.sent === 'number' ? result.sent : 0;
+    } catch (error) {
+      log.error('[tasks] digest delivery pass failed:', error);
+      return 0;
+    }
+  }
+
   async function executeTick(): Promise<TaskTickResult> {
     const current = now();
-    const [remindersSent, briefsGenerated] = await Promise.all([
+    const [remindersSent, briefsGenerated, digestsSent] = await Promise.all([
       runReminders(current).catch((error) => {
         log.error('[tasks] reminder pass failed:', error);
         return 0;
@@ -219,8 +239,9 @@ export function createTaskScheduler(deps: TaskJobsDeps): TaskScheduler {
         log.error('[tasks] daily brief pass failed:', error);
         return 0;
       }),
+      runDigestDelivery(current),
     ]);
-    return { remindersSent, briefsGenerated };
+    return { remindersSent, briefsGenerated, digestsSent };
   }
 
   function runTick(): Promise<TaskTickResult> {

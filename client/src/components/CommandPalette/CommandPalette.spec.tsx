@@ -276,5 +276,49 @@ describe('CommandPalette', () => {
       /** Only 'New chat' matches among the static commands. */
       expect(screen.getAllByRole('option')).toHaveLength(1);
     });
+
+    it('renders and filters memory, file and artifact hits', async () => {
+      const user = userEvent.setup();
+      const onNavigate = jest.fn();
+      mockSearchResult({
+        results: [
+          {
+            type: 'memory',
+            id: 'mem-1',
+            title: 'diet: vegetarian',
+            updatedAt: '2026-10-27T10:00:00Z',
+            href: '/library?tab=memories',
+          },
+          {
+            type: 'file',
+            id: 'file-1',
+            title: 'Q3 budget.xlsx',
+            updatedAt: '2026-10-26T10:00:00Z',
+            href: '/c/conv-1',
+          },
+          {
+            type: 'artifact',
+            id: 'art-1',
+            title: 'Launch brief',
+            updatedAt: '2026-10-25T10:00:00Z',
+            href: '/canvas?artifactId=art-1',
+          },
+        ],
+      });
+      renderPalette({ items: makeItems(), onNavigate });
+
+      await user.type(screen.getByRole('combobox'), 'bud');
+
+      expect(screen.getByRole('option', { name: 'diet: vegetarian' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Q3 budget.xlsx' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Launch brief' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Files' }));
+      expect(screen.queryByRole('option', { name: 'diet: vegetarian' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Launch brief' })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('option', { name: 'Q3 budget.xlsx' }));
+      expect(onNavigate).toHaveBeenCalledWith('/c/conv-1');
+    });
   });
 });

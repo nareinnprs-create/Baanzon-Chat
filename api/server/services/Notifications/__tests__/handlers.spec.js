@@ -4,6 +4,8 @@
  * notification creator (REST handler or background producer) fans out to push
  * through the single onCreated seam.
  */
+const emailConfig = { configured: false, preview: false };
+
 jest.mock('@librechat/api', () => ({
   createNotificationsService: jest.fn(() => ({ create: jest.fn() })),
   createNotificationStreamHub: jest.fn(() => ({
@@ -11,6 +13,12 @@ jest.mock('@librechat/api', () => ({
     publish: jest.fn(),
   })),
   createNotificationsHandlers: jest.fn(() => ({ list: jest.fn() })),
+  createDigestDelivery: jest.fn(() => ({
+    deliverDueDigest: jest.fn(),
+    runDueDigests: jest.fn(),
+  })),
+  checkEmailConfig: jest.fn(() => emailConfig.configured),
+  isPreviewMode: jest.fn(() => emailConfig.preview),
 }));
 
 jest.mock('@librechat/data-schemas', () => ({
@@ -24,7 +32,13 @@ jest.mock('~/models', () => ({
   markNotificationRead: jest.fn(),
   markAllNotificationsRead: jest.fn(),
   deleteNotification: jest.fn(),
+  findUsers: jest.fn(),
+  getUserById: jest.fn(),
+  getUserNotificationPrefs: jest.fn(),
+  markNotificationDigestSent: jest.fn(),
 }));
+
+jest.mock('~/server/utils/sendEmail', () => jest.fn());
 
 const pushWiring = { dispatcher: null, configured: false };
 
@@ -53,6 +67,8 @@ describe('Notifications handlers push seam', () => {
   beforeEach(() => {
     process.env.VAPID_PUBLIC_KEY = 'pub-key';
     process.env.VAPID_PRIVATE_KEY = 'priv-key';
+    emailConfig.configured = false;
+    emailConfig.preview = false;
   });
 
   afterEach(() => {
@@ -101,6 +117,32 @@ describe('Notifications handlers push seam', () => {
 
     expect(api.createNotificationsService).toHaveBeenCalledWith(
       expect.objectContaining({ onCreated: undefined }),
+    );
+  });
+
+  it('wires a digest sender only when email is configured and not preview', () => {
+    pushWiring.configured = false;
+    pushWiring.dispatcher = null;
+    emailConfig.configured = false;
+
+    const withoutEmail = loadWired();
+    expect(withoutEmail.api.createDigestDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({ sender: null }),
+    );
+
+    emailConfig.configured = true;
+    emailConfig.preview = true;
+    const preview = loadWired();
+    expect(preview.api.createDigestDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({ sender: null }),
+    );
+
+    emailConfig.preview = false;
+    const configured = loadWired();
+    expect(configured.api.createDigestDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sender: expect.objectContaining({ channel: 'email', send: expect.any(Function) }),
+      }),
     );
   });
 });

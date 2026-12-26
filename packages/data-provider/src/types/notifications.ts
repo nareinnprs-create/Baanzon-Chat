@@ -75,3 +75,27 @@ export type TNotificationPreferences = {
   digest?: 'off' | 'daily';
   locale?: string;
 };
+
+/** One unread row inside the deterministic digest preview. */
+export type TNotificationDigestItem = {
+  id?: string;
+  type: TNotificationType;
+  title: string;
+  link?: string;
+  createdAt?: string | null;
+};
+
+export type TNotificationDigest = {
+  total: number;
+  countsByType: Record<string, number>;
+  items: TNotificationDigestItem[];
+  title: string;
+  body: string;
+};
+
+export type TNotificationDigestResponse = {
+  due: boolean;
+  digest: TNotificationDigest | null;
+  preferences: { digest: 'off' | 'daily'; locale?: string };
+  settings: TNotificationsSettings;
+};

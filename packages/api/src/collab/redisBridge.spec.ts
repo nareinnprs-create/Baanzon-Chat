@@ -46,6 +46,7 @@ class FakeRedisClient implements CollabRedisClient {
     this.channels.delete(channel);
     return 1;
   });
+
   readonly subscribe = jest.fn(async (channel: string) => {
     this.channels.add(channel);
     return 1;

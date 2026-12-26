@@ -35,6 +35,17 @@ export default function NotificationPreferences() {
     queryFn: () => dataService.getNotificationPreferences(),
   });
 
+  const {
+    data: digestPreview,
+    isLoading: digestLoading,
+    isError: digestError,
+  } = useQuery({
+    queryKey: ['notification-digest'],
+    queryFn: () => dataService.getNotificationDigest(),
+    enabled: data != null,
+    retry: false,
+  });
+
   useEffect(() => {
     const prefs = data?.preferences;
     if (!prefs) {
@@ -165,6 +176,58 @@ export default function NotificationPreferences() {
           <option value="daily">{localize('com_ui_notification_digest_daily')}</option>
         </select>
       </div>
+
+      {data != null && (
+        <section
+          aria-labelledby="notification-digest-preview-heading"
+          className="flex flex-col gap-1 rounded-md border border-border-light bg-surface-secondary p-3"
+        >
+          <h4
+            id="notification-digest-preview-heading"
+            className="text-sm font-medium text-text-primary"
+          >
+            {localize('com_ui_notification_digest_preview')}
+          </h4>
+          {(() => {
+            if (digestLoading) {
+              return (
+                <p role="status" aria-live="polite" className="text-xs text-text-secondary">
+                  {localize('com_ui_notification_digest_preview_loading')}
+                </p>
+              );
+            }
+            if (digestError) {
+              return (
+                <p role="alert" className="text-xs text-text-secondary">
+                  {localize('com_ui_notification_digest_preview_error')}
+                </p>
+              );
+            }
+            if (digestPreview?.digest == null) {
+              return (
+                <p className="text-xs text-text-secondary">
+                  {localize('com_ui_notification_digest_preview_empty')}
+                </p>
+              );
+            }
+            return (
+              <div className="flex flex-col gap-1" data-testid="notification-digest-preview">
+                <p className="text-sm font-medium text-text-primary">
+                  {digestPreview.digest.title}
+                </p>
+                <p className="whitespace-pre-wrap text-xs text-text-secondary">
+                  {digestPreview.digest.body}
+                </p>
+                {digestPreview.due && digestPreview.preferences.digest === 'daily' && (
+                  <p className="text-xs text-text-tertiary">
+                    {localize('com_ui_notification_digest_due')}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+        </section>
+      )}
 
       <Button
         type="button"

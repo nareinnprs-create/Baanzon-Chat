@@ -28,6 +28,12 @@ export interface IArtifact {
 
 export interface IArtifactDocument extends Omit<IArtifact, '_id'>, Document {}
 
+export interface ArtifactSearchHit {
+  id: string;
+  title: string;
+  updatedAt: string | null;
+}
+
 export interface CreateArtifactInput {
   title: string;
   type: ArtifactType;

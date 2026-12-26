@@ -1587,3 +1587,26 @@ describe('User Methods - Database Tests', () => {
     });
   });
 });
+
+describe('notification prefs methods', () => {
+  test('markNotificationDigestSent records digestLastSentAt without clobbering other prefs', async () => {
+    const user = await User.create({
+      email: 'digest@example.com',
+      provider: 'local',
+      notificationPrefs: { digest: 'daily', locale: 'hi', timezoneOffset: 330 },
+    });
+    const sentAt = new Date('2026-12-26T12:00:00.000Z');
+
+    await expect(methods.markNotificationDigestSent(String(user._id), sentAt)).resolves.toBe(true);
+
+    const prefs = await methods.getUserNotificationPrefs(String(user._id));
+    expect(prefs?.digestLastSentAt).toEqual(sentAt);
+    expect(prefs?.digest).toBe('daily');
+    expect(prefs?.locale).toBe('hi');
+    expect(prefs?.timezoneOffset).toBe(330);
+
+    await expect(
+      methods.markNotificationDigestSent('507f1f77bcf86cd799439099', sentAt),
+    ).resolves.toBe(false);
+  });
+});
