@@ -167,12 +167,10 @@ async function timedFetch(url, init) {
     await response.arrayBuffer().catch(() => undefined);
     return { status: response.status, latencyMs: performance.now() - started, error: null };
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.name === 'AbortError'
-          ? `timeout after ${config.timeoutMs}ms`
-          : error.message
-        : String(error);
+    let message = String(error);
+    if (error instanceof Error) {
+      message = error.name === 'AbortError' ? `timeout after ${config.timeoutMs}ms` : error.message;
+    }
     return { status: 0, latencyMs: performance.now() - started, error: message };
   } finally {
     clearTimeout(timer);
