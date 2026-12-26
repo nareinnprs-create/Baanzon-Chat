@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import type { CollabStreamBridge } from './events';
 import type { CollabStreamEvent } from './types';
 import {
   COLLAB_SSE_HEADERS,
@@ -172,5 +173,41 @@ describe('createCollabStreamHub', () => {
     expect(first.raw.ended).toBe(true);
     expect(second.raw.ended).toBe(true);
     expect(hub.connectionCount()).toBe(0);
+  });
+
+  it('forwards local publishes to an optional bridge and delivers remote events locally', async () => {
+    let remoteListener: ((roomId: string, event: CollabStreamEvent) => void) | undefined;
+    const bridge: jest.Mocked<CollabStreamBridge> = {
+      publish: jest.fn(),
+      subscribe: jest.fn((listener) => {
+        remoteListener = listener;
+      }),
+      close: jest.fn(),
+    };
+    const hub = createCollabStreamHub({ bridge });
+    const local = mockStreamResponse();
+    await hub.subscribe({
+      roomId: 'room-1',
+      userId: 'user-1',
+      res: local.res,
+      lastSeq: 0,
+    });
+
+    hub.publish('room-1', event(1));
+    expect(local.writes).toContain(formatCollabSseEvent(event(1)));
+    expect(bridge.publish).toHaveBeenCalledWith('room-1', event(1));
+
+    remoteListener?.('room-1', event(2, 'comment.created'));
+    expect(local.writes).toContain(formatCollabSseEvent(event(2, 'comment.created')));
+    expect(bridge.publish).toHaveBeenCalledTimes(1);
+
+    remoteListener?.('room-1', event(2, 'comment.created'));
+    expect(
+      local.writes.filter((chunk) => chunk === formatCollabSseEvent(event(2, 'comment.created'))),
+    ).toHaveLength(1);
+
+    hub.close();
+    expect(bridge.close).toHaveBeenCalledTimes(1);
+    expect(local.raw.ended).toBe(true);
   });
 });

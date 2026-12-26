@@ -13,6 +13,7 @@ const adminSkills = require('./admin/skills');
 const adminUsers = require('./admin/users');
 const adminProviders = require('./admin/providers');
 const adminAuditLog = require('./admin/audit');
+const adminUsage = require('./admin/usage');
 const adminTelemetry = require('./admin/telemetry');
 const images = require('./images');
 const brandKit = require('./brandKit');
@@ -115,6 +116,7 @@ module.exports = {
   adminUsers,
   adminProviders,
   adminAuditLog,
+  adminUsage,
   adminTelemetry,
   keys,
   apiKeys,

@@ -487,6 +487,159 @@ export function buildAtsResume(input: Record<string, unknown>): AtsResume {
   };
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function renderAtsResumeHtml(resume: AtsResume): string {
+  if (!resume || typeof resume.name !== 'string' || !resume.name.trim()) {
+    throw new Error('Name is required');
+  }
+  const name = escapeHtml(resume.name);
+  const role = escapeHtml(resume.targetRole || '');
+  const contact = [resume.contact?.email, resume.contact?.phone]
+    .filter((value): value is string => Boolean(value && value.trim()))
+    .map(escapeHtml)
+    .join(' · ');
+  const section = (heading: string, inner: string): string =>
+    inner ? `<section>\n<h2>${escapeHtml(heading)}</h2>\n${inner}\n</section>` : '';
+
+  const skills = resume.skills?.length
+    ? `<ul>\n${resume.skills.map((skill) => `<li>${escapeHtml(skill)}</li>`).join('\n')}\n</ul>`
+    : '';
+  const projects = resume.projects?.length
+    ? resume.projects
+        .map((project) => {
+          const tech = project.tech?.length
+            ? ` <span>(${project.tech.map(escapeHtml).join(', ')})</span>`
+            : '';
+          return `<article>\n<h3>${escapeHtml(project.title)}${tech}</h3>\n<p>${escapeHtml(project.description)}</p>\n</article>`;
+        })
+        .join('\n')
+    : '';
+  const experience = resume.experience?.length
+    ? resume.experience
+        .map((item) => {
+          const org = item.organization ? ` — ${escapeHtml(item.organization)}` : '';
+          return `<article>\n<h3>${escapeHtml(item.title)}${org}</h3>\n<p>${escapeHtml(item.description)}</p>\n</article>`;
+        })
+        .join('\n')
+    : '';
+  const education = resume.education?.length
+    ? `<ul>\n${resume.education.map((item) => `<li>${escapeHtml(item)}</li>`).join('\n')}\n</ul>`
+    : '';
+
+  const sections = [
+    section('Summary', resume.summary ? `<p>${escapeHtml(resume.summary)}</p>` : ''),
+    section('Skills', skills),
+    section('Projects', projects),
+    section('Experience', experience),
+    section('Education', education),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    `<title>${name} - ${role}</title>`,
+    '<style>body{font-family:Arial,Helvetica,sans-serif;max-width:800px;margin:32px auto;padding:0 16px;color:#111;line-height:1.45}h1{margin:0 0 4px;font-size:28px}h2{font-size:16px;margin:24px 0 8px;border-bottom:1px solid #999;padding-bottom:4px}h3{font-size:14px;margin:12px 0 4px}p{margin:4px 0}ul{margin:4px 0;padding-left:20px}</style>',
+    '</head>',
+    '<body>',
+    '<header>',
+    `<h1>${name}</h1>`,
+    `<p>${role}</p>`,
+    contact ? `<p>${contact}</p>` : '',
+    '</header>',
+    sections,
+    '</body>',
+    '</html>',
+  ]
+    .filter((line) => line !== '')
+    .join('\n');
+}
+
+export interface CoverLetter {
+  name: string;
+  company: string;
+  role: string;
+  recipient: string;
+  subject: string;
+  date: string;
+  body: string[];
+  wordCount: number;
+  tips: string[];
+}
+
+export function buildCoverLetter(
+  input: Record<string, unknown>,
+  options: { now?: Date } = {},
+): CoverLetter {
+  const resume = buildAtsResume(input);
+  const company = normalizeText(input?.company ?? input?.organization ?? input?.employer);
+  if (!company) {
+    throw new Error('Company is required');
+  }
+  const role = normalizeText(input?.role) || resume.targetRole;
+  const recipient = normalizeText(input?.hiringManager ?? input?.recipient) || 'Hiring Manager';
+  const skills = resume.skills.slice(0, 5);
+  const project = resume.projects[0];
+  const experience = resume.experience[0];
+  const highlight = project
+    ? `In my ${project.title} project, ${project.description.replace(/[.\s]+$/, '')}.`
+    : experience
+      ? `In my role as ${experience.title}${
+          experience.organization ? ` at ${experience.organization}` : ''
+        }, ${experience.description.replace(/[.\s]+$/, '')}.`
+      : '';
+  const proof = [
+    skills.length > 0 ? `My core skills include ${skills.join(', ')}.` : '',
+    highlight,
+    resume.ats.matchedKeywords.length > 0
+      ? `I bring hands-on experience with ${resume.ats.matchedKeywords.slice(0, 5).join(', ')}.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const paragraphs = [
+    `I am writing to apply for the ${role} role at ${company}. ${resume.summary}`,
+    proof,
+    `I would welcome the opportunity to discuss how I can contribute to ${company}. Thank you for your time and consideration.`,
+  ].filter((paragraph) => paragraph.trim().length > 0);
+  const body = [`Dear ${recipient},`, ...paragraphs, 'Sincerely,', resume.name];
+  const wordCount = body.join(' ').split(/\s+/).filter(Boolean).length;
+  const tips: string[] = [];
+  if (resume.ats.missingKeywords.length > 0) {
+    tips.push(
+      `Mention these role keywords only where true: ${resume.ats.missingKeywords.join(', ')}.`,
+    );
+  }
+  if (!project && !experience) {
+    tips.push('Add one project or internship so the letter can cite concrete proof.');
+  }
+  if (tips.length === 0) {
+    tips.push('Add one company-specific reason for applying before sending.');
+  }
+  return {
+    name: resume.name,
+    company,
+    role,
+    recipient,
+    subject: `Application for ${role} at ${company}`,
+    date: (options.now ?? new Date()).toISOString().slice(0, 10),
+    body,
+    wordCount,
+    tips,
+  };
+}
+
 interface InterviewQuestion {
   id: string;
   type: 'hr' | 'technical';

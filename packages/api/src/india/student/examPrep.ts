@@ -1,4 +1,4 @@
-import { clamp, hashString, normalizeText, roundTo, seededShuffle } from './utils';
+import { clamp, hashString, normalizeText, roundTo, seededShuffle, toStringList } from './utils';
 
 export type ExamKey = 'jee' | 'neet' | 'upsc' | 'gate' | 'cat' | 'ca' | 'finals' | 'state_pcs';
 export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
@@ -22,6 +22,7 @@ export interface ExamSet {
   topic: string;
   count: number;
   negativeMarking: number;
+  durationMinutes: number;
   questions: ExamQuestion[];
   generatedBy: 'bank' | 'mixed' | 'template';
   instructions: string[];
@@ -82,6 +83,17 @@ const DEFAULT_NEGATIVE: Record<ExamKey, number> = {
   ca: 0.25,
   finals: 0,
   state_pcs: 0.33,
+};
+
+const DEFAULT_MINUTES_PER_QUESTION: Record<ExamKey, number> = {
+  jee: 3,
+  neet: 2,
+  upsc: 2,
+  gate: 3,
+  cat: 2,
+  ca: 2,
+  finals: 2,
+  state_pcs: 2,
 };
 
 export function normalizeExam(exam: unknown): ExamKey {
@@ -1039,8 +1051,10 @@ export interface GenerateExamSetInput {
   exam?: unknown;
   subject?: unknown;
   topic?: unknown;
+  topics?: unknown;
   count?: unknown;
   negativeMarking?: unknown;
+  durationMinutes?: unknown;
   seed?: unknown;
 }
 
@@ -1054,10 +1068,15 @@ export function generateExamSet(input: GenerateExamSetInput): ExamSet {
     rawNegative === undefined || rawNegative === null || rawNegative === ''
       ? DEFAULT_NEGATIVE[exam]
       : clamp(Number(rawNegative), 0, 1);
+  const normalizedTopics = toStringList(input?.topics).map((entry) => entry.toLowerCase());
   const examPool = QUESTION_BANK.filter((question) => question.exam === exam);
   const normalizedSubject = normalizeSubject(subject);
   const normalizedTopic = topic.toLowerCase();
-  const seedBase = normalizeText(input?.seed) || `${exam}|${normalizedSubject}|${normalizedTopic}`;
+  const seedBase =
+    normalizeText(input?.seed) ||
+    (normalizedTopics.length > 0
+      ? `${exam}|${normalizedSubject}|${normalizedTopic}|${normalizedTopics.join(',')}`
+      : `${exam}|${normalizedSubject}|${normalizedTopic}`);
 
   let pool = examPool;
   if (normalizedSubject) {
@@ -1065,6 +1084,12 @@ export function generateExamSet(input: GenerateExamSetInput): ExamSet {
       (question) => normalizeSubject(question.subject) === normalizedSubject,
     );
     if (subjectMatches.length > 0) pool = subjectMatches;
+  }
+  if (normalizedTopics.length > 0) {
+    const topicMatches = pool.filter((question) =>
+      normalizedTopics.includes(question.topic.toLowerCase()),
+    );
+    if (topicMatches.length > 0) pool = topicMatches;
   }
   if (normalizedTopic) {
     const topicMatches = pool.filter((question) => {
@@ -1109,6 +1134,12 @@ export function generateExamSet(input: GenerateExamSetInput): ExamSet {
     generatedBy = 'mixed';
   }
 
+  const rawDuration = Number(input?.durationMinutes);
+  const durationMinutes =
+    Number.isFinite(rawDuration) && rawDuration > 0
+      ? Math.round(clamp(rawDuration, 1, 300))
+      : Math.round(clamp(questions.length * DEFAULT_MINUTES_PER_QUESTION[exam], 5, 300));
+
   return {
     exam,
     examLabel: EXAM_LABELS[exam],
@@ -1116,16 +1147,103 @@ export function generateExamSet(input: GenerateExamSetInput): ExamSet {
     topic: topic || (selected[0]?.topic ?? 'Mixed'),
     count: questions.length,
     negativeMarking,
+    durationMinutes,
     questions,
     generatedBy,
     instructions: [
-      `Attempt all ${questions.length} questions; each correct answer scores 1 mark.`,
+      `Attempt all ${questions.length} questions in ${durationMinutes} minutes; each correct answer scores 1 mark.`,
       negativeMarking > 0
         ? `Each wrong answer deducts ${negativeMarking} mark; unattempted questions score 0.`
         : 'There is no negative marking for this set.',
       'Review the explanation after submitting your attempt.',
     ],
     createdAt: new Date().toISOString(),
+  };
+}
+
+export interface RevisionExamSet extends ExamSet {
+  focusTopics: Array<{ topic: string; accuracy: number | null }>;
+}
+
+export interface RevisionSetInput extends GenerateExamSetInput {
+  analytics?: Pick<ExamAnalytics, 'weakTopics'> | null;
+  weakTopics?: unknown;
+}
+
+function resolveFocusTopics(input: RevisionSetInput): RevisionExamSet['focusTopics'] {
+  const analyticsWeak = input?.analytics?.weakTopics;
+  const fromAnalytics = Array.isArray(analyticsWeak)
+    ? analyticsWeak
+        .filter(
+          (entry) => entry && entry.weak && (entry.total ?? 0) > 0 && normalizeText(entry.topic),
+        )
+        .map((entry) => ({
+          topic: normalizeText(entry.topic),
+          accuracy: Number(entry.accuracy) || 0,
+        }))
+    : [];
+  if (fromAnalytics.length > 0) {
+    return fromAnalytics
+      .sort((a, b) => a.accuracy - b.accuracy || a.topic.localeCompare(b.topic))
+      .slice(0, 5);
+  }
+  const raw = input?.weakTopics;
+  const explicit: RevisionExamSet['focusTopics'] = [];
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (typeof entry === 'string' && entry.trim()) {
+        explicit.push({ topic: normalizeText(entry), accuracy: null });
+      } else if (entry && typeof entry === 'object') {
+        const record = entry as Record<string, unknown>;
+        const topicName = normalizeText(record.topic ?? record.name ?? record.title);
+        if (!topicName) continue;
+        const accuracy =
+          record.accuracy === undefined || record.accuracy === null
+            ? null
+            : Number(record.accuracy);
+        explicit.push({
+          topic: topicName,
+          accuracy: accuracy !== null && Number.isFinite(accuracy) ? accuracy : null,
+        });
+      }
+    }
+  } else {
+    for (const entry of toStringList(raw)) {
+      explicit.push({ topic: normalizeText(entry), accuracy: null });
+    }
+  }
+  const seen = new Set<string>();
+  return explicit
+    .filter((entry) => {
+      const key = entry.topic.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 5);
+}
+
+export function generateRevisionSet(input: RevisionSetInput): RevisionExamSet {
+  const focusTopics = resolveFocusTopics(input ?? {});
+  const set = generateExamSet({
+    ...input,
+    topics: focusTopics.length > 0 ? focusTopics.map((entry) => entry.topic) : undefined,
+  });
+  const matchedFocus = focusTopics.filter((entry) =>
+    set.questions.some((question) => question.topic.toLowerCase() === entry.topic.toLowerCase()),
+  );
+  return {
+    ...set,
+    focusTopics,
+    instructions: [
+      ...set.instructions,
+      focusTopics.length > 0
+        ? `Revision focus: ${focusTopics.map((entry) => entry.topic).join(', ')}.`
+        : 'No weak topics on record yet; this mixed set doubles as a diagnostic.',
+      ...(matchedFocus.length < focusTopics.length
+        ? ['Some weak topics had no bank questions and were filled with template practice items.']
+        : []),
+    ],
   };
 }
 

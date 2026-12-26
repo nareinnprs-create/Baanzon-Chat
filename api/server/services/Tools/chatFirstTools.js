@@ -443,14 +443,14 @@ function isCodeExecutionConfigured() {
 }
 
 function parseCodeToolOutput(raw) {
-  const text =
-    typeof raw === 'string'
-      ? raw
-      : typeof raw?.content === 'string'
-        ? raw.content
-        : Array.isArray(raw) && typeof raw[0] === 'string'
-          ? raw[0]
-          : '';
+  let text = '';
+  if (typeof raw === 'string') {
+    text = raw;
+  } else if (typeof raw?.content === 'string') {
+    text = raw.content;
+  } else if (Array.isArray(raw) && typeof raw[0] === 'string') {
+    text = raw[0];
+  }
   let stdout = '';
   let stderr = '';
   let rest = text;

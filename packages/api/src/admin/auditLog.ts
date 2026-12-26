@@ -22,6 +22,7 @@ import type {
 } from '@librechat/data-schemas';
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
+import { createChunkWriter, trackAbort } from '../enterprise/shared';
 
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 /** UTF-8 BOM, written first so Excel recognizes the encoding on import. Spelled
@@ -275,6 +276,7 @@ export function createAdminAuditLogHandlers(deps: AdminAuditLogDeps): {
   getAuditLogEntry: (req: ServerRequest, res: Response) => Promise<Response>;
   verifyAuditLog: (req: ServerRequest, res: Response) => Promise<Response>;
   exportAuditLogCsv: (req: ServerRequest, res: Response) => Promise<Response | void>;
+  exportAuditLogJson: (req: ServerRequest, res: Response) => Promise<Response | void>;
 } {
   const { listAuditLogPage, findAuditLogEntry, streamAuditLogEntries, verifyAuditChain } = deps;
 
@@ -451,10 +453,60 @@ export function createAdminAuditLogHandlers(deps: AdminAuditLogDeps): {
     }
   }
 
+  async function exportAuditLogJsonHandler(req: ServerRequest, res: Response) {
+    try {
+      const caller = resolveCaller(req);
+      if (!caller) return res.status(401).json({ error: 'Authentication required' });
+
+      const filters = parseFilters(req.query as AuditLogQuery);
+      if (!filters.ok) return res.status(400).json({ error: filters.error });
+
+      const filenameStamp = new Date().toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="audit-log-${filenameStamp}.json"`,
+      );
+      res.setHeader('Cache-Control', 'no-store');
+
+      const abort = trackAbort(req, res);
+      const writeChunk = createChunkWriter(res);
+      await writeChunk(`{"exportedAt":${JSON.stringify(new Date().toISOString())},"entries":[`);
+      let first = true;
+      const { truncated } = await streamAuditLogEntries(
+        caller.tenantId,
+        filters.value,
+        async (entry) => {
+          if (abort.isCancelled()) return;
+          await writeChunk(`${first ? '' : ','}${JSON.stringify(entry)}`);
+          first = false;
+        },
+        { isCancelled: abort.isCancelled, maxRows: MAX_AUDIT_EXPORT_ROWS },
+      );
+      abort.cleanup();
+      if (!abort.isCancelled()) {
+        if (truncated) {
+          logger.warn('[adminAuditLog] JSON export truncated at row cap', {
+            maxRows: MAX_AUDIT_EXPORT_ROWS,
+          });
+        }
+        await writeChunk(`],"truncated":${truncated}}`);
+        res.end();
+      }
+    } catch (err) {
+      logger.error('[adminAuditLog] JSON export error:', err);
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'Failed to export audit log' });
+      }
+      res.end();
+    }
+  }
+
   return {
     listAuditLog: listAuditLogHandler,
     getAuditLogEntry: getAuditLogEntryHandler,
     verifyAuditLog: verifyAuditLogHandler,
     exportAuditLogCsv: exportAuditLogCsvHandler,
+    exportAuditLogJson: exportAuditLogJsonHandler,
   };
 }

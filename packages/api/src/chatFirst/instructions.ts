@@ -48,7 +48,7 @@ const GUIDANCE: Partial<Record<ChatFirstToolId, string>> = {
   'india-connectors':
     'You have Baanzon India Connector actions via india_connectors_actions. Use list, status, connect, disconnect and execute for DigiLocker, NPTEL, Tally, Razorpay, PhonePe, Paytm, Zoho, Shiprocket, Delhivery, SWAYAM and ABC.',
   student:
-    'You have Baanzon Student actions via student_actions. Use semester_summary, course_*, exam_*, job_*, resume_build and mock_interview for semesters, exams and placements.',
+    'You have Baanzon Student actions via student_actions. Use semester_summary, course_*, exam_* (including exam_revision for weak-topic sets), job_*, resume_build, resume_export, cover_letter and mock_interview for semesters, exams and placements.',
   medical:
     'You have Baanzon Medical Viva actions via medical_actions. Use cases, case_add, viva_start, viva_grade and reference for clinical cases and viva practice.',
   engineering:

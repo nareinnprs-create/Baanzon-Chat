@@ -206,6 +206,28 @@ describe('createIndiaStudentActionHandlers', () => {
       expect((analytics.data as any).analytics.totalAttempts).toBe(1);
       expect((analytics.data as any).analytics.averageAccuracy).toBe(100);
       expect(analytics.summary).toContain('Attempts: 1');
+
+      const revision = await call('student_actions', {
+        action: 'exam_revision',
+        exam: 'jee',
+        count: 2,
+        weakTopics: ['Kinematics'],
+      });
+      expect(revision.ok).toBe(true);
+      expect(revision.url).toBe('/student');
+      expect((revision.data as any).focusTopics).toEqual([{ topic: 'Kinematics', accuracy: null }]);
+      expect((revision.data as any).set).toMatchObject({
+        exam: 'jee',
+        durationMinutes: 6,
+        focusTopics: [{ topic: 'Kinematics', accuracy: null }],
+      });
+      expect((revision.data as any).set.id).toBeTruthy();
+      expect((revision.data as any).set.questions[0].topic).toBe('Kinematics');
+      expect(revision.summary).toContain('Kinematics');
+      expect(revision.summary).toContain('min');
+
+      const setsAfterRevision = await call('student_actions', { action: 'exam_list' });
+      expect((setsAfterRevision.data as any).sets).toHaveLength(2);
     });
 
     it('tracks jobs, builds resumes and mock interviews', async () => {
@@ -279,6 +301,56 @@ describe('createIndiaStudentActionHandlers', () => {
       expect(mock.ok).toBe(true);
       expect((mock.data as any).interview.questions).toHaveLength(5);
       expect(mock.summary).toContain('5');
+
+      const exported = await call('student_actions', {
+        action: 'resume_export',
+        name: 'Asha Rao',
+        targetRole: 'Software Engineer',
+        email: 'asha@example.com',
+        skills: ['JavaScript', 'React', 'Node', 'SQL', 'Git'],
+        projects: ['Built a React app used by 500 students'],
+      });
+      expect(exported.ok).toBe(true);
+      expect(exported.url).toBe('/student');
+      expect(exported.summary).toContain('Asha Rao');
+      expect((exported.data as any).format).toBe('html');
+      expect((exported.data as any).filename).toBe('asha-rao-ats-resume.html');
+      expect((exported.data as any).html).toContain('<!doctype html>');
+      expect((exported.data as any).html).toContain('Asha Rao');
+
+      const exportedFromResume = await call('student_actions', {
+        action: 'resume_export',
+        resume: (resume.data as any).resume,
+      });
+      expect(exportedFromResume.ok).toBe(true);
+      expect((exportedFromResume.data as any).html).toContain('Campus App');
+
+      const invalidExport = await call('student_actions', { action: 'resume_export' });
+      expect(invalidExport).toMatchObject({ ok: false, code: 'VALIDATION' });
+      expect(invalidExport.summary).toBe('Name is required');
+
+      const coverLetter = await call('student_actions', {
+        action: 'cover_letter',
+        name: 'Asha Rao',
+        targetRole: 'Software Engineer',
+        company: 'Acme Corp',
+        skills: ['JavaScript', 'React', 'Node', 'SQL', 'Git'],
+        projects: ['Built a React app used by 500 students'],
+      });
+      expect(coverLetter.ok).toBe(true);
+      expect(coverLetter.summary).toContain('Software Engineer');
+      expect(coverLetter.summary).toContain('Acme Corp');
+      expect((coverLetter.data as any).coverLetter.subject).toBe(
+        'Application for Software Engineer at Acme Corp',
+      );
+      expect((coverLetter.data as any).coverLetter.body.join(' ')).toContain('Asha Rao');
+
+      const invalidCover = await call('student_actions', {
+        action: 'cover_letter',
+        name: 'Asha Rao',
+      });
+      expect(invalidCover).toMatchObject({ ok: false, code: 'VALIDATION' });
+      expect(invalidCover.summary).toBe('Company is required');
     });
   });
 
@@ -345,6 +417,12 @@ describe('createIndiaStudentActionHandlers', () => {
         caseId: 'mbbs-acs',
       });
       expect(graded.summary).toContain('100%');
+      expect((graded.data as any).result.breakdown).toMatchObject({
+        strong: 4,
+        unanswered: 0,
+        keyPointCoveragePercent: 100,
+      });
+      expect((graded.data as any).result.revisionFocus).toEqual([]);
 
       const attempts = [...rows.values()].filter(
         (row) => row.kind === 'india_medical_attempt' && row.data.recordType === 'attempt',

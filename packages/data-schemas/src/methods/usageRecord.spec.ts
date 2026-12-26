@@ -229,3 +229,100 @@ describe('deleteUsageRecord', () => {
     await expect(runAs(TENANT_A, () => methods.deleteUsageRecord('bad'))).resolves.toBe(false);
   });
 });
+
+describe('summarizeUsageRecords', () => {
+  it('groups totals by key, scope and unit within the requested window', async () => {
+    await runAs(TENANT_A, async () => {
+      await methods.createUsageRecord({
+        scope: 'user',
+        userId: user,
+        key: 'tokens',
+        unit: 'tokens',
+        value: 100,
+        recordedAt: new Date('2025-01-10T00:00:00.000Z'),
+      });
+      await methods.createUsageRecord({
+        scope: 'user',
+        userId: user,
+        key: 'tokens',
+        unit: 'tokens',
+        value: 50,
+        recordedAt: new Date('2025-01-20T00:00:00.000Z'),
+      });
+      await methods.createUsageRecord({
+        scope: 'organization',
+        organizationId: org,
+        key: 'tokens',
+        unit: 'tokens',
+        value: 25,
+        recordedAt: new Date('2025-01-15T00:00:00.000Z'),
+      });
+      await methods.createUsageRecord({
+        scope: 'user',
+        userId: user,
+        key: 'api_calls',
+        value: 3,
+        recordedAt: new Date('2025-02-01T00:00:00.000Z'),
+      });
+    });
+
+    const rows = await runAs(TENANT_A, () =>
+      methods.summarizeUsageRecords({
+        from: new Date('2025-01-01T00:00:00.000Z'),
+        to: new Date('2025-01-31T23:59:59.999Z'),
+      }),
+    );
+
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      key: 'tokens',
+      scope: 'user',
+      unit: 'tokens',
+      total: 150,
+      count: 2,
+    });
+    expect(new Date(rows[0].lastRecordedAt!).toISOString()).toBe('2025-01-20T00:00:00.000Z');
+    expect(rows[1]).toMatchObject({
+      key: 'tokens',
+      scope: 'organization',
+      unit: 'tokens',
+      total: 25,
+      count: 1,
+    });
+  });
+
+  it('filters by key and scope', async () => {
+    await runAs(TENANT_A, async () => {
+      await methods.createUsageRecord({ scope: 'user', userId: user, key: 'tokens', value: 5 });
+      await methods.createUsageRecord({ scope: 'user', userId: user, key: 'api_calls', value: 7 });
+    });
+
+    const rows = await runAs(TENANT_A, () =>
+      methods.summarizeUsageRecords({ key: 'api_calls', scope: 'user' }),
+    );
+    expect(rows).toEqual([
+      expect.objectContaining({ key: 'api_calls', scope: 'user', unit: null, total: 7, count: 1 }),
+    ]);
+  });
+
+  it('scopes the rollup to the active tenant and honors an explicit tenantId', async () => {
+    await runAs(TENANT_A, () =>
+      methods.createUsageRecord({ scope: 'user', userId: user, key: 'tokens', value: 10 }),
+    );
+    await runAs(TENANT_B, () =>
+      methods.createUsageRecord({ scope: 'user', userId: user, key: 'tokens', value: 20 }),
+    );
+
+    const own = await runAs(TENANT_A, () => methods.summarizeUsageRecords());
+    expect(own).toHaveLength(1);
+    expect(own[0].total).toBe(10);
+
+    const explicitA = await methods.summarizeUsageRecords({ tenantId: TENANT_A });
+    expect(explicitA).toHaveLength(1);
+    expect(explicitA[0].total).toBe(10);
+
+    const all = await methods.summarizeUsageRecords();
+    expect(all).toHaveLength(1);
+    expect(all[0].total).toBe(30);
+  });
+});

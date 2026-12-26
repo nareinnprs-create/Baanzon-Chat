@@ -1,5 +1,6 @@
 import {
   buildAtsResume,
+  buildCoverLetter,
   buildExamAnalytics,
   buildMockInterview,
   buildSemesterSummary,
@@ -10,6 +11,7 @@ import {
   generateCodingPractice,
   generateExamSet,
   generateLabReport,
+  generateRevisionSet,
   generateVivaQuestions,
   getMedicalReference,
   getSeededMedicalCase,
@@ -23,6 +25,7 @@ import {
   normalizeSemesterCourse,
   parsePolynomial,
   polynomialToString,
+  renderAtsResumeHtml,
   solveStemProblem,
 } from './index';
 
@@ -278,6 +281,58 @@ describe('B2 exam prep engine', () => {
     expect(empty.weeklySchedule.every((entry) => entry.minutes > 0)).toBe(true);
     expect(empty.notes[0]).toContain('diagnostic exam');
   });
+
+  it('adds timed duration config and weak-topic revision sets', () => {
+    const timed = generateExamSet({ exam: 'JEE', count: 4 });
+    expect(timed.durationMinutes).toBe(12);
+    expect(timed.negativeMarking).toBe(0.25);
+    expect(timed.instructions[0]).toContain('12 minutes');
+    const customTimed = generateExamSet({ exam: 'JEE', count: 4, durationMinutes: 45 });
+    expect(customTimed.durationMinutes).toBe(45);
+    expect(customTimed.instructions[0]).toContain('45 minutes');
+    expect(generateExamSet({ exam: 'NEET', count: 2, durationMinutes: 9999 }).durationMinutes).toBe(
+      300,
+    );
+
+    const analytics = {
+      weakTopics: [
+        { topic: 'Optics', correct: 3, total: 4, accuracy: 75, weak: false },
+        { topic: 'Kinematics', correct: 1, total: 5, accuracy: 20, weak: true },
+        { topic: 'Photoelectric Effect', correct: 0, total: 2, accuracy: 0, weak: true },
+      ],
+    };
+    const first = generateRevisionSet({ exam: 'JEE', count: 3, analytics });
+    const second = generateRevisionSet({ exam: 'JEE', count: 3, analytics });
+    expect(first.focusTopics.map((entry) => entry.topic)).toEqual([
+      'Photoelectric Effect',
+      'Kinematics',
+    ]);
+    expect(first.questions).toHaveLength(3);
+    expect(
+      first.questions
+        .slice(0, 2)
+        .map((q) => q.topic)
+        .sort(),
+    ).toEqual(['Kinematics', 'Photoelectric Effect']);
+    expect(first.questions.map((q) => q.question)).toEqual(second.questions.map((q) => q.question));
+    expect(first.instructions.some((line) => line.includes('Revision focus'))).toBe(true);
+
+    const diagnostic = generateRevisionSet({
+      exam: 'JEE',
+      count: 2,
+      analytics: { weakTopics: [] },
+    });
+    expect(diagnostic.focusTopics).toEqual([]);
+    expect(diagnostic.instructions.some((line) => line.includes('diagnostic'))).toBe(true);
+
+    const explicit = generateRevisionSet({
+      exam: 'JEE',
+      count: 2,
+      weakTopics: [{ topic: 'Kinematics', accuracy: 35 }],
+    });
+    expect(explicit.focusTopics).toEqual([{ topic: 'Kinematics', accuracy: 35 }]);
+    expect(explicit.questions[0].topic).toBe('Kinematics');
+  });
 });
 
 describe('B4 placement and internship hub', () => {
@@ -322,6 +377,79 @@ describe('B4 placement and internship hub', () => {
     expect(resume.ats.improvements.length).toBeGreaterThan(0);
     expect(resume.summary).toContain('Asha Verma');
     expect(() => buildAtsResume({ skills: 'x' })).toThrow('Name is required');
+  });
+
+  it('exports an ATS-safe HTML resume and builds a cover letter', () => {
+    const resume = buildAtsResume({
+      name: 'Asha <Verma>',
+      targetRole: 'Software Engineer',
+      email: 'asha@example.com',
+      phone: '+91 99999 00000',
+      skills: ['React', 'Node', 'SQL'],
+      projects: [
+        {
+          title: 'Campus Marketplace',
+          description: 'Built a React store used by 500 students',
+          tech: ['React', 'Node'],
+        },
+      ],
+      experience: ['Intern at Acme Corp'],
+      education: ['B.Tech CSE, 2026'],
+    });
+    const html = renderAtsResumeHtml(resume);
+    expect(html).toContain('<!doctype html>');
+    expect(html).toContain('<h1>Asha &lt;Verma&gt;</h1>');
+    expect(html).not.toContain('<Verma>');
+    expect(html).toContain('Campus Marketplace');
+    expect(html).toContain('asha@example.com');
+    expect(renderAtsResumeHtml(resume)).toBe(html);
+    expect(() => renderAtsResumeHtml({ ...resume, name: '' })).toThrow('Name is required');
+
+    const letter = buildCoverLetter(
+      {
+        name: 'Asha Verma',
+        targetRole: 'Software Engineer',
+        company: 'Acme Corp',
+        skills: ['React', 'Node', 'SQL', 'Git', 'Testing'],
+        projects: [
+          {
+            title: 'Campus Marketplace',
+            description: 'Built a React store used by 500 students.',
+            tech: ['React', 'Node'],
+          },
+        ],
+        education: ['B.Tech CSE, 2026'],
+      },
+      { now: NOW },
+    );
+    const repeated = buildCoverLetter(
+      {
+        name: 'Asha Verma',
+        targetRole: 'Software Engineer',
+        company: 'Acme Corp',
+        skills: ['React', 'Node', 'SQL', 'Git', 'Testing'],
+        projects: [
+          {
+            title: 'Campus Marketplace',
+            description: 'Built a React store used by 500 students.',
+            tech: ['React', 'Node'],
+          },
+        ],
+        education: ['B.Tech CSE, 2026'],
+      },
+      { now: NOW },
+    );
+    expect(letter).toEqual(repeated);
+    expect(letter.date).toBe('2026-12-22');
+    expect(letter.subject).toBe('Application for Software Engineer at Acme Corp');
+    expect(letter.body[0]).toBe('Dear Hiring Manager,');
+    expect(letter.body.join(' ')).toContain('Acme Corp');
+    expect(letter.body.join(' ')).toContain('Campus Marketplace');
+    expect(letter.body.join(' ')).toContain('React, Node, SQL');
+    expect(letter.wordCount).toBeGreaterThan(40);
+    expect(letter.tips.length).toBeGreaterThan(0);
+    expect(() => buildCoverLetter({ name: 'Asha' })).toThrow('Company is required');
+    expect(() => buildCoverLetter({ company: 'Acme' })).toThrow('Name is required');
   });
 
   it('builds deterministic role-specific mock interview questions', () => {
@@ -376,12 +504,48 @@ describe('C1 clinical case and viva simulator', () => {
     expect(result.questions.every((question) => question.modelAnswer && question.explanation)).toBe(
       true,
     );
+    expect(result.breakdown).toMatchObject({
+      strong: 4,
+      partial: 0,
+      missed: 0,
+      unanswered: 0,
+      keyPointCoveragePercent: 100,
+    });
+    expect(result.breakdown.keyPointsMatched).toBe(result.breakdown.keyPointsTotal);
+    expect(result.revisionFocus).toEqual([]);
 
     const partial = gradeMedicalAttempt(medicalCase!, ['contiguous ST elevation in V1 to V4']);
     expect(partial.questions[0].correct).toBe(true);
     expect(partial.questions[1].answer).toBe('');
     expect(partial.passed).toBe(false);
     expect(partial.disclaimers.length).toBeGreaterThan(0);
+    expect(partial.breakdown).toMatchObject({
+      strong: 1,
+      partial: 0,
+      missed: 0,
+      unanswered: 3,
+    });
+    expect(partial.breakdown.keyPointCoveragePercent).toBeGreaterThan(0);
+    expect(partial.breakdown.keyPointCoveragePercent).toBeLessThan(100);
+    expect(partial.revisionFocus.length).toBeGreaterThan(0);
+    const allMissing = partial.questions.flatMap((question) => question.missingKeywords);
+    for (const keyword of partial.revisionFocus) {
+      expect(allMissing).toContain(keyword);
+    }
+
+    const weak = gradeMedicalAttempt(medicalCase!, [
+      'unrelated words',
+      'unrelated words',
+      'x',
+      'y',
+    ]);
+    expect(weak.breakdown).toMatchObject({
+      strong: 0,
+      partial: 0,
+      missed: 4,
+      unanswered: 0,
+      keyPointCoveragePercent: 0,
+    });
   });
 
   it('returns cited reference summaries with study-use disclaimers', () => {

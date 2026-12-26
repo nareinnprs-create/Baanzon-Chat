@@ -95,17 +95,24 @@ Status legend: **live** (wired, fails with a clear code when a dependency is mis
   configured servers `list_servers` returns an empty list and `run_tool` returns
   `NOT_FOUND`.
 
-## C13 — Workflow MCP audit
+## C13 — Workflow MCP runtime
 
 - `packages/api/src/workflows` supports workflow-defined tools of `type: 'mcp'`
   (`{ name, type: 'mcp', server, tool, args? }`) and `createLocalWorkflowExecutor`
   accepts an injected `mcpTool` handler seam.
-- Gap: `api/server/services/Workflows/engine.js` constructs
-  `createLocalWorkflowExecutor()` without `mcpTool`. A workflow step calling an
-  MCP tool therefore fails with the executor's clear error:
-  `MCP tool "<name>" (<server>/<tool>) requires an MCP runtime handler`.
-  Wiring the seam to the MCP runtime is the remaining follow-up (outside this
-  batch's file scope).
+- Wired: `api/server/services/Workflows/engine.js` builds the executor with
+  `createWorkflowMcpToolHandler(createWorkflowMcpRuntime())`. The handler
+  (`packages/api/src/workflows/mcpTool.ts`) resolves the run user, enforces
+  `MCP_SERVERS` `USE`, resolves configured servers/aliases, and delegates to
+  `createMCPTool` in `api/server/services/MCP.js` through
+  `api/server/services/Workflows/mcpRuntime.js` (user auth map, cached tools,
+  OAuth token provider, request-scoped connection cleanup). Failures carry
+  `NOT_CONFIGURED` / `FORBIDDEN` / `MCP_ERROR` / `MCP_TOOL_ERROR` prefixes.
+- Limitations: detached runs have no Express request/session; interactive OAuth
+  must be completed in `/mcp` first, `{{BAANZON_BODY_*}}` placeholders and
+  OpenID session-token refresh have no request context, tenant-scoped operator
+  configs resolve without a request tenant, and there is no per-step HITL
+  approval gate. See `docs/workflow-collab-readiness.md`.
 - Retries: the local executor runs each step once; failed steps mark the run
   failed with the step error. There is no automatic retry/backoff in the engine.
 - Detached run controllers (`pause`/`resume`/`cancel`) are kept in an in-process

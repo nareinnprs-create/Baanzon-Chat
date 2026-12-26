@@ -18,6 +18,7 @@ export {
   buildExamAnalytics,
   buildStudyPlan,
   generateExamSet,
+  generateRevisionSet,
   gradeExamAttempt,
   normalizeAttemptAnswers,
   normalizeExam,
@@ -32,6 +33,8 @@ export type {
   ExamTopicStat,
   GenerateExamSetInput,
   QuestionDifficulty,
+  RevisionExamSet,
+  RevisionSetInput,
   StudyPlan as ExamStudyPlan,
   StudyPlanItem,
 } from './examPrep';
@@ -39,12 +42,15 @@ export type {
 export {
   PLACEMENT_JOB_STATUSES,
   buildAtsResume,
+  buildCoverLetter,
   buildMockInterview,
   normalizeJobStatus,
   normalizePlacementJob,
+  renderAtsResumeHtml,
 } from './placement';
 export type {
   AtsResume,
+  CoverLetter,
   MockInterview,
   PlacementJob,
   PlacementJobStatus,

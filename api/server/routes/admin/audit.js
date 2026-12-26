@@ -29,6 +29,7 @@ router.use(requireJwtAuth, requireAdminAccess, requireAuditLogRead);
 router.get('/', handlers.listAuditLog);
 /** Literal sub-paths MUST precede `/:id` so they aren't matched as `{ id }`. */
 router.get('/export.csv', handlers.exportAuditLogCsv);
+router.get('/export.json', handlers.exportAuditLogJson);
 router.get('/verify', handlers.verifyAuditLog);
 router.get('/:id', handlers.getAuditLogEntry);
 

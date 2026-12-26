@@ -1,7 +1,13 @@
 const express = require('express');
 const {
+  cacheConfig,
+  ioredisClient,
+  registerShutdownTask,
   createCollabHandlers,
   createCollabStreamHub,
+  createCollabRedisBridge,
+  createIoRedisSubscriber,
+  duplicateIoRedisClient,
   createWorkspaceAccessAssert,
 } = require('@librechat/api');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
@@ -9,7 +15,29 @@ const { projectsLimiter } = require('~/server/middleware/limiters/projectsLimite
 const db = require('~/models');
 
 const router = express.Router();
-const hub = createCollabStreamHub();
+
+function createCollabHub() {
+  if (
+    !cacheConfig.USE_REDIS ||
+    ioredisClient == null ||
+    typeof ioredisClient.duplicate !== 'function'
+  ) {
+    return createCollabStreamHub();
+  }
+  const prefix = cacheConfig.REDIS_KEY_PREFIX ? `${cacheConfig.REDIS_KEY_PREFIX}:` : '';
+  const publisher = duplicateIoRedisClient(ioredisClient, { enableOfflineQueue: false });
+  const subscriber = createIoRedisSubscriber(ioredisClient, '[CollabStream] subscriber');
+  const bridge = createCollabRedisBridge({
+    publisher,
+    subscriber,
+    channel: `${prefix}collab:stream`,
+    disconnectOnClose: true,
+  });
+  return createCollabStreamHub({ bridge });
+}
+
+const hub = createCollabHub();
+registerShutdownTask('collab stream hub', () => hub.close(), { priority: 80 });
 
 const handlers = createCollabHandlers({
   createCollabRoom: db.createCollabRoom,

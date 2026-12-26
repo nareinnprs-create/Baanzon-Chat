@@ -1,10 +1,12 @@
-import { Types, type Model } from 'mongoose';
+import { Types, type Model, type PipelineStage } from 'mongoose';
 import type {
   IUsageRecord,
   IUsageRecordDocument,
   CreateUsageRecordInput,
   UpdateUsageRecordInput,
   ListUsageRecordsOptions,
+  SummarizeUsageRecordsOptions,
+  UsageRecordSummary,
 } from '~/types/usageRecord';
 import { isValidObjectIdString } from '~/utils/objectId';
 
@@ -17,6 +19,8 @@ export interface UsageRecordMethods {
   deleteUsageRecord(recordId: string): Promise<boolean>;
   /** Sums a user's recorded usage for one key since `from` - the metering read. */
   sumUsageRecords(params: { userId: string; key: string; from: Date }): Promise<number>;
+  /** Admin rollup: totals grouped by key, scope and unit for one tenant/window. */
+  summarizeUsageRecords(options?: SummarizeUsageRecordsOptions): Promise<UsageRecordSummary[]>;
 }
 
 export function createUsageRecordMethods(mongoose: typeof import('mongoose')): UsageRecordMethods {
@@ -161,6 +165,58 @@ export function createUsageRecordMethods(mongoose: typeof import('mongoose')): U
     return row?.total ?? 0;
   }
 
+  async function summarizeUsageRecords(
+    options?: SummarizeUsageRecordsOptions,
+  ): Promise<UsageRecordSummary[]> {
+    const match: Record<string, unknown> = {};
+    if (options?.scope !== undefined) {
+      match.scope = options.scope;
+    }
+    if (options?.key !== undefined) {
+      match.key = options.key;
+    }
+    if (options?.from || options?.to) {
+      const range: Record<string, Date> = {};
+      if (options.from) {
+        range.$gte = options.from;
+      }
+      if (options.to) {
+        range.$lte = options.to;
+      }
+      match.recordedAt = range;
+    }
+    if (options?.tenantId) {
+      match.tenantId = options.tenantId;
+    }
+    const pipeline: PipelineStage[] = [];
+    if (Object.keys(match).length > 0) {
+      pipeline.push({ $match: match });
+    }
+    pipeline.push(
+      {
+        $group: {
+          _id: { key: '$key', scope: '$scope', unit: '$unit' },
+          total: { $sum: '$value' },
+          count: { $sum: 1 },
+          lastRecordedAt: { $max: '$recordedAt' },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          key: '$_id.key',
+          scope: '$_id.scope',
+          unit: { $ifNull: ['$_id.unit', null] },
+          total: 1,
+          count: 1,
+          lastRecordedAt: 1,
+        },
+      },
+      { $sort: { total: -1, key: 1, scope: 1, unit: 1 } },
+    );
+    return await UsageRecord().aggregate<UsageRecordSummary>(pipeline).exec();
+  }
+
   return {
     createUsageRecord,
     getUsageRecord,
@@ -168,5 +224,6 @@ export function createUsageRecordMethods(mongoose: typeof import('mongoose')): U
     updateUsageRecord,
     deleteUsageRecord,
     sumUsageRecords,
+    summarizeUsageRecords,
   };
 }

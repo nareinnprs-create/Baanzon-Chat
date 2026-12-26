@@ -56,3 +56,21 @@ export interface ListUsageRecordsOptions {
   to?: Date;
   tenantId?: string;
 }
+
+export interface SummarizeUsageRecordsOptions {
+  tenantId?: string;
+  scope?: UsageRecordScope;
+  key?: string;
+  from?: Date;
+  to?: Date;
+}
+
+/** One grouped row of the admin usage rollup. */
+export interface UsageRecordSummary {
+  key: string;
+  scope: UsageRecordScope;
+  unit: string | null;
+  total: number;
+  count: number;
+  lastRecordedAt: Date | null;
+}

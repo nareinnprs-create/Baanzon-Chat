@@ -1,3 +1,4 @@
+import { logger } from '@librechat/data-schemas';
 import type { Response } from 'express';
 
 /** A single SSE frame payload. Ephemeral events (presence) carry no sequence id. */
@@ -52,6 +53,29 @@ export interface CollabStreamHub {
   close(): void;
 }
 
+/**
+ * Optional fan-out bridge for deployments running more than one API replica.
+ * Local publishes are always delivered in-process first, then forwarded to the
+ * bridge; remote events arrive through `subscribe` and are delivered locally.
+ */
+export interface CollabStreamBridge {
+  publish(roomId: string, event: CollabStreamEvent): void | Promise<void>;
+  subscribe(listener: (roomId: string, event: CollabStreamEvent) => void): void | Promise<void>;
+  close?(): void | Promise<void>;
+}
+
+export interface CollabStreamHubOptions {
+  bridge?: CollabStreamBridge;
+}
+
+function ignoreAsyncError(result: unknown, message: string): void {
+  if (result != null && typeof (result as Promise<void>).catch === 'function') {
+    (result as Promise<void>).catch((error) => {
+      logger.warn(message, error);
+    });
+  }
+}
+
 interface CollabConnection {
   roomId: string;
   userId: string;
@@ -66,12 +90,15 @@ interface CollabConnection {
 const MAX_PENDING_EVENTS = 1000;
 
 /**
- * In-process SSE fan-out per collaboration room. Subscription registers the
- * connection paused, replays missed activity through `loadMissed`, then flushes
- * live events that arrived during the replay, so no event is lost or duplicated.
+ * SSE fan-out per collaboration room. Subscription registers the connection
+ * paused, replays missed activity through `loadMissed`, then flushes live
+ * events that arrived during the replay, so no event is lost or duplicated.
+ * Without a bridge the hub is in-process only (single API replica); pass a
+ * `CollabStreamBridge` (e.g. `createCollabRedisBridge`) for multi-replica fan-out.
  */
-export function createCollabStreamHub(): CollabStreamHub {
+export function createCollabStreamHub(options: CollabStreamHubOptions = {}): CollabStreamHub {
   const connections = new Map<string, Set<CollabConnection>>();
+  const bridge = options.bridge;
 
   function remove(connection: CollabConnection): void {
     if (connection.closed) {
@@ -168,7 +195,7 @@ export function createCollabStreamHub(): CollabStreamHub {
     }
   }
 
-  function publish(roomId: string, event: CollabStreamEvent): void {
+  function deliverLocal(roomId: string, event: CollabStreamEvent): void {
     const set = connections.get(roomId);
     if (set == null || set.size === 0) {
       return;
@@ -185,6 +212,32 @@ export function createCollabStreamHub(): CollabStreamHub {
         continue;
       }
       send(connection, event);
+    }
+  }
+
+  function publish(roomId: string, event: CollabStreamEvent): void {
+    deliverLocal(roomId, event);
+    if (!bridge) {
+      return;
+    }
+    try {
+      ignoreAsyncError(
+        bridge.publish(roomId, event),
+        '[collab] Failed to publish stream event to bridge',
+      );
+    } catch (error) {
+      logger.warn('[collab] Failed to publish stream event to bridge', error);
+    }
+  }
+
+  if (bridge) {
+    try {
+      ignoreAsyncError(
+        bridge.subscribe((roomId, event) => deliverLocal(roomId, event)),
+        '[collab] Failed to subscribe stream hub to bridge',
+      );
+    } catch (error) {
+      logger.warn('[collab] Failed to subscribe stream hub to bridge', error);
     }
   }
 
@@ -211,6 +264,13 @@ export function createCollabStreamHub(): CollabStreamHub {
       }
     }
     connections.clear();
+    if (bridge?.close) {
+      try {
+        ignoreAsyncError(bridge.close(), '[collab] Failed to close stream bridge');
+      } catch (error) {
+        logger.warn('[collab] Failed to close stream bridge', error);
+      }
+    }
   }
 
   return { subscribe, publish, connectionCount, close };

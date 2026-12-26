@@ -488,4 +488,91 @@ describe('createAdminAuditLogHandlers', () => {
       expect(ctx.endCalled()).toBe(true);
     });
   });
+
+  describe('exportAuditLogJson', () => {
+    function streamFrom(entries: AdminAuditLogEntry[]): AdminAuditLogDeps['streamAuditLogEntries'] {
+      return jest.fn(async (_tenantId, _filters, onEntry, options) => {
+        let count = 0;
+        for (const entry of entries) {
+          if (options?.isCancelled?.()) break;
+          await onEntry(entry);
+          count++;
+        }
+        return { count, truncated: false };
+      });
+    }
+
+    it('returns 401 when unauthenticated', async () => {
+      const ctx = createCsvContext({ user: undefined });
+      const handlers = createAdminAuditLogHandlers(createDeps());
+      await handlers.exportAuditLogJson(ctx.req, ctx.res);
+      expect(ctx.res.status as jest.Mock).toHaveBeenCalledWith(401);
+    });
+
+    it('returns 400 on malformed filters before streaming', async () => {
+      const deps = createDeps();
+      const handlers = createAdminAuditLogHandlers(deps);
+      const ctx = createCsvContext({ query: { action: 'not-a-real-action' } });
+      await handlers.exportAuditLogJson(ctx.req, ctx.res);
+      expect(ctx.res.status as jest.Mock).toHaveBeenCalledWith(400);
+      expect(deps.streamAuditLogEntries).not.toHaveBeenCalled();
+    });
+
+    it('streams a valid JSON document with the matching filters', async () => {
+      const entries = [mockEntry(), mockEntry({ action: 'grant.removed' })];
+      const deps = createDeps({ streamAuditLogEntries: streamFrom(entries) });
+      const handlers = createAdminAuditLogHandlers(deps);
+      const ctx = createCsvContext({
+        query: { action: 'grant.assigned', actorQuery: 'Alice', from: '2025-01-01' },
+      });
+      await handlers.exportAuditLogJson(ctx.req, ctx.res);
+      const headers = (ctx.res.setHeader as jest.Mock).mock.calls;
+      expect(headers).toContainEqual(['Content-Type', 'application/json; charset=utf-8']);
+      expect(headers).toContainEqual(['Content-Disposition', expect.stringContaining('.json')]);
+      expect(headers).toContainEqual(['Cache-Control', 'no-store']);
+      const parsed = JSON.parse(ctx.chunks.join('')) as {
+        exportedAt: string;
+        entries: AdminAuditLogEntry[];
+        truncated: boolean;
+      };
+      expect(Number.isNaN(Date.parse(parsed.exportedAt))).toBe(false);
+      expect(parsed.entries).toHaveLength(2);
+      expect(parsed.entries[0].id).toBe(entries[0].id);
+      expect(parsed.truncated).toBe(false);
+      expect(ctx.endCalled()).toBe(true);
+      const streamMock = deps.streamAuditLogEntries as jest.Mock;
+      expect(streamMock.mock.calls[0][1]).toMatchObject({
+        action: ['grant.assigned'],
+        actorQuery: 'Alice',
+      });
+      expect(streamMock.mock.calls[0][3].maxRows).toBe(MAX_AUDIT_EXPORT_ROWS);
+    });
+
+    it('flags truncated exports in the JSON payload', async () => {
+      const deps = createDeps({
+        streamAuditLogEntries: jest
+          .fn()
+          .mockResolvedValue({ count: MAX_AUDIT_EXPORT_ROWS, truncated: true }),
+      });
+      const handlers = createAdminAuditLogHandlers(deps);
+      const ctx = createCsvContext();
+      await handlers.exportAuditLogJson(ctx.req, ctx.res);
+      const parsed = JSON.parse(ctx.chunks.join('')) as { truncated: boolean; entries: unknown[] };
+      expect(parsed.truncated).toBe(true);
+      expect(parsed.entries).toEqual([]);
+      expect(ctx.endCalled()).toBe(true);
+    });
+
+    it('threads cancellation into the stream and stops writing after close', async () => {
+      const deps = createDeps();
+      const handlers = createAdminAuditLogHandlers(deps);
+      const ctx = createCsvContext();
+      const promise = handlers.exportAuditLogJson(ctx.req, ctx.res);
+      ctx.emitClose();
+      await promise;
+      const optionsArg = (deps.streamAuditLogEntries as jest.Mock).mock.calls[0][3];
+      expect(optionsArg.isCancelled()).toBe(true);
+      expect(ctx.endCalled()).toBe(false);
+    });
+  });
 });

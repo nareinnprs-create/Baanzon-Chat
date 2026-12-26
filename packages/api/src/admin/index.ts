@@ -6,6 +6,8 @@ export { createAdminRolesHandlers } from './roles';
 export { createAdminSkillsSyncAccess, createAdminSkillsSyncHandlers } from './skills';
 export { createAdminUsersHandlers } from './users';
 export { createAdminAuditLogHandlers } from './auditLog';
+export { createAdminUsageHandlers } from './usage';
+export type { AdminUsageHandlerDeps, AdminUsageRollupRow } from './usage';
 export { createAdminCodeEnvironmentHandlers } from './code';
 export { createAdminProvidersHandlers } from './providers';
 export type { AdminProvidersDeps, SanitizedCustomProvider } from './providers';

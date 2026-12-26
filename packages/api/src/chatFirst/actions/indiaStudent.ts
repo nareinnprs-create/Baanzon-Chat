@@ -2,12 +2,14 @@ import type { ChatFirstActionHandlerMap, ChatFirstActionResult } from './types';
 import {
   MEDICAL_DISCLAIMERS,
   buildAtsResume,
+  buildCoverLetter,
   buildExamAnalytics,
   buildMockInterview,
   buildSemesterSummary,
   generateCodingPractice,
   generateExamSet,
   generateLabReport,
+  generateRevisionSet,
   generateVivaQuestions,
   getMedicalCaseById,
   getMedicalReference,
@@ -18,6 +20,7 @@ import {
   normalizeMedicalCaseInput,
   normalizePlacementJob,
   normalizeSemesterCourse,
+  renderAtsResumeHtml,
   solveStemProblem,
 } from '../../india/student';
 
@@ -210,6 +213,29 @@ export function createIndiaStudentActionHandlers(deps: {
             STUDENT_URL,
           );
         }
+        case 'exam_revision': {
+          const records = await db.listIndiaRecords(ctx.userId, KINDS.examAttempt, { limit: 200 });
+          const attempts = records.map(
+            (record: { id: string; createdAt?: string; data: Record<string, unknown> }) => ({
+              id: record.id,
+              createdAt: record.createdAt,
+              ...record.data,
+            }),
+          );
+          const analytics = buildExamAnalytics(attempts);
+          const revision = generateRevisionSet({ ...input, analytics });
+          const record = await db.createIndiaRecord(ctx.userId, KINDS.examSet, revision);
+          const focusLabel =
+            revision.focusTopics.length > 0
+              ? revision.focusTopics.map((entry) => entry.topic).join(', ')
+              : 'diagnostic mix';
+          return ok(
+            'Revision exam set',
+            `${revision.examLabel} revision set: ${revision.count} questions in ${revision.durationMinutes} min focused on ${focusLabel}`,
+            { set: withId(record), focusTopics: revision.focusTopics },
+            STUDENT_URL,
+          );
+        }
         case 'job_list': {
           const records = await db.listIndiaRecords(ctx.userId, KINDS.job, { limit: 200 });
           const jobs = records.map(withId);
@@ -247,6 +273,32 @@ export function createIndiaStudentActionHandlers(deps: {
             'ATS resume',
             `ATS score ${resume.ats.score}/100 (${resume.ats.grade}) for ${resume.name} — ${resume.targetRole}`,
             { resume },
+            STUDENT_URL,
+          );
+        }
+        case 'resume_export': {
+          const resume = isPlainObject(input.resume)
+            ? (input.resume as unknown as ReturnType<typeof buildAtsResume>)
+            : buildAtsResume(input);
+          const html = renderAtsResumeHtml(resume);
+          const slug =
+            resume.name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '') || 'resume';
+          return ok(
+            'ATS resume export',
+            `ATS-ready HTML resume for ${resume.name} (${resume.ats?.score ?? 0}/100)`,
+            { format: 'html', filename: `${slug}-ats-resume.html`, html },
+            STUDENT_URL,
+          );
+        }
+        case 'cover_letter': {
+          const coverLetter = buildCoverLetter(input, ctx.now ? { now: ctx.now() } : undefined);
+          return ok(
+            'Cover letter',
+            `Cover letter for ${coverLetter.role} at ${coverLetter.company} (${coverLetter.wordCount} words)`,
+            { coverLetter },
             STUDENT_URL,
           );
         }

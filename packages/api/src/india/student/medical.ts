@@ -760,6 +760,16 @@ export interface MedicalAttemptResult {
   grade: 'A' | 'B' | 'C' | 'D';
   passed: boolean;
   feedback: string;
+  breakdown: {
+    strong: number;
+    partial: number;
+    missed: number;
+    unanswered: number;
+    keyPointsMatched: number;
+    keyPointsTotal: number;
+    keyPointCoveragePercent: number;
+  };
+  revisionFocus: string[];
   questions: Array<{
     questionId: string;
     question: string;
@@ -804,6 +814,12 @@ export function gradeMedicalAttempt(
   const results: MedicalAttemptResult['questions'] = [];
   let totalScore = 0;
   let attempted = 0;
+  let strong = 0;
+  let partial = 0;
+  let missed = 0;
+  let keyPointsMatched = 0;
+  let keyPointsTotal = 0;
+  const missingCounts = new Map<string, number>();
 
   const normalizeForMatch = (value: string): string =>
     value
@@ -822,7 +838,17 @@ export function gradeMedicalAttempt(
     const missingKeywords = keywords.filter((keyword) => !matchedKeywords.includes(keyword));
     const score = answer ? roundTo(matchedKeywords.length / Math.max(keywords.length, 1), 2) : 0;
     const correct = score >= 0.5;
-    if (answer) attempted += 1;
+    keyPointsMatched += matchedKeywords.length;
+    keyPointsTotal += keywords.length;
+    for (const keyword of missingKeywords) {
+      missingCounts.set(keyword, (missingCounts.get(keyword) ?? 0) + 1);
+    }
+    if (answer) {
+      attempted += 1;
+      if (correct) strong += 1;
+      else if (score > 0) partial += 1;
+      else missed += 1;
+    }
     totalScore += score;
     let feedback: string;
     if (!answer) {
@@ -859,6 +885,10 @@ export function gradeMedicalAttempt(
     grade = 'C';
   }
   const passed = percentage >= 60;
+  const revisionFocus = [...missingCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 8)
+    .map(([keyword]) => keyword);
 
   return {
     caseId: medicalCase.id,
@@ -874,6 +904,17 @@ export function gradeMedicalAttempt(
     feedback: passed
       ? 'Solid viva performance. Revise any missed key points before the exam.'
       : 'Needs revision. Read the model answers and explanations, then retry the case.',
+    breakdown: {
+      strong,
+      partial,
+      missed,
+      unanswered: maxScore - attempted,
+      keyPointsMatched,
+      keyPointsTotal,
+      keyPointCoveragePercent:
+        keyPointsTotal > 0 ? roundTo((keyPointsMatched / keyPointsTotal) * 100, 1) : 0,
+    },
+    revisionFocus,
     questions: results,
     disclaimers: medicalCase.disclaimers?.length ? medicalCase.disclaimers : MEDICAL_DISCLAIMERS,
     gradedAt: (options.now ?? new Date()).toISOString(),

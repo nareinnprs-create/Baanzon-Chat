@@ -324,12 +324,12 @@ function csvEscape(value) {
   if (value === undefined || value === null) {
     return '';
   }
-  const text =
-    typeof value === 'string'
-      ? value
-      : typeof value === 'object'
-        ? JSON.stringify(value)
-        : String(value);
+  let text = String(value);
+  if (typeof value === 'string') {
+    text = value;
+  } else if (typeof value === 'object') {
+    text = JSON.stringify(value);
+  }
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -358,7 +358,12 @@ router.get('/audit', requireJwtAuth, async (req, res) => {
       ? req.query.toolId.trim().slice(0, 80)
       : undefined;
   const rawOk = typeof req.query?.ok === 'string' ? req.query.ok.trim().toLowerCase() : '';
-  const ok = rawOk === 'true' ? true : rawOk === 'false' ? false : undefined;
+  let ok;
+  if (rawOk === 'true') {
+    ok = true;
+  } else if (rawOk === 'false') {
+    ok = false;
+  }
   const from = parseAuditDate(req.query?.from, false);
   const to = parseAuditDate(req.query?.to, true);
   const format = String(req.query?.format || '').toLowerCase() === 'csv' ? 'csv' : 'json';

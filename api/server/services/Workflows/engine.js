@@ -1,6 +1,11 @@
 const { randomUUID } = require('crypto');
-const { createWorkflowEngine, createLocalWorkflowExecutor } = require('@librechat/api');
+const {
+  createWorkflowEngine,
+  createLocalWorkflowExecutor,
+  createWorkflowMcpToolHandler,
+} = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
+const { createWorkflowMcpRuntime } = require('./mcpRuntime');
 const {
   getWorkflow,
   startWorkflowRun,
@@ -118,7 +123,9 @@ function buildEngine() {
         });
       },
     },
-    executor: createLocalWorkflowExecutor(),
+    executor: createLocalWorkflowExecutor({
+      mcpTool: createWorkflowMcpToolHandler(createWorkflowMcpRuntime()),
+    }),
     logger,
   });
 }
