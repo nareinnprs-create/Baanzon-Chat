@@ -145,6 +145,15 @@ Goal: complete code-side remaining items from the approved backlog. Pod/deploy (
 
 Goal: close section-2 code-side remaining items; hold all section-3 external/operator items (pod/R4/R16/credentials/certs/store/device QA/human review).
 
+**Delivered (head `4c83ded6b`, pending final CI):**
+- C6/C19/C20: memory metadata/expiry/recall + client edit/expiring UI; Meili full-text search fallback + file links/FilesRoute; digest Redis lock + localized 18-locale copy + email/push delivery + Activity Center preview.
+- C8/C9/C10: media analysis panel wired into file preview/chat images; research server export + citation issue UI; Office atomic conflict check + comments API/UI.
+- C11/C12: Data Lab Python panel + shared-view import; Canvas backend restore/compare/export + artifact library/delete + optimistic version lock.
+- C13/C14/C15: workflow shared controller store + approval step/API; subagent handoff runtime hook; collab Redis reconnect/soak tests.
+- E1/E6/E7: student import/presets, research citation/originality adapters, bank DPR/financial exports; D15 marketplace booking routes/UI/payout ledger; D12 translation workflow script (1616 fallback values pending gateway/human review).
+- G1/G2/N/G4-G6: credit guard expanded to connectors/templates/student/research/marketplace legacy + grants/renewal helpers; admin system status panel/route; SDK pack-check/GTM docs.
+- i18n parity 58 locales × 5,326 keys; mounts `india/marketplace`; credit guard wired into student exam + research routes.
+
 - C6/C20/C19: Memory panel metadata/expiring-soon + deterministic recall endpoint; digest scheduler cross-replica lock + localized body; Meili/full-text search fallback when enabled + search link fixes.
 - C8/C9/C10: media analysis client UI; research server export wiring + citation validation UI; Office atomic conflict check/comments where safe + binary PDF gap documented.
 - C11/C12: Data Lab Python client UI + shared snapshot import; Canvas client restore/compare/export via backend + artifact list/delete + revision concurrency lock.
