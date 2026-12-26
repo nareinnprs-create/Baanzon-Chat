@@ -95,7 +95,7 @@ export async function handleAnalyzeMediaFileRequest(
     visionModels = configuredVisionModels;
   }
   const configuredAudioModels = parseModelList(env.MEDIA_AUDIO_MODELS);
-  let audioModels = [...DEFAULT_AUDIO_MODELS];
+  let audioModels: string[] = [...DEFAULT_AUDIO_MODELS];
   if (configuredAudioModels.length > 0) {
     audioModels = configuredAudioModels;
   } else if (env.MEDIA_AUDIO_MODEL) {
