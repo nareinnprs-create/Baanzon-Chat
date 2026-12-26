@@ -2,8 +2,11 @@ import type { IndiaStore, IndiaStoreRecord } from './errors';
 import {
   INDIA_EXPERTS,
   INDIA_EXPERT_BOOKING_TRANSITIONS,
+  INDIA_EXPERT_PAYOUT_TRANSITIONS,
+  INDIA_MARKETPLACE_AUDIT_KIND,
   bookIndiaExpert,
   canTransitionExpertBooking,
+  canTransitionExpertPayout,
   cancelIndiaExpertBooking,
   getIndiaExpert,
   getIndiaExpertPayoutLedger,
@@ -15,7 +18,9 @@ import {
   rateIndiaExpert,
   requestIndiaExpertPayout,
   rescheduleIndiaExpertBooking,
+  settleIndiaExpertBookingPayment,
   updateIndiaExpertBookingStatus,
+  updateIndiaExpertPayoutStatus,
 } from './marketplace';
 
 function makeStore() {
@@ -55,6 +60,15 @@ function makeStore() {
     async updateIndiaRecord(userId, kind, id, patch) {
       const row = rows.get(id);
       if (!row || row.user !== userId || row.kind !== kind) return null;
+      row.data = { ...row.data, ...patch };
+      return clone(row);
+    },
+    async updateIndiaRecordIf(userId, kind, id, expected, patch) {
+      const row = rows.get(id);
+      if (!row || row.user !== userId || row.kind !== kind) return null;
+      for (const [key, value] of Object.entries(expected)) {
+        if (row.data[key] !== value) return null;
+      }
       row.data = { ...row.data, ...patch };
       return clone(row);
     },
@@ -627,5 +641,346 @@ describe('marketplace payment status + payout ledger (D15)', () => {
       notConfiguredCount: 1,
     });
     expect(ledger.disclaimer).toContain('No live payout provider');
+  });
+
+  it('settles payment manually with idempotency, ownership and audit/usage records', async () => {
+    const { store, rows } = makeStore();
+    const createUsageRecord = jest.fn().mockResolvedValue({});
+    const db = Object.assign(store, { createUsageRecord });
+    const { booking } = await bookIndiaExpert({
+      db,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST notice' },
+      now: new Date('2026-12-26T10:00:00.000Z'),
+    });
+
+    const settled = await settleIndiaExpertBookingPayment({
+      db,
+      userId: 'u1',
+      bookingId: booking.id,
+      body: { paymentRef: 'UTR123', note: 'Cash received' },
+      now: new Date('2026-12-26T11:00:00.000Z'),
+    });
+    expect(settled).toMatchObject({
+      ok: true,
+      idempotent: false,
+      provider: 'manual',
+      paymentStatus: 'paid',
+      payoutStatus: 'pending',
+      booking: {
+        id: booking.id,
+        paymentStatus: 'paid',
+        paymentProvider: 'manual',
+        paymentRef: 'UTR123',
+        paidAt: '2026-12-26T11:00:00.000Z',
+        payoutStatus: 'pending',
+      },
+      auditId: expect.any(String),
+    });
+    const audits = [...rows.values()].filter((row) => row.kind === INDIA_MARKETPLACE_AUDIT_KIND);
+    expect(audits).toHaveLength(1);
+    expect(audits[0].data).toMatchObject({
+      action: 'payment.settled',
+      bookingId: booking.id,
+      fromPaymentStatus: 'unpaid',
+      toPaymentStatus: 'paid',
+      provider: 'manual',
+      paymentRef: 'UTR123',
+      amountInr: 499,
+      note: 'Cash received',
+    });
+    expect(createUsageRecord).toHaveBeenCalledWith({
+      scope: 'user',
+      userId: 'u1',
+      key: 'india.marketplace.payment.settled',
+      value: 499,
+      unit: 'inr',
+      metadata: { bookingId: booking.id, paymentRef: 'UTR123' },
+    });
+
+    const repeat = await settleIndiaExpertBookingPayment({
+      db,
+      userId: 'u1',
+      bookingId: booking.id,
+      body: { paymentRef: 'UTR123' },
+    });
+    expect(repeat).toMatchObject({ ok: true, idempotent: true, paymentStatus: 'paid' });
+    expect(
+      [...rows.values()].filter((row) => row.kind === INDIA_MARKETPLACE_AUDIT_KIND),
+    ).toHaveLength(1);
+    expect(createUsageRecord).toHaveBeenCalledTimes(1);
+
+    await expect(
+      settleIndiaExpertBookingPayment({
+        db,
+        userId: 'u1',
+        bookingId: booking.id,
+        body: { paymentRef: 'DIFFERENT' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      settleIndiaExpertBookingPayment({ db, userId: 'u2', bookingId: booking.id }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    const second = await bookIndiaExpert({
+      db,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'Mock' },
+    });
+    await cancelIndiaExpertBooking({
+      db,
+      userId: 'u1',
+      bookingId: second.booking.id,
+    });
+    await expect(
+      settleIndiaExpertBookingPayment({ db, userId: 'u1', bookingId: second.booking.id }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const third = await bookIndiaExpert({
+      db,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'Refunded' },
+    });
+    await cancelIndiaExpertBooking({
+      db,
+      userId: 'u1',
+      bookingId: third.booking.id,
+      body: { paymentStatus: 'refunded' },
+    });
+    await expect(
+      settleIndiaExpertBookingPayment({ db, userId: 'u1', bookingId: third.booking.id }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      settleIndiaExpertBookingPayment({
+        db,
+        userId: 'u1',
+        bookingId: booking.id,
+        body: { paymentRef: 42 },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('transitions payout pending -> approved -> paid/failed with guards and ledger summary', async () => {
+    expect(INDIA_EXPERT_PAYOUT_TRANSITIONS).toMatchObject({
+      pending: ['approved', 'failed', 'cancelled'],
+      approved: ['paid', 'failed'],
+      paid: [],
+      failed: ['pending'],
+    });
+    expect(canTransitionExpertPayout('pending', 'approved')).toBe(true);
+    expect(canTransitionExpertPayout('pending', 'paid')).toBe(false);
+    expect(canTransitionExpertPayout('approved', 'paid')).toBe(true);
+    expect(canTransitionExpertPayout('approved', 'approved')).toBe(true);
+    expect(canTransitionExpertPayout('paid', 'failed')).toBe(false);
+    expect(parseIndiaExpertPayoutStatus('approved')).toBe('approved');
+    expect(parseIndiaExpertPayoutStatus('failed')).toBe('failed');
+
+    const { store, rows } = makeStore();
+    const createUsageRecord = jest.fn().mockResolvedValue({});
+    const db = Object.assign(store, { createUsageRecord });
+    const first = await bookIndiaExpert({
+      db,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST' },
+      now: new Date('2026-12-26T10:00:00.000Z'),
+    });
+    await expect(
+      updateIndiaExpertPayoutStatus({
+        db,
+        userId: 'u1',
+        bookingId: first.booking.id,
+        body: { payoutStatus: 'approved' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    await settleIndiaExpertBookingPayment({
+      db,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      body: { paymentRef: 'UTR1' },
+      now: new Date('2026-12-26T11:00:00.000Z'),
+    });
+    await expect(
+      updateIndiaExpertPayoutStatus({
+        db,
+        userId: 'u1',
+        bookingId: first.booking.id,
+        body: { payoutStatus: 'paid', payoutRef: 'NEFT1' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      updateIndiaExpertPayoutStatus({
+        db,
+        userId: 'u1',
+        bookingId: first.booking.id,
+        body: { payoutStatus: 'bogus' },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const approved = await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      body: { payoutStatus: 'approved' },
+      now: new Date('2026-12-26T12:00:00.000Z'),
+    });
+    expect(approved).toMatchObject({
+      ok: true,
+      idempotent: false,
+      payoutStatus: 'approved',
+      booking: {
+        payoutStatus: 'approved',
+        payoutApprovedAt: '2026-12-26T12:00:00.000Z',
+      },
+      auditId: expect.any(String),
+    });
+    const approveAgain = await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      body: { payoutStatus: 'approved' },
+    });
+    expect(approveAgain).toMatchObject({ ok: true, idempotent: true, payoutStatus: 'approved' });
+
+    await expect(
+      updateIndiaExpertPayoutStatus({
+        db,
+        userId: 'u1',
+        bookingId: first.booking.id,
+        body: { payoutStatus: 'paid' },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    const paid = await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      body: { payoutStatus: 'paid', payoutRef: 'NEFT123' },
+      now: new Date('2026-12-26T13:00:00.000Z'),
+    });
+    expect(paid).toMatchObject({
+      ok: true,
+      idempotent: false,
+      payoutStatus: 'paid',
+      booking: {
+        payoutStatus: 'paid',
+        payoutRef: 'NEFT123',
+        payoutPaidAt: '2026-12-26T13:00:00.000Z',
+      },
+    });
+    const paidAgain = await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      body: { payoutStatus: 'paid', payoutRef: 'NEFT123' },
+    });
+    expect(paidAgain).toMatchObject({ ok: true, idempotent: true, payoutStatus: 'paid' });
+    await expect(
+      updateIndiaExpertPayoutStatus({
+        db,
+        userId: 'u1',
+        bookingId: first.booking.id,
+        body: { payoutStatus: 'paid', payoutRef: 'OTHER' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      updateIndiaExpertPayoutStatus({
+        db,
+        userId: 'u1',
+        bookingId: first.booking.id,
+        body: { payoutStatus: 'failed' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      updateIndiaExpertPayoutStatus({
+        db,
+        userId: 'u2',
+        bookingId: first.booking.id,
+        body: { payoutStatus: 'paid', payoutRef: 'NEFT123' },
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    const second = await bookIndiaExpert({
+      db,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'DSA' },
+    });
+    await settleIndiaExpertBookingPayment({
+      db,
+      userId: 'u1',
+      bookingId: second.booking.id,
+    });
+    const failed = await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { payoutStatus: 'failed', note: 'bank rejected' },
+      now: new Date('2026-12-26T14:00:00.000Z'),
+    });
+    expect(failed).toMatchObject({
+      ok: true,
+      payoutStatus: 'failed',
+      booking: {
+        payoutStatus: 'failed',
+        payoutFailureReason: 'bank rejected',
+        payoutFailedAt: '2026-12-26T14:00:00.000Z',
+      },
+    });
+    const retried = await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { payoutStatus: 'pending' },
+      now: new Date('2026-12-26T15:00:00.000Z'),
+    });
+    expect(retried).toMatchObject({ ok: true, payoutStatus: 'pending' });
+    const reapproved = await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { payoutStatus: 'approved' },
+    });
+    expect(reapproved.payoutStatus).toBe('approved');
+
+    const auditActions = [...rows.values()]
+      .filter((row) => row.kind === INDIA_MARKETPLACE_AUDIT_KIND)
+      .map((row) => row.data.action);
+    expect(auditActions).toEqual(
+      expect.arrayContaining([
+        'payment.settled',
+        'payout.approved',
+        'payout.paid',
+        'payout.failed',
+        'payout.pending',
+      ]),
+    );
+    expect(createUsageRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        key: 'india.marketplace.payout.paid',
+        unit: 'inr',
+      }),
+    );
+
+    const ledger = await getIndiaExpertPayoutLedger({ db, userId: 'u1' });
+    expect(ledger.summary).toMatchObject({
+      approvedCount: 1,
+      approvedInr: 254,
+      paidCount: 1,
+      paidInr: 424,
+      failedCount: 0,
+      failedInr: 0,
+      pendingCount: 0,
+    });
+    expect(ledger.entries.find((entry) => entry.bookingId === first.booking.id)).toMatchObject({
+      payoutStatus: 'paid',
+      payoutApprovedAt: '2026-12-26T12:00:00.000Z',
+      payoutPaidAt: '2026-12-26T13:00:00.000Z',
+      payoutRef: 'NEFT123',
+    });
   });
 });

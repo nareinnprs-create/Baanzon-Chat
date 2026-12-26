@@ -115,6 +115,8 @@ export const CANVAS_LABELS = {
   commentShortcutHint: pendingLabel('com_ui_canvas_comment_shortcut_hint'),
   versionSaveFailed: pendingLabel('com_ui_canvas_version_save_failed'),
   versionRestoreFailed: pendingLabel('com_ui_canvas_version_restore_failed'),
+  versionDeleted: pendingLabel('com_ui_canvas_version_deleted'),
+  versionDeleteFailed: pendingLabel('com_ui_canvas_version_delete_failed'),
   comparingVersion: pendingLabel('com_ui_canvas_comparing_version'),
   compareFailed: pendingLabel('com_ui_canvas_compare_failed'),
 } as const;

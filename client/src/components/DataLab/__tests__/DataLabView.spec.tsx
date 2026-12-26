@@ -364,8 +364,34 @@ describe('DataLabView', () => {
     fireEvent.click(await screen.findByRole('button', { name: `${L.savedViews} (1)` }));
     fireEvent.click(await screen.findByRole('button', { name: `${L.shareView}: Sales` }));
 
-    await waitFor(() => expect(share).toHaveBeenCalledWith('view-1'));
+    await waitFor(() => expect(share).toHaveBeenCalledWith('view-1', 'live'));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/data-lab?share=tok-abc`);
+    expect(await screen.findByText(L.shareLinkCopied)).toBeInTheDocument();
+  });
+
+  it('shares a snapshot link when the live toggle is turned off', async () => {
+    jest
+      .spyOn(dataService, 'listDataLabDashboards')
+      .mockResolvedValue({ dashboards: [savedViewSummary] });
+    const share = jest.spyOn(dataService, 'shareDataLabDashboard').mockResolvedValue({
+      shared: true,
+      token: 'tok-snap',
+      mode: 'snapshot',
+      path: '/api/datalab/shared/tok-snap',
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: jest.fn().mockResolvedValue(undefined) },
+    });
+
+    renderView(<DataLabView dataset={{ columns: [], rows: [] }} />);
+    const toggle = await screen.findByTestId('datalab-live-share-toggle');
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(await screen.findByRole('button', { name: `${L.shareView}: Sales` }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledWith('view-1', 'snapshot'));
     expect(await screen.findByText(L.shareLinkCopied)).toBeInTheDocument();
   });
 

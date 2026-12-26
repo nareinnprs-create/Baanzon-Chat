@@ -257,6 +257,45 @@ describe('ReportView', () => {
     }
   });
 
+  it('sends strict mode and blocks download when the server rejects citations with 422', async () => {
+    mockExportDeepResearchReport.mockRejectedValueOnce({
+      status: 422,
+      code: 'CITATION_VALIDATION_FAILED',
+      issues: [{ code: 'invalid_url' }, { code: 'unlisted_citation' }],
+    });
+    const createObjectURL = jest.fn(() => 'blob:blocked');
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    Object.assign(URL, { createObjectURL, revokeObjectURL: jest.fn() });
+    const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    try {
+      render(<ReportView report={makeReport()} />);
+      const toggle = screen.getByTestId('deep-research-strict-citations');
+      expect(toggle).toHaveTextContent(L.strictCitationsOff);
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(toggle).toHaveTextContent(L.strictCitationsOn);
+
+      fireEvent.click(screen.getByTestId('deep-research-export-markdown'));
+
+      expect(await screen.findByTestId('deep-research-strict-blocked')).toHaveTextContent(
+        'Export blocked: 2 citation issue(s) must be resolved before export.',
+      );
+      expect(mockExportDeepResearchReport).toHaveBeenCalledWith({
+        report: expect.objectContaining({ title: 'Quantum computing market scan' }),
+        format: 'markdown',
+        strict: true,
+      });
+      expect(createObjectURL).not.toHaveBeenCalled();
+      expect(clickSpy).not.toHaveBeenCalled();
+    } finally {
+      clickSpy.mockRestore();
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
   it('surfaces citation validation issues in the report UI', () => {
     const report = makeReport();
     report.citations = [

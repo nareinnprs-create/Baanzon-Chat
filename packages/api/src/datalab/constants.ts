@@ -9,6 +9,7 @@ export const DATA_LAB_MAX_DERIVED = 10;
 export const DATA_LAB_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const DATA_LAB_MAX_CODE_LENGTH = 20_000;
 export const DATA_LAB_CHART_KINDS = ['line', 'bar', 'pie'] as const;
+export const DATA_LAB_SHARE_MODES = ['live', 'snapshot'] as const;
 export const DATA_LAB_QUERY_OPERATORS = ['contains', 'equals', 'greaterThan', 'lessThan'] as const;
 export const DATA_LAB_QUERY_MODES = ['cumulative', 'percent'] as const;
 

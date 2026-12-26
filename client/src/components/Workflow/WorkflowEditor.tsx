@@ -12,6 +12,7 @@ import {
   Plus,
   Puzzle,
   Repeat,
+  ShieldCheck,
   Trash2,
   Wrench,
 } from 'lucide-react';
@@ -66,6 +67,7 @@ const STEP_TYPE_OPTIONS: ReadonlyArray<{ value: WorkflowStepType; label: string 
   { value: 'tool', label: L.stepTypeTool },
   { value: 'branch', label: L.stepTypeBranch },
   { value: 'delay', label: L.stepTypeDelay },
+  { value: 'approval', label: L.stepTypeApproval },
   { value: 'custom', label: L.stepTypeCustom },
 ];
 
@@ -75,6 +77,7 @@ const STEP_TYPE_ICONS: Record<WorkflowStepType, LucideIcon> = {
   tool: Wrench,
   branch: GitBranch,
   delay: Clock,
+  approval: ShieldCheck,
   custom: Puzzle,
 };
 
@@ -84,6 +87,7 @@ const STEP_TYPE_LABELS: Record<WorkflowStepType, string> = {
   tool: L.stepTypeTool,
   branch: L.stepTypeBranch,
   delay: L.stepTypeDelay,
+  approval: L.stepTypeApproval,
   custom: L.stepTypeCustom,
 };
 
@@ -93,6 +97,7 @@ const INPUT_PLACEHOLDERS: Record<WorkflowStepType, string> = {
   tool: L.inputPlaceholderTool,
   branch: L.inputPlaceholderBranch,
   delay: L.inputPlaceholderDelay,
+  approval: L.inputPlaceholderApproval,
   custom: L.inputPlaceholderCustom,
 };
 

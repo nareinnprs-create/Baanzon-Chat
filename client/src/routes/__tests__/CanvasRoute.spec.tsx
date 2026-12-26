@@ -287,6 +287,122 @@ describe('CanvasRoute artifact wiring', () => {
     }
   });
 
+  it('deletes a remote revision through the artifact API when a canvas version is deleted', async () => {
+    window.history.replaceState({}, '', '/canvas?artifactId=art-1');
+    const localVersionDocument = {
+      id: 'doc-remote',
+      title: 'Old title',
+      blocks: [{ id: 'block-1', kind: 'paragraph', text: 'Old text' }],
+    };
+    localStorage.setItem(
+      'baanzon-canvas-document-v1:user-1',
+      JSON.stringify({
+        version: 1,
+        document: localVersionDocument,
+        comments: [],
+        versions: [
+          {
+            id: 'version-1',
+            label: 'Version 1',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            document: localVersionDocument,
+            remoteVersion: 1,
+          },
+        ],
+      }),
+    );
+    const getArtifact = jest.spyOn(dataService, 'getArtifact').mockResolvedValue({
+      artifact: {
+        id: 'art-1',
+        title: 'Remote title',
+        type: 'document',
+        conversationId: null,
+        currentVersion: 2,
+        metadata: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+      latestVersion: {
+        id: 'version-2',
+        artifactId: 'art-1',
+        version: 2,
+        content: JSON.stringify({ version: 1, ...remoteDocument }),
+        language: 'canvas',
+        createdBy: 'user-1',
+        createdAt: null,
+      },
+    });
+    const deleteVersion = jest
+      .spyOn(dataService, 'deleteArtifactVersion')
+      .mockResolvedValue({ deleted: true, version: 1 });
+
+    render(<CanvasRoute />);
+    await screen.findByDisplayValue('Remote title');
+    fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+    expect(screen.getByText('Version 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: L.deleteVersion }));
+
+    await waitFor(() => expect(deleteVersion).toHaveBeenCalledWith('art-1', 1));
+    await waitFor(() => expect(screen.queryByText('Version 1')).not.toBeInTheDocument());
+    expect(getArtifact).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the local version and announces an error when remote delete fails', async () => {
+    window.history.replaceState({}, '', '/canvas?artifactId=art-1');
+    const localVersionDocument = {
+      id: 'doc-remote',
+      title: 'Old title',
+      blocks: [{ id: 'block-1', kind: 'paragraph', text: 'Old text' }],
+    };
+    localStorage.setItem(
+      'baanzon-canvas-document-v1:user-1',
+      JSON.stringify({
+        version: 1,
+        document: localVersionDocument,
+        comments: [],
+        versions: [
+          {
+            id: 'version-1',
+            label: 'Version 1',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            document: localVersionDocument,
+            remoteVersion: 1,
+          },
+        ],
+      }),
+    );
+    jest.spyOn(dataService, 'getArtifact').mockResolvedValue({
+      artifact: {
+        id: 'art-1',
+        title: 'Remote title',
+        type: 'document',
+        conversationId: null,
+        currentVersion: 2,
+        metadata: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+      latestVersion: {
+        id: 'version-2',
+        artifactId: 'art-1',
+        version: 2,
+        content: JSON.stringify({ version: 1, ...remoteDocument }),
+        language: 'canvas',
+        createdBy: 'user-1',
+        createdAt: null,
+      },
+    });
+    jest.spyOn(dataService, 'deleteArtifactVersion').mockRejectedValue(new Error('offline'));
+
+    render(<CanvasRoute />);
+    await screen.findByDisplayValue('Remote title');
+    fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+    fireEvent.click(screen.getByRole('button', { name: L.deleteVersion }));
+
+    expect(await screen.findByText(L.versionDeleteFailed)).toBeInTheDocument();
+    expect(screen.getByText('Version 1')).toBeInTheDocument();
+  });
+
   it('keeps the local sample when no artifactId is present or the user is signed out', () => {
     const getArtifact = jest.spyOn(dataService, 'getArtifact');
     mockUserId = null;

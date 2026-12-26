@@ -1,4 +1,6 @@
+import { logger } from '@librechat/data-schemas';
 import type { Response } from 'express';
+import type { MediaAnalysis, MediaAnalysisSegment, MediaKind } from './media';
 import type { ServerRequest } from '~/types/http';
 import { analyzeMedia, resolveMediaType, DEFAULT_AUDIO_MODELS } from './media';
 
@@ -10,15 +12,71 @@ export interface AnalyzeMediaFileRecord {
   source?: string;
   path?: string;
   filepath?: string;
+  metadata?: {
+    mediaAnalysis?: unknown;
+    [key: string]: unknown;
+  };
 }
 
 export interface AnalyzeMediaHandlerDeps {
   /** Loads the authorized file bytes from local or strategy storage. */
   readFile: (file: AnalyzeMediaFileRecord) => Promise<Buffer | null>;
+  /** Persists a successful analysis onto the file record. */
+  saveAnalysis?: (fileId: string, analysis: MediaAnalysis) => Promise<void> | void;
   /** Resolves the vision model chain for the user's tier. */
   resolveVisionModels?: (tier: string, text: string) => string[];
   fetchImpl?: typeof fetch;
   env?: Record<string, string | undefined>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readCachedAnalysis(raw: unknown): MediaAnalysis | null {
+  if (!isRecord(raw)) {
+    return null;
+  }
+  const kind = raw.kind;
+  if (kind !== 'image' && kind !== 'audio' && kind !== 'video') {
+    return null;
+  }
+  if (typeof raw.mimeType !== 'string' || typeof raw.summary !== 'string') {
+    return null;
+  }
+  if (typeof raw.transcript !== 'string') {
+    return null;
+  }
+  const segments: MediaAnalysisSegment[] = [];
+  if (Array.isArray(raw.segments)) {
+    for (const entry of raw.segments) {
+      if (!isRecord(entry) || typeof entry.text !== 'string') {
+        continue;
+      }
+      const segment: MediaAnalysisSegment = { text: entry.text };
+      if (typeof entry.startMs === 'number' && Number.isFinite(entry.startMs)) {
+        segment.startMs = entry.startMs;
+      }
+      if (typeof entry.endMs === 'number' && Number.isFinite(entry.endMs)) {
+        segment.endMs = entry.endMs;
+      }
+      segments.push(segment);
+    }
+  }
+  return {
+    kind: kind as MediaKind,
+    mimeType: raw.mimeType,
+    transcript: raw.transcript,
+    summary: raw.summary,
+    segments,
+  };
+}
+
+function wantsForce(req: ServerRequest): boolean {
+  const body = isRecord(req.body) ? req.body : {};
+  const query = isRecord(req.query) ? req.query : {};
+  const values = [body.force, query.force];
+  return values.some((value) => value === true || value === 1 || value === 'true' || value === '1');
 }
 
 function parseModelList(raw: string | undefined): string[] {
@@ -49,6 +107,14 @@ export async function handleAnalyzeMediaFileRequest(
     .fileAccess?.file;
   if (!file) {
     return res.status(404).json({ error: 'NOT_FOUND', message: 'File not found' });
+  }
+  const force = wantsForce(req);
+  if (!force) {
+    const cached = readCachedAnalysis(file.metadata?.mediaAnalysis);
+    if (cached) {
+      res.setHeader('X-Media-Analysis-Cached', 'true');
+      return res.status(200).json(cached);
+    }
   }
   const env = deps.env ?? process.env;
   const baseUrl = env.OPRAIZ_BASEURL;
@@ -121,5 +187,13 @@ export async function handleAnalyzeMediaFileRequest(
   if (!result.ok) {
     return res.status(result.status).json({ error: result.error, message: result.message });
   }
+  if (deps.saveAnalysis && file.file_id) {
+    try {
+      await deps.saveAnalysis(file.file_id, result.analysis);
+    } catch (error) {
+      logger.warn('[media] Failed to persist media analysis:', error);
+    }
+  }
+  res.setHeader('X-Media-Analysis-Cached', 'false');
   return res.status(200).json(result.analysis);
 }

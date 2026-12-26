@@ -12,6 +12,7 @@ const {
   rankMemoriesForQuery,
   findExpiringMemories,
   recallMemories,
+  createMemoryRecallEmbeddingProvider,
 } = require('@librechat/api');
 const {
   PermissionTypes,
@@ -71,6 +72,8 @@ const opaqueMemoryHandlers = createMemoryManagementHandlers({
   projectStoredMemories,
   countTokens: (value) => Tokenizer.getTokenCount(value, 'o200k_base'),
 });
+/** Configured from RAG_EMBEDDING_* env; null keeps deterministic recall. */
+const memoryRecallEmbeddings = createMemoryRecallEmbeddingProvider();
 
 router.use(requireJwtAuth);
 
@@ -213,9 +216,10 @@ router.get('/', checkMemoryRead, configMiddleware, async (req, res) => {
 
 /**
  * GET /memories/recall
- * Deterministic relevance recall with an explicit fallback when no vector
- * provider is wired (the default). `mode`/`fallback`/`fallbackReason` tell the
- * caller which path ran instead of pretending semantic recall happened.
+ * Semantic similarity rerank over bounded candidates when RAG_EMBEDDING_API_URL
+ * is configured, otherwise deterministic relevance recall. `mode`/`fallback`/
+ * `fallbackReason` tell the caller which path ran instead of pretending
+ * semantic recall happened.
  */
 router.get('/recall', checkMemoryRead, configMiddleware, async (req, res) => {
   try {
@@ -228,7 +232,7 @@ router.get('/recall', checkMemoryRead, configMiddleware, async (req, res) => {
       memories: named,
       query: rawQuery,
       ...(Number.isFinite(rawLimit) ? { limit: rawLimit } : {}),
-      vectorSearch: null,
+      embeddings: memoryRecallEmbeddings,
     });
     res.json(result);
   } catch (_error) {

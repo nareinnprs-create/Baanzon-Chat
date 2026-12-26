@@ -457,6 +457,33 @@ function isDuplicateKeyError(error: unknown): boolean {
   return code === 11000 || code === 11001;
 }
 
+function isArtifactNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 'ARTIFACT_NOT_FOUND'
+  );
+}
+
+function versionConflict(error: unknown): { currentVersion?: number } | null {
+  if (typeof error !== 'object' || error === null) {
+    return null;
+  }
+  if ((error as { code?: unknown }).code !== 'VERSION_CONFLICT') {
+    return null;
+  }
+  const currentVersion = (error as { currentVersion?: unknown }).currentVersion;
+  return { currentVersion: typeof currentVersion === 'number' ? currentVersion : undefined };
+}
+
+function conflictBody(currentVersion?: number) {
+  return {
+    code: 'VERSION_CONFLICT',
+    error: 'Artifact has a newer revision',
+    ...(currentVersion !== undefined ? { currentVersion } : {}),
+  };
+}
+
 function parseMetadata(value: unknown): Record<string, unknown> | undefined | null {
   if (value === undefined) {
     return undefined;
@@ -501,28 +528,11 @@ function validateLanguage(
  */
 export function createArtifactHandlers(deps: ArtifactHandlerDeps): ArtifactHandlers {
   /**
-   * Serializes revision writes per artifact inside this process, and pairs with
-   * `expectedVersion` optimistic checks and the unique (artifactId, version)
-   * index so two concurrent saves cannot claim the same revision number.
+   * Revision writes are serialized in the data layer: the artifact's
+   * `currentVersion` is claimed with a conditional update when `expectedVersion`
+   * is supplied, and the unique (artifactId, version) index plus retry handles
+   * unversioned appends across API instances. No process-local lock is used.
    */
-  const artifactLocks = new Map<string, Promise<unknown>>();
-
-  function withArtifactLock<T>(artifactId: string, task: () => Promise<T>): Promise<T> {
-    const previous = artifactLocks.get(artifactId) ?? Promise.resolve();
-    const run = previous.catch(() => undefined).then(task);
-    const tail = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    artifactLocks.set(artifactId, tail);
-    void tail.then(() => {
-      if (artifactLocks.get(artifactId) === tail) {
-        artifactLocks.delete(artifactId);
-      }
-    });
-    return run;
-  }
-
   async function ownedArtifact(req: ServerRequest, res: Response): Promise<IArtifact | null> {
     const userId = userIdOf(req);
     if (!userId) {
@@ -740,39 +750,24 @@ export function createArtifactHandlers(deps: ArtifactHandlerDeps): ArtifactHandl
     const artifactId = String(artifact._id);
     const userId = userIdOf(req);
     try {
-      const outcome = await withArtifactLock(artifactId, async () => {
-        const fresh = await deps.getArtifact(userId, artifactId);
-        if (!fresh) {
-          return { kind: 'not_found' as const };
-        }
-        if (parsedExpected.value !== undefined && fresh.currentVersion !== parsedExpected.value) {
-          return { kind: 'conflict' as const, currentVersion: fresh.currentVersion };
-        }
-        const version = await deps.createArtifactVersion({
-          artifactId,
-          createdBy: userId,
-          content: parsedContent.content,
-          ...(parsedLanguage.language !== undefined ? { language: parsedLanguage.language } : {}),
-        });
-        return { kind: 'ok' as const, version };
+      const version = await deps.createArtifactVersion({
+        artifactId,
+        createdBy: userId,
+        content: parsedContent.content,
+        ...(parsedLanguage.language !== undefined ? { language: parsedLanguage.language } : {}),
+        ...(parsedExpected.value !== undefined ? { expectedVersion: parsedExpected.value } : {}),
       });
-      if (outcome.kind === 'not_found') {
+      return res.status(201).json({ version: versionDetail(version) });
+    } catch (error) {
+      if (isArtifactNotFoundError(error)) {
         return res.status(404).json({ error: 'Artifact not found' });
       }
-      if (outcome.kind === 'conflict') {
-        return res.status(409).json({
-          code: 'VERSION_CONFLICT',
-          error: 'Artifact has a newer revision',
-          currentVersion: outcome.currentVersion,
-        });
+      const conflict = versionConflict(error);
+      if (conflict) {
+        return res.status(409).json(conflictBody(conflict.currentVersion));
       }
-      return res.status(201).json({ version: versionDetail(outcome.version) });
-    } catch (error) {
       if (isDuplicateKeyError(error)) {
-        return res.status(409).json({
-          code: 'VERSION_CONFLICT',
-          error: 'Artifact has a newer revision',
-        });
+        return res.status(409).json(conflictBody());
       }
       logger.error('[Artifacts] Failed to create version:', error);
       return res.status(500).json({ error: 'Failed to create version' });
@@ -816,49 +811,31 @@ export function createArtifactHandlers(deps: ArtifactHandlerDeps): ArtifactHandl
     const artifactId = String(artifact._id);
     const userId = userIdOf(req);
     try {
-      const outcome = await withArtifactLock(artifactId, async () => {
-        const fresh = await deps.getArtifact(userId, artifactId);
-        if (!fresh) {
-          return { kind: 'not_found' as const };
-        }
-        if (parsedExpected.value !== undefined && fresh.currentVersion !== parsedExpected.value) {
-          return { kind: 'conflict' as const, currentVersion: fresh.currentVersion };
-        }
-        const target = await deps.getArtifactVersion(artifactId, version);
-        if (!target) {
-          return { kind: 'version_not_found' as const };
-        }
-        const restored = await deps.createArtifactVersion({
-          artifactId,
-          createdBy: userId,
-          content: target.content,
-          ...(target.language !== undefined ? { language: target.language } : {}),
-        });
-        return { kind: 'ok' as const, version: restored };
-      });
-      if (outcome.kind === 'not_found') {
-        return res.status(404).json({ error: 'Artifact not found' });
-      }
-      if (outcome.kind === 'conflict') {
-        return res.status(409).json({
-          code: 'VERSION_CONFLICT',
-          error: 'Artifact has a newer revision',
-          currentVersion: outcome.currentVersion,
-        });
-      }
-      if (outcome.kind === 'version_not_found') {
+      const target = await deps.getArtifactVersion(artifactId, version);
+      if (!target) {
         return res.status(404).json({ error: 'Version not found' });
       }
+      const restored = await deps.createArtifactVersion({
+        artifactId,
+        createdBy: userId,
+        content: target.content,
+        ...(target.language !== undefined ? { language: target.language } : {}),
+        ...(parsedExpected.value !== undefined ? { expectedVersion: parsedExpected.value } : {}),
+      });
       return res.status(201).json({
-        version: versionDetail(outcome.version),
+        version: versionDetail(restored),
         restoredFrom: version,
       });
     } catch (error) {
+      if (isArtifactNotFoundError(error)) {
+        return res.status(404).json({ error: 'Artifact not found' });
+      }
+      const conflict = versionConflict(error);
+      if (conflict) {
+        return res.status(409).json(conflictBody(conflict.currentVersion));
+      }
       if (isDuplicateKeyError(error)) {
-        return res.status(409).json({
-          code: 'VERSION_CONFLICT',
-          error: 'Artifact has a newer revision',
-        });
+        return res.status(409).json(conflictBody());
       }
       logger.error('[Artifacts] Failed to restore version:', error);
       return res.status(500).json({ error: 'Failed to restore version' });
@@ -876,9 +853,7 @@ export function createArtifactHandlers(deps: ArtifactHandlerDeps): ArtifactHandl
     }
     try {
       const artifactId = String(artifact._id);
-      const deleted = await withArtifactLock(artifactId, () =>
-        deps.deleteArtifactVersion(artifactId, version),
-      );
+      const deleted = await deps.deleteArtifactVersion(artifactId, version);
       if (!deleted) {
         return res.status(404).json({ error: 'Version not found' });
       }

@@ -134,6 +134,47 @@ function createFakeRepo() {
       docs.set(documentId, updated);
       return updated;
     }),
+    updateOfficeComment: jest.fn(async (_userId, documentId, commentId, input) => {
+      const existing = docs.get(documentId);
+      if (!existing) {
+        return null;
+      }
+      const text = input.text.trim();
+      if (!text) {
+        return null;
+      }
+      const comments = existing.comments ?? [];
+      const index = comments.findIndex(
+        (comment) => comment.id === commentId && comment.authorId === input.authorId,
+      );
+      if (index < 0) {
+        return null;
+      }
+      const updatedComments = [...comments];
+      updatedComments[index] = { ...updatedComments[index], text };
+      const updated = { ...existing, comments: updatedComments };
+      docs.set(documentId, updated);
+      return updated;
+    }),
+    deleteOfficeComment: jest.fn(async (_userId, documentId, commentId, authorId) => {
+      const existing = docs.get(documentId);
+      if (!existing) {
+        return null;
+      }
+      const comments = existing.comments ?? [];
+      const index = comments.findIndex(
+        (comment) => comment.id === commentId && comment.authorId === authorId,
+      );
+      if (index < 0) {
+        return null;
+      }
+      const updated = {
+        ...existing,
+        comments: comments.filter((_, commentIndex) => commentIndex !== index),
+      };
+      docs.set(documentId, updated);
+      return updated;
+    }),
     deleteOfficeDocument: jest.fn(async (_userId, documentId) => docs.delete(documentId)),
     duplicateOfficeDocument: jest.fn(async (_userId, documentId, title) => {
       const existing = docs.get(documentId);
@@ -445,8 +486,9 @@ describe('office handlers', () => {
       expect(repo.recordOfficeExport).not.toHaveBeenCalled();
     });
 
-    it('accepts pdf as an alias and renders slides and sheets too', async () => {
+    it('exports a binary PDF for docs, slides and sheets while HTML stays printable', async () => {
       const { handlers } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
       await handlers.createDocument(
         mockReq({
           body: {
@@ -473,24 +515,46 @@ describe('office handlers', () => {
         mockRes(),
       );
 
-      const slidesRes = mockRes();
+      const docPdf = mockRes();
       await handlers.exportDocument(
         mockReq({ params: { documentId: 'doc-1' }, query: { format: 'pdf' } }),
+        docPdf,
+      );
+      expect(docPdf.statusCode).toBe(200);
+      expect(docPdf.headers['content-type']).toBe('application/pdf');
+      expect(docPdf.headers['content-disposition']).toContain(
+        'attachment; filename="Project brief.pdf"',
+      );
+      expect(docPdf.headers['x-office-export-format']).toBe('pdf');
+      const docBuffer = docPdf.buffer as Buffer;
+      expect(docBuffer.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(docBuffer.toString('latin1')).toContain('Hello world');
+
+      const slidesRes = mockRes();
+      await handlers.exportDocument(
+        mockReq({ params: { documentId: 'doc-2' }, query: { format: 'pdf' } }),
         slidesRes,
       );
       expect(slidesRes.statusCode).toBe(200);
-      expect(slidesRes.headers['content-type']).toBe('text/html; charset=utf-8');
-      const slidesHtml = slidesRes.buffer as unknown as string;
-      expect(slidesHtml).toContain('office-slides');
-      expect(slidesHtml).toContain('Hello &lt;Slide&gt;');
+      expect(slidesRes.headers['content-type']).toBe('application/pdf');
+      expect((slidesRes.buffer as Buffer).toString('latin1')).toContain('Hello <Slide>');
 
       const sheetRes = mockRes();
       await handlers.exportDocument(
-        mockReq({ params: { documentId: 'doc-2' }, query: { format: 'html' } }),
+        mockReq({ params: { documentId: 'doc-3' }, query: { format: 'html' } }),
         sheetRes,
       );
       expect(sheetRes.statusCode).toBe(200);
       expect(sheetRes.buffer as unknown as string).toContain('<td>3</td>');
+
+      const sheetPdf = mockRes();
+      await handlers.exportDocument(
+        mockReq({ params: { documentId: 'doc-3' }, query: { format: 'pdf' } }),
+        sheetPdf,
+      );
+      expect(sheetPdf.statusCode).toBe(200);
+      expect(sheetPdf.headers['content-type']).toBe('application/pdf');
+      expect((sheetPdf.buffer as Buffer).toString('latin1')).toContain('Cost');
     });
   });
 
@@ -701,6 +765,81 @@ describe('office handlers', () => {
       const unauth = mockRes();
       await handlers.addComment(
         mockReq({ user: undefined, params: { documentId: 'doc-1' }, body: { text: 'Hello' } }),
+        unauth,
+      );
+      expect(unauth.statusCode).toBe(401);
+    });
+
+    it('updates and deletes a comment scoped to its author', async () => {
+      const { handlers, repo } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+      await handlers.addComment(
+        mockReq({ params: { documentId: 'doc-1' }, body: { text: 'Original' } }),
+        mockRes(),
+      );
+      const commentId = 'comment-1';
+
+      const updated = mockRes();
+      await handlers.updateComment(
+        mockReq({
+          params: { documentId: 'doc-1', commentId },
+          body: { text: '  Edited  ' },
+        }),
+        updated,
+      );
+      expect(updated.statusCode).toBe(200);
+      expect(repo.updateOfficeComment).toHaveBeenCalledWith('user-1', 'doc-1', commentId, {
+        authorId: 'user-1',
+        text: 'Edited',
+      });
+      expect(updated.body).toMatchObject({
+        document: { comments: [expect.objectContaining({ id: commentId, text: 'Edited' })] },
+      });
+
+      const empty = mockRes();
+      await handlers.updateComment(
+        mockReq({ params: { documentId: 'doc-1', commentId }, body: { text: '   ' } }),
+        empty,
+      );
+      expect(empty.statusCode).toBe(400);
+
+      const missing = mockRes();
+      await handlers.updateComment(
+        mockReq({ params: { documentId: 'doc-1', commentId: 'nope' }, body: { text: 'Edit' } }),
+        missing,
+      );
+      expect(missing.statusCode).toBe(404);
+
+      const otherUser = mockRes();
+      await handlers.updateComment(
+        mockReq({
+          user: { id: 'user-2' } as never,
+          params: { documentId: 'doc-1', commentId },
+          body: { text: 'Hijack' },
+        }),
+        otherUser,
+      );
+      expect(otherUser.statusCode).toBe(404);
+
+      const deleted = mockRes();
+      await handlers.deleteComment(
+        mockReq({ params: { documentId: 'doc-1', commentId } }),
+        deleted,
+      );
+      expect(deleted.statusCode).toBe(200);
+      expect(repo.deleteOfficeComment).toHaveBeenCalledWith('user-1', 'doc-1', commentId, 'user-1');
+      expect(deleted.body).toMatchObject({ document: { comments: [] } });
+
+      const missingDelete = mockRes();
+      await handlers.deleteComment(
+        mockReq({ params: { documentId: 'doc-1', commentId } }),
+        missingDelete,
+      );
+      expect(missingDelete.statusCode).toBe(404);
+
+      const unauth = mockRes();
+      await handlers.deleteComment(
+        mockReq({ user: undefined, params: { documentId: 'doc-1', commentId } }),
         unauth,
       );
       expect(unauth.statusCode).toBe(401);

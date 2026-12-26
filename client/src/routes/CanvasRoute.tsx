@@ -77,6 +77,23 @@ function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageK
     },
     [artifactId],
   );
+  const handleDeleteVersion = useCallback(
+    async (version: CanvasVersion) => {
+      if (version.remoteVersion == null) {
+        return;
+      }
+      await dataService.deleteArtifactVersion(artifactId, version.remoteVersion);
+      try {
+        const result = await dataService.getArtifact(artifactId);
+        const current = result.latestVersion?.version ?? result.artifact.currentVersion ?? null;
+        remoteVersionRef.current = current != null && current > 0 ? current : null;
+      } catch {
+        // The revision is gone; forget the cached counter so the next save appends safely.
+        remoteVersionRef.current = null;
+      }
+    },
+    [artifactId],
+  );
   const handleCompareVersion = useCallback(
     async (version: CanvasVersion) => {
       if (version.remoteVersion == null) {
@@ -108,6 +125,7 @@ function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageK
       persistKey={storageKey}
       onCreateVersion={handleCreateVersion}
       onRestoreVersion={handleRestoreVersion}
+      onDeleteVersion={handleDeleteVersion}
       compareVersion={handleCompareVersion}
       onExportDocument={handleExportDocument}
     />

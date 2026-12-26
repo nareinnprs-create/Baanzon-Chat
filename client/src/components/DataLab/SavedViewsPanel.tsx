@@ -1,6 +1,6 @@
 import { Share2, Trash2 } from 'lucide-react';
 import { Alert, Button, Spinner } from '@librechat/client';
-import type { DataLabDashboardSummary } from 'librechat-data-provider';
+import type { DataLabDashboardSummary, DataLabShareMode } from 'librechat-data-provider';
 import { DATA_LAB_LABELS } from './labels';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -14,6 +14,9 @@ export interface SavedViewsPanelProps {
   onOpen: (id: string) => void | Promise<void>;
   onDelete: (id: string) => void | Promise<void>;
   onShare?: (id: string) => void | Promise<void>;
+  /** New share links default to live; snapshot freezes the view at share time. */
+  shareMode?: DataLabShareMode;
+  onShareModeChange?: (mode: DataLabShareMode) => void;
   onRetry: () => void;
   className?: string;
 }
@@ -28,6 +31,8 @@ export default function SavedViewsPanel({
   onOpen,
   onDelete,
   onShare,
+  shareMode = 'live',
+  onShareModeChange,
   onRetry,
   className,
 }: SavedViewsPanelProps) {
@@ -115,6 +120,21 @@ export default function SavedViewsPanel({
         <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">
           {localize(DATA_LAB_LABELS.savedViews)}
         </h2>
+      ) : null}
+      {onShare && onShareModeChange ? (
+        <label
+          className="flex items-center gap-2 px-1 text-xs text-text-secondary"
+          title={localize(DATA_LAB_LABELS.liveShareHint)}
+        >
+          <input
+            type="checkbox"
+            checked={shareMode === 'live'}
+            onChange={(event) => onShareModeChange(event.target.checked ? 'live' : 'snapshot')}
+            data-testid="datalab-live-share-toggle"
+            className="size-3.5 accent-text-primary"
+          />
+          {localize(DATA_LAB_LABELS.liveShare)}
+        </label>
       ) : null}
       {content}
     </div>

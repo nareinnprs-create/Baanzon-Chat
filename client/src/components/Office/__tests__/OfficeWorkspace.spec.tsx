@@ -154,6 +154,34 @@ function createFakeApi() {
       docs.set(id, updated);
       return clone(updated);
     }),
+    updateComment: jest.fn(async (id, commentId, text) => {
+      const existing = docs.get(id);
+      if (!existing) {
+        throw new Error('not found');
+      }
+      const updated: OfficeDocument = {
+        ...existing,
+        comments: existing.comments.map((comment) =>
+          comment.id === commentId ? { ...comment, text } : comment,
+        ),
+        updatedAt: '2026-01-05T00:00:00.000Z',
+      };
+      docs.set(id, updated);
+      return clone(updated);
+    }),
+    deleteComment: jest.fn(async (id, commentId) => {
+      const existing = docs.get(id);
+      if (!existing) {
+        throw new Error('not found');
+      }
+      const updated: OfficeDocument = {
+        ...existing,
+        comments: existing.comments.filter((comment) => comment.id !== commentId),
+        updatedAt: '2026-01-05T00:00:00.000Z',
+      };
+      docs.set(id, updated);
+      return clone(updated);
+    }),
     importDocument: jest.fn(async (input) => {
       sequence += 1;
       const lower = input.filename.toLowerCase();
@@ -582,5 +610,36 @@ describe('OfficeWorkspace', () => {
     fireEvent.click(within(section).getByRole('button', { name: msg(L.commentSubmit) }));
 
     expect(await within(section).findByText(msg(L.commentFailed))).toBeInTheDocument();
+  });
+
+  it('edits and deletes document comments', async () => {
+    const { api, seed } = createFakeApi();
+    seed('doc', 'Review', { blocks: [] });
+    renderWorkspace(api);
+
+    await screen.findByLabelText(msg(L.titleLabel));
+    const section = screen.getByTestId('office-comments');
+    fireEvent.change(within(section).getByLabelText(msg(L.commentInputLabel)), {
+      target: { value: 'First draft' },
+    });
+    fireEvent.click(within(section).getByRole('button', { name: msg(L.commentSubmit) }));
+    expect(await within(section).findByText('First draft')).toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole('button', { name: msg(L.commentEdit) }));
+    const editInput = within(section).getByDisplayValue('First draft');
+    fireEvent.change(editInput, { target: { value: 'Revised note' } });
+    fireEvent.click(within(section).getByRole('button', { name: msg(L.commentSave) }));
+
+    await waitFor(() => {
+      expect(api.updateComment).toHaveBeenCalledWith('doc-1', 'comment-1', 'Revised note');
+    });
+    expect(await within(section).findByText('Revised note')).toBeInTheDocument();
+    expect(within(section).queryByText('First draft')).not.toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole('button', { name: msg(L.commentDelete) }));
+    await waitFor(() => {
+      expect(api.deleteComment).toHaveBeenCalledWith('doc-1', 'comment-1');
+    });
+    expect(await within(section).findByText(msg(L.commentsEmpty))).toBeInTheDocument();
   });
 });

@@ -371,4 +371,93 @@ describe('india student import + university preset route wiring', () => {
     const invalid = await request(app).post('/api/india/student/import').send({ content: '' });
     expect(invalid.status).toBe(400);
   });
+
+  it('persists imports, updates matching semester attendance and exposes timetable/history', async () => {
+    const app = buildApp();
+    const created = await request(app).post('/api/india/student/semester/courses').send({
+      code: 'CS101',
+      name: 'Data Structures',
+      credits: 4,
+      attendancePresent: 0,
+      attendanceTotal: 0,
+    });
+    expect(created.status).toBe(201);
+    const courseId = created.body.course.id;
+
+    const imported = await request(app)
+      .post('/api/india/student/import')
+      .send({
+        format: 'json',
+        content: JSON.stringify({
+          timetable: [
+            {
+              day: 'Mon',
+              startTime: '09:00',
+              endTime: '10:00',
+              courseCode: 'CS101',
+              courseName: 'Data Structures',
+            },
+          ],
+          attendance: [{ courseCode: 'cs101', present: 34, total: 40 }],
+        }),
+      });
+    expect(imported.status).toBe(200);
+    expect(imported.body.result).toMatchObject({
+      kind: 'mixed',
+      importId: expect.any(String),
+      historyId: expect.any(String),
+      updatedCourseIds: [courseId],
+      unmatchedAttendance: [],
+    });
+    expect(imported.body.result.updatedCourses[0]).toMatchObject({
+      id: courseId,
+      code: 'CS101',
+      attendancePresent: 34,
+      attendanceTotal: 40,
+      attendancePercent: 85,
+    });
+    expect(imported.body.result.timetable[0]).toMatchObject({
+      id: expect.any(String),
+      day: 'Monday',
+      courseCode: 'CS101',
+    });
+    expect(mockStore.records.some((r) => r.kind === 'india_timetable')).toBe(true);
+    expect(mockStore.records.some((r) => r.kind === 'india_attendance')).toBe(true);
+    expect(mockStore.records.some((r) => r.kind === 'india_student_import')).toBe(true);
+    const courseRecord = mockStore.records.find((r) => r.id === courseId);
+    expect(courseRecord.data).toMatchObject({ attendancePresent: 34, attendanceTotal: 40 });
+
+    const courses = await request(app).get('/api/india/student/semester/courses');
+    expect(courses.body.courses[0]).toMatchObject({
+      id: courseId,
+      attendancePresent: 34,
+      attendanceTotal: 40,
+    });
+    const summary = await request(app).get('/api/india/student/semester/summary');
+    expect(summary.body.summary.attendance).toMatchObject({ present: 34, total: 40, percent: 85 });
+
+    const timetable = await request(app).get('/api/india/student/timetable');
+    expect(timetable.status).toBe(200);
+    const timetableEntry = timetable.body.entries.find(
+      (entry) => entry.importId === imported.body.result.importId,
+    );
+    expect(timetableEntry).toMatchObject({
+      day: 'Monday',
+      courseCode: 'CS101',
+      importId: imported.body.result.importId,
+    });
+
+    const history = await request(app).get('/api/india/student/import/history');
+    expect(history.status).toBe(200);
+    const historyEntry = history.body.history.find(
+      (entry) => entry.id === imported.body.result.historyId,
+    );
+    expect(historyEntry).toMatchObject({
+      id: imported.body.result.historyId,
+      kind: 'mixed',
+      timetableCount: 1,
+      attendanceCount: 1,
+      updatedCourseIds: [courseId],
+    });
+  });
 });

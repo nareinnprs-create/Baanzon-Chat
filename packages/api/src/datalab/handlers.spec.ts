@@ -1,6 +1,12 @@
 import express from 'express';
 import request from 'supertest';
-import type { DataLabDashboardRecord, DataLabStore, NewDataLabDashboard } from './store';
+import type {
+  DataLabDashboardRecord,
+  DataLabShareMode,
+  DataLabShareSnapshot,
+  DataLabStore,
+  NewDataLabDashboard,
+} from './store';
 import type { DataLabPythonRunner } from './python';
 import { DATA_LAB_MAX_COLUMNS, DATA_LAB_MAX_ROWS } from './constants';
 import { createDataLabHandlers } from './handlers';
@@ -39,13 +45,22 @@ function createFakeStore(): DataLabStore & { docs: DataLabDashboardRecord[] } {
     async findByShareToken(token) {
       return docs.find((doc) => doc.shareToken === token) ?? null;
     },
-    async setShareToken(userId, id, token, sharedAt) {
+    async setShareToken(
+      userId,
+      id,
+      token,
+      sharedAt,
+      mode: DataLabShareMode = 'live',
+      snapshot: DataLabShareSnapshot | null = null,
+    ) {
       const doc = docs.find((entry) => String(entry._id) === id && entry.userId === userId);
       if (!doc) {
         return false;
       }
       doc.shareToken = token;
       doc.sharedAt = sharedAt;
+      doc.shareMode = mode;
+      doc.shareSnapshot = snapshot;
       return true;
     },
     async clearShareToken(userId, id) {
@@ -55,6 +70,8 @@ function createFakeStore(): DataLabStore & { docs: DataLabDashboardRecord[] } {
       }
       doc.shareToken = null;
       doc.sharedAt = null;
+      doc.shareMode = null;
+      doc.shareSnapshot = null;
       return true;
     },
   };
@@ -253,9 +270,77 @@ describe('Data Lab dashboard handlers', () => {
       (await request(app).get('/api/datalab/shared/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).status,
     ).toBe(404);
 
+    expect(shared.body.mode).toBe('live');
+    expect(publicRead.body.mode).toBe('live');
+
     const unshared = await request(app).delete(`/api/datalab/dashboards/${id}/share`);
     expect(unshared.body).toEqual({ shared: false });
     expect((await request(app).get(`/api/datalab/shared/${shared.body.token}`)).status).toBe(404);
+  });
+
+  it('reads the current dashboard for live shares and freezes snapshot shares', async () => {
+    const store = createFakeStore();
+    const app = buildApp(store);
+    const created = await request(app)
+      .post('/api/datalab/dashboards')
+      .send({ name: 'Live', table, chartKind: 'bar' });
+    const id = created.body.dashboard.id;
+
+    const live = await request(app)
+      .post(`/api/datalab/dashboards/${id}/share`)
+      .send({ mode: 'live' });
+    expect(live.status).toBe(200);
+    expect(live.body.mode).toBe('live');
+    expect((await request(app).get('/api/datalab/dashboards')).body.dashboards[0].shareMode).toBe(
+      'live',
+    );
+
+    // A dashboard edit after sharing is reflected by the live token.
+    const updatedTable = { ...table, rows: [{ name: 'B', amount: 99 }] };
+    store.docs[0].name = 'Live renamed';
+    store.docs[0].table = updatedTable;
+    const liveRead = await request(app).get(`/api/datalab/shared/${live.body.token}`);
+    expect(liveRead.status).toBe(200);
+    expect(liveRead.body).toMatchObject({
+      name: 'Live renamed',
+      table: updatedTable,
+      mode: 'live',
+    });
+
+    // Snapshot mode keeps the state captured at share time.
+    store.docs[0].name = 'Snapshot source';
+    store.docs[0].table = table;
+    const snapshot = await request(app)
+      .post(`/api/datalab/dashboards/${id}/share`)
+      .send({ mode: 'snapshot' });
+    expect(snapshot.status).toBe(200);
+    expect(snapshot.body.mode).toBe('snapshot');
+    store.docs[0].name = 'Changed later';
+    store.docs[0].table = updatedTable;
+    const snapshotRead = await request(app).get(`/api/datalab/shared/${snapshot.body.token}`);
+    expect(snapshotRead.status).toBe(200);
+    expect(snapshotRead.body).toMatchObject({
+      name: 'Snapshot source',
+      table,
+      mode: 'snapshot',
+    });
+
+    // Deleting the dashboard invalidates both modes.
+    await request(app).delete(`/api/datalab/dashboards/${id}`);
+    expect((await request(app).get(`/api/datalab/shared/${live.body.token}`)).status).toBe(404);
+    expect((await request(app).get(`/api/datalab/shared/${snapshot.body.token}`)).status).toBe(404);
+  });
+
+  it('rejects an invalid share mode', async () => {
+    const app = buildApp(createFakeStore());
+    const created = await request(app)
+      .post('/api/datalab/dashboards')
+      .send({ name: 'Mode', table });
+    const id = created.body.dashboard.id;
+    const response = await request(app)
+      .post(`/api/datalab/dashboards/${id}/share`)
+      .send({ mode: 'bogus' });
+    expect(response.status).toBe(400);
   });
 
   it('scopes dashboards to their owner', async () => {

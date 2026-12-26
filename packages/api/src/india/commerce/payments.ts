@@ -265,7 +265,7 @@ export interface IndiaPayment {
   currency: 'INR';
   credits: number;
   purpose: string;
-  status: 'pending' | 'paid';
+  status: 'pending' | 'paid' | 'refunded';
   provider: string;
   mode: string;
   tr: string;
@@ -275,19 +275,23 @@ export interface IndiaPayment {
   createdAt?: string;
   updatedAt?: string;
   paidAt: string | null;
+  refundedAt?: string | null;
+  refundReason?: string | null;
 }
 
 export function listIndiaPaymentPlans(): { plans: IndiaPaymentPlan[] } {
   return { plans: INDIA_PAYMENT_PLANS };
 }
 
-function findPlan(planId: string): IndiaPaymentPlan {
+export function findIndiaPaymentPlan(planId: string): IndiaPaymentPlan {
   const plan = INDIA_PAYMENT_PLANS.find((item) => item.id === planId);
   if (!plan) {
     throw new CommerceError(404, `Unknown planId: ${planId}`);
   }
   return plan;
 }
+
+const findPlan = findIndiaPaymentPlan;
 
 export async function createIndiaUpiPayment(params: {
   db: IndiaStore;
@@ -382,6 +386,9 @@ export async function verifyIndiaUpiPayment(params: {
   const payment = hydrateRecord<IndiaPayment>(record);
   if (payment.status === 'paid') {
     return { ok: true, payment, mode: payment.mode };
+  }
+  if (payment.status === 'refunded') {
+    throw new CommerceError(409, 'Refunded payments cannot be verified again');
   }
 
   const config = resolveUpiConfig(env);
@@ -520,7 +527,7 @@ export const REFERRAL_REWARD_CREDITS = 50;
 const REFERRAL_CODE_PATTERN = /^BZ[A-Z0-9]{8}$/;
 
 export type IndiaReferralRole = 'code' | 'applied';
-export type IndiaReferralStatus = 'active' | 'pending' | 'rewarded';
+export type IndiaReferralStatus = 'active' | 'pending' | 'rewarded' | 'reversed';
 
 export interface IndiaReferral {
   id: string;
@@ -531,6 +538,8 @@ export interface IndiaReferral {
   paymentId?: string | null;
   appliedAt?: string;
   rewardedAt?: string | null;
+  reversedAt?: string | null;
+  reversalReason?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -701,7 +710,7 @@ export interface IndiaCreditEntry {
   createdAt?: string;
 }
 
-function planExpiry(period: PaymentPeriod, now: Date): string | null {
+export function planExpiry(period: PaymentPeriod, now: Date): string | null {
   const days: Record<PaymentPeriod, number | null> = {
     daily: 1,
     weekly: 7,

@@ -8,6 +8,8 @@ const {
   cancelIndiaExpertBooking,
   initiateIndiaExpertPayment,
   requestIndiaExpertPayout,
+  settleIndiaExpertBookingPayment,
+  updateIndiaExpertPayoutStatus,
   getIndiaExpertPayoutLedger,
 } = require('@librechat/api');
 
@@ -112,6 +114,31 @@ router.post(
       db,
       userId: req.indiaUserId,
       bookingId: req.params.id,
+    }),
+  ),
+);
+
+/* Manual/operator settlement and payout transitions (no live PSP required) */
+router.post(
+  '/marketplace/bookings/:id/settle',
+  route(async (req) =>
+    settleIndiaExpertBookingPayment({
+      db,
+      userId: req.indiaUserId,
+      bookingId: req.params.id,
+      body: req.body || {},
+    }),
+  ),
+);
+
+router.patch(
+  '/marketplace/bookings/:id/payout/status',
+  route(async (req) =>
+    updateIndiaExpertPayoutStatus({
+      db,
+      userId: req.indiaUserId,
+      bookingId: req.params.id,
+      body: req.body || {},
     }),
   ),
 );

@@ -190,6 +190,56 @@ describe('officeDocument methods', () => {
     ).toBeNull();
   });
 
+  it('updates and deletes comments only for the document owner and comment author', async () => {
+    const doc = await methods.createOfficeDocument({
+      user: userId,
+      kind: 'doc',
+      title: 'Review',
+      content: { blocks: [] },
+    });
+    const id = doc._id!.toString();
+    const commented = await methods.addOfficeComment(userId, id, {
+      authorId: 'author-1',
+      authorName: 'Ada',
+      text: 'Original text',
+    });
+    const commentId = commented!.comments![0].id!;
+
+    expect(
+      await methods.updateOfficeComment(otherUserId, id, commentId, {
+        authorId: 'author-1',
+        text: 'Hijack',
+      }),
+    ).toBeNull();
+    expect(
+      await methods.updateOfficeComment(userId, id, commentId, {
+        authorId: 'intruder',
+        text: 'Hijack',
+      }),
+    ).toBeNull();
+    expect(
+      await methods.updateOfficeComment(userId, id, commentId, {
+        authorId: 'author-1',
+        text: '   ',
+      }),
+    ).toBeNull();
+
+    const updated = await methods.updateOfficeComment(userId, id, commentId, {
+      authorId: 'author-1',
+      text: '  Edited text  ',
+    });
+    expect(updated?.comments?.[0]).toMatchObject({ id: commentId, text: 'Edited text' });
+    expect(updated?.comments).toHaveLength(1);
+
+    expect(await methods.deleteOfficeComment(otherUserId, id, commentId, 'author-1')).toBeNull();
+    expect(await methods.deleteOfficeComment(userId, id, commentId, 'intruder')).toBeNull();
+    expect((await methods.getOfficeDocument(userId, id))?.comments).toHaveLength(1);
+
+    const removed = await methods.deleteOfficeComment(userId, id, commentId, 'author-1');
+    expect(removed?.comments).toEqual([]);
+    expect(await methods.deleteOfficeComment(userId, id, commentId, 'author-1')).toBeNull();
+  });
+
   it('duplicates a document with deep-cloned content and an incremented title', async () => {
     const doc = await methods.createOfficeDocument({
       user: userId,

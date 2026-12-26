@@ -46,6 +46,7 @@ interface RunRecord {
       }
     >;
     error?: string;
+    nextStepId?: string;
   };
 }
 
@@ -56,6 +57,7 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
       let serverRunId = '';
       let pendingPause = false;
       let serverPaused = false;
+      let approvalStepId: string | null = null;
       const seen = new Set<string>();
 
       const emit = (stepId: string, raw: NonNullable<RunRecord['run']['steps']>[string]): void => {
@@ -140,11 +142,24 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
               emit(stepId, raw);
             }
             if (run.status === 'paused') {
-              if (!serverPaused) {
+              const pausedStep =
+                run.nextStepId != null
+                  ? workflow.definition.steps.find((step) => step.id === run.nextStepId)
+                  : undefined;
+              if (pausedStep?.type === 'approval') {
+                if (approvalStepId !== pausedStep.id) {
+                  approvalStepId = pausedStep.id;
+                  serverPaused = true;
+                  callbacks.onApprovalRequested?.(pausedStep);
+                }
+              } else if (!serverPaused) {
                 serverPaused = true;
                 callbacks.onRunPaused?.();
               }
               continue;
+            }
+            if (approvalStepId != null) {
+              approvalStepId = null;
             }
             if (serverPaused && (run.status === 'running' || run.status === 'pending')) {
               serverPaused = false;
@@ -206,6 +221,32 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
               .post(runUrl('cancel'), { reason: reason ?? 'Cancelled by user' })
               .catch(() => undefined);
           }
+        },
+        approve(): void {
+          if (serverRunId === '') {
+            return;
+          }
+          void request
+            .post(runUrl('approve'), {})
+            .then(() => {
+              if (!controller.signal.aborted) {
+                callbacks.onApprovalResolved?.(true);
+              }
+            })
+            .catch(() => undefined);
+        },
+        reject(reason?: string): void {
+          if (serverRunId === '') {
+            return;
+          }
+          void request
+            .post(runUrl('reject'), { reason: reason ?? 'Rejected by user' })
+            .then(() => {
+              if (!controller.signal.aborted) {
+                callbacks.onApprovalResolved?.(false);
+              }
+            })
+            .catch(() => undefined);
         },
       };
     },

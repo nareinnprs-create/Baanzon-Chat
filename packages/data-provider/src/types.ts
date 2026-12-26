@@ -1184,12 +1184,16 @@ export type TLangfuseSessionLinkResponse = {
 };
 
 /** A saved Data Lab view, as the dashboards endpoints exchange it. */
+export type DataLabShareMode = 'live' | 'snapshot';
+
 export interface DataLabDashboardSummary {
   id: string;
   name: string;
   createdAt: string;
   rowCount: number;
   columnCount: number;
+  shared?: boolean;
+  shareMode?: DataLabShareMode | null;
 }
 
 export interface DataLabDashboardPayload {
@@ -1250,12 +1254,15 @@ export interface DataLabSharedView {
   derived: unknown[];
   chartKind: string;
   sharedAt: string | null;
+  /** Live shares read the current dashboard; snapshot shares return frozen data. */
+  mode?: DataLabShareMode;
 }
 
 export interface DataLabShareResponse {
   shared: boolean;
   token: string;
   path: string;
+  mode?: DataLabShareMode;
 }
 
 /** Result of running a Python snippet through the deployment's Code API sandbox. */

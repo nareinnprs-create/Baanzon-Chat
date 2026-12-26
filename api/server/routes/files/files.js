@@ -546,6 +546,16 @@ router.post('/:file_id/analyze', fileAccess, async (req, res) => {
         return Buffer.concat(chunks);
       },
       resolveVisionModels: (tier, text) => resolveModelChain(tier, 'baanzon-vision', text),
+      saveAnalysis: async (fileId, analysis) => {
+        const metadata = req.fileAccess?.file?.metadata ?? {};
+        await db.updateFile({
+          file_id: fileId,
+          metadata: {
+            ...metadata,
+            mediaAnalysis: { ...analysis, analyzedAt: new Date() },
+          },
+        });
+      },
     });
   } catch (error) {
     logger.error('[/files/:file_id/analyze] Failed to analyze media file', error);

@@ -296,23 +296,24 @@ describe('India credit guard', () => {
 
     await guard.refund({ userId: USER_ID, charge, reason: 'first' });
     await guard.refund({ userId: USER_ID, charge, reason: 'second' });
-    expect(updateIf).toHaveBeenCalledTimes(2);
-    expect(updateIf).toHaveBeenNthCalledWith(
-      1,
+    const usageRefundCalls = updateIf.mock.calls.filter(
+      (call) => call[1] === INDIA_CREDIT_USAGE_KIND && call[2] === charge!.id,
+    );
+    expect(usageRefundCalls).toHaveLength(2);
+    expect(usageRefundCalls[0]).toEqual([
       USER_ID,
       INDIA_CREDIT_USAGE_KIND,
       charge!.id,
       { status: 'committed' },
       expect.objectContaining({ status: 'refunded', refundReason: 'first' }),
-    );
-    expect(updateIf).toHaveBeenNthCalledWith(
-      2,
+    ]);
+    expect(usageRefundCalls[1]).toEqual([
       USER_ID,
       INDIA_CREDIT_USAGE_KIND,
       charge!.id,
       { status: 'committed' },
       expect.objectContaining({ status: 'refunded', refundReason: 'second' }),
-    );
+    ]);
     expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(10);
   });
 

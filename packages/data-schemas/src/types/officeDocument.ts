@@ -56,6 +56,11 @@ export interface AddOfficeCommentInput {
   text: string;
 }
 
+export interface UpdateOfficeCommentInput {
+  authorId: string;
+  text: string;
+}
+
 export interface ListOfficeDocumentsOptions {
   kind?: OfficeDocumentKind;
   limit?: number;

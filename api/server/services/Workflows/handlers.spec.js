@@ -3,6 +3,7 @@ jest.mock('~/models', () => ({
   getWorkflowRun: jest.fn(),
   listWorkflows: jest.fn(),
   getWorkflow: jest.fn(),
+  listWorkflowApprovalAudits: jest.fn(),
 }));
 
 jest.mock('./engine', () => ({
@@ -20,7 +21,7 @@ jest.mock('~/server/services/billing/entitlements', () => ({
   configForRequest: jest.fn(() => ({})),
 }));
 
-const { getWorkflow } = require('~/models');
+const { getWorkflow, listWorkflowApprovalAudits } = require('~/models');
 const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
 const {
   startDetachedRun,
@@ -181,5 +182,38 @@ describe('workflow pause/resume handlers', () => {
     expect(rejectDetachedRun).toHaveBeenCalledWith(userId, 'run-1', 'no');
     expect(rejected.status).toHaveBeenCalledWith(200);
     expect(rejected.json).toHaveBeenCalledWith({ rejected: true });
+  });
+
+  it('lists approval audit rows for a run and validates auth/runId', async () => {
+    const rows = [
+      { runId: 'run-1', stepId: 'gate', decision: 'requested', at: '2026-01-01T00:00:00.000Z' },
+      { runId: 'run-1', stepId: 'gate', decision: 'approved', at: '2026-01-01T00:00:01.000Z' },
+    ];
+    listWorkflowApprovalAudits.mockResolvedValueOnce(rows);
+    const ok = mockRes();
+    await handlers.listRunApprovals(
+      { user: { _id: userId }, params: { runId: 'run-1' }, query: {} },
+      ok,
+    );
+    expect(listWorkflowApprovalAudits).toHaveBeenCalledWith(userId, 'run-1');
+    expect(ok.status).toHaveBeenCalledWith(200);
+    expect(ok.json).toHaveBeenCalledWith({ approvals: rows });
+
+    listWorkflowApprovalAudits.mockResolvedValueOnce(rows);
+    const queryOk = mockRes();
+    await handlers.listRunApprovals(
+      { user: { _id: userId }, params: {}, query: { runId: ' run-1 ' } },
+      queryOk,
+    );
+    expect(listWorkflowApprovalAudits).toHaveBeenCalledWith(userId, 'run-1');
+    expect(queryOk.status).toHaveBeenCalledWith(200);
+
+    const unauth = mockRes();
+    await handlers.listRunApprovals({ params: { runId: 'run-1' } }, unauth);
+    expect(unauth.status).toHaveBeenCalledWith(401);
+
+    const missing = mockRes();
+    await handlers.listRunApprovals({ user: { _id: userId }, params: {}, query: {} }, missing);
+    expect(missing.status).toHaveBeenCalledWith(400);
   });
 });

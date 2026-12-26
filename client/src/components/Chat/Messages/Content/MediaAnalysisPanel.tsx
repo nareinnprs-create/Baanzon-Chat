@@ -18,6 +18,7 @@ const MEDIA_ANALYSIS_FALLBACKS = {
   unsupported: "This file type can't be analyzed.",
   failed: 'Could not analyze this file. Please try again.',
   empty: 'No summary or transcript was returned.',
+  refresh: 'Re-analyze',
 } as const;
 
 type MediaAnalysisLabelKey = keyof typeof MEDIA_ANALYSIS_FALLBACKS;
@@ -60,7 +61,7 @@ function readError(error: unknown): { code?: string; message?: string; status?: 
 export type MediaAnalysisPanelProps = {
   fileId?: string;
   /** Injectable transport for tests; defaults to the data-provider helper. */
-  analyze?: (fileId: string) => Promise<TMediaAnalysis>;
+  analyze?: (fileId: string, options?: { force?: boolean }) => Promise<TMediaAnalysis>;
   className?: string;
 };
 
@@ -83,14 +84,14 @@ export default function MediaAnalysisPanel({
     setState({ status: 'idle' });
   }, [fileId]);
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (force = false) => {
     if (!fileId || state.status === 'loading') {
       return;
     }
     const requestId = ++requestRef.current;
     setState({ status: 'loading' });
     try {
-      const result = await analyze(fileId);
+      const result = force ? await analyze(fileId, { force: true }) : await analyze(fileId);
       if (requestRef.current === requestId) {
         setState({ status: 'done', result });
       }
@@ -167,6 +168,17 @@ export default function MediaAnalysisPanel({
 
       {state.status === 'done' ? (
         <div className="flex flex-col gap-3" data-testid="media-analysis-result">
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void handleAnalyze(true)}
+              data-testid="media-analysis-refresh"
+            >
+              {label(localize, 'refresh')}
+            </Button>
+          </div>
           {state.result.summary ? (
             <div data-testid="media-analysis-summary">
               <h5 className="text-xs font-medium uppercase tracking-wide text-text-secondary">

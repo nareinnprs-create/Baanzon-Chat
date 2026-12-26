@@ -133,6 +133,11 @@ export const OFFICE_LABELS = {
   commentSubmit: 'com_ui_office_comment_submit',
   commentSubmitting: 'com_ui_office_comment_submitting',
   commentFailed: 'com_ui_office_comment_failed',
+  commentEdit: 'com_ui_office_comment_edit',
+  commentDelete: 'com_ui_office_comment_delete',
+  commentSave: 'com_ui_office_comment_save',
+  commentCancel: 'com_ui_office_comment_cancel',
+  commentUpdateFailed: 'com_ui_office_comment_update_failed',
 } as const;
 
 export type OfficeLabelKey = (typeof OFFICE_LABELS)[keyof typeof OFFICE_LABELS];

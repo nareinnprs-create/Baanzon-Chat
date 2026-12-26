@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import type { IWorkflowRun } from '..';
+import type { IWorkflowApprovalAudit, IWorkflowRun } from '..';
 import { createWorkflowRunMethods, WORKFLOW_RUN_LIST_MAX_LIMIT } from './workflowRun';
 import { tenantStorage } from '../config/tenantContext';
 import { createModels } from '../models';
@@ -17,6 +17,7 @@ const TENANT_B = 'tenant-bbbbbbbbbbbbbbbbbbbb';
 
 let mongoServer: MongoMemoryServer;
 let WorkflowRun: mongoose.Model<IWorkflowRun>;
+let WorkflowApprovalAudit: mongoose.Model<IWorkflowApprovalAudit>;
 let methods: ReturnType<typeof createWorkflowRunMethods>;
 
 const user = new mongoose.Types.ObjectId().toString();
@@ -33,8 +34,11 @@ beforeAll(async () => {
   await mongoose.connect(mongoServer.getUri());
   createModels(mongoose);
   WorkflowRun = mongoose.models.WorkflowRun as mongoose.Model<IWorkflowRun>;
+  WorkflowApprovalAudit = mongoose.models
+    .WorkflowApprovalAudit as mongoose.Model<IWorkflowApprovalAudit>;
   methods = createWorkflowRunMethods(mongoose);
   await WorkflowRun.init();
+  await WorkflowApprovalAudit.init();
 });
 
 afterAll(async () => {
@@ -44,6 +48,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await WorkflowRun.deleteMany({});
+  await WorkflowApprovalAudit.deleteMany({});
 });
 
 describe('startWorkflowRun', () => {
@@ -152,6 +157,57 @@ describe('listWorkflowRunsForUser / listWorkflowRunsForWorkflow', () => {
     expect(await methods.listWorkflowRunsForWorkflow(workflowId)).toHaveLength(2);
     expect(await methods.listWorkflowRunsForWorkflow(otherWorkflowId)).toHaveLength(1);
     expect(await methods.listWorkflowRunsForWorkflow('bad')).toEqual([]);
+  });
+});
+
+describe('workflow approval audit', () => {
+  it('records request/decision rows with user, run, step and time, and lists them oldest first', async () => {
+    const first = await methods.recordWorkflowApprovalAudit({
+      user,
+      runId: 'run-1',
+      workflowId,
+      stepId: 'gate',
+      decision: 'requested',
+      prompt: 'Ship it?',
+      at: '2026-01-01T00:00:00.000Z',
+    });
+    expect(first.decision).toBe('requested');
+    expect(first.prompt).toBe('Ship it?');
+    expect(first.at.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+
+    await methods.recordWorkflowApprovalAudit({
+      user,
+      runId: 'run-1',
+      workflowId,
+      stepId: 'gate',
+      decision: 'approved',
+      at: '2026-01-01T00:00:05.000Z',
+    });
+    await methods.recordWorkflowApprovalAudit({
+      user: otherUser,
+      runId: 'run-1',
+      stepId: 'gate',
+      decision: 'rejected',
+    });
+
+    const rows = await methods.listWorkflowApprovalAudits(user, 'run-1');
+    expect(rows.map((row) => row.decision)).toEqual(['requested', 'approved']);
+    expect(rows[0].stepId).toBe('gate');
+    expect(rows[0].user.toString()).toBe(user);
+    expect(await methods.listWorkflowApprovalAudits(otherUser, 'run-1')).toHaveLength(1);
+    expect(await methods.listWorkflowApprovalAudits('bad', 'run-1')).toEqual([]);
+    expect(await methods.listWorkflowApprovalAudits(user, '')).toEqual([]);
+  });
+
+  it('rejects an invalid user id', async () => {
+    await expect(
+      methods.recordWorkflowApprovalAudit({
+        user: 'bad',
+        runId: 'run-1',
+        stepId: 'gate',
+        decision: 'requested',
+      }),
+    ).rejects.toThrow(/user is required/i);
   });
 });
 

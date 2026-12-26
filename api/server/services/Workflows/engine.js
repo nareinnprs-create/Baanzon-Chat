@@ -19,6 +19,7 @@ const {
   markWorkflowRunPaused,
   completeWorkflowRun,
   recordWorkflowRunStep,
+  recordWorkflowApprovalAudit,
 } = require('~/models');
 
 /**
@@ -111,6 +112,7 @@ function buildEngine() {
             });
             break;
         }
+        await persistControlState(input);
         return {
           runId: input.runId,
           workflowId: input.workflowId,
@@ -126,13 +128,92 @@ function buildEngine() {
           nextStepId: input.nextStepId,
           variables: input.variables,
         });
+        try {
+          await controllerStore.saveCheckpoint(input.userId, input.runId, {
+            steps: { [input.result.stepId]: input.result },
+          });
+        } catch (error) {
+          logger.warn('[workflows] Failed to persist step checkpoint', error);
+        }
       },
     },
     executor: createLocalWorkflowExecutor({
       mcpTool: createWorkflowMcpToolHandler(createWorkflowMcpRuntime()),
     }),
+    onEvent: persistWorkflowEvent,
     logger,
   });
+}
+
+async function persistControlState(input) {
+  try {
+    await controllerStore.saveState(input.userId, input.runId, { state: input.to });
+    if (input.steps !== undefined || input.nextStepId !== undefined) {
+      await controllerStore.saveCheckpoint(input.userId, input.runId, {
+        ...(input.steps !== undefined ? { steps: input.steps } : {}),
+        ...(input.nextStepId !== undefined ? { nextStepId: input.nextStepId } : {}),
+      });
+    }
+  } catch (error) {
+    logger.warn('[workflows] Failed to persist workflow control state', error);
+  }
+}
+
+function persistWorkflowEvent(event) {
+  if (event.type === 'run.approval_requested') {
+    void Promise.resolve(
+      controllerStore.saveState(event.userId, event.runId, {
+        state: 'awaiting_approval',
+        pendingApproval: {
+          stepId: event.stepId ?? '',
+          ...(event.message ? { prompt: event.message } : {}),
+          requestedAt: event.at,
+        },
+      }),
+    ).catch((error) => logger.warn('[workflows] Failed to persist approval request', error));
+    if (typeof recordWorkflowApprovalAudit === 'function' && event.stepId) {
+      void Promise.resolve(
+        recordWorkflowApprovalAudit({
+          user: event.userId,
+          runId: event.runId,
+          workflowId: event.workflowId,
+          stepId: event.stepId,
+          decision: 'requested',
+          prompt: event.message,
+          at: event.at,
+        }),
+      ).catch((error) => logger.warn('[workflows] Failed to record approval request audit', error));
+    }
+    return;
+  }
+  if (event.type === 'run.approval_resolved') {
+    const approved = event.data?.approved === true;
+    const timedOut = event.data?.timedOut === true;
+    let decision = 'rejected';
+    if (approved) {
+      decision = 'approved';
+    } else if (timedOut) {
+      decision = 'timed_out';
+    }
+    void Promise.resolve(
+      controllerStore.saveState(event.userId, event.runId, { pendingApproval: null }),
+    ).catch((error) => logger.warn('[workflows] Failed to clear pending approval', error));
+    if (typeof recordWorkflowApprovalAudit === 'function' && event.stepId) {
+      void Promise.resolve(
+        recordWorkflowApprovalAudit({
+          user: event.userId,
+          runId: event.runId,
+          workflowId: event.workflowId,
+          stepId: event.stepId,
+          decision,
+          ...(approved ? {} : { reason: event.message }),
+          at: event.at,
+        }),
+      ).catch((error) =>
+        logger.warn('[workflows] Failed to record approval decision audit', error),
+      );
+    }
+  }
 }
 
 function getEngine() {
@@ -183,16 +264,84 @@ async function startDetachedRun({ runId, workflowId, userId, variables, metadata
   return handle;
 }
 
-function pauseDetachedRun(userId, runId) {
-  return controllerStore.pause(userId, runId);
+async function pauseDetachedRun(userId, runId) {
+  const ownedLocally = controllerStore.hasLocal?.(userId, runId) === true;
+  const paused = await controllerStore.pause(userId, runId);
+  if (paused && !ownedLocally) {
+    try {
+      await markWorkflowRunPaused(userId, runId);
+      await controllerStore.saveState(userId, runId, { state: 'paused' });
+    } catch (error) {
+      logger.warn('[workflows] Failed to persist cross-replica pause', error);
+    }
+  }
+  return paused;
 }
 
-function resumeDetachedRun(userId, runId) {
-  return controllerStore.resume(userId, runId);
+async function resumeDetachedRun(userId, runId) {
+  const ownedLocally = controllerStore.hasLocal?.(userId, runId) === true;
+  const resumed = await controllerStore.resume(userId, runId);
+  if (resumed && !ownedLocally) {
+    try {
+      await markWorkflowRunRunning(userId, runId);
+      await controllerStore.saveState(userId, runId, { state: 'running' });
+    } catch (error) {
+      logger.warn('[workflows] Failed to persist cross-replica resume', error);
+    }
+  }
+  return resumed;
 }
 
-function cancelDetachedRun(userId, runId, reason) {
-  return controllerStore.cancel(userId, runId, reason);
+async function cancelDetachedRun(userId, runId, reason) {
+  const ownedLocally = controllerStore.hasLocal?.(userId, runId) === true;
+  const cancelled = await controllerStore.cancel(userId, runId, reason);
+  if (cancelled && !ownedLocally) {
+    try {
+      await completeWorkflowRun(userId, runId, {
+        status: 'cancelled',
+        error: reason,
+      });
+      await controllerStore.saveState(userId, runId, { state: 'cancelled', requestedAction: null });
+    } catch (error) {
+      logger.warn('[workflows] Failed to persist cross-replica cancel', error);
+    }
+  }
+  return cancelled;
+}
+
+/**
+ * Applies a durable control request recorded while no owner replica was live
+ * (e.g. after the owning replica crashed and its liveness key expired).
+ */
+async function recoverDetachedRun(userId, runId) {
+  const record = await controllerStore.getState(userId, runId);
+  const requested = record?.requestedAction;
+  if (record == null || requested == null) {
+    return false;
+  }
+  if (requested.action === 'cancel') {
+    await completeWorkflowRun(userId, runId, {
+      status: 'cancelled',
+      error: requested.reason,
+    });
+    await controllerStore.saveState(userId, runId, {
+      state: 'cancelled',
+      requestedAction: null,
+      pendingApproval: null,
+    });
+    return true;
+  }
+  if (requested.action === 'pause') {
+    await markWorkflowRunPaused(userId, runId);
+    await controllerStore.saveState(userId, runId, { state: 'paused', requestedAction: null });
+    return true;
+  }
+  if (requested.action === 'resume') {
+    await markWorkflowRunRunning(userId, runId);
+    await controllerStore.saveState(userId, runId, { state: 'running', requestedAction: null });
+    return true;
+  }
+  return false;
 }
 
 function approveDetachedRun(userId, runId) {
@@ -215,6 +364,7 @@ module.exports = {
   cancelDetachedRun,
   approveDetachedRun,
   rejectDetachedRun,
+  recoverDetachedRun,
   newRunId,
   controllerStore,
 };

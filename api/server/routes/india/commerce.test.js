@@ -20,6 +20,12 @@ const mockApi = {
   bookIndiaExpert: jest.fn(),
   createIndiaCreditEnforcement: jest.fn(() => ({ env: process.env })),
   runIndiaCreditedAction: jest.fn(({ execute }) => execute()),
+  listIndiaPlanSubscriptions: jest.fn(),
+  enrollIndiaPlanSubscription: jest.fn(),
+  cancelIndiaPlanSubscription: jest.fn(),
+  runIndiaPlanRenewals: jest.fn(),
+  reverseIndiaPaymentCredits: jest.fn(),
+  reverseIndiaCreditGrant: jest.fn(),
 };
 
 jest.mock('@librechat/api', () => mockApi);
@@ -130,6 +136,112 @@ describe('india commerce route wiring', () => {
     res = await request(app).post('/api/india/payments/referrals/apply').send({});
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ error: 'code must be a valid referral code' });
+  });
+
+  it('wires subscription, renewal and refund reversal lifecycle routes', async () => {
+    mockApi.listIndiaPlanSubscriptions.mockResolvedValue({ subscriptions: [] });
+    mockApi.enrollIndiaPlanSubscription.mockResolvedValue({
+      ok: true,
+      created: true,
+      subscription: { id: 'sub1', planId: 'student-weekly', status: 'active' },
+    });
+    mockApi.cancelIndiaPlanSubscription.mockResolvedValue({
+      ok: true,
+      idempotent: false,
+      subscription: { id: 'sub1', status: 'cancelled' },
+    });
+    mockApi.runIndiaPlanRenewals.mockResolvedValue({
+      ok: true,
+      processed: 1,
+      renewedCount: 1,
+      failedCount: 0,
+      renewed: [],
+      failed: [],
+    });
+    mockApi.reverseIndiaPaymentCredits.mockResolvedValue({
+      ok: true,
+      idempotent: false,
+      payment: { id: 'p1', status: 'refunded' },
+      revokedGrantIds: ['g1'],
+      reversedReferralIds: [],
+      balance: 0,
+    });
+    mockApi.reverseIndiaCreditGrant.mockResolvedValue({
+      ok: true,
+      idempotent: false,
+      grant: { id: 'g1', status: 'revoked' },
+      balance: 0,
+    });
+    const app = buildApp();
+
+    let res = await request(app).get('/api/india/payments/subscriptions');
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPlanSubscriptions).toHaveBeenCalledWith({ db, userId: 'u1' });
+
+    res = await request(app)
+      .post('/api/india/payments/subscriptions')
+      .send({ planId: 'student-weekly' });
+    expect(res.status).toBe(200);
+    expect(mockApi.enrollIndiaPlanSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db,
+        userId: 'u1',
+        planId: 'student-weekly',
+        now: expect.any(Date),
+      }),
+    );
+
+    res = await request(app).post('/api/india/payments/subscriptions/sub1/cancel');
+    expect(res.status).toBe(200);
+    expect(mockApi.cancelIndiaPlanSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db,
+        userId: 'u1',
+        subscriptionId: 'sub1',
+        now: expect.any(Date),
+      }),
+    );
+
+    res = await request(app).post('/api/india/payments/renewals/run').send({ maxAttempts: 2 });
+    expect(res.status).toBe(200);
+    expect(mockApi.runIndiaPlanRenewals).toHaveBeenCalledWith(
+      expect.objectContaining({ db, userId: 'u1', maxAttempts: 2, now: expect.any(Date) }),
+    );
+
+    res = await request(app)
+      .post('/api/india/payments/refunds')
+      .send({ paymentId: 'p1', reason: 'customer_request' });
+    expect(res.status).toBe(200);
+    expect(mockApi.reverseIndiaPaymentCredits).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db,
+        userId: 'u1',
+        paymentId: 'p1',
+        reason: 'customer_request',
+        now: expect.any(Date),
+      }),
+    );
+
+    res = await request(app)
+      .post('/api/india/payments/grants/g1/reverse')
+      .send({ reason: 'goodwill' });
+    expect(res.status).toBe(200);
+    expect(mockApi.reverseIndiaCreditGrant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db,
+        userId: 'u1',
+        grantId: 'g1',
+        reason: 'goodwill',
+        now: expect.any(Date),
+      }),
+    );
+
+    mockApi.reverseIndiaPaymentCredits.mockRejectedValueOnce(
+      Object.assign(new Error('Payment not found'), { status: 404 }),
+    );
+    res = await request(app).post('/api/india/payments/refunds').send({ paymentId: 'missing' });
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Payment not found' });
   });
 
   it('wires connector list, status, connect, disconnect and execute routes', async () => {

@@ -35,6 +35,7 @@ jest.mock('~/models', () => ({
   markWorkflowRunPaused: jest.fn(),
   completeWorkflowRun: jest.fn(),
   recordWorkflowRunStep: jest.fn(),
+  recordWorkflowApprovalAudit: jest.fn(),
 }));
 
 const { getEngine } = require('./engine');

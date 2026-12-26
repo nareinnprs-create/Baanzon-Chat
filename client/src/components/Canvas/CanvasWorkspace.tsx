@@ -76,6 +76,8 @@ export type CanvasWorkspaceProps = {
   }) => void | Promise<void | number | { version?: number }>;
   /** Persists a restore to the backend artifact; absent keeps the local restore. */
   onRestoreVersion?: (version: CanvasVersion) => Promise<void>;
+  /** Deletes a persisted revision on the backend artifact before dropping the local copy. */
+  onDeleteVersion?: (version: CanvasVersion) => Promise<void>;
   /** Compares a persisted revision against the current artifact revision. */
   compareVersion?: (version: CanvasVersion) => Promise<CanvasCompareResult | null>;
   /** Exports through the backend artifact endpoint; absent keeps the local export. */
@@ -115,6 +117,7 @@ export default function CanvasWorkspace({
   initialComments,
   onCreateVersion,
   onRestoreVersion,
+  onDeleteVersion,
   compareVersion,
   onExportDocument,
   title,
@@ -319,6 +322,26 @@ export default function CanvasWorkspace({
       setAnnouncement(localize(L.versionRestored));
     },
     [dispatch, localize, onRestoreVersion, versions],
+  );
+
+  const handleDeleteVersion = useCallback(
+    async (versionId: string) => {
+      const version = versions.find((entry) => entry.id === versionId);
+      if (!version) {
+        return;
+      }
+      if (onDeleteVersion && version.remoteVersion != null) {
+        try {
+          await onDeleteVersion(version);
+        } catch {
+          setAnnouncement(localize(L.versionDeleteFailed));
+          return;
+        }
+      }
+      dispatch({ type: 'delete_version', versionId });
+      setAnnouncement(localize(L.versionDeleted));
+    },
+    [dispatch, localize, onDeleteVersion, versions],
   );
 
   const handleMoveBlock = useCallback(
@@ -777,7 +800,9 @@ export default function CanvasWorkspace({
                         currentDocument={document}
                         onCreate={handleCreateVersion}
                         onRestore={handleRestoreVersion}
-                        onDelete={(versionId) => dispatch({ type: 'delete_version', versionId })}
+                        onDelete={(versionId) => {
+                          void handleDeleteVersion(versionId);
+                        }}
                         compareVersion={compareVersion}
                       />
                     ) : null}

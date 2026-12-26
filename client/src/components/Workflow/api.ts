@@ -24,6 +24,10 @@ export interface WorkflowRunCallbacks {
   onRunCancelled?(reason?: string): void;
   onRunPaused?(): void;
   onRunResumed?(): void;
+  /** Fires when the run parks at an `approval` step awaiting a decision. */
+  onApprovalRequested?(step: WorkflowStep): void;
+  /** Fires after the pending approval is approved or rejected. */
+  onApprovalResolved?(approved: boolean): void;
 }
 
 /** Cooperative controls for an in-flight run, returned by `startRun`. */
@@ -34,6 +38,10 @@ export interface WorkflowRunHandle {
   resume(): void;
   /** Requests cancellation; implementations reject promptly once observed. */
   cancel(reason?: string): void;
+  /** Approves a pending approval gate. */
+  approve?(): void;
+  /** Rejects a pending approval gate. */
+  reject?(reason?: string): void;
 }
 
 /**
@@ -124,6 +132,8 @@ export function createInMemoryExecutor(options: InMemoryExecutorOptions = {}): W
           return flags.cancelled;
         },
       };
+      let pendingApproval: ((decision: { approved: boolean; reason?: string }) => void) | null =
+        null;
 
       const waitWhilePaused = async (): Promise<void> => {
         while (flags.paused && !flags.cancelled) {
@@ -140,6 +150,32 @@ export function createInMemoryExecutor(options: InMemoryExecutorOptions = {}): W
             await waitWhilePaused();
             if (flags.cancelled) {
               return;
+            }
+            if (step.type === 'approval') {
+              callbacks.onStepStarted?.(step);
+              callbacks.onApprovalRequested?.(step);
+              const decision = await new Promise<{ approved: boolean; reason?: string }>(
+                (resolve) => {
+                  pendingApproval = resolve;
+                },
+              );
+              pendingApproval = null;
+              if (flags.cancelled) {
+                return;
+              }
+              if (!decision.approved) {
+                const error = `approval_rejected: ${decision.reason ?? 'rejected'}`;
+                callbacks.onApprovalResolved?.(false);
+                callbacks.onStepFailed?.({ ...makeResult(step, 'failed'), error });
+                callbacks.onRunFailed?.(error);
+                return;
+              }
+              callbacks.onApprovalResolved?.(true);
+              callbacks.onStepSucceeded?.({
+                ...makeResult(step, 'succeeded'),
+                output: { approved: true, stepId: step.id },
+              });
+              continue;
             }
             callbacks.onStepStarted?.(step);
             await sleep(stepDelayMs, abortSignal);
@@ -181,7 +217,14 @@ export function createInMemoryExecutor(options: InMemoryExecutorOptions = {}): W
             return;
           }
           flags.cancelled = true;
+          pendingApproval?.({ approved: false, reason: reason ?? 'cancelled' });
           callbacks.onRunCancelled?.(reason);
+        },
+        approve() {
+          pendingApproval?.({ approved: true });
+        },
+        reject(reason?: string) {
+          pendingApproval?.({ approved: false, reason });
         },
       };
     },

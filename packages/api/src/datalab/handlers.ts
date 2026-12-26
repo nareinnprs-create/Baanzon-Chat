@@ -1,7 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { logger } from '@librechat/data-schemas';
 import type { Response } from 'express';
-import type { DataLabDashboardRecord, DataLabStore, DataLabTable } from './store';
+import type {
+  DataLabDashboardRecord,
+  DataLabShareMode,
+  DataLabShareSnapshot,
+  DataLabStore,
+  DataLabTable,
+} from './store';
 import type { DataLabPythonRunner } from './python';
 import type { ServerRequest } from '~/types/http';
 import {
@@ -13,6 +19,7 @@ import {
   DATA_LAB_MAX_FILTERS,
   DATA_LAB_MAX_NAME,
   DATA_LAB_MAX_ROWS,
+  DATA_LAB_SHARE_MODES,
   DATA_LAB_SHARE_TOKEN_PATTERN,
 } from './constants';
 
@@ -45,13 +52,19 @@ function userIdOf(req: ServerRequest): string {
 }
 
 function summary(doc: DataLabDashboardRecord) {
+  const shared = typeof doc.shareToken === 'string' && doc.shareToken.length > 0;
+  let shareMode: 'live' | 'snapshot' | null = null;
+  if (shared) {
+    shareMode = doc.shareMode === 'snapshot' ? 'snapshot' : 'live';
+  }
   return {
     id: String(doc._id),
     name: doc.name,
     createdAt: doc.createdAt,
     rowCount: doc.table?.rows?.length ?? 0,
     columnCount: doc.table?.columns?.length ?? 0,
-    shared: typeof doc.shareToken === 'string' && doc.shareToken.length > 0,
+    shared,
+    shareMode,
   };
 }
 
@@ -64,6 +77,26 @@ function fullView(doc: DataLabDashboardRecord) {
     derived: doc.derived ?? [],
     chartKind: doc.chartKind ?? 'line',
   };
+}
+
+function snapshotOf(doc: DataLabDashboardRecord): DataLabShareSnapshot {
+  return {
+    name: doc.name,
+    table: doc.table,
+    filters: doc.filters ?? [],
+    derived: doc.derived ?? [],
+    chartKind: doc.chartKind ?? 'line',
+  };
+}
+
+function parseShareMode(value: unknown): DataLabShareMode | null {
+  if (value === undefined || value === null || value === '') {
+    return 'live';
+  }
+  if (typeof value === 'string' && DATA_LAB_SHARE_MODES.includes(value as DataLabShareMode)) {
+    return value as DataLabShareMode;
+  }
+  return null;
 }
 
 function parseTable(table: unknown): ParseResult<DataLabTable> {
@@ -204,6 +237,15 @@ export function createDataLabHandlers(deps: DataLabHandlersDeps): DataLabHandler
     if (!userId) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
+    const rawMode =
+      (req.body as { mode?: unknown } | undefined)?.mode ??
+      (req.query as { mode?: unknown } | undefined)?.mode;
+    const mode = parseShareMode(rawMode);
+    if (!mode) {
+      return res.status(400).json({
+        error: `mode must be one of ${DATA_LAB_SHARE_MODES.join(', ')}`,
+      });
+    }
     try {
       const id = param(req, 'id');
       const doc = await store.findByIdForUser(userId, id);
@@ -211,11 +253,12 @@ export function createDataLabHandlers(deps: DataLabHandlersDeps): DataLabHandler
         return res.status(404).json({ error: 'Dashboard not found' });
       }
       const token = randomBytes(18).toString('base64url');
-      const updated = await store.setShareToken(userId, id, token, new Date());
+      const snapshot = mode === 'snapshot' ? snapshotOf(doc) : null;
+      const updated = await store.setShareToken(userId, id, token, new Date(), mode, snapshot);
       if (!updated) {
         return res.status(404).json({ error: 'Dashboard not found' });
       }
-      return res.json({ shared: true, token, path: `/api/datalab/shared/${token}` });
+      return res.json({ shared: true, token, mode, path: `/api/datalab/shared/${token}` });
     } catch (error) {
       logger.error('[DataLab] Failed to share dashboard:', error);
       return res.status(500).json({ error: 'Failed to share dashboard' });
@@ -251,9 +294,25 @@ export function createDataLabHandlers(deps: DataLabHandlersDeps): DataLabHandler
       if (!doc) {
         return res.status(404).json({ error: 'Shared view not found' });
       }
+      const sharedAt = doc.sharedAt ?? null;
+      // Legacy shares (no shareMode) keep reading the current dashboard.
+      if (doc.shareMode === 'snapshot' && doc.shareSnapshot) {
+        const snapshot = doc.shareSnapshot;
+        return res.json({
+          id: String(doc._id),
+          name: snapshot.name,
+          table: snapshot.table,
+          filters: snapshot.filters ?? [],
+          derived: snapshot.derived ?? [],
+          chartKind: snapshot.chartKind ?? 'line',
+          sharedAt,
+          mode: 'snapshot',
+        });
+      }
       return res.json({
         ...fullView(doc),
-        sharedAt: doc.sharedAt ?? null,
+        sharedAt,
+        mode: 'live',
       });
     } catch (error) {
       logger.error('[DataLab] Failed to read shared dashboard:', error);

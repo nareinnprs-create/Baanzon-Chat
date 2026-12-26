@@ -1,8 +1,9 @@
 import { logger } from '@librechat/data-schemas';
-import { CommerceError, hydrateRecord, type IndiaStore } from './errors';
+import { CommerceError, hydrateRecord, type IndiaStore, type IndiaStoreRecord } from './errors';
 
 export const INDIA_CREDIT_USAGE_KIND = 'india_credit_usage';
 export const INDIA_CREDIT_GRANT_KIND = 'india_credit_grant';
+export const INDIA_CREDIT_BALANCE_KIND = 'india_credit_balance';
 export const INDIA_PAYMENT_KIND = 'india_payment';
 export const INDIA_REFERRAL_KIND = 'india_referral';
 
@@ -160,6 +161,7 @@ export interface IndiaCreditGrantEntry {
   metadata?: Record<string, unknown>;
   createdAt?: string;
   revokedAt?: string | null;
+  revokedReason?: string | null;
 }
 
 export interface IndiaCreditBalanceBreakdown {
@@ -260,7 +262,7 @@ export async function sumIndiaCommittedCreditUsage(params: {
     .reduce((sum, entry) => sum + entry.credits, 0);
 }
 
-function toGrantEntry(record: {
+export function toGrantEntry(record: {
   id: string;
   data: Record<string, unknown>;
   createdAt?: string;
@@ -284,6 +286,7 @@ function toGrantEntry(record: {
     ...(isRecord(data.metadata) ? { metadata: data.metadata } : {}),
     createdAt: record.createdAt,
     revokedAt: typeof data.revokedAt === 'string' ? data.revokedAt : null,
+    revokedReason: typeof data.revokedReason === 'string' ? data.revokedReason : null,
   };
 }
 
@@ -358,6 +361,120 @@ export async function computeIndiaCreditBalance(params: {
   return breakdown.balance;
 }
 
+function accountBalance(record: IndiaStoreRecord | null | undefined): number {
+  const raw = Number(record?.data?.balance);
+  return Number.isFinite(raw) ? Math.floor(raw) : 0;
+}
+
+function sortOldestRecords(records: IndiaStoreRecord[]): IndiaStoreRecord[] {
+  return [...records].sort((a, b) => {
+    const timeA = String(a.createdAt ?? '');
+    const timeB = String(b.createdAt ?? '');
+    return timeA === timeB ? a.id.localeCompare(b.id) : timeA.localeCompare(timeB);
+  });
+}
+
+// shortcut: the per-user balance record is initialized with read-then-create
+// because IndiaRecord has no unique index on (user, kind); a duplicate created
+// by two simultaneous first charges is collapsed onto the oldest record.
+async function ensureCreditBalanceAccount(
+  db: IndiaStore,
+  userId: string,
+  now: Date,
+): Promise<IndiaStoreRecord> {
+  const existing = sortOldestRecords(
+    await db.listIndiaRecords(userId, INDIA_CREDIT_BALANCE_KIND, { limit: 10, sort: 'asc' }),
+  )[0];
+  if (existing) {
+    return existing;
+  }
+  const derived = await computeIndiaCreditBalance({ db, userId });
+  const created = await db.createIndiaRecord(userId, INDIA_CREDIT_BALANCE_KIND, {
+    balance: derived,
+    updatedAt: now.toISOString(),
+  });
+  const after = sortOldestRecords(
+    await db.listIndiaRecords(userId, INDIA_CREDIT_BALANCE_KIND, { limit: 10, sort: 'asc' }),
+  );
+  const oldest = after[0];
+  if (oldest && oldest.id !== created.id) {
+    try {
+      await db.deleteIndiaRecord(userId, INDIA_CREDIT_BALANCE_KIND, created.id);
+    } catch {
+      // best-effort duplicate cleanup; the oldest record remains authoritative
+    }
+    return oldest;
+  }
+  return created;
+}
+
+/**
+ * Reconciles the per-user balance record to the derived ledger balance so
+ * external changes (payments, grants, refunds, referral rewards) are picked up
+ * before a conditional debit. Reconciliation can only tighten the balance
+ * relative to pending debits, so concurrent charges cannot overdraw.
+ */
+async function reconcileCreditBalanceAccount(
+  db: IndiaStore,
+  userId: string,
+  now: Date,
+): Promise<IndiaStoreRecord> {
+  let account = await ensureCreditBalanceAccount(db, userId, now);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const derived = await computeIndiaCreditBalance({ db, userId });
+    const latest = await db.getIndiaRecord(userId, INDIA_CREDIT_BALANCE_KIND, account.id);
+    if (!latest) {
+      account = await ensureCreditBalanceAccount(db, userId, now);
+      continue;
+    }
+    const current = accountBalance(latest);
+    if (current === derived) {
+      return latest;
+    }
+    const updated = await db.updateIndiaRecordIf!(
+      userId,
+      INDIA_CREDIT_BALANCE_KIND,
+      latest.id,
+      { balance: current },
+      { balance: derived, updatedAt: now.toISOString() },
+    );
+    if (updated) {
+      return updated;
+    }
+    account = latest;
+  }
+  return account;
+}
+
+async function debitCreditBalanceAccount(
+  db: IndiaStore,
+  userId: string,
+  accountId: string,
+  credits: number,
+  now: Date,
+): Promise<{ ok: true; balanceAfter: number } | { ok: false; balance: number }> {
+  let lastBalance = 0;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const latest = await db.getIndiaRecord(userId, INDIA_CREDIT_BALANCE_KIND, accountId);
+    const current = accountBalance(latest);
+    lastBalance = current;
+    if (current < credits) {
+      return { ok: false, balance: Math.max(0, current) };
+    }
+    const updated = await db.updateIndiaRecordIf!(
+      userId,
+      INDIA_CREDIT_BALANCE_KIND,
+      accountId,
+      { balance: current },
+      { balance: current - credits, updatedAt: now.toISOString() },
+    );
+    if (updated) {
+      return { ok: true, balanceAfter: current - credits };
+    }
+  }
+  return { ok: false, balance: Math.max(0, lastBalance) };
+}
+
 export function createIndiaCreditGuard(deps: IndiaCreditGuardDeps): IndiaCreditGuard {
   const now = deps.now ?? (() => new Date());
 
@@ -395,6 +512,63 @@ export function createIndiaCreditGuard(deps: IndiaCreditGuardDeps): IndiaCreditG
       }
     }
 
+    const createdAt = now().toISOString();
+    if (deps.db.updateIndiaRecordIf) {
+      const account = await reconcileCreditBalanceAccount(deps.db, input.userId, now());
+      const available = accountBalance(account);
+      if (available < credits) {
+        throw new CommerceError(402, 'Not enough credits for this action', {
+          code: 'insufficient_credits',
+          action: input.action,
+          requiredCredits: credits,
+          balance: Math.max(0, available),
+        });
+      }
+      const record = await deps.db.createIndiaRecord(input.userId, INDIA_CREDIT_USAGE_KIND, {
+        action: input.action,
+        credits,
+        status: 'committed',
+        referenceId: input.referenceId ?? null,
+        metadata: input.metadata ?? {},
+        createdAt,
+        refundedAt: null,
+        refundReason: null,
+      });
+      const debit = await debitCreditBalanceAccount(
+        deps.db,
+        input.userId,
+        account.id,
+        credits,
+        now(),
+      );
+      if (!debit.ok) {
+        await deps.db.updateIndiaRecordIf(
+          input.userId,
+          INDIA_CREDIT_USAGE_KIND,
+          record.id,
+          { status: 'committed' },
+          {
+            status: 'refunded',
+            refundedAt: now().toISOString(),
+            refundReason: 'insufficient_credits',
+          },
+        );
+        throw new CommerceError(402, 'Not enough credits for this action', {
+          code: 'insufficient_credits',
+          action: input.action,
+          requiredCredits: credits,
+          balance: debit.balance,
+        });
+      }
+      return {
+        id: record.id,
+        action: input.action,
+        credits,
+        balanceAfter: debit.balanceAfter,
+        createdAt,
+      };
+    }
+
     const balance = await computeIndiaCreditBalance({ db: deps.db, userId: input.userId });
     if (balance < credits) {
       throw new CommerceError(402, 'Not enough credits for this action', {
@@ -405,7 +579,6 @@ export function createIndiaCreditGuard(deps: IndiaCreditGuardDeps): IndiaCreditG
       });
     }
 
-    const createdAt = now().toISOString();
     const record = await deps.db.createIndiaRecord(input.userId, INDIA_CREDIT_USAGE_KIND, {
       action: input.action,
       credits,
@@ -423,22 +596,12 @@ export function createIndiaCreditGuard(deps: IndiaCreditGuardDeps): IndiaCreditG
         refundedAt: now().toISOString(),
         refundReason: 'insufficient_credits',
       };
-      if (deps.db.updateIndiaRecordIf) {
-        await deps.db.updateIndiaRecordIf(
-          input.userId,
-          INDIA_CREDIT_USAGE_KIND,
-          record.id,
-          { status: 'committed' },
-          refundPatch,
-        );
-      } else {
-        await deps.db.updateIndiaRecord(
-          input.userId,
-          INDIA_CREDIT_USAGE_KIND,
-          record.id,
-          refundPatch,
-        );
-      }
+      await deps.db.updateIndiaRecord(
+        input.userId,
+        INDIA_CREDIT_USAGE_KIND,
+        record.id,
+        refundPatch,
+      );
       throw new CommerceError(402, 'Not enough credits for this action', {
         code: 'insufficient_credits',
         action: input.action,

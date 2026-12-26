@@ -75,6 +75,8 @@ export type WorkflowAction =
   | { type: 'step_skipped'; runId: string; result: StepResult }
   | { type: 'run_paused'; runId: string }
   | { type: 'run_resumed'; runId: string }
+  | { type: 'approval_requested'; runId: string; stepId: string; prompt?: string }
+  | { type: 'approval_resolved'; runId: string; approved: boolean }
   | { type: 'run_completed'; runId: string }
   | { type: 'run_failed'; runId: string; error: string }
   | { type: 'run_cancelled'; runId: string }
@@ -114,6 +116,8 @@ export interface WorkflowRunState {
   startedAt: string;
   finishedAt?: string;
   activeStepId: string | null;
+  /** Set while the run is parked at an `approval` step awaiting a decision. */
+  pendingApproval?: { stepId: string; prompt?: string };
 }
 
 export interface WorkflowState {
@@ -628,7 +632,28 @@ export function workflowReducer(state: WorkflowState, action: WorkflowAction): W
     case 'run_paused':
       return patchRun(state, action.runId, (run) => ({ ...run, state: 'paused' }));
     case 'run_resumed':
-      return patchRun(state, action.runId, (run) => ({ ...run, state: 'running' }));
+      return patchRun(state, action.runId, (run) => ({
+        ...run,
+        state: 'running',
+        pendingApproval: undefined,
+      }));
+    case 'approval_requested':
+      return patchRun(state, action.runId, (run) => ({
+        ...run,
+        state: 'paused',
+        activeStepId: action.stepId,
+        stepStatus: { ...run.stepStatus, [action.stepId]: 'paused' },
+        pendingApproval: {
+          stepId: action.stepId,
+          ...(action.prompt ? { prompt: action.prompt } : {}),
+        },
+      }));
+    case 'approval_resolved':
+      return patchRun(state, action.runId, (run) => ({
+        ...run,
+        state: action.approved ? 'running' : run.state,
+        pendingApproval: undefined,
+      }));
     case 'run_completed':
       return patchRun(state, action.runId, (run) => ({
         ...run,

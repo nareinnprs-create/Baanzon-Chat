@@ -76,6 +76,25 @@ describe('deep research routes', () => {
     expect(JSON.parse(response.text).title).toBe('Fusion outlook');
   });
 
+  it('POST /report/export blocks strict exports with 422 when citations have issues', async () => {
+    const response = await request(buildApp())
+      .post('/api/deep-research/report/export')
+      .set('Authorization', 'Bearer test-token')
+      .send({
+        format: 'markdown',
+        strict: true,
+        report: {
+          ...reportBody,
+          citations: [{ id: 'citation-1', title: 'EV report', url: 'javascript:alert(1)' }],
+        },
+      });
+
+    expect(response.status).toBe(422);
+    expect(response.headers['x-research-citation-issues']).toBe('1');
+    expect(response.body.code).toBe('CITATION_VALIDATION_FAILED');
+    expect(response.body.issues).toHaveLength(1);
+  });
+
   it('POST /report/export rejects invalid payloads with 400', async () => {
     const response = await request(buildApp())
       .post('/api/deep-research/report/export')

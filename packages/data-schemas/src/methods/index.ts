@@ -97,6 +97,12 @@ export type {
 import { createCollabMethods, type CollabMethods } from './collab';
 import { createIndiaRecordMethods } from './india';
 export type { IndiaRecordMethods, IndiaRecordListOptions, IndiaRecord } from './india';
+import { createDigestLockMethods, type DigestLockMethods } from './digestLock';
+export type {
+  DigestLockMethods,
+  AcquireDigestLockParams,
+  ReleaseDigestLockParams,
+} from './digestLock';
 import {
   createKnowledgeCollectionMethods,
   type KnowledgeCollectionMethods,
@@ -384,6 +390,7 @@ export type AllMethods = UserMethods &
   MessagePartMethods &
   AgentRunMethods &
   NotificationMethods &
+  DigestLockMethods &
   ToolMethods &
   ToolVersionMethods &
   ToolPermissionMethods &
@@ -642,6 +649,7 @@ export function createMethods(
     ...createConnectorMethods(mongoose),
     ...createCollabMethods(mongoose),
     ...createIndiaRecordMethods(mongoose),
+    ...createDigestLockMethods(mongoose),
     ...createKnowledgeCollectionMethods(mongoose),
     ...createOrganizationMethods(mongoose),
     ...createMembershipMethods(mongoose),

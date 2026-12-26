@@ -55,6 +55,7 @@ jest.mock('@librechat/api', () => ({
     updateById: (...args) => mockOpaqueUpdateById(...args),
     deleteById: (...args) => mockOpaqueDeleteById(...args),
   })),
+  createMemoryRecallEmbeddingProvider: jest.fn(() => null),
   contentFilterBlockResponse: jest.fn(),
 }));
 

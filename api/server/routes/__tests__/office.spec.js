@@ -5,6 +5,8 @@ const {
   getOfficeDocument,
   updateOfficeDocument,
   addOfficeComment,
+  updateOfficeComment,
+  deleteOfficeComment,
   recordOfficeExport,
 } = require('~/models');
 
@@ -24,6 +26,8 @@ jest.mock('~/models', () => ({
   listOfficeDocuments: jest.fn(),
   updateOfficeDocument: jest.fn(),
   addOfficeComment: jest.fn(),
+  updateOfficeComment: jest.fn(),
+  deleteOfficeComment: jest.fn(),
   deleteOfficeDocument: jest.fn(),
   duplicateOfficeDocument: jest.fn(),
   recordOfficeExport: jest.fn(),
@@ -136,6 +140,43 @@ describe('office routes', () => {
     expect(recordOfficeExport).not.toHaveBeenCalled();
   });
 
+  it('GET /documents/:id/export?format=pdf returns a binary application/pdf', async () => {
+    getOfficeDocument.mockResolvedValue({
+      _id: 'doc-1',
+      id: 'doc-1',
+      kind: 'doc',
+      title: 'Project brief',
+      content: { blocks: [{ id: 'b1', type: 'paragraph', text: 'Hello world' }] },
+      exportCount: 0,
+      lastExportedAt: null,
+      lastExportFormat: null,
+    });
+
+    const binaryParser = (res, callback) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => callback(null, Buffer.concat(chunks)));
+    };
+
+    const response = await auth(
+      request(buildApp())
+        .get('/api/office/documents/doc-1/export?format=pdf')
+        .buffer(true)
+        .parse(binaryParser),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toBe('application/pdf');
+    expect(response.headers['content-disposition']).toContain('Project brief.pdf');
+    expect(response.headers['x-office-export-format']).toBe('pdf');
+    expect(Buffer.isBuffer(response.body)).toBe(true);
+    const pdf = response.body.toString('latin1');
+    expect(pdf.startsWith('%PDF-')).toBe(true);
+    expect(pdf).toContain('Hello world');
+    expect(pdf).toContain('%%EOF');
+    expect(recordOfficeExport).not.toHaveBeenCalled();
+  });
+
   it('PATCH /documents/:id returns 409 for a stale baseUpdatedAt', async () => {
     getOfficeDocument.mockResolvedValue({
       _id: 'doc-1',
@@ -237,5 +278,71 @@ describe('office routes', () => {
 
     expect(response.status).toBe(400);
     expect(addOfficeComment).not.toHaveBeenCalled();
+  });
+
+  it('PATCH and DELETE /documents/:id/comments/:commentId update and remove the comment', async () => {
+    const baseDoc = {
+      _id: 'doc-1',
+      id: 'doc-1',
+      kind: 'doc',
+      title: 'Project brief',
+      content: { blocks: [] },
+      comments: [
+        {
+          id: 'comment-1',
+          authorId: '507f1f77bcf86cd7994390aa',
+          authorName: 'Ada',
+          text: 'Updated text',
+          createdAt: new Date('2026-01-03T00:00:00.000Z'),
+        },
+      ],
+      updatedAt: new Date('2026-01-03T00:00:00.000Z'),
+    };
+    updateOfficeComment.mockResolvedValue(baseDoc);
+    deleteOfficeComment.mockResolvedValue({ ...baseDoc, comments: [] });
+
+    const patched = await auth(
+      request(buildApp())
+        .patch('/api/office/documents/doc-1/comments/comment-1')
+        .send({ text: 'Updated text' }),
+    );
+    expect(patched.status).toBe(200);
+    expect(updateOfficeComment).toHaveBeenCalledWith(
+      '507f1f77bcf86cd7994390aa',
+      'doc-1',
+      'comment-1',
+      { authorId: '507f1f77bcf86cd7994390aa', text: 'Updated text' },
+    );
+    expect(patched.body.document.comments[0]).toMatchObject({
+      id: 'comment-1',
+      text: 'Updated text',
+    });
+
+    const empty = await auth(
+      request(buildApp())
+        .patch('/api/office/documents/doc-1/comments/comment-1')
+        .send({ text: '   ' }),
+    );
+    expect(empty.status).toBe(400);
+
+    const removed = await auth(
+      request(buildApp()).delete('/api/office/documents/doc-1/comments/comment-1'),
+    );
+    expect(removed.status).toBe(200);
+    expect(deleteOfficeComment).toHaveBeenCalledWith(
+      '507f1f77bcf86cd7994390aa',
+      'doc-1',
+      'comment-1',
+      '507f1f77bcf86cd7994390aa',
+    );
+    expect(removed.body.document.comments).toEqual([]);
+
+    updateOfficeComment.mockResolvedValueOnce(null);
+    const missing = await auth(
+      request(buildApp())
+        .patch('/api/office/documents/doc-1/comments/missing')
+        .send({ text: 'Updated text' }),
+    );
+    expect(missing.status).toBe(404);
   });
 });

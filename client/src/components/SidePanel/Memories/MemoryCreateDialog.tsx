@@ -11,8 +11,14 @@ import {
   Textarea,
   useToastContext,
 } from '@librechat/client';
-import { getMemoryKeyError, getMemoryValueError, getMemoryApiErrorMessage } from '~/utils/memory';
+import {
+  parseMemoryMetadataDraft,
+  getMemoryKeyError,
+  getMemoryValueError,
+  getMemoryApiErrorMessage,
+} from '~/utils/memory';
 import { useCreateMemoryMutation, useMemoriesQuery } from '~/data-provider';
+import MemoryMetadataFields from './MemoryMetadataFields';
 import { useLocalize, useHasAccess } from '~/hooks';
 
 interface MemoryCreateDialogProps {
@@ -45,9 +51,7 @@ export default function MemoryCreateDialog({
         status: 'success',
       });
       onOpenChange(false);
-      setKey('');
-      setValue('');
-      setTouched({ key: false, value: false });
+      resetFields();
       setTimeout(() => {
         triggerRef?.current?.focus();
       }, 0);
@@ -62,15 +66,27 @@ export default function MemoryCreateDialog({
 
   const [key, setKey] = useState('');
   const [value, setValue] = useState('');
+  const [source, setSource] = useState('');
+  const [confidence, setConfidence] = useState('');
+  const [expiresInDays, setExpiresInDays] = useState('');
+  const [metadataText, setMetadataText] = useState('');
   const [touched, setTouched] = useState({ key: false, value: false });
   const [prevOpen, setPrevOpen] = useState(open);
+
+  function resetFields() {
+    setKey('');
+    setValue('');
+    setSource('');
+    setConfidence('');
+    setExpiresInDays('');
+    setMetadataText('');
+    setTouched({ key: false, value: false });
+  }
 
   if (open !== prevOpen) {
     setPrevOpen(open);
     if (!open) {
-      setKey('');
-      setValue('');
-      setTouched({ key: false, value: false });
+      resetFields();
     }
   }
 
@@ -91,9 +107,21 @@ export default function MemoryCreateDialog({
       return;
     }
 
+    const metadataResult = parseMemoryMetadataDraft({
+      source,
+      confidence,
+      expiresInDays,
+      metadataText,
+    });
+    if (!metadataResult.valid) {
+      showToast({ message: metadataResult.error, status: 'error' });
+      return;
+    }
+
     createMemory({
       key: key.trim(),
       value: value.trim(),
+      ...metadataResult.patch,
     });
   };
 
@@ -155,6 +183,17 @@ export default function MemoryCreateDialog({
                 message={showValueError && valueError ? localize(valueError) : null}
               />
             </div>
+            <MemoryMetadataFields
+              idPrefix="memory-create"
+              source={source}
+              confidence={confidence}
+              expiresInDays={expiresInDays}
+              metadataText={metadataText}
+              onSourceChange={setSource}
+              onConfidenceChange={setConfidence}
+              onExpiresInDaysChange={setExpiresInDays}
+              onMetadataTextChange={setMetadataText}
+            />
           </div>
         }
         buttons={

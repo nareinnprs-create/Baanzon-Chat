@@ -124,5 +124,10 @@
   "com_ui_office_comment_placeholder": "Write a note for collaborators",
   "com_ui_office_comment_submit": "Post comment",
   "com_ui_office_comment_submitting": "Posting...",
-  "com_ui_office_comment_failed": "Could not post the comment. Please try again."
+  "com_ui_office_comment_failed": "Could not post the comment. Please try again.",
+  "com_ui_office_comment_edit": "Edit comment",
+  "com_ui_office_comment_delete": "Delete comment",
+  "com_ui_office_comment_save": "Save comment",
+  "com_ui_office_comment_cancel": "Cancel edit",
+  "com_ui_office_comment_update_failed": "Could not update the comment. Please try again."
 }

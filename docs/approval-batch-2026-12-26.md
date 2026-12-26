@@ -161,6 +161,16 @@ Goal: close section-2 code-side remaining items; hold all section-3 external/ope
 - E1/E6/E7 + D15: student timetable/attendance import/university presets; research citation DB/plagiarism adapter; founder bank DPR templates/financial export; marketplace booking HTTP/UI + payment status/payout ledger.
 - G1/G2 + N + G4-G6: extend opt-in credit guard to remaining India routes + renewal/grants + atomicity; deeper admin surfaces; GTM/SDK/payout code-side docs.
 
+## Wave 6 - Complete code-level limitations (started 2026-12-27 00:05 +08:00, base head `857ae7ed2`)
+
+Goal: close every code-level limitation from the wave-5 report end to end; external/live-provider/human-review items remain held with Section 3.
+
+- Agent A: memory vector provider wiring + metadata clear/create UI; digest DB lock fallback.
+- Agent B: workflow durable controller/checkpoints + approval audit collection/UI; nested grandchild subagent handoff; optional live Redis soak test.
+- Agent C: Office binary PDF generator + comment edit/delete; media analysis caching/persistence; research strict citation export.
+- Agent D: Data Lab live share links; artifact distributed concurrency lock; Canvas local delete backend wiring.
+- Agent E: student attendance/timetable persistence; bank DPR DSCR; marketplace manual settlement/payout transitions; atomic credit debit + renewal/dunning/refund reversal.
+
 ## Batch 5 - Deeper AI parity work (next wave after batches 1-4)
 
 C5 proactive assistant, C6 memory depth, C7 model routing/evals, C8 multimodal depth,

@@ -156,6 +156,10 @@ const file: Schema<IMongoFile> = new Schema(
         type: String,
         default: undefined,
       },
+      mediaAnalysis: {
+        type: Schema.Types.Mixed,
+        default: undefined,
+      },
     },
     llmDeliveryPath: {
       /* What upload time inferred about delivery, from the endpoint and MIME type it saw.

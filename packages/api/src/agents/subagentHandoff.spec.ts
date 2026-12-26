@@ -234,6 +234,99 @@ describe('createSubagentHandoffHook', () => {
     ).toEqual({});
   });
 
+  it('rewrites a nested grandchild handoff spawned by a child agent config', async () => {
+    const catalog = [
+      {
+        type: 'planner',
+        name: 'Planner',
+        subagentConfigs: [
+          {
+            type: 'analyst',
+            name: 'Analyst',
+            subagentConfigs: [
+              {
+                type: 'researcher',
+                name: 'Researcher',
+                subagentConfigs: [{ type: 'fact-checker', name: 'Fact Checker' }],
+              },
+            ],
+          },
+          {
+            type: 'review-graph',
+            name: 'Review graph',
+            agents: [
+              {
+                type: 'reviewer',
+                name: 'Reviewer',
+                subagentConfigs: [{ type: 'citation-checker', name: 'Citation Checker' }],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const grandchildTargets = collectSubagentHandoffTargets(catalog);
+    expect(grandchildTargets.get('fact-checker')?.name).toBe('Fact Checker');
+    expect(grandchildTargets.get('citation-checker')?.name).toBe('Citation Checker');
+
+    const hook = createSubagentHandoffHook(grandchildTargets, {
+      from: (agentId) =>
+        (agentId != null ? grandchildTargets.get(agentId) : undefined) ?? {
+          id: agentId ?? 'parent-agent',
+        },
+    });
+    const result = await hook(
+      {
+        hook_event_name: 'PreToolUse',
+        runId: 'run-1',
+        threadId: 'child-thread',
+        executingAgentId: 'researcher',
+        toolName: 'subagent',
+        toolInput: {
+          subagent_type: 'fact-checker',
+          description: 'Verify the two cited claims.',
+        },
+        toolUseId: 'call-grandchild',
+      },
+      signal,
+    );
+    expect(result.updatedInput).toMatchObject({
+      subagent_type: 'fact-checker',
+      description: buildSubagentHandoff({
+        from: { id: 'researcher', name: 'Researcher', description: undefined },
+        to: { id: 'fact-checker', name: 'Fact Checker', description: undefined },
+        task: 'Verify the two cited claims.',
+        conversationId: 'child-thread',
+        parentMessageId: 'call-grandchild',
+      }).prompt,
+    });
+  });
+
+  it('picks up lazily resolved grandchild targets added to the shared map', async () => {
+    const targets = new Map<string, { id: string; name?: string | null }>([
+      ['researcher', { id: 'researcher', name: 'Researcher' }],
+    ]);
+    const hook = createSubagentHandoffHook(targets, {
+      from: (agentId) => ({ id: agentId ?? 'parent', name: 'Researcher' }),
+    });
+    // A lazy child resolver discovers its own grandchild config after the hook
+    // was built; the same Map is updated in place.
+    collectSubagentHandoffTargets([{ type: 'fact-checker', name: 'Fact Checker' }], targets);
+    const result = await hook(
+      {
+        hook_event_name: 'PreToolUse',
+        runId: 'run-1',
+        executingAgentId: 'researcher',
+        toolName: 'subagent',
+        toolInput: { subagent_type: 'fact-checker', description: 'Check facts.' },
+        toolUseId: 'call-3',
+      },
+      signal,
+    );
+    expect(result.updatedInput?.description).toContain('delegated task from Researcher.');
+    expect(result.updatedInput?.description).toContain('Check facts.');
+  });
+
   it('accepts a plain record of descriptors and resolves source by executing agent id', async () => {
     const hook = createSubagentHandoffHook({
       researcher: { id: 'researcher', name: 'Researcher' },

@@ -132,7 +132,10 @@ describe('memory relevance and expiry helpers', () => {
     expect(normalizeMemoryMetadataInput({ confidence: 1.1 }).valid).toBe(false);
     expect(normalizeMemoryMetadataInput({ confidence: 'high' }).valid).toBe(false);
     expect(normalizeMemoryMetadataInput({ metadata: [] }).valid).toBe(false);
-    expect(normalizeMemoryMetadataInput({ metadata: null }).valid).toBe(false);
+    expect(normalizeMemoryMetadataInput({ metadata: null })).toEqual({
+      valid: true,
+      patch: { metadata: null },
+    });
     expect(
       normalizeMemoryMetadataInput(JSON.parse('{"metadata":{"nested":{"__proto__":{"x":1}}}}'))
         .valid,
@@ -141,5 +144,22 @@ describe('memory relevance and expiry helpers', () => {
     expect(normalizeMemoryMetadataInput({ metadata: { blob: 'x'.repeat(5000) } }).valid).toBe(
       false,
     );
+  });
+
+  it('treats null or empty metadata fields as explicit clears', () => {
+    expect(
+      normalizeMemoryMetadataInput({ source: null, confidence: null, metadata: null }),
+    ).toEqual({
+      valid: true,
+      patch: { source: null, confidence: null, metadata: null },
+    });
+    expect(normalizeMemoryMetadataInput({ source: '' })).toEqual({
+      valid: true,
+      patch: { source: null },
+    });
+    expect(normalizeMemoryMetadataInput({ metadata: {} })).toEqual({
+      valid: true,
+      patch: { metadata: null },
+    });
   });
 });

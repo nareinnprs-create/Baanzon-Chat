@@ -88,9 +88,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
         tokenCount,
         ...(agentId ? { agentId } : {}),
         ...(expiresAt ? { expiresAt } : {}),
-        ...(source !== undefined ? { source } : {}),
-        ...(confidence !== undefined ? { confidence } : {}),
-        ...(metadata !== undefined ? { metadata } : {}),
+        ...(source != null ? { source } : {}),
+        ...(confidence != null ? { confidence } : {}),
+        ...(metadata != null ? { metadata } : {}),
         updated_at: new Date(),
       });
 
@@ -122,6 +122,11 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
       }
 
       const MemoryEntry = mongoose.models.MemoryEntry;
+      const unset: Record<string, ''> = { embedding: '' };
+      if (expiresAt === null) unset.expiresAt = '';
+      if (source === null) unset.source = '';
+      if (confidence === null) unset.confidence = '';
+      if (metadata === null) unset.metadata = '';
       await MemoryEntry.findOneAndUpdate(
         { userId, key, ...partitionFilter(agentId) },
         {
@@ -130,13 +135,13 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
             tokenCount,
             ...(agentId ? { agentId } : {}),
             ...(expiresAt instanceof Date ? { expiresAt } : {}),
-            ...(source !== undefined ? { source } : {}),
-            ...(confidence !== undefined ? { confidence } : {}),
-            ...(metadata !== undefined ? { metadata } : {}),
+            ...(source != null ? { source } : {}),
+            ...(confidence != null ? { confidence } : {}),
+            ...(metadata != null ? { metadata } : {}),
             updated_at: new Date(),
           },
-          /** A changed value invalidates the stored vector; null clears an expiry. */
-          $unset: { embedding: '', ...(expiresAt === null ? { expiresAt: '' } : {}) },
+          /** A changed value invalidates the stored vector; null clears a field. */
+          $unset: unset,
         },
         {
           upsert: true,
@@ -214,6 +219,11 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
         }
       }
 
+      const unset: Record<string, ''> = { embedding: '' };
+      if (expiresAt === null) unset.expiresAt = '';
+      if (source === null) unset.source = '';
+      if (confidence === null) unset.confidence = '';
+      if (metadata === null) unset.metadata = '';
       const updatedMemory = (await MemoryEntry.findOneAndUpdate(
         recordFilter,
         {
@@ -222,13 +232,13 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
             value,
             tokenCount,
             ...(expiresAt instanceof Date ? { expiresAt } : {}),
-            ...(source !== undefined ? { source } : {}),
-            ...(confidence !== undefined ? { confidence } : {}),
-            ...(metadata !== undefined ? { metadata } : {}),
+            ...(source != null ? { source } : {}),
+            ...(confidence != null ? { confidence } : {}),
+            ...(metadata != null ? { metadata } : {}),
             updated_at: new Date(),
           },
-          /** A changed value invalidates the stored vector; null clears an expiry. */
-          $unset: { embedding: '', ...(expiresAt === null ? { expiresAt: '' } : {}) },
+          /** A changed value invalidates the stored vector; null clears a field. */
+          $unset: unset,
         },
         { new: true, runValidators: true },
       ).lean()) as t.IMemoryEntryLean | null;

@@ -3,6 +3,7 @@ import type {
   DataLabDashboardPayload,
   DataLabDashboardSummary,
   DataLabPythonResult,
+  DataLabShareMode,
   DataLabShareResponse,
   DataLabSharedView,
   ArtifactCompareResponse,
@@ -610,9 +611,15 @@ export const getAgentFiles = (agentId: string): Promise<f.TFile[]> => {
   return request.get(endpoints.agentFiles(agentId));
 };
 
-/** `POST /api/files/:file_id/analyze` - summarize/transcribe an uploaded media file. */
-export const analyzeFile = (fileId: string): Promise<f.TMediaAnalysis> => {
-  return request.post(endpoints.fileAnalyze(fileId), {});
+/**
+ * `POST /api/files/:file_id/analyze` - summarize/transcribe an uploaded media
+ * file. Cached results are returned unless `force` asks for a fresh analysis.
+ */
+export const analyzeFile = (
+  fileId: string,
+  options?: { force?: boolean },
+): Promise<f.TMediaAnalysis> => {
+  return request.post(endpoints.fileAnalyze(fileId), options?.force ? { force: true } : {});
 };
 
 export const getFileConfig = (): Promise<TFileConfig> => {
@@ -1177,8 +1184,11 @@ export function queryDataLab(payload: {
 }
 
 /** Creates (or rotates) the read-only share token for a saved Data Lab view. */
-export function shareDataLabDashboard(id: string): Promise<DataLabShareResponse> {
-  return request.post(`${endpoints.apiBaseUrl()}/api/datalab/dashboards/${id}/share`);
+export function shareDataLabDashboard(
+  id: string,
+  mode: DataLabShareMode = 'live',
+): Promise<DataLabShareResponse> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/datalab/dashboards/${id}/share`, { mode });
 }
 
 /** Revokes a saved view's share token. */
@@ -2157,15 +2167,13 @@ export const updateMemoryPreferences = (preferences: {
   return request.patch(endpoints.memoryPreferences(), preferences);
 };
 
-export const createMemory = (data: {
-  key: string;
-  value: string;
-  agentId?: string;
-  source?: q.TMemorySource;
-  confidence?: number;
-  metadata?: Record<string, unknown>;
-  expiresInDays?: number | null;
-}): Promise<{ created: boolean; memory: q.TUserMemory }> => {
+export const createMemory = (
+  data: q.TMemoryMetadataInput & {
+    key: string;
+    value: string;
+    agentId?: string;
+  },
+): Promise<{ created: boolean; memory: q.TUserMemory }> => {
   return request.post(endpoints.memories(), data);
 };
 
@@ -2362,6 +2370,20 @@ export function askDeepResearchReport(payload: {
   return request.post(endpoints.deepResearchAsk(), payload);
 }
 
+/** Error thrown by the server export route; strict citation blocks carry status 422. */
+export class DeepResearchExportError extends Error {
+  status: number;
+  code?: string;
+  issues?: unknown[];
+  constructor(message: string, status: number, code?: string, issues?: unknown[]) {
+    super(message);
+    this.name = 'DeepResearchExportError';
+    this.status = status;
+    this.code = code;
+    this.issues = issues;
+  }
+}
+
 /**
  * `POST /api/deep-research/report/export` - server-rendered Markdown/JSON plus
  * the citation validation issue count from the `X-Research-Citation-Issues` header.
@@ -2375,7 +2397,18 @@ export async function exportDeepResearchReport(
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
-    throw new Error(`Deep research export failed (${response.status})`);
+    let body: { error?: string; code?: string; issues?: unknown[] } | undefined;
+    try {
+      body = (await response.json()) as typeof body;
+    } catch {
+      body = undefined;
+    }
+    throw new DeepResearchExportError(
+      body?.error || `Deep research export failed (${response.status})`,
+      response.status,
+      body?.code,
+      Array.isArray(body?.issues) ? body.issues : undefined,
+    );
   }
   const content = await response.text();
   const parsedIssues = Number(response.headers.get('x-research-citation-issues') ?? '0');

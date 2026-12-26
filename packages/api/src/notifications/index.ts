@@ -2,6 +2,7 @@ export * from './config';
 export * from './delivery';
 export * from './digest';
 export * from './handlers';
+export * from './lock';
 export * from './preferences';
 export * from './producers';
 export * from './service';

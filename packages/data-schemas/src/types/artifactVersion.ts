@@ -28,6 +28,8 @@ export interface CreateArtifactVersionInput {
   createdBy: string;
   content: string;
   language?: string;
+  /** Optimistic lock: only append when the artifact is still at this revision. */
+  expectedVersion?: number;
 }
 
 export interface ListArtifactVersionsOptions {

@@ -25,8 +25,8 @@ jest.mock('@librechat/client', () => ({
 
 jest.mock('../DialogImage', () => ({
   __esModule: true,
-  default: ({ isOpen, src }: { isOpen: boolean; src: string }) =>
-    isOpen ? <div data-testid="dialog-image" data-src={src} /> : null,
+  default: ({ isOpen, src, fileId }: { isOpen: boolean; src: string; fileId?: string }) =>
+    isOpen ? <div data-testid="dialog-image" data-src={src} data-file-id={fileId} /> : null,
 }));
 
 describe('Image', () => {
@@ -151,6 +151,12 @@ describe('Image', () => {
       // Clicking should immediately show it
       fireEvent.click(screen.getByRole('button'));
       expect(screen.getByTestId('dialog-image')).toBeInTheDocument();
+    });
+
+    it('forwards fileId to the dialog so media analysis is available', () => {
+      render(<Image {...defaultProps} fileId="file-9" />);
+      fireEvent.click(screen.getByRole('button'));
+      expect(screen.getByTestId('dialog-image')).toHaveAttribute('data-file-id', 'file-9');
     });
   });
 

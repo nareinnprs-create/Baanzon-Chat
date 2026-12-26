@@ -30,6 +30,8 @@ export interface OfficeApi {
   deleteDocument(id: string): Promise<boolean>;
   duplicateDocument(id: string, title?: string): Promise<OfficeDocument>;
   addComment(id: string, text: string): Promise<OfficeDocument>;
+  updateComment(id: string, commentId: string, text: string): Promise<OfficeDocument>;
+  deleteComment(id: string, commentId: string): Promise<OfficeDocument>;
   exportDocument(
     document: Pick<OfficeDocument, 'id' | 'title'>,
     format: OfficeExportFormat,
@@ -160,6 +162,19 @@ export function createOfficeApi(): OfficeApi {
       const response = await request.post(
         `${officeBase()}/documents/${encodeURIComponent(id)}/comments`,
         { text },
+      );
+      return normalizeOfficeDocument((response as { document?: unknown })?.document);
+    },
+    updateComment: async (id, commentId, text) => {
+      const response = await request.patch(
+        `${officeBase()}/documents/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`,
+        { text },
+      );
+      return normalizeOfficeDocument((response as { document?: unknown })?.document);
+    },
+    deleteComment: async (id, commentId) => {
+      const response = await request.delete(
+        `${officeBase()}/documents/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`,
       );
       return normalizeOfficeDocument((response as { document?: unknown })?.document);
     },

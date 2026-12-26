@@ -581,6 +581,64 @@ describe('createDeepResearchHandlers', () => {
       expect(report.title).toBe('Fusion outlook');
     });
 
+    it('blocks export with 422 in strict mode when citation issues exist', async () => {
+      const handlers = createDeepResearchHandlers({ runner: runner() });
+      const invalidReport = {
+        citations: [{ id: 'citation-1', title: 'EV report', url: 'javascript:alert(1)' }],
+        sections: [
+          {
+            id: 'section-1',
+            heading: 'Demand',
+            body: 'Body',
+            citations: [{ id: 'citation-9', title: 'Unlisted', url: 'https://x.test' }],
+          },
+        ],
+      };
+
+      const strict = mockResponse();
+      await handlers.exportReport(
+        serverRequest({
+          body: { ...exportBody('markdown', invalidReport), strict: true },
+        }),
+        strict.res,
+      );
+      expect(strict.statusCode).toBe(422);
+      expect(strict.headers['x-research-citation-issues']).toBe('2');
+      expect(strict.body).toMatchObject({
+        code: 'CITATION_VALIDATION_FAILED',
+        issues: expect.arrayContaining([
+          expect.objectContaining({ code: 'invalid_url' }),
+          expect.objectContaining({ code: 'unlisted_citation' }),
+        ]),
+      });
+
+      const queryStrict = mockResponse();
+      await handlers.exportReport(
+        serverRequest({
+          query: { strict: 'true' },
+          body: { ...exportBody('json', invalidReport), strict: false },
+        }),
+        queryStrict.res,
+      );
+      expect(queryStrict.statusCode).toBe(422);
+
+      const advisory = mockResponse();
+      await handlers.exportReport(
+        serverRequest({ body: { ...exportBody('markdown', invalidReport), strict: false } }),
+        advisory.res,
+      );
+      expect(advisory.statusCode).toBe(200);
+      expect(advisory.headers['x-research-citation-issues']).toBe('2');
+
+      const validStrict = mockResponse();
+      await handlers.exportReport(
+        serverRequest({ body: { ...exportBody('markdown'), strict: true } }),
+        validStrict.res,
+      );
+      expect(validStrict.statusCode).toBe(200);
+      expect(validStrict.headers['x-research-citation-issues']).toBe('0');
+    });
+
     it('fires the citation hook after building a report', async () => {
       const issuesHook = jest.fn();
       const mock = runner();

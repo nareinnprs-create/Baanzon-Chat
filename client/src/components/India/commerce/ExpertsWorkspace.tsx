@@ -50,6 +50,7 @@ export default function ExpertsWorkspace() {
   const [rateError, setRateError] = useState<string | null>(null);
   const [bookError, setBookError] = useState<string | null>(null);
   const [rescheduleSlots, setRescheduleSlots] = useState<Record<string, string>>({});
+  const [payoutRefs, setPayoutRefs] = useState<Record<string, string>>({});
   const [bookingActionError, setBookingActionError] = useState<string | null>(null);
   const [bookingActionResult, setBookingActionResult] = useState<unknown>(null);
 
@@ -130,8 +131,18 @@ export default function ExpertsWorkspace() {
   const bookingActionMutation = useMutation(
     (payload: {
       id: string;
-      action: 'confirm' | 'complete' | 'cancel' | 'reschedule' | 'payment';
+      action:
+        | 'confirm'
+        | 'complete'
+        | 'cancel'
+        | 'reschedule'
+        | 'payment'
+        | 'settle'
+        | 'payout-approve'
+        | 'payout-paid'
+        | 'payout-failed';
       slot?: string;
+      payoutRef?: string;
     }) => {
       switch (payload.action) {
         case 'confirm':
@@ -142,6 +153,17 @@ export default function ExpertsWorkspace() {
           return indiaApi.cancelBooking(payload.id);
         case 'reschedule':
           return indiaApi.rescheduleBooking(payload.id, payload.slot ?? '');
+        case 'settle':
+          return indiaApi.settleBookingPayment(payload.id);
+        case 'payout-approve':
+          return indiaApi.updateBookingPayoutStatus(payload.id, { payoutStatus: 'approved' });
+        case 'payout-paid':
+          return indiaApi.updateBookingPayoutStatus(payload.id, {
+            payoutStatus: 'paid',
+            payoutRef: payload.payoutRef ?? '',
+          });
+        case 'payout-failed':
+          return indiaApi.updateBookingPayoutStatus(payload.id, { payoutStatus: 'failed' });
         default:
           return indiaApi.initiateBookingPayment(payload.id);
       }
@@ -488,6 +510,8 @@ export default function ExpertsWorkspace() {
               {bookings.map((booking) => {
                 const canManage = booking.status === 'requested' || booking.status === 'confirmed';
                 const slotDraft = rescheduleSlots[booking.id] ?? '';
+                const payoutRefDraft = payoutRefs[booking.id] ?? '';
+                const payoutStatus = booking.payoutStatus ?? '';
                 return (
                   <li
                     key={booking.id}
@@ -502,6 +526,11 @@ export default function ExpertsWorkspace() {
                       <StatusBadge tone={booking.paymentStatus === 'paid' ? 'success' : 'warning'}>
                         {booking.paymentStatus}
                       </StatusBadge>
+                      {payoutStatus !== '' && payoutStatus !== 'not_configured' && (
+                        <StatusBadge tone={payoutStatus === 'paid' ? 'success' : 'neutral'}>
+                          {`payout: ${payoutStatus}`}
+                        </StatusBadge>
+                      )}
                       {booking.slot != null && booking.slot !== '' && (
                         <span className="text-xs text-text-secondary">{booking.slot}</span>
                       )}
@@ -566,17 +595,30 @@ export default function ExpertsWorkspace() {
                           {l('com_ui_india_experts_booking_reschedule', 'Reschedule')}
                         </Button>
                         {booking.paymentStatus !== 'paid' && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={bookingActionMutation.isLoading}
-                            onClick={() =>
-                              bookingActionMutation.mutate({ id: booking.id, action: 'payment' })
-                            }
-                          >
-                            {l('com_ui_india_experts_booking_pay', 'Start payment')}
-                          </Button>
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={bookingActionMutation.isLoading}
+                              onClick={() =>
+                                bookingActionMutation.mutate({ id: booking.id, action: 'payment' })
+                              }
+                            >
+                              {l('com_ui_india_experts_booking_pay', 'Start payment')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={bookingActionMutation.isLoading}
+                              onClick={() =>
+                                bookingActionMutation.mutate({ id: booking.id, action: 'settle' })
+                              }
+                            >
+                              {l('com_ui_india_experts_booking_settle', 'Mark paid (manual)')}
+                            </Button>
+                          </>
                         )}
                         <Button
                           type="button"
@@ -589,6 +631,78 @@ export default function ExpertsWorkspace() {
                         >
                           {l('com_ui_india_experts_booking_cancel', 'Cancel booking')}
                         </Button>
+                      </div>
+                    )}
+                    {booking.paymentStatus === 'paid' && payoutStatus !== 'paid' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {payoutStatus === 'pending' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={bookingActionMutation.isLoading}
+                            onClick={() =>
+                              bookingActionMutation.mutate({
+                                id: booking.id,
+                                action: 'payout-approve',
+                              })
+                            }
+                          >
+                            {l('com_ui_india_experts_payout_approve', 'Approve payout')}
+                          </Button>
+                        )}
+                        {payoutStatus === 'approved' && (
+                          <>
+                            <Input
+                              aria-label={l('com_ui_india_experts_payout_ref', 'Payout reference')}
+                              value={payoutRefDraft}
+                              onChange={(event) =>
+                                setPayoutRefs((current) => ({
+                                  ...current,
+                                  [booking.id]: event.target.value,
+                                }))
+                              }
+                              placeholder={l(
+                                'com_ui_india_experts_payout_ref_placeholder',
+                                'UTR / payment reference',
+                              )}
+                              className="h-9 max-w-[12rem]"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={
+                                bookingActionMutation.isLoading || payoutRefDraft.trim() === ''
+                              }
+                              onClick={() =>
+                                bookingActionMutation.mutate({
+                                  id: booking.id,
+                                  action: 'payout-paid',
+                                  payoutRef: payoutRefDraft.trim(),
+                                })
+                              }
+                            >
+                              {l('com_ui_india_experts_payout_paid', 'Mark payout paid')}
+                            </Button>
+                          </>
+                        )}
+                        {(payoutStatus === 'pending' || payoutStatus === 'approved') && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={bookingActionMutation.isLoading}
+                            onClick={() =>
+                              bookingActionMutation.mutate({
+                                id: booking.id,
+                                action: 'payout-failed',
+                              })
+                            }
+                          >
+                            {l('com_ui_india_experts_payout_failed', 'Mark payout failed')}
+                          </Button>
+                        )}
                       </div>
                     )}
                   </li>

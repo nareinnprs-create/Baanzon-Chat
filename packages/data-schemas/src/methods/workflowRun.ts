@@ -8,6 +8,11 @@ import type {
   ListWorkflowRunsOptions,
   RecordWorkflowRunStepInput,
 } from '~/types/workflowRun';
+import type {
+  IWorkflowApprovalAudit,
+  IWorkflowApprovalAuditDocument,
+  RecordWorkflowApprovalAuditInput,
+} from '~/types/workflowApproval';
 import { isValidObjectIdString } from '~/utils/objectId';
 
 /** Default page size for run listings. */
@@ -45,11 +50,23 @@ export interface WorkflowRunMethods {
     workflowId: string,
     options?: ListWorkflowRunsOptions,
   ): Promise<IWorkflowRun[]>;
+  /** Appends one approval request/decision audit row for a workflow run. */
+  recordWorkflowApprovalAudit(
+    input: RecordWorkflowApprovalAuditInput,
+  ): Promise<IWorkflowApprovalAudit>;
+  /** Lists approval audit rows for one owner-scoped run, oldest first. */
+  listWorkflowApprovalAudits(
+    userId: string,
+    runId: string,
+    options?: { limit?: number },
+  ): Promise<IWorkflowApprovalAudit[]>;
 }
 
 export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): WorkflowRunMethods {
   const WorkflowRun = (): Model<IWorkflowRunDocument> =>
     mongoose.models.WorkflowRun as Model<IWorkflowRunDocument>;
+  const WorkflowApprovalAudit = (): Model<IWorkflowApprovalAuditDocument> =>
+    mongoose.models.WorkflowApprovalAudit as Model<IWorkflowApprovalAuditDocument>;
 
   async function startWorkflowRun(input: StartWorkflowRunInput): Promise<IWorkflowRun> {
     if (!isValidObjectIdString(input.workflowId)) {
@@ -211,6 +228,53 @@ export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): W
       .lean<IWorkflowRun[]>();
   }
 
+  async function recordWorkflowApprovalAudit(
+    input: RecordWorkflowApprovalAuditInput,
+  ): Promise<IWorkflowApprovalAudit> {
+    if (!isValidObjectIdString(input.user)) {
+      throw new Error('A valid user is required');
+    }
+    const at =
+      input.at instanceof Date
+        ? input.at
+        : typeof input.at === 'string' && !Number.isNaN(Date.parse(input.at))
+          ? new Date(input.at)
+          : new Date();
+    const doc: Record<string, unknown> = {
+      user: input.user,
+      runId: input.runId,
+      stepId: input.stepId,
+      decision: input.decision,
+      at,
+    };
+    if (input.workflowId != null && isValidObjectIdString(input.workflowId)) {
+      doc.workflowId = input.workflowId;
+    }
+    if (input.reason !== undefined) {
+      doc.reason = input.reason;
+    }
+    if (input.prompt !== undefined) {
+      doc.prompt = input.prompt;
+    }
+    const audit = await new (WorkflowApprovalAudit())(doc).save();
+    return audit.toObject();
+  }
+
+  async function listWorkflowApprovalAudits(
+    userId: string,
+    runId: string,
+    options?: { limit?: number },
+  ): Promise<IWorkflowApprovalAudit[]> {
+    if (!isValidObjectIdString(userId) || typeof runId !== 'string' || runId.trim() === '') {
+      return [];
+    }
+    return await WorkflowApprovalAudit()
+      .find({ user: userId, runId })
+      .sort({ at: 1, _id: 1 })
+      .limit(normalizeLimit(options?.limit))
+      .lean<IWorkflowApprovalAudit[]>();
+  }
+
   return {
     startWorkflowRun,
     getWorkflowRun,
@@ -220,5 +284,7 @@ export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): W
     completeWorkflowRun,
     listWorkflowRunsForUser,
     listWorkflowRunsForWorkflow,
+    recordWorkflowApprovalAudit,
+    listWorkflowApprovalAudits,
   };
 }

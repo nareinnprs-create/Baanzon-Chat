@@ -7,9 +7,24 @@
 const emailConfig = { configured: false, preview: false };
 
 const redisWiring = { client: null };
+const mockDbLockWiring = { acquire: jest.fn(), release: jest.fn() };
 
 jest.mock('@librechat/api', () => ({
   createNotificationsService: jest.fn(() => ({ create: jest.fn() })),
+  createDatabaseDigestLock: jest.fn(({ store } = {}) =>
+    store
+      ? {
+          acquire: async (key, ttlMs) => {
+            const owner = 'db-lock-token';
+            const ok = await store.acquireDigestLock({ key, owner, ttlMs });
+            return ok ? owner : null;
+          },
+          release: async (key, token) => {
+            await store.releaseDigestLock({ key, owner: token });
+          },
+        }
+      : null,
+  ),
   createNotificationStreamHub: jest.fn(() => ({
     subscribe: jest.fn(),
     publish: jest.fn(),
@@ -48,6 +63,12 @@ jest.mock('~/models', () => ({
   getUserById: jest.fn(),
   getUserNotificationPrefs: jest.fn(),
   markNotificationDigestSent: jest.fn(),
+  get acquireDigestLock() {
+    return mockDbLockWiring.acquire;
+  },
+  get releaseDigestLock() {
+    return mockDbLockWiring.release;
+  },
 }));
 
 jest.mock('~/server/utils/sendEmail', () => jest.fn());
@@ -82,6 +103,8 @@ describe('Notifications handlers push seam', () => {
     emailConfig.configured = false;
     emailConfig.preview = false;
     redisWiring.client = null;
+    mockDbLockWiring.acquire = jest.fn().mockResolvedValue(true);
+    mockDbLockWiring.release = jest.fn().mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -167,8 +190,35 @@ describe('Notifications handlers push seam', () => {
     expect(await call.lock.acquire('notifications:digest:lock', 60000)).toBeNull();
   });
 
-  it('passes a null lock so the in-process fallback runs when Redis is absent', () => {
+  it('wires a DB-backed digest lock when Redis is absent', async () => {
     redisWiring.client = null;
+    const { api } = loadWired();
+    const call = api.createDigestDelivery.mock.calls.at(-1)[0];
+    expect(call.lock).toEqual(
+      expect.objectContaining({ acquire: expect.any(Function), release: expect.any(Function) }),
+    );
+
+    const token = await call.lock.acquire('notifications:digest:lock', 60000);
+    expect(token).toBe('db-lock-token');
+    expect(mockDbLockWiring.acquire).toHaveBeenCalledWith({
+      key: 'notifications:digest:lock',
+      owner: 'db-lock-token',
+      ttlMs: 60000,
+    });
+    await call.lock.release('notifications:digest:lock', token);
+    expect(mockDbLockWiring.release).toHaveBeenCalledWith({
+      key: 'notifications:digest:lock',
+      owner: 'db-lock-token',
+    });
+
+    mockDbLockWiring.acquire.mockResolvedValueOnce(false);
+    expect(await call.lock.acquire('notifications:digest:lock', 60000)).toBeNull();
+  });
+
+  it('passes a null lock so the in-process fallback runs when Redis and DB are unavailable', () => {
+    redisWiring.client = null;
+    mockDbLockWiring.acquire = null;
+    mockDbLockWiring.release = null;
     const { api } = loadWired();
     const call = api.createDigestDelivery.mock.calls.at(-1)[0];
     expect(call.lock).toBeNull();

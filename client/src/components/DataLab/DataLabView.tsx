@@ -3,7 +3,11 @@ import { useAtom } from 'jotai';
 import { dataService } from 'librechat-data-provider';
 import { Alert, Button, Dropdown, useMediaQuery } from '@librechat/client';
 import { ChartBar, ChartLine, ChartPie, Download, Save, Table2, X } from 'lucide-react';
-import type { DataLabDashboardPayload, DataLabDashboardSummary } from 'librechat-data-provider';
+import type {
+  DataLabDashboardPayload,
+  DataLabDashboardSummary,
+  DataLabShareMode,
+} from 'librechat-data-provider';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ChartKind, DataColumnType, DataRow, DataTable, DerivedSeries } from './types';
@@ -165,6 +169,7 @@ export default function DataLabView({
   const [showDashboards, setShowDashboards] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [shareNotice, setShareNotice] = useState('');
+  const [shareMode, setShareMode] = useState<DataLabShareMode>('live');
   const [askText, setAskText] = useState('');
   const [asking, setAsking] = useState(false);
   const [askExplanation, setAskExplanation] = useState('');
@@ -317,7 +322,7 @@ export default function DataLabView({
       try {
         setSaveError('');
         setShareNotice('');
-        const result = await dataService.shareDataLabDashboard(id);
+        const result = await dataService.shareDataLabDashboard(id, shareMode);
         const link = `${window.location.origin}/data-lab?share=${result.token}`;
         try {
           await navigator.clipboard?.writeText(link);
@@ -330,7 +335,7 @@ export default function DataLabView({
         setSaveError(localize(DATA_LAB_LABELS.shareViewFailed));
       }
     },
-    [loadDashboards, localize],
+    [loadDashboards, localize, shareMode],
   );
 
   const trimmedSaveName = saveName.trim();
@@ -565,6 +570,8 @@ export default function DataLabView({
       onOpen={openDashboard}
       onDelete={removeDashboard}
       onShare={shareDashboard}
+      shareMode={shareMode}
+      onShareModeChange={setShareMode}
       onRetry={() => void loadDashboards()}
     />
   );

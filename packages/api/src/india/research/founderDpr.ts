@@ -1,5 +1,6 @@
 import {
   computeFinancials,
+  formatInr,
   generateBusinessPlan,
   type BusinessPlanInput,
   type BusinessPlanResult,
@@ -70,6 +71,11 @@ function baseSections(extra: Partial<Record<string, string>> = {}): BankDprSecti
       '3-year revenue, costs, EBITDA, unit economics, break-even and debt-service coverage assumptions.',
     ),
     section(
+      'dscr_statement',
+      'DSCR & Repayment Capacity',
+      'Year-wise estimated interest, principal, debt service and DSCR from projected EBITDA; attach the lender CMA schedule.',
+    ),
+    section(
       'loan_requirement_repayment',
       'Loan Requirement & Repayment',
       'Total project cost, promoter contribution/margin money, loan amount, moratorium and proposed repayment schedule.',
@@ -115,6 +121,8 @@ export const BANK_DPR_TEMPLATES: BankDprTemplate[] = [
         'SBI SME/Mudra: CGTMSE cover up to the scheme ceiling, primary hypothecation of assets, and collateral as per sanctioned limits.',
       loan_requirement_repayment:
         'Show total project cost, promoter margin (typically 10-25% depending on scheme), Mudra slab if applicable and monthly EMI/repayment schedule.',
+      dscr_statement:
+        'SBI SME/Mudra appraisal: show year-wise DSCR and keep average DSCR at or above the bank benchmark (commonly 1.5x+) with a sensitivity case.',
     }),
     documents: [
       ...COMMON_DOCUMENTS,
@@ -138,6 +146,8 @@ export const BANK_DPR_TEMPLATES: BankDprTemplate[] = [
         'PNB MSME: include promoter credit history, existing banking relationships and category (SC/ST/Woman/Minority/OBC) for scheme benefits.',
       loan_requirement_repayment:
         'Present total cost, promoter contribution, term loan and working capital separately with drawing power and repayment moratorium.',
+      dscr_statement:
+        'PNB MSME appraisal: include year-wise DSCR, moratorium impact and sensitivity to a 10% revenue shortfall.',
     }),
     documents: [
       ...COMMON_DOCUMENTS,
@@ -161,6 +171,8 @@ export const BANK_DPR_TEMPLATES: BankDprTemplate[] = [
         'Bank of Baroda MSME: cover machinery/equipment quotations, supplier terms, power/utility needs and working-capital holding period.',
       financial_projections:
         'Include 3-year projections, break-even, DSCR and sensitivity for a 10% revenue shortfall as part of the appraisal note.',
+      dscr_statement:
+        'Bank of Baroda appraisal: reconcile estimated debt service with the proposed repayment schedule and flag any year below 1.5x DSCR.',
     }),
     documents: [
       ...COMMON_DOCUMENTS,
@@ -184,6 +196,8 @@ export const BANK_DPR_TEMPLATES: BankDprTemplate[] = [
         'Canara Bank: state primary security (hypothecation/mortgage), collateral and CGTMSE guarantee cover with insurance of assets.',
       risk_analysis:
         'Canara Bank appraisal: add repayment sensitivity to a 10-15% revenue drop and key-man/execution risk mitigants.',
+      dscr_statement:
+        'Canara Bank appraisal: show DSCR for each repayment year, including the interest-only moratorium period and post-moratorium EMIs.',
     }),
     documents: [
       ...COMMON_DOCUMENTS,
@@ -207,6 +221,8 @@ export const BANK_DPR_TEMPLATES: BankDprTemplate[] = [
         'Union Bank MSME: substantiate demand with local market data, customer interviews and competitor pricing.',
       loan_requirement_repayment:
         'Show promoter margin money, loan ask, moratorium and repayment schedule aligned to projected cash flows.',
+      dscr_statement:
+        'Union Bank MSME appraisal: align repayment moratorium with projected cash flows and explain any DSCR year below 1.5x.',
     }),
     documents: [
       ...COMMON_DOCUMENTS,
@@ -230,6 +246,8 @@ export const BANK_DPR_TEMPLATES: BankDprTemplate[] = [
         'HDFC Bank MSME: include promoter experience, KYC, GST/banking turnover history and existing obligations.',
       financial_projections:
         'Include 3-year projections, banking turnover analysis, EBITDA, DSCR and working-capital requirement assessment.',
+      dscr_statement:
+        'HDFC Bank MSME appraisal: relate estimated EMI/debt service to banking turnover and EBITDA, and show DSCR sensitivity.',
     }),
     documents: [
       ...COMMON_DOCUMENTS,
@@ -284,10 +302,232 @@ export function getBankDprTemplate(idOrBank?: unknown): BankDprTemplate {
 export interface BankDprInput extends BusinessPlanInput {
   bank?: unknown;
   templateId?: unknown;
+  loanAmountInr?: unknown;
+  interestRatePct?: unknown;
+  annualInterestRatePct?: unknown;
+  tenureMonths?: unknown;
+  moratoriumMonths?: unknown;
 }
 
 export interface BankDprSectionOutput extends BankDprSection {
   content: string;
+}
+
+export const BANK_DPR_DSCR_COMFORT_THRESHOLD = 1.5;
+const BANK_DPR_LOAN_DISCLAIMER =
+  'Planning estimate only; actual EMI, moratorium, interest reset and DSCR must follow the lender sanction letter and CMA format.';
+
+export interface BankDprRepaymentYear {
+  year: number;
+  openingBalanceInr: number;
+  principalInr: number;
+  interestInr: number;
+  debtServiceInr: number;
+  closingBalanceInr: number;
+  ebitdaInr: number;
+  dscr: number | null;
+  dscrComfortable: boolean;
+}
+
+export interface BankDprLoanEstimate {
+  currency: 'INR';
+  loanAmountInr: number;
+  annualInterestRatePct: number;
+  tenureMonths: number;
+  moratoriumMonths: number;
+  repaymentMonths: number;
+  monthlyEmiInr: number;
+  moratoriumMonthlyInterestInr: number;
+  totalInterestInr: number;
+  totalRepaymentInr: number;
+  yearly: BankDprRepaymentYear[];
+  averageDscr: number | null;
+  minimumDscr: number | null;
+  minimumDscrYear: number | null;
+  dscrComfortable: boolean | null;
+  assumptions: string[];
+  disclaimer: string;
+}
+
+export interface BankLoanInput {
+  loanAmountInr?: unknown;
+  interestRatePct?: unknown;
+  annualInterestRatePct?: unknown;
+  tenureMonths?: unknown;
+  moratoriumMonths?: unknown;
+}
+
+function optionalNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+function roundTo2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Deterministic reducing-balance loan estimate with an interest-only moratorium
+ * followed by level EMIs, and year-wise DSCR against projected EBITDA.
+ */
+export function estimateBankDprLoan(
+  params: {
+    financials: Pick<FinancialResult, 'projections' | 'fundingAsk'>;
+  } & BankLoanInput,
+): BankDprLoanEstimate {
+  const financials = params.financials;
+  const assumptions: string[] = [];
+  const providedLoan = optionalNumber(params.loanAmountInr);
+  const loanAmountInr = Math.max(
+    0,
+    Math.round(providedLoan != null ? providedLoan : (financials.fundingAsk?.amountInr ?? 0)),
+  );
+  assumptions.push(
+    providedLoan != null
+      ? `Loan amount provided: ${formatInr(loanAmountInr)}.`
+      : `Loan amount defaults to the funding ask: ${formatInr(loanAmountInr)}.`,
+  );
+
+  const providedRate = optionalNumber(params.annualInterestRatePct ?? params.interestRatePct);
+  const annualInterestRatePct =
+    providedRate != null ? Math.min(50, Math.max(0, providedRate)) : 11.5;
+  assumptions.push(
+    providedRate != null
+      ? `Interest rate provided: ${roundTo2(annualInterestRatePct)}% p.a. (reducing balance).`
+      : 'Interest rate assumed at 11.5% p.a. (reducing balance; verify the current lender rate).',
+  );
+
+  const providedTenure = optionalNumber(params.tenureMonths);
+  const tenureMonths = Math.max(
+    1,
+    Math.min(360, Math.round(providedTenure != null ? providedTenure : 60)),
+  );
+  assumptions.push(
+    providedTenure != null
+      ? `Tenure provided: ${tenureMonths} months.`
+      : 'Tenure assumed at 60 months.',
+  );
+
+  const providedMoratorium = optionalNumber(params.moratoriumMonths);
+  const requestedMoratorium =
+    providedMoratorium != null ? Math.max(0, Math.round(providedMoratorium)) : 6;
+  const moratoriumMonths = Math.min(Math.max(0, tenureMonths - 1), requestedMoratorium);
+  assumptions.push(
+    providedMoratorium != null
+      ? `Moratorium provided: ${moratoriumMonths} months (interest serviced monthly, principal deferred).`
+      : 'Moratorium assumed at 6 months (interest serviced monthly, principal deferred).',
+  );
+  assumptions.push(
+    `DSCR = projected EBITDA / (interest + principal due) per year; comfort threshold assumed at ${BANK_DPR_DSCR_COMFORT_THRESHOLD.toFixed(2)}x.`,
+  );
+
+  const repaymentMonths = Math.max(1, tenureMonths - moratoriumMonths);
+  const monthlyRate = annualInterestRatePct / 1200;
+  let monthlyEmi = 0;
+  if (loanAmountInr > 0) {
+    if (monthlyRate === 0) {
+      monthlyEmi = loanAmountInr / repaymentMonths;
+    } else {
+      const factor = Math.pow(1 + monthlyRate, repaymentMonths);
+      monthlyEmi = (loanAmountInr * monthlyRate * factor) / (factor - 1);
+    }
+  }
+  const moratoriumMonthlyInterest = loanAmountInr * monthlyRate;
+
+  const yearlyRaw = new Map<
+    number,
+    { opening: number; principal: number; interest: number; closing: number }
+  >();
+  let balance = loanAmountInr;
+  for (let month = 1; month <= tenureMonths; month += 1) {
+    const year = Math.ceil(month / 12);
+    const entry = yearlyRaw.get(year) ?? {
+      opening: balance,
+      principal: 0,
+      interest: 0,
+      closing: balance,
+    };
+    const interest = balance * monthlyRate;
+    let principal = 0;
+    if (loanAmountInr > 0 && month > moratoriumMonths) {
+      principal = month === tenureMonths ? balance : Math.max(0, monthlyEmi - interest);
+    }
+    const actualPrincipal = Math.min(balance, principal);
+    balance = Math.max(0, balance - actualPrincipal);
+    entry.principal += actualPrincipal;
+    entry.interest += interest;
+    entry.closing = balance;
+    yearlyRaw.set(year, entry);
+  }
+
+  let totalInterest = 0;
+  for (const entry of yearlyRaw.values()) {
+    totalInterest += entry.interest;
+  }
+
+  const yearly: BankDprRepaymentYear[] = financials.projections.map((projection) => {
+    const raw = yearlyRaw.get(projection.year) ?? {
+      opening: 0,
+      principal: 0,
+      interest: 0,
+      closing: 0,
+    };
+    const principalInr = Math.round(raw.principal);
+    const interestInr = Math.round(raw.interest);
+    const debtServiceInr = principalInr + interestInr;
+    const dscr = debtServiceInr > 0 ? roundTo2(projection.ebitdaInr / debtServiceInr) : null;
+    return {
+      year: projection.year,
+      openingBalanceInr: Math.round(raw.opening),
+      principalInr,
+      interestInr,
+      debtServiceInr,
+      closingBalanceInr: Math.round(raw.closing),
+      ebitdaInr: projection.ebitdaInr,
+      dscr,
+      dscrComfortable: dscr != null && dscr >= BANK_DPR_DSCR_COMFORT_THRESHOLD,
+    };
+  });
+
+  const totalDebtService = yearly.reduce((sum, item) => sum + item.debtServiceInr, 0);
+  const totalEbitda = yearly.reduce((sum, item) => sum + item.ebitdaInr, 0);
+  const dscrYears = yearly.filter((item) => item.dscr != null);
+  const minimumYear =
+    dscrYears.length > 0
+      ? dscrYears.reduce((min, item) =>
+          (item.dscr ?? Infinity) < (min.dscr ?? Infinity) ? item : min,
+        )
+      : null;
+  const averageDscr = totalDebtService > 0 ? roundTo2(totalEbitda / totalDebtService) : null;
+  const minimumDscr = minimumYear?.dscr ?? null;
+
+  return {
+    currency: 'INR',
+    loanAmountInr,
+    annualInterestRatePct: roundTo2(annualInterestRatePct),
+    tenureMonths,
+    moratoriumMonths,
+    repaymentMonths,
+    monthlyEmiInr: Math.round(monthlyEmi),
+    moratoriumMonthlyInterestInr: Math.round(moratoriumMonthlyInterest),
+    totalInterestInr: Math.round(totalInterest),
+    totalRepaymentInr: Math.round(loanAmountInr + totalInterest),
+    yearly,
+    averageDscr,
+    minimumDscr,
+    minimumDscrYear: minimumYear?.year ?? null,
+    dscrComfortable: minimumDscr != null ? minimumDscr >= BANK_DPR_DSCR_COMFORT_THRESHOLD : null,
+    assumptions,
+    disclaimer: BANK_DPR_LOAN_DISCLAIMER,
+  };
 }
 
 export interface BankDprResult {
@@ -304,7 +544,18 @@ export interface BankDprResult {
     fundingAskInr: number | null;
     breakEvenUnitsPerMonth: number | null;
     dscrNote: string;
+    loanAmountInr: number | null;
+    annualInterestRatePct: number | null;
+    tenureMonths: number | null;
+    moratoriumMonths: number | null;
+    monthlyEmiInr: number | null;
+    year1DebtServiceInr: number | null;
+    year1Dscr: number | null;
+    averageDscr: number | null;
+    minimumDscr: number | null;
+    totalInterestInr: number | null;
   };
+  loanEstimate: BankDprLoanEstimate | null;
   businessPlan: BusinessPlanResult;
   disclaimer: string;
 }
@@ -316,11 +567,21 @@ function planContent(plan: BusinessPlanResult, ...ids: string[]): string {
     .join('\n\n');
 }
 
+function dscrTable(estimate: BankDprLoanEstimate): string {
+  return estimate.yearly
+    .map(
+      (year) =>
+        `- Year ${year.year}: EBITDA ${formatInr(year.ebitdaInr)}, interest ${formatInr(year.interestInr)}, principal ${formatInr(year.principalInr)}, debt service ${formatInr(year.debtServiceInr)}, DSCR ${year.dscr != null ? year.dscr.toFixed(2) : 'n/a'}`,
+    )
+    .join('\n');
+}
+
 function sectionContent(
   template: BankDprTemplate,
   section: BankDprSection,
   plan: BusinessPlanResult,
   financials: FinancialResult | null,
+  loanEstimate: BankDprLoanEstimate | null,
 ): string {
   switch (section.id) {
     case 'executive_summary':
@@ -334,14 +595,39 @@ function sectionContent(
     case 'technical_operations':
       return planContent(plan, 'operations');
     case 'financial_projections':
-      return planContent(plan, 'financials');
+      return [
+        planContent(plan, 'financials'),
+        loanEstimate && loanEstimate.yearly.some((year) => year.dscr != null)
+          ? `Estimated DSCR (planning):\n${dscrTable(loanEstimate)}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    case 'dscr_statement':
+      if (!loanEstimate || !loanEstimate.yearly.some((year) => year.dscr != null)) {
+        return `${section.guidance}\n\nDSCR is not estimated because financials or a loan amount are unavailable. Provide financials and loan terms to generate the repayment estimate.`;
+      }
+      return [
+        section.guidance,
+        `Estimated repayment & DSCR (planning):\n${dscrTable(loanEstimate)}`,
+        `Average DSCR: ${loanEstimate.averageDscr != null ? loanEstimate.averageDscr.toFixed(2) : 'n/a'}; minimum DSCR: ${loanEstimate.minimumDscr != null ? loanEstimate.minimumDscr.toFixed(2) : 'n/a'}${loanEstimate.minimumDscrYear != null ? ` in Year ${loanEstimate.minimumDscrYear}` : ''}. Comfort threshold used: ${BANK_DPR_DSCR_COMFORT_THRESHOLD.toFixed(2)}x.`,
+        `Loan terms assumed: ${formatInr(loanEstimate.loanAmountInr)} at ${loanEstimate.annualInterestRatePct}% p.a. for ${loanEstimate.tenureMonths} months (${loanEstimate.moratoriumMonths}-month interest-only moratorium, ${loanEstimate.repaymentMonths} EMIs).`,
+      ].join('\n\n');
     case 'loan_requirement_repayment':
       return [
         planContent(plan, 'funding_ask'),
         financials
           ? `Funding ask: ${financials.fundingAsk.formatted}. Estimated runway: ${financials.fundingAsk.runwayMonths ?? 'not computed'} months.`
           : 'Financials are excluded from this draft; enable them for the loan ask and repayment note.',
-        'Repayment schedule: to be finalised with the lender based on sanctioned moratorium and EMI/NMI.',
+        loanEstimate && loanEstimate.loanAmountInr > 0
+          ? [
+              `Estimated loan: ${formatInr(loanEstimate.loanAmountInr)} at ${loanEstimate.annualInterestRatePct}% p.a. (reducing balance).`,
+              `Tenure: ${loanEstimate.tenureMonths} months with a ${loanEstimate.moratoriumMonths}-month interest-only moratorium; ${loanEstimate.repaymentMonths} monthly EMIs of ${formatInr(loanEstimate.monthlyEmiInr)} after moratorium.`,
+              `Moratorium monthly interest: ${formatInr(loanEstimate.moratoriumMonthlyInterestInr)}. Total interest over tenure: ${formatInr(loanEstimate.totalInterestInr)}; total repayment: ${formatInr(loanEstimate.totalRepaymentInr)}.`,
+              `Year-wise estimate:\n${dscrTable(loanEstimate)}`,
+              'Verify the sanctioned moratorium, EMI/NMI and interest reset with the lender before submission.',
+            ].join('\n')
+          : 'Repayment schedule: to be finalised with the lender based on sanctioned moratorium and EMI/NMI.',
       ].join('\n\n');
     case 'security_and_guarantee':
       return `${section.guidance}\n\nIndicative funding ask: ${
@@ -363,10 +649,23 @@ export function generateBankDpr(input: BankDprInput): BankDprResult {
     includeFinancials: input?.includeFinancials !== false,
   });
   const financials = plan.financials;
+  const loanEstimate = financials
+    ? estimateBankDprLoan({
+        financials,
+        loanAmountInr: input?.loanAmountInr,
+        interestRatePct: input?.interestRatePct,
+        annualInterestRatePct: input?.annualInterestRatePct,
+        tenureMonths: input?.tenureMonths,
+        moratoriumMonths: input?.moratoriumMonths,
+      })
+    : null;
   const sections: BankDprSectionOutput[] = template.sections.map((section) => ({
     ...section,
-    content: sectionContent(template, section, plan, financials).trim(),
+    content: sectionContent(template, section, plan, financials, loanEstimate).trim(),
   }));
+  const year1 = loanEstimate?.yearly.find((year) => year.year === 1) ?? null;
+  const hasDscr =
+    loanEstimate != null && loanEstimate.minimumDscr != null && loanEstimate.loanAmountInr > 0;
   return {
     templateId: template.id,
     bank: template.bank,
@@ -380,9 +679,21 @@ export function generateBankDpr(input: BankDprInput): BankDprResult {
       year1RevenueInr: financials ? (financials.projections[0]?.revenueInr ?? null) : null,
       fundingAskInr: financials ? financials.fundingAsk.amountInr : null,
       breakEvenUnitsPerMonth: financials ? financials.breakEven.breakEvenUnitsPerMonth : null,
-      dscrNote:
-        'DSCR must be computed from the proposed EMI schedule and projected cash flows in the lender CMA format; not estimated here.',
+      dscrNote: hasDscr
+        ? `Estimated DSCR (planning): Year 1 ${year1?.dscr != null ? year1.dscr.toFixed(2) : 'n/a'}, average ${loanEstimate.averageDscr?.toFixed(2) ?? 'n/a'}, minimum ${loanEstimate.minimumDscr?.toFixed(2)} in Year ${loanEstimate.minimumDscrYear}. Verify EMI/moratorium and DSCR in the lender CMA format.`
+        : 'DSCR not estimated because financials or a loan amount are unavailable; compute from the proposed EMI schedule and projected cash flows in the lender CMA format.',
+      loanAmountInr: loanEstimate ? loanEstimate.loanAmountInr : null,
+      annualInterestRatePct: loanEstimate ? loanEstimate.annualInterestRatePct : null,
+      tenureMonths: loanEstimate ? loanEstimate.tenureMonths : null,
+      moratoriumMonths: loanEstimate ? loanEstimate.moratoriumMonths : null,
+      monthlyEmiInr: loanEstimate ? loanEstimate.monthlyEmiInr : null,
+      year1DebtServiceInr: year1 ? year1.debtServiceInr : null,
+      year1Dscr: year1 ? year1.dscr : null,
+      averageDscr: loanEstimate ? loanEstimate.averageDscr : null,
+      minimumDscr: loanEstimate ? loanEstimate.minimumDscr : null,
+      totalInterestInr: loanEstimate ? loanEstimate.totalInterestInr : null,
     },
+    loanEstimate,
     businessPlan: plan,
     disclaimer: template.disclaimer,
   };
@@ -402,6 +713,10 @@ const FINANCIAL_CSV_HEADERS = [
   'fixed_costs_inr',
   'ebitda_inr',
   'margin_pct',
+  'principal_inr',
+  'interest_inr',
+  'debt_service_inr',
+  'dscr',
 ] as const;
 
 function csvCell(value: unknown): string {
@@ -409,9 +724,14 @@ function csvCell(value: unknown): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function financialModelToCsv(financials: FinancialResult): string {
-  const rows = financials.projections.map((year) =>
-    [
+export function financialModelToCsv(
+  financials: FinancialResult,
+  loanEstimate?: BankDprLoanEstimate,
+): string {
+  const estimate = loanEstimate ?? estimateBankDprLoan({ financials });
+  const rows = financials.projections.map((year) => {
+    const loanYear = estimate.yearly.find((item) => item.year === year.year);
+    return [
       year.year,
       year.units,
       year.revenueInr,
@@ -421,15 +741,23 @@ export function financialModelToCsv(financials: FinancialResult): string {
       year.fixedCostsInr,
       year.ebitdaInr,
       year.marginPct,
+      loanYear?.principalInr ?? 0,
+      loanYear?.interestInr ?? 0,
+      loanYear?.debtServiceInr ?? 0,
+      loanYear?.dscr != null ? loanYear.dscr.toFixed(2) : '',
     ]
       .map(csvCell)
-      .join(','),
-  );
+      .join(',');
+  });
   return [FINANCIAL_CSV_HEADERS.join(','), ...rows].join('\n');
 }
 
-export function financialModelToJson(financials: FinancialResult): string {
-  return JSON.stringify(financials, null, 2);
+export function financialModelToJson(
+  financials: FinancialResult,
+  loanEstimate?: BankDprLoanEstimate,
+): string {
+  const estimate = loanEstimate ?? estimateBankDprLoan({ financials });
+  return JSON.stringify({ ...financials, loanEstimate: estimate }, null, 2);
 }
 
 export interface FinancialModelExport {
@@ -441,6 +769,8 @@ export interface FinancialModelExport {
 export function exportFinancialModel(input: {
   financials: FinancialResult;
   format?: unknown;
+  loanEstimate?: BankDprLoanEstimate;
+  loan?: BankLoanInput;
 }): FinancialModelExport {
   const financials = input?.financials;
   if (!financials || !Array.isArray(financials.projections)) {
@@ -451,15 +781,37 @@ export function exportFinancialModel(input: {
   if (format !== 'csv' && format !== 'json') {
     throw new Error("format must be 'csv' or 'json'");
   }
+  const loanEstimate =
+    input.loanEstimate ??
+    estimateBankDprLoan({
+      financials,
+      loanAmountInr: input.loan?.loanAmountInr,
+      interestRatePct: input.loan?.interestRatePct,
+      annualInterestRatePct: input.loan?.annualInterestRatePct,
+      tenureMonths: input.loan?.tenureMonths,
+      moratoriumMonths: input.loan?.moratoriumMonths,
+    });
   return {
     format,
-    content: format === 'csv' ? financialModelToCsv(financials) : financialModelToJson(financials),
+    content:
+      format === 'csv'
+        ? financialModelToCsv(financials, loanEstimate)
+        : financialModelToJson(financials, loanEstimate),
     rowCount: financials.projections.length,
   };
 }
 
 export function exportFinancialModelFromInput(
-  input: FinancialInput & { format?: unknown },
+  input: FinancialInput & BankLoanInput & { format?: unknown },
 ): FinancialModelExport {
-  return exportFinancialModel({ financials: computeFinancials(input), format: input?.format });
+  const financials = computeFinancials(input);
+  const loanEstimate = estimateBankDprLoan({
+    financials,
+    loanAmountInr: input?.loanAmountInr,
+    interestRatePct: input?.interestRatePct,
+    annualInterestRatePct: input?.annualInterestRatePct,
+    tenureMonths: input?.tenureMonths,
+    moratoriumMonths: input?.moratoriumMonths,
+  });
+  return exportFinancialModel({ financials, loanEstimate, format: input?.format });
 }

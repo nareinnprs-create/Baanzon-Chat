@@ -22,6 +22,11 @@ export type MemoryMetadataDraftResult =
   | { valid: true; patch: TMemoryMetadataInput }
   | { valid: false; error: string };
 
+export type ParseMemoryMetadataDraftOptions = {
+  /** Send explicit null for blank source/confidence/metadata so edits can clear them. */
+  clearBlank?: boolean;
+};
+
 /** Formats one metadata value for compact display on a memory card. */
 export function formatMemoryMetadataValue(value: unknown): string {
   if (value == null) {
@@ -50,11 +55,15 @@ export function getMemoryMetadataEntries(
 }
 
 /**
- * Turns the optional edit-dialog fields into the API's metadata patch. Blank
- * fields are omitted so an edit never clears stored metadata accidentally.
+ * Turns the optional dialog fields into the API's metadata patch. By default
+ * blank fields are omitted (create); `clearBlank` sends null so edits can clear.
  */
-export function parseMemoryMetadataDraft(draft: MemoryMetadataDraft): MemoryMetadataDraftResult {
+export function parseMemoryMetadataDraft(
+  draft: MemoryMetadataDraft,
+  options: ParseMemoryMetadataDraftOptions = {},
+): MemoryMetadataDraftResult {
   const patch: TMemoryMetadataInput = {};
+  const clearBlank = options.clearBlank === true;
 
   const source = draft.source?.trim() ?? '';
   if (source !== '') {
@@ -62,6 +71,8 @@ export function parseMemoryMetadataDraft(draft: MemoryMetadataDraft): MemoryMeta
       return { valid: false, error: `Source must be one of ${MEMORY_SOURCES.join(', ')}.` };
     }
     patch.source = source as TMemorySource;
+  } else if (clearBlank) {
+    patch.source = null;
   }
 
   const confidence = draft.confidence?.trim() ?? '';
@@ -71,6 +82,8 @@ export function parseMemoryMetadataDraft(draft: MemoryMetadataDraft): MemoryMeta
       return { valid: false, error: 'Confidence must be a number between 0 and 1.' };
     }
     patch.confidence = parsed;
+  } else if (clearBlank) {
+    patch.confidence = null;
   }
 
   if (draft.clearExpiry === true) {
@@ -101,6 +114,8 @@ export function parseMemoryMetadataDraft(draft: MemoryMetadataDraft): MemoryMeta
       return { valid: false, error: 'Metadata must be a JSON object.' };
     }
     patch.metadata = parsed as Record<string, unknown>;
+  } else if (clearBlank) {
+    patch.metadata = null;
   }
 
   return { valid: true, patch };

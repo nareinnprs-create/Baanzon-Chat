@@ -370,6 +370,97 @@ describe('WorkflowView', () => {
     expect(capturedCallbacks).toBeDefined();
   });
 
+  it('shows a pending approval gate and approves it to continue', async () => {
+    const approvalWorkflow: WorkflowDraft = {
+      id: 'flow-approval',
+      name: 'Approval flow',
+      description: '',
+      definition: {
+        steps: [
+          { id: 'gate', type: 'approval', name: 'Release gate', input: { prompt: 'Ship it?' } },
+          { id: 'after', type: 'custom', name: 'After', input: {} },
+        ],
+      },
+    };
+    render(
+      <WorkflowView
+        executor={createInMemoryExecutor({ stepDelayMs: 0 })}
+        initialWorkflow={approvalWorkflow}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.runStart }));
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-approval-pending')).toBeInTheDocument(),
+    );
+    expect(screen.getByText('Ship it?')).toBeInTheDocument();
+    expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusPaused);
+
+    fireEvent.click(screen.getByRole('button', { name: L.approvalApprove }));
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusCompleted),
+    );
+    expect(screen.queryByTestId('workflow-approval-pending')).not.toBeInTheDocument();
+  });
+
+  it('rejects a pending approval gate and fails the run', async () => {
+    const approvalWorkflow: WorkflowDraft = {
+      id: 'flow-approval',
+      name: 'Approval flow',
+      description: '',
+      definition: {
+        steps: [
+          { id: 'gate', type: 'approval', name: 'Release gate', input: { prompt: 'Ship it?' } },
+        ],
+      },
+    };
+    render(
+      <WorkflowView
+        executor={createInMemoryExecutor({ stepDelayMs: 0 })}
+        initialWorkflow={approvalWorkflow}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.runStart }));
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-approval-pending')).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.approvalReject }));
+    await waitFor(() =>
+      expect(screen.getByTestId('workflow-run-status')).toHaveTextContent(L.runStatusFailed),
+    );
+    expect(screen.getAllByText(/approval_rejected/).length).toBeGreaterThan(0);
+  });
+
+  it('calls approve/reject on the injected handle from the pending approval panel', async () => {
+    const approve = jest.fn();
+    const reject = jest.fn();
+    const executor: WorkflowExecutor = {
+      startRun(_workflow, callbacks) {
+        callbacks.onApprovalRequested?.({
+          id: 'gate',
+          type: 'approval',
+          input: { prompt: 'Proceed?' },
+        });
+        return { pause() {}, resume() {}, cancel() {}, approve, reject };
+      },
+    };
+    render(
+      <WorkflowView
+        executor={executor}
+        initialWorkflow={documentWith([{ id: 'gate', type: 'approval', input: {} }])}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: L.runStart }));
+    expect(screen.getByTestId('workflow-approval-pending')).toHaveTextContent('Proceed?');
+
+    fireEvent.click(screen.getByRole('button', { name: L.approvalApprove }));
+    expect(approve).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: L.approvalReject }));
+    expect(reject).toHaveBeenCalledTimes(1);
+  });
+
   it('shows step errors and the failed run state', async () => {
     const failingExecutor: WorkflowExecutor = {
       startRun(_workflow, callbacks) {

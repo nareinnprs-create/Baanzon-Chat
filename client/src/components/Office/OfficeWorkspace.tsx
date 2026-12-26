@@ -133,6 +133,8 @@ export default function OfficeWorkspace({
   const [commentText, setCommentText] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
   const [commentError, setCommentError] = useState<string | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingCommentText, setEditingCommentText] = useState('');
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const activeDocRef = useRef<OfficeDocument | null>(activeDocument);
@@ -271,6 +273,8 @@ export default function OfficeWorkspace({
   useEffect(() => {
     setCommentText('');
     setCommentError(null);
+    setEditingCommentId(null);
+    setEditingCommentText('');
   }, [activeDocument?.id]);
 
   useEffect(() => {
@@ -542,6 +546,78 @@ export default function OfficeWorkspace({
       setCommentBusy(false);
     }
   }, [commentBusy, commentText, setActiveDocument, setDocuments]);
+
+  const applyCommentUpdate = useCallback(
+    (docId: string, saved: OfficeDocument) => {
+      if (activeDocRef.current?.id === docId) {
+        setActiveDocument((prev) =>
+          prev && prev.id === docId
+            ? { ...prev, comments: saved.comments, updatedAt: saved.updatedAt }
+            : prev,
+        );
+      }
+      setDocuments((prev) =>
+        prev.map((item) => (item.id === docId ? { ...item, updatedAt: saved.updatedAt } : item)),
+      );
+    },
+    [setActiveDocument, setDocuments],
+  );
+
+  const handleStartEditComment = useCallback((commentId: string, text: string) => {
+    setCommentError(null);
+    setEditingCommentId(commentId);
+    setEditingCommentText(text);
+  }, []);
+
+  const handleCancelEditComment = useCallback(() => {
+    setEditingCommentId(null);
+    setEditingCommentText('');
+  }, []);
+
+  const handleUpdateComment = useCallback(async () => {
+    const doc = activeDocRef.current;
+    const commentId = editingCommentId;
+    const text = editingCommentText.trim();
+    if (!doc || !commentId || !text || commentBusy) {
+      return;
+    }
+    setCommentBusy(true);
+    setCommentError(null);
+    try {
+      const saved = await apiRef.current.updateComment(doc.id, commentId, text);
+      applyCommentUpdate(doc.id, saved);
+      setEditingCommentId(null);
+      setEditingCommentText('');
+    } catch {
+      setCommentError(localizeRef.current(L.commentUpdateFailed));
+    } finally {
+      setCommentBusy(false);
+    }
+  }, [applyCommentUpdate, commentBusy, editingCommentId, editingCommentText]);
+
+  const handleDeleteComment = useCallback(
+    async (commentId: string) => {
+      const doc = activeDocRef.current;
+      if (!doc || commentBusy) {
+        return;
+      }
+      setCommentBusy(true);
+      setCommentError(null);
+      try {
+        const saved = await apiRef.current.deleteComment(doc.id, commentId);
+        applyCommentUpdate(doc.id, saved);
+        if (editingCommentId === commentId) {
+          setEditingCommentId(null);
+          setEditingCommentText('');
+        }
+      } catch {
+        setCommentError(localizeRef.current(L.commentFailed));
+      } finally {
+        setCommentBusy(false);
+      }
+    },
+    [applyCommentUpdate, commentBusy, editingCommentId],
+  );
 
   const handleAssist = useCallback(
     async (action: OfficeAssistAction, prompt: string) => {
@@ -898,9 +974,63 @@ export default function OfficeWorkspace({
                     </span>
                     {comment.createdAt ? <span>{comment.createdAt.slice(0, 10)}</span> : null}
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-primary">
-                    {comment.text}
-                  </p>
+                  {editingCommentId === comment.id ? (
+                    <div className="mt-1 flex flex-col gap-2">
+                      <Textarea
+                        aria-label={t(L.commentInputLabel)}
+                        value={editingCommentText}
+                        rows={2}
+                        maxLength={2000}
+                        onChange={(event) => setEditingCommentText(event.target.value)}
+                      />
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={editingCommentText.trim() === '' || commentBusy}
+                          onClick={() => void handleUpdateComment()}
+                        >
+                          {t(L.commentSave)}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={commentBusy}
+                          onClick={handleCancelEditComment}
+                        >
+                          {t(L.commentCancel)}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-primary">
+                        {comment.text}
+                      </p>
+                      <div className="mt-2 flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={commentBusy}
+                          onClick={() => handleStartEditComment(comment.id, comment.text)}
+                        >
+                          {t(L.commentEdit)}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={commentBusy}
+                          onClick={() => void handleDeleteComment(comment.id)}
+                        >
+                          {t(L.commentDelete)}
+                        </Button>
+                      </div>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

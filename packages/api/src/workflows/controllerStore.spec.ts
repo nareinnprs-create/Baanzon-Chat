@@ -1,4 +1,9 @@
-import type { WorkflowControllableRun, WorkflowControlRedisClient } from './controllerStore';
+import type {
+  WorkflowControllableRun,
+  WorkflowControlDurableStore,
+  WorkflowControlRecord,
+  WorkflowControlRedisClient,
+} from './controllerStore';
 import {
   createInMemoryWorkflowControllerStore,
   createRedisWorkflowControllerStore,
@@ -63,6 +68,10 @@ class FakeControlClient implements WorkflowControlRedisClient {
   async set(key: string, value: string): Promise<'OK'> {
     this.bus.keys.set(key, value);
     return 'OK';
+  }
+
+  async get(key: string): Promise<string | null> {
+    return this.bus.keys.get(key) ?? null;
   }
 
   async del(key: string): Promise<number> {
@@ -292,5 +301,136 @@ describe('createRedisWorkflowControllerStore', () => {
     expect(publisher.disconnect).toHaveBeenCalledTimes(1);
     expect(subscriber.disconnect).toHaveBeenCalledTimes(1);
     expect(await store.pause('u1', 'r1')).toBe(false);
+  });
+
+  it('persists durable control state and checkpoints in Redis across store instances', async () => {
+    const bus = new FakeControlBus();
+    const owner = createRedisWorkflowControllerStore({
+      publisher: bus.createClient(),
+      subscriber: bus.createClient(),
+      instanceId: 'replica-a',
+    });
+    const controller = makeController();
+    await owner.register('u1', 'r1', controller);
+    await owner.saveState('u1', 'r1', {
+      state: 'awaiting_approval',
+      pendingApproval: { stepId: 'gate', prompt: 'Ship it?', requestedAt: '2026-01-01T00:00:00Z' },
+    });
+    await owner.saveCheckpoint('u1', 'r1', {
+      steps: { a: { status: 'succeeded' } },
+      nextStepId: 'gate',
+      variables: { count: 1 },
+    });
+    await owner.saveCheckpoint('u1', 'r1', {
+      steps: { gate: { status: 'pending' } },
+    });
+
+    const reader = createRedisWorkflowControllerStore({
+      publisher: bus.createClient(),
+      subscriber: bus.createClient(),
+      instanceId: 'replica-b',
+    });
+    const record = await reader.getState('u1', 'r1');
+    expect(record).toMatchObject({
+      userId: 'u1',
+      runId: 'r1',
+      state: 'awaiting_approval',
+      ownerId: 'replica-a',
+      pendingApproval: { stepId: 'gate', prompt: 'Ship it?' },
+      checkpoint: {
+        steps: { a: { status: 'succeeded' }, gate: { status: 'pending' } },
+        nextStepId: 'gate',
+        variables: { count: 1 },
+      },
+    });
+    // The durable record is not stored under the TTL registration key.
+    const stateKey = `${WORKFLOW_CONTROL_CHANNEL}:state:u1:r1`;
+    expect(bus.keys.has(stateKey)).toBe(true);
+  });
+
+  it('records a control request for a crashed owner and applies it on recovery', async () => {
+    const bus = new FakeControlBus();
+    const owner = createRedisWorkflowControllerStore({
+      publisher: bus.createClient(),
+      subscriber: bus.createClient(),
+      instanceId: 'replica-a',
+    });
+    await owner.register('u1', 'r1', makeController());
+    await owner.saveCheckpoint('u1', 'r1', {
+      steps: { a: { status: 'succeeded' } },
+      nextStepId: 'b',
+    });
+    // Simulate the owner replica crashing: its TTL liveness key expires.
+    bus.keys.delete(`${WORKFLOW_CONTROL_CHANNEL}:run:u1:r1`);
+
+    const caller = createRedisWorkflowControllerStore({
+      publisher: bus.createClient(),
+      subscriber: bus.createClient(),
+      instanceId: 'replica-b',
+    });
+    expect(await caller.cancel('u1', 'r1', 'owner gone')).toBe(true);
+    const pending = await caller.getState('u1', 'r1');
+    expect(pending?.requestedAction).toMatchObject({ action: 'cancel', reason: 'owner gone' });
+
+    const replacement = createRedisWorkflowControllerStore({
+      publisher: bus.createClient(),
+      subscriber: bus.createClient(),
+      instanceId: 'replica-c',
+    });
+    const recovered = makeController();
+    const record = await replacement.recover('u1', 'r1', recovered);
+    expect(recovered.calls).toEqual(['cancel:owner gone']);
+    expect(record).toMatchObject({
+      state: 'cancelled',
+      ownerId: 'replica-c',
+      checkpoint: { steps: { a: { status: 'succeeded' } }, nextStepId: 'b' },
+    });
+    expect(record?.requestedAction).toBeUndefined();
+    expect(await caller.cancel('u1', 'r1')).toBe(false);
+  });
+
+  it('uses an injected durable store for control records and checkpoints', async () => {
+    const bus = new FakeControlBus();
+    const records = new Map<string, WorkflowControlRecord>();
+    const save = jest.fn(async (record: WorkflowControlRecord) => {
+      records.set(`${record.userId}:${record.runId}`, record);
+    });
+    const durableStore: WorkflowControlDurableStore = {
+      save,
+      get: jest.fn(
+        async (userId: string, runId: string) => records.get(`${userId}:${runId}`) ?? null,
+      ),
+    };
+    const store = createRedisWorkflowControllerStore({
+      publisher: bus.createClient(),
+      subscriber: bus.createClient(),
+      instanceId: 'replica-a',
+      durableStore,
+    });
+    const controller = makeController();
+    await store.register('u1', 'r1', controller);
+    await store.saveState('u1', 'r1', { state: 'paused' });
+    await store.saveCheckpoint('u1', 'r1', { variables: { x: 2 }, nextStepId: 'step-2' });
+    await store.pause('u1', 'r1');
+
+    expect(save).toHaveBeenCalled();
+    expect(await store.getState('u1', 'r1')).toMatchObject({
+      state: 'paused',
+      checkpoint: { variables: { x: 2 }, nextStepId: 'step-2' },
+    });
+
+    // A requested action recorded while the owner was gone is applied on recover.
+    await durableStore.save({
+      userId: 'u1',
+      runId: 'r2',
+      state: 'running',
+      updatedAt: '2026-01-01T00:00:00Z',
+      requestedAction: { action: 'pause', at: '2026-01-01T00:00:01Z' },
+    });
+    const recovered = makeController();
+    const record = await store.recover('u1', 'r2', recovered);
+    expect(recovered.calls).toEqual(['pause']);
+    expect(record?.requestedAction).toBeUndefined();
+    expect(record?.state).toBe('paused');
   });
 });

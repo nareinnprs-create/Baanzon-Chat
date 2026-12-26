@@ -17,12 +17,35 @@ export type IndiaExpertLeadStatus = (typeof INDIA_EXPERT_LEAD_STATUSES)[number];
 export const INDIA_EXPERT_PAYOUT_STATUSES = [
   'not_configured',
   'pending',
+  'approved',
   'paid',
+  'failed',
   'cancelled',
 ] as const;
 export type IndiaExpertPayoutStatus = (typeof INDIA_EXPERT_PAYOUT_STATUSES)[number];
 
 export const INDIA_EXPERT_PLATFORM_FEE_PCT = 15;
+export const INDIA_MARKETPLACE_AUDIT_KIND = 'india_marketplace_audit';
+
+/** Allowed manual payout transitions; same-status updates are idempotent. */
+export const INDIA_EXPERT_PAYOUT_TRANSITIONS: Record<
+  IndiaExpertPayoutStatus,
+  readonly IndiaExpertPayoutStatus[]
+> = {
+  not_configured: ['pending', 'cancelled'],
+  pending: ['approved', 'failed', 'cancelled'],
+  approved: ['paid', 'failed'],
+  paid: [],
+  failed: ['pending'],
+  cancelled: [],
+};
+
+export function canTransitionExpertPayout(
+  from: IndiaExpertPayoutStatus,
+  to: IndiaExpertPayoutStatus,
+): boolean {
+  return from === to || INDIA_EXPERT_PAYOUT_TRANSITIONS[from].includes(to);
+}
 
 /** Allowed booking status transitions; same-status updates are idempotent. */
 export const INDIA_EXPERT_BOOKING_TRANSITIONS: Record<
@@ -54,7 +77,10 @@ export interface IndiaExpertBooking {
   payoutAmountInr: number;
   payoutStatus: IndiaExpertPayoutStatus;
   payoutRequestedAt?: string;
+  payoutApprovedAt?: string;
   payoutPaidAt?: string;
+  payoutFailedAt?: string;
+  payoutFailureReason?: string;
   payoutRef?: string;
   notes?: string;
   createdAt?: string;
@@ -142,7 +168,12 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
   const paymentRef = typeof data.paymentRef === 'string' ? data.paymentRef : undefined;
   const payoutRequestedAt =
     typeof data.payoutRequestedAt === 'string' ? data.payoutRequestedAt : undefined;
+  const payoutApprovedAt =
+    typeof data.payoutApprovedAt === 'string' ? data.payoutApprovedAt : undefined;
   const payoutPaidAt = typeof data.payoutPaidAt === 'string' ? data.payoutPaidAt : undefined;
+  const payoutFailedAt = typeof data.payoutFailedAt === 'string' ? data.payoutFailedAt : undefined;
+  const payoutFailureReason =
+    typeof data.payoutFailureReason === 'string' ? data.payoutFailureReason : undefined;
   const payoutRef = typeof data.payoutRef === 'string' ? data.payoutRef : undefined;
   return {
     id: record.id,
@@ -165,7 +196,10 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
       typeof data.payoutAmountInr === 'number' ? data.payoutAmountInr : split.payoutAmountInr,
     payoutStatus: payoutStatusRaw,
     ...(payoutRequestedAt !== undefined ? { payoutRequestedAt } : {}),
+    ...(payoutApprovedAt !== undefined ? { payoutApprovedAt } : {}),
     ...(payoutPaidAt !== undefined ? { payoutPaidAt } : {}),
+    ...(payoutFailedAt !== undefined ? { payoutFailedAt } : {}),
+    ...(payoutFailureReason !== undefined ? { payoutFailureReason } : {}),
     ...(payoutRef !== undefined ? { payoutRef } : {}),
     ...(notes !== undefined ? { notes } : {}),
     ...(createdAt !== undefined ? { createdAt } : {}),
@@ -936,7 +970,10 @@ export interface IndiaExpertPayoutLedgerEntry {
   payoutInr: number;
   paidAt?: string;
   payoutRequestedAt?: string;
+  payoutApprovedAt?: string;
   payoutPaidAt?: string;
+  payoutFailedAt?: string;
+  payoutFailureReason?: string;
   payoutRef?: string;
   updatedAt?: string;
 }
@@ -948,8 +985,12 @@ export interface IndiaExpertPayoutLedger {
   summary: {
     pendingCount: number;
     pendingInr: number;
+    approvedCount: number;
+    approvedInr: number;
     paidCount: number;
     paidInr: number;
+    failedCount: number;
+    failedInr: number;
     cancelledCount: number;
     notConfiguredCount: number;
     totalGrossInr: number;
@@ -984,12 +1025,17 @@ export async function getIndiaExpertPayoutLedger(params: {
       payoutInr: booking.payoutAmountInr,
       ...(booking.paidAt ? { paidAt: booking.paidAt } : {}),
       ...(booking.payoutRequestedAt ? { payoutRequestedAt: booking.payoutRequestedAt } : {}),
+      ...(booking.payoutApprovedAt ? { payoutApprovedAt: booking.payoutApprovedAt } : {}),
       ...(booking.payoutPaidAt ? { payoutPaidAt: booking.payoutPaidAt } : {}),
+      ...(booking.payoutFailedAt ? { payoutFailedAt: booking.payoutFailedAt } : {}),
+      ...(booking.payoutFailureReason ? { payoutFailureReason: booking.payoutFailureReason } : {}),
       ...(booking.payoutRef ? { payoutRef: booking.payoutRef } : {}),
       ...(booking.updatedAt ? { updatedAt: booking.updatedAt } : {}),
     }));
   const pending = entries.filter((entry) => entry.payoutStatus === 'pending');
+  const approved = entries.filter((entry) => entry.payoutStatus === 'approved');
   const paid = entries.filter((entry) => entry.payoutStatus === 'paid');
+  const failed = entries.filter((entry) => entry.payoutStatus === 'failed');
   return {
     provider: 'not_configured',
     configured: false,
@@ -997,15 +1043,19 @@ export async function getIndiaExpertPayoutLedger(params: {
     summary: {
       pendingCount: pending.length,
       pendingInr: pending.reduce((sum, entry) => sum + entry.payoutInr, 0),
+      approvedCount: approved.length,
+      approvedInr: approved.reduce((sum, entry) => sum + entry.payoutInr, 0),
       paidCount: paid.length,
       paidInr: paid.reduce((sum, entry) => sum + entry.payoutInr, 0),
+      failedCount: failed.length,
+      failedInr: failed.reduce((sum, entry) => sum + entry.payoutInr, 0),
       cancelledCount: entries.filter((entry) => entry.payoutStatus === 'cancelled').length,
       notConfiguredCount: bookings.filter((booking) => booking.payoutStatus === 'not_configured')
         .length,
       totalGrossInr: entries.reduce((sum, entry) => sum + entry.grossInr, 0),
     },
     disclaimer:
-      'Payout ledger is derived from booking payment state. No live payout provider is configured; paid bookings remain pending until settled outside the system.',
+      'Payout ledger is derived from booking payment state. No live payout provider is configured; manual settlement transitions (pending -> approved -> paid/failed) are recorded by operators.',
   };
 }
 
@@ -1064,5 +1114,310 @@ export async function requestIndiaExpertPayout(params: {
     booking: bookingFromRecord(updated),
     message:
       'No live marketplace payout provider is configured; payout request recorded as pending for manual settlement.',
+  };
+}
+
+interface MarketplaceUsageStore extends IndiaStore {
+  createUsageRecord?: (input: Record<string, unknown>) => Promise<unknown>;
+}
+
+async function recordMarketplaceAudit(
+  db: IndiaStore,
+  userId: string,
+  entry: Record<string, unknown>,
+): Promise<string | null> {
+  try {
+    const record = await db.createIndiaRecord(userId, INDIA_MARKETPLACE_AUDIT_KIND, entry);
+    return record.id;
+  } catch {
+    return null;
+  }
+}
+
+async function recordMarketplaceUsage(
+  db: IndiaStore,
+  userId: string,
+  action: string,
+  amountInr: number,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  const createUsageRecord = (db as MarketplaceUsageStore).createUsageRecord;
+  if (typeof createUsageRecord !== 'function') {
+    return;
+  }
+  try {
+    await createUsageRecord({
+      scope: 'user',
+      userId,
+      key: `india.${action}`,
+      value: amountInr,
+      unit: 'inr',
+      metadata,
+    });
+  } catch {
+    // usage emission is best-effort; the audit record above is the durable trail
+  }
+}
+
+export interface IndiaExpertManualSettlementResult {
+  ok: true;
+  idempotent: boolean;
+  provider: 'manual';
+  paymentStatus: 'paid';
+  payoutStatus: IndiaExpertPayoutStatus;
+  booking: IndiaExpertBooking;
+  auditId?: string;
+  message: string;
+}
+
+/**
+ * Manual/operator settlement: marks a booking payment as paid (manual provider)
+ * and moves payout to pending. Scoped to the owning user and idempotent when
+ * the booking is already paid with the same/omitted reference.
+ */
+export async function settleIndiaExpertBookingPayment(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  body?: Record<string, unknown>;
+  now?: Date;
+}): Promise<IndiaExpertManualSettlementResult> {
+  const { db, userId, body = {} } = params;
+  const now = params.now ?? new Date();
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  let paymentRef: string | undefined;
+  if (body.paymentRef !== undefined && body.paymentRef !== null && body.paymentRef !== '') {
+    paymentRef = requireString(body.paymentRef, 'paymentRef', { maxLength: 120 });
+  }
+  let note: string | undefined;
+  if (body.note !== undefined && body.note !== null && body.note !== '') {
+    note = requireString(body.note, 'note', { maxLength: 500 });
+  }
+  if (booking.status === 'cancelled') {
+    throw new CommerceError(409, `Cannot settle payment for a ${booking.status} booking`);
+  }
+  if (booking.paymentStatus === 'refunded') {
+    throw new CommerceError(409, 'Refunded booking payment cannot be marked paid');
+  }
+  if (booking.paymentStatus === 'paid') {
+    if (
+      paymentRef !== undefined &&
+      booking.paymentRef !== undefined &&
+      paymentRef !== booking.paymentRef
+    ) {
+      throw new CommerceError(409, 'Booking is already paid with a different payment reference');
+    }
+    return {
+      ok: true,
+      idempotent: true,
+      provider: 'manual',
+      paymentStatus: 'paid',
+      payoutStatus: booking.payoutStatus,
+      booking,
+      message: 'Booking payment is already recorded as paid.',
+    };
+  }
+
+  const timestamp = now.toISOString();
+  const resolvedPaymentRef = paymentRef ?? booking.paymentRef;
+  const patch = {
+    ...record.data,
+    paymentStatus: 'paid',
+    paymentProvider: 'manual',
+    ...(resolvedPaymentRef !== undefined ? { paymentRef: resolvedPaymentRef } : {}),
+    paidAt: booking.paidAt ?? timestamp,
+    payoutStatus: booking.payoutStatus === 'paid' ? 'paid' : 'pending',
+    updatedAt: timestamp,
+  };
+  const updated =
+    db.updateIndiaRecordIf && record.data.paymentStatus !== undefined
+      ? await db.updateIndiaRecordIf(
+          userId,
+          'india_expert_booking',
+          booking.id,
+          { paymentStatus: booking.paymentStatus },
+          patch,
+        )
+      : await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, patch);
+  if (!updated) {
+    const latest = await db.getIndiaRecord(userId, 'india_expert_booking', booking.id);
+    if (!latest) {
+      throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+    }
+    const latestBooking = bookingFromRecord(latest);
+    if (latestBooking.paymentStatus === 'paid') {
+      return {
+        ok: true,
+        idempotent: true,
+        provider: 'manual',
+        paymentStatus: 'paid',
+        payoutStatus: latestBooking.payoutStatus,
+        booking: latestBooking,
+        message: 'Booking payment is already recorded as paid.',
+      };
+    }
+    throw new CommerceError(409, 'Booking payment state changed; retry settlement');
+  }
+  const settled = bookingFromRecord(updated);
+  const auditId = await recordMarketplaceAudit(db, userId, {
+    action: 'payment.settled',
+    bookingId: settled.id,
+    expertId: settled.expertId,
+    fromPaymentStatus: booking.paymentStatus,
+    toPaymentStatus: 'paid',
+    provider: 'manual',
+    paymentRef: resolvedPaymentRef ?? null,
+    amountInr: settled.priceInr,
+    note: note ?? null,
+    actorId: userId,
+    createdAt: timestamp,
+  });
+  await recordMarketplaceUsage(db, userId, 'marketplace.payment.settled', settled.priceInr, {
+    bookingId: settled.id,
+    paymentRef: resolvedPaymentRef ?? null,
+  });
+  return {
+    ok: true,
+    idempotent: false,
+    provider: 'manual',
+    paymentStatus: 'paid',
+    payoutStatus: settled.payoutStatus,
+    booking: settled,
+    ...(auditId ? { auditId } : {}),
+    message: 'Booking payment recorded as manually settled; payout is pending.',
+  };
+}
+
+export interface IndiaExpertPayoutTransitionResult {
+  ok: true;
+  idempotent: boolean;
+  payoutStatus: IndiaExpertPayoutStatus;
+  booking: IndiaExpertBooking;
+  auditId?: string;
+  message: string;
+}
+
+/**
+ * Operator payout transition: pending -> approved -> paid/failed (failed can
+ * be retried back to pending). Requires a paid booking, is user-scoped, uses
+ * compare-and-set when available and writes an audit/usage record.
+ */
+export async function updateIndiaExpertPayoutStatus(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<IndiaExpertPayoutTransitionResult> {
+  const { db, userId, body = {} } = params;
+  const now = params.now ?? new Date();
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  const target = parseIndiaExpertPayoutStatus(body.payoutStatus ?? body.status);
+  let payoutRef: string | undefined;
+  if (body.payoutRef !== undefined && body.payoutRef !== null && body.payoutRef !== '') {
+    payoutRef = requireString(body.payoutRef, 'payoutRef', { maxLength: 120 });
+  }
+  let note: string | undefined;
+  if (body.note !== undefined && body.note !== null && body.note !== '') {
+    note = requireString(body.note, 'note', { maxLength: 500 });
+  }
+  if (booking.paymentStatus !== 'paid') {
+    throw new CommerceError(409, 'Payout transitions require a paid booking');
+  }
+  if (!canTransitionExpertPayout(booking.payoutStatus, target)) {
+    throw new CommerceError(
+      409,
+      `Cannot change payout status from ${booking.payoutStatus} to ${target}`,
+    );
+  }
+  if (booking.payoutStatus === target) {
+    if (
+      target === 'paid' &&
+      payoutRef !== undefined &&
+      booking.payoutRef !== undefined &&
+      payoutRef !== booking.payoutRef
+    ) {
+      throw new CommerceError(409, 'Payout is already paid with a different reference');
+    }
+    return {
+      ok: true,
+      idempotent: true,
+      payoutStatus: target,
+      booking,
+      message: `Payout is already ${target}.`,
+    };
+  }
+  if (target === 'paid' && payoutRef === undefined && booking.payoutRef === undefined) {
+    throw new CommerceError(400, 'payoutRef is required to mark payout paid');
+  }
+
+  const timestamp = now.toISOString();
+  const resolvedPayoutRef = payoutRef ?? booking.payoutRef;
+  const patch = {
+    ...record.data,
+    payoutStatus: target,
+    updatedAt: timestamp,
+    ...(resolvedPayoutRef !== undefined ? { payoutRef: resolvedPayoutRef } : {}),
+    ...(target === 'approved' ? { payoutApprovedAt: timestamp } : {}),
+    ...(target === 'paid' ? { payoutPaidAt: timestamp } : {}),
+    ...(target === 'failed'
+      ? { payoutFailedAt: timestamp, payoutFailureReason: note ?? 'marked_failed' }
+      : {}),
+    ...(target === 'pending' ? { payoutRequestedAt: booking.payoutRequestedAt ?? timestamp } : {}),
+  };
+  const updated =
+    db.updateIndiaRecordIf && record.data.payoutStatus !== undefined
+      ? await db.updateIndiaRecordIf(
+          userId,
+          'india_expert_booking',
+          booking.id,
+          { payoutStatus: booking.payoutStatus },
+          patch,
+        )
+      : await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, patch);
+  if (!updated) {
+    const latest = await db.getIndiaRecord(userId, 'india_expert_booking', booking.id);
+    if (!latest) {
+      throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+    }
+    const latestBooking = bookingFromRecord(latest);
+    if (latestBooking.payoutStatus === target) {
+      return {
+        ok: true,
+        idempotent: true,
+        payoutStatus: target,
+        booking: latestBooking,
+        message: `Payout is already ${target}.`,
+      };
+    }
+    throw new CommerceError(409, 'Booking payout state changed; retry transition');
+  }
+  const transitioned = bookingFromRecord(updated);
+  const auditId = await recordMarketplaceAudit(db, userId, {
+    action: `payout.${target}`,
+    bookingId: transitioned.id,
+    expertId: transitioned.expertId,
+    fromPayoutStatus: booking.payoutStatus,
+    toPayoutStatus: target,
+    payoutRef: resolvedPayoutRef ?? null,
+    amountInr: transitioned.payoutAmountInr,
+    note: note ?? null,
+    actorId: userId,
+    createdAt: timestamp,
+  });
+  await recordMarketplaceUsage(
+    db,
+    userId,
+    `marketplace.payout.${target}`,
+    transitioned.payoutAmountInr,
+    { bookingId: transitioned.id, payoutRef: resolvedPayoutRef ?? null },
+  );
+  return {
+    ok: true,
+    idempotent: false,
+    payoutStatus: target,
+    booking: transitioned,
+    ...(auditId ? { auditId } : {}),
+    message: `Payout marked ${target}.`,
   };
 }

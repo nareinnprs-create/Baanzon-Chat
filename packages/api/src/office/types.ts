@@ -155,6 +155,18 @@ export interface OfficeDocumentDataSource {
     documentId: string,
     input: { authorId: string; authorName?: string; text: string },
   ): Promise<OfficeDocumentRecord | null>;
+  updateOfficeComment(
+    userId: string,
+    documentId: string,
+    commentId: string,
+    input: { authorId: string; text: string },
+  ): Promise<OfficeDocumentRecord | null>;
+  deleteOfficeComment(
+    userId: string,
+    documentId: string,
+    commentId: string,
+    authorId: string,
+  ): Promise<OfficeDocumentRecord | null>;
   deleteOfficeDocument(userId: string, documentId: string): Promise<boolean>;
   duplicateOfficeDocument(
     userId: string,
@@ -211,6 +223,8 @@ export interface OfficeHandlers {
   exportDocument: (req: ServerRequest, res: Response) => Promise<Response>;
   importDocument: (req: ServerRequest, res: Response) => Promise<Response>;
   addComment: (req: ServerRequest, res: Response) => Promise<Response>;
+  updateComment: (req: ServerRequest, res: Response) => Promise<Response>;
+  deleteComment: (req: ServerRequest, res: Response) => Promise<Response>;
   assist: (req: ServerRequest, res: Response) => Promise<Response>;
 }
 

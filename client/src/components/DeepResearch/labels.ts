@@ -87,6 +87,10 @@ export const DEEP_RESEARCH_LABELS = {
   exportMarkdown: 'com_ui_deep_research_export_markdown',
   exportJson: 'com_ui_deep_research_export_json',
   citationIssues: 'com_ui_deep_research_citation_issues',
+  strictCitations: 'com_ui_deep_research_strict_citations',
+  strictCitationsOn: 'com_ui_deep_research_strict_citations_on',
+  strictCitationsOff: 'com_ui_deep_research_strict_citations_off',
+  strictBlocked: 'com_ui_deep_research_strict_blocked',
 } as const;
 
 export type DeepResearchLabelKey = keyof typeof DEEP_RESEARCH_LABELS;
@@ -107,6 +111,10 @@ export const DEEP_RESEARCH_FALLBACKS: Partial<Record<DeepResearchLabelKey, strin
   exportMarkdown: 'Export Markdown',
   exportJson: 'Export JSON',
   citationIssues: '{{count}} citation issue(s) detected. Review sources before sharing.',
+  strictCitations: 'Strict citations',
+  strictCitationsOn: 'Strict citations: on',
+  strictCitationsOff: 'Strict citations: off',
+  strictBlocked: 'Export blocked: {{count}} citation issue(s) must be resolved before export.',
 };
 
 type Localize = (key: TranslationKeys, options?: TOptions) => string;

@@ -58,6 +58,31 @@ describe('memory metadata helpers', () => {
     });
   });
 
+  it('emits explicit clears for blank fields when clearBlank is enabled', () => {
+    expect(parseMemoryMetadataDraft({}, { clearBlank: true })).toEqual({
+      valid: true,
+      patch: { source: null, confidence: null, metadata: null },
+    });
+    expect(
+      parseMemoryMetadataDraft(
+        { source: '', confidence: '', expiresInDays: '', metadataText: '  ' },
+        { clearBlank: true },
+      ),
+    ).toEqual({
+      valid: true,
+      patch: { source: null, confidence: null, metadata: null },
+    });
+    expect(
+      parseMemoryMetadataDraft(
+        { source: 'user', confidence: '0.5', metadataText: '{"tag":"x"}' },
+        { clearBlank: true },
+      ),
+    ).toEqual({
+      valid: true,
+      patch: { source: 'user', confidence: 0.5, metadata: { tag: 'x' } },
+    });
+  });
+
   it('rejects invalid source, confidence, expiry and metadata text', () => {
     expect(parseMemoryMetadataDraft({ source: 'robot' }).valid).toBe(false);
     expect(parseMemoryMetadataDraft({ confidence: '2' }).valid).toBe(false);

@@ -5324,5 +5324,9 @@
   "com_ui_artifact_library_open_canvas": "Open in Canvas",
   "com_ui_confidence": "Confidence",
   "com_ui_metadata": "Metadata",
-  "com_ui_memory_expiring_soon": "Expiring soon"
+  "com_ui_memory_expiring_soon": "Expiring soon",
+  "com_ui_data_lab_live_share": "Live link",
+  "com_ui_data_lab_live_share_hint": "Live links show the latest saved view; turn off to share a frozen snapshot.",
+  "com_ui_canvas_version_deleted": "Version deleted.",
+  "com_ui_canvas_version_delete_failed": "Could not delete this version on the server."
 }

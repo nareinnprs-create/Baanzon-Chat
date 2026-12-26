@@ -49,6 +49,7 @@ import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { Callbacks } from '@langchain/core/callbacks/manager';
 import type { ModelBoundChatModelCallback } from '~/middleware/modelBoundContent';
 import type { ToolInputValidationError } from '~/agents/toolValidation';
+import type { SubagentCatalogEntry } from '~/agents/subagentHandoff';
 import type { ResolvedToolApprovalHook } from '~/agents/hitl/hooks';
 import type { TerminalSteerHook } from '~/agents/steering/runtime';
 import type { LangfuseTraceContext } from '~/langfuse/identity';
@@ -1065,6 +1066,7 @@ function createLazySubagentConfig(
   depth: number,
   prebuiltGraphInputs?: ReadonlyMap<string, AgentInputs>,
   onResolvedAgent?: (agent: RunAgent) => void,
+  onTargetsDiscovered?: (configs: readonly SubagentCatalogEntry[]) => void,
 ): SubagentConfig {
   return {
     type: child.id,
@@ -1100,7 +1102,9 @@ function createLazySubagentConfig(
         prebuiltGraphInputs,
         false,
         onResolvedAgent,
+        onTargetsDiscovered,
       );
+      onTargetsDiscovered?.(grandchildConfigs);
       if (grandchildConfigs.length > 0) {
         childInputs.subagentConfigs = grandchildConfigs;
       }
@@ -1338,6 +1342,7 @@ function buildSubagentConfigs(
   prebuiltGraphInputs?: ReadonlyMap<string, AgentInputs>,
   detachedTasksEnabled = false,
   onResolvedAgent?: (agent: RunAgent) => void,
+  onTargetsDiscovered?: (configs: readonly SubagentCatalogEntry[]) => void,
 ): SubagentConfigEntry[] {
   if (!agent.subagents?.enabled) {
     return [];
@@ -1433,7 +1438,9 @@ function buildSubagentConfigs(
       prebuiltGraphInputs,
       detachedTasksEnabled,
       onResolvedAgent,
+      onTargetsDiscovered,
     );
+    onTargetsDiscovered?.(grandchildConfigs);
     if (grandchildConfigs.length > 0) {
       childInputs.subagentConfigs = grandchildConfigs;
     }
@@ -1467,6 +1474,7 @@ function buildSubagentConfigs(
         childDepth,
         prebuiltGraphInputs,
         onResolvedAgent,
+        onTargetsDiscovered,
       ),
     );
   }
@@ -2002,6 +2010,15 @@ export async function createRun({
   // capture this indirection now and report their aliases when they resolve.
   let registerResolvedMCPToolAliases: (agent: RunAgent) => void = () => undefined;
   const agentInputs: AgentInputs[] = [];
+  /** Filled eagerly from resolved configs and lazily when a lazy child resolves
+   *  its own grandchildren, so the shared hook rewrites nested handoffs too. */
+  const handoffTargets = new Map<
+    string,
+    { id: string; name?: string | null; description?: string | null }
+  >();
+  const registerDiscoveredHandoffTargets = (configs: readonly SubagentCatalogEntry[]) => {
+    collectSubagentHandoffTargets(configs, handoffTargets);
+  };
   const subagentBuildState: SubagentBuildState = {
     configCount: 0,
     rootAgentIds: agents.map((agent) => agent.id),
@@ -2043,6 +2060,7 @@ export async function createRun({
       prebuiltGraphInputs,
       subagentTasks != null,
       (resolvedAgent) => registerResolvedMCPToolAliases(resolvedAgent),
+      registerDiscoveredHandoffTargets,
     );
     if (subagentConfigs.length > 0) {
       agentInput.subagentConfigs = subagentConfigs;
@@ -2059,8 +2077,9 @@ export async function createRun({
     agentInputs.push(agentInput);
   }
 
-  const handoffTargets = collectSubagentHandoffTargets(
+  collectSubagentHandoffTargets(
     agentInputs.flatMap((agentInput) => agentInput.subagentConfigs ?? []),
+    handoffTargets,
   );
   const handoffSources = new Map<
     string,
@@ -2244,9 +2263,9 @@ export async function createRun({
       hooks: [
         createSubagentHandoffHook(handoffTargets, {
           from: (agentId) =>
-            (agentId != null ? handoffSources.get(agentId) : undefined) ?? {
-              id: agentId ?? 'parent-agent',
-            },
+            (agentId != null
+              ? (handoffSources.get(agentId) ?? handoffTargets.get(agentId))
+              : undefined) ?? { id: agentId ?? 'parent-agent' },
         }),
       ],
       internal: true,

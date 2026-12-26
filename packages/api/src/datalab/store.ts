@@ -3,6 +3,17 @@ export interface DataLabTable {
   rows: unknown[];
 }
 
+export type DataLabShareMode = 'live' | 'snapshot';
+
+/** Frozen view state stored when a dashboard is shared in snapshot mode. */
+export interface DataLabShareSnapshot {
+  name: string;
+  table: DataLabTable;
+  filters: unknown[];
+  derived: unknown[];
+  chartKind: string;
+}
+
 export interface DataLabDashboardRecord {
   _id: unknown;
   userId: string;
@@ -14,6 +25,9 @@ export interface DataLabDashboardRecord {
   createdAt: Date;
   shareToken?: string | null;
   sharedAt?: Date | null;
+  /** Missing on legacy shares, which read the current dashboard (live). */
+  shareMode?: DataLabShareMode | null;
+  shareSnapshot?: DataLabShareSnapshot | null;
 }
 
 export type NewDataLabDashboard = Omit<DataLabDashboardRecord, '_id'>;
@@ -25,7 +39,14 @@ export interface DataLabStore {
   findByIdForUser(userId: string, id: string): Promise<DataLabDashboardRecord | null>;
   deleteByIdForUser(userId: string, id: string): Promise<boolean>;
   findByShareToken(token: string): Promise<DataLabDashboardRecord | null>;
-  setShareToken(userId: string, id: string, token: string, sharedAt: Date): Promise<boolean>;
+  setShareToken(
+    userId: string,
+    id: string,
+    token: string,
+    sharedAt: Date,
+    mode?: DataLabShareMode,
+    snapshot?: DataLabShareSnapshot | null,
+  ): Promise<boolean>;
   clearShareToken(userId: string, id: string): Promise<boolean>;
 }
 
@@ -94,14 +115,14 @@ export function createMongoDataLabStore(mongoose: DataLabMongooseLike): DataLabS
     async findByShareToken(token) {
       return collection().findOne({ shareToken: token });
     },
-    async setShareToken(userId, id, token, sharedAt) {
+    async setShareToken(userId, id, token, sharedAt, mode = 'live', snapshot = null) {
       const _id = objectId(id);
       if (_id == null) {
         return false;
       }
       const result = await collection().updateOne(
         { _id, userId },
-        { $set: { shareToken: token, sharedAt } },
+        { $set: { shareToken: token, sharedAt, shareMode: mode, shareSnapshot: snapshot } },
       );
       return (result.modifiedCount ?? result.matchedCount ?? 0) > 0;
     },
@@ -112,7 +133,7 @@ export function createMongoDataLabStore(mongoose: DataLabMongooseLike): DataLabS
       }
       const result = await collection().updateOne(
         { _id, userId },
-        { $set: { shareToken: null, sharedAt: null } },
+        { $set: { shareToken: null, sharedAt: null, shareMode: null, shareSnapshot: null } },
       );
       return (result.modifiedCount ?? result.matchedCount ?? 0) > 0;
     },

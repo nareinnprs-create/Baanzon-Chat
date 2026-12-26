@@ -39,6 +39,7 @@ export type ReportExportFormat = 'markdown' | 'json';
 export type ReportServerExport = (payload: {
   report: ResearchReport;
   format: ReportExportFormat;
+  strict?: boolean;
 }) => Promise<{ content: string; format: ReportExportFormat; citationIssues: number }>;
 
 export type ReportViewProps = {
@@ -136,6 +137,8 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
   const [printing, setPrinting] = useState(false);
   const [exporting, setExporting] = useState<ReportExportFormat | null>(null);
   const [serverCitationIssues, setServerCitationIssues] = useState(0);
+  const [strictCitations, setStrictCitations] = useState(false);
+  const [strictBlockedCount, setStrictBlockedCount] = useState<number | null>(null);
   const [printTarget, setPrintTarget] = useState<ExportDocument | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [question, setQuestion] = useState('');
@@ -163,16 +166,32 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
         return;
       }
       setExporting(format);
+      setStrictBlockedCount(null);
       let content: string | null = null;
       try {
-        const result = await (exportReport ?? defaultServerExport)({ report, format });
+        const payload = strictCitations ? { report, format, strict: true } : { report, format };
+        const result = await (exportReport ?? defaultServerExport)(payload);
         content = result.content;
         setServerCitationIssues(
           typeof result.citationIssues === 'number' && Number.isFinite(result.citationIssues)
             ? Math.max(0, result.citationIssues)
             : 0,
         );
-      } catch {
+      } catch (error) {
+        const rejected = error as {
+          status?: number;
+          code?: string;
+          issues?: unknown[];
+        } | null;
+        if (rejected?.status === 422 || rejected?.code === 'CITATION_VALIDATION_FAILED') {
+          const blockedCount = Array.isArray(rejected?.issues)
+            ? rejected.issues.length
+            : Math.max(1, citationIssues.length);
+          setStrictBlockedCount(blockedCount);
+          setServerCitationIssues(blockedCount);
+          setExporting(null);
+          return;
+        }
         // The server route may be unavailable; fall back to the local renderer.
         content = null;
       }
@@ -188,7 +207,7 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
         setExporting(null);
       }
     },
-    [exporting, exportReport, report],
+    [citationIssues.length, exporting, exportReport, report, strictCitations],
   );
 
   /** Print through the same white-label document conversations export with, so
@@ -315,6 +334,23 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
           </Button>
           <Button
             type="button"
+            variant={strictCitations ? 'default' : 'outline'}
+            size="sm"
+            aria-pressed={strictCitations}
+            title={localizeDeepResearch(localize, 'strictCitations')}
+            onClick={() => {
+              setStrictBlockedCount(null);
+              setStrictCitations((on) => !on);
+            }}
+            data-testid="deep-research-strict-citations"
+          >
+            {localizeDeepResearch(
+              localize,
+              strictCitations ? 'strictCitationsOn' : 'strictCitationsOff',
+            )}
+          </Button>
+          <Button
+            type="button"
             variant="outline"
             size="sm"
             className="lg:hidden"
@@ -334,6 +370,12 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
           ) : null}
         </div>
       </header>
+
+      {strictBlockedCount != null ? (
+        <Alert variant="error" data-testid="deep-research-strict-blocked">
+          {localizeDeepResearch(localize, 'strictBlocked', { count: strictBlockedCount })}
+        </Alert>
+      ) : null}
 
       {citationIssueCount > 0 ? (
         <Alert variant="warning" data-testid="deep-research-citation-issues">

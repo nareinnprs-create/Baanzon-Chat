@@ -14,6 +14,7 @@ import { useCodeBlockContext, useMediaContext } from '~/Providers';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
 import { useLocalize, type TranslationKeys } from '~/hooks';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
+import MediaAnalysisPanel from './MediaAnalysisPanel';
 import { useFileDownload } from '~/data-provider';
 import DataLabFence from './Parts/DataLabFence';
 import store from '~/store';
@@ -260,11 +261,17 @@ export const img: React.ElementType = memo(function MarkdownImage({
    *  broken-image glyph; an unmatched source keeps its original behavior. */
   const { attachmentsByName } = useMediaContext();
 
+  const resolvedAttachment = useMemo(
+    () => resolveInlineMedia(src, attachmentsByName),
+    [src, attachmentsByName],
+  );
+  const resolvedFileId = (resolvedAttachment as { file_id?: string } | undefined)?.file_id;
+
   const fixedSrc = useMemo(() => {
     if (!src) return src;
-    const resolved = resolveInlineMedia(src, attachmentsByName)?.filepath ?? src;
+    const resolved = resolvedAttachment?.filepath ?? src;
     return toAbsoluteFilePath(resolved, baseURL);
-  }, [src, baseURL, attachmentsByName]);
+  }, [src, baseURL, resolvedAttachment]);
 
   const localize = useLocalize();
   const [isOpen, setIsOpen] = useState(false);
@@ -356,6 +363,11 @@ export const img: React.ElementType = memo(function MarkdownImage({
               title={title}
               className="max-h-[80vh] w-auto max-w-full self-center rounded-lg object-contain shadow-lg"
             />
+            {resolvedFileId ? (
+              <div className="max-h-[30vh] w-full overflow-y-auto">
+                <MediaAnalysisPanel fileId={resolvedFileId} />
+              </div>
+            ) : null}
           </div>
         </div>
       )}

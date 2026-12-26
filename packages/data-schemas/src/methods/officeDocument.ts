@@ -4,6 +4,7 @@ import type {
   IOfficeDocument,
   IOfficeDocumentDocument,
   AddOfficeCommentInput,
+  UpdateOfficeCommentInput,
   CreateOfficeDocumentInput,
   UpdateOfficeDocumentInput,
   ListOfficeDocumentsOptions,
@@ -63,6 +64,18 @@ export interface OfficeDocumentMethods {
     userId: string,
     documentId: string,
     input: AddOfficeCommentInput,
+  ): Promise<IOfficeDocument | null>;
+  updateOfficeComment(
+    userId: string,
+    documentId: string,
+    commentId: string,
+    input: UpdateOfficeCommentInput,
+  ): Promise<IOfficeDocument | null>;
+  deleteOfficeComment(
+    userId: string,
+    documentId: string,
+    commentId: string,
+    authorId: string,
   ): Promise<IOfficeDocument | null>;
   deleteOfficeDocument(userId: string, documentId: string): Promise<boolean>;
   duplicateOfficeDocument(
@@ -201,6 +214,72 @@ export function createOfficeDocumentMethods(
       .lean<IOfficeDocument>();
   }
 
+  async function updateOfficeComment(
+    userId: string,
+    documentId: string,
+    commentId: string,
+    input: UpdateOfficeCommentInput,
+  ): Promise<IOfficeDocument | null> {
+    if (
+      !isValidObjectIdString(userId) ||
+      !isValidObjectIdString(documentId) ||
+      typeof commentId !== 'string' ||
+      commentId.trim() === ''
+    ) {
+      return null;
+    }
+    const text =
+      typeof input.text === 'string'
+        ? input.text.trim().slice(0, OFFICE_COMMENT_TEXT_MAX_LENGTH)
+        : '';
+    const authorId = typeof input.authorId === 'string' ? input.authorId.trim() : '';
+    if (!text || !authorId) {
+      return null;
+    }
+    return await OfficeDocument()
+      .findOneAndUpdate(
+        {
+          _id: documentId,
+          user: userId,
+          comments: { $elemMatch: { id: commentId, authorId } },
+        },
+        { $set: { 'comments.$.text': text } },
+        { new: true, runValidators: true },
+      )
+      .lean<IOfficeDocument>();
+  }
+
+  async function deleteOfficeComment(
+    userId: string,
+    documentId: string,
+    commentId: string,
+    authorId: string,
+  ): Promise<IOfficeDocument | null> {
+    if (
+      !isValidObjectIdString(userId) ||
+      !isValidObjectIdString(documentId) ||
+      typeof commentId !== 'string' ||
+      commentId.trim() === ''
+    ) {
+      return null;
+    }
+    const owner = typeof authorId === 'string' ? authorId.trim() : '';
+    if (!owner) {
+      return null;
+    }
+    return await OfficeDocument()
+      .findOneAndUpdate(
+        {
+          _id: documentId,
+          user: userId,
+          comments: { $elemMatch: { id: commentId, authorId: owner } },
+        },
+        { $pull: { comments: { id: commentId, authorId: owner } } },
+        { new: true },
+      )
+      .lean<IOfficeDocument>();
+  }
+
   async function deleteOfficeDocument(userId: string, documentId: string): Promise<boolean> {
     if (!isValidObjectIdString(userId) || !isValidObjectIdString(documentId)) {
       return false;
@@ -263,6 +342,8 @@ export function createOfficeDocumentMethods(
     listOfficeDocuments,
     updateOfficeDocument,
     addOfficeComment,
+    updateOfficeComment,
+    deleteOfficeComment,
     deleteOfficeDocument,
     duplicateOfficeDocument,
     recordOfficeExport,

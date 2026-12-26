@@ -199,13 +199,19 @@ export interface SubagentHandoffDescriptor {
 }
 
 export interface SubagentCatalogEntry {
-  type: string;
+  type?: string;
   name?: string;
   description?: string;
   subagentConfigs?: readonly SubagentCatalogEntry[];
+  /** Graph-subagent member inputs, which may carry their own nested targets. */
+  agents?: readonly SubagentCatalogEntry[];
 }
 
-/** Flattens a run's subagent catalog into target descriptors keyed by type. */
+/**
+ * Flattens a run's subagent catalog into target descriptors keyed by type.
+ * Walks nested child configs and graph members recursively so grandchildren
+ * spawned inside the SDK's child graphs are present in the same target map.
+ */
 export function collectSubagentHandoffTargets(
   configs: readonly SubagentCatalogEntry[] | undefined,
   into: Map<string, SubagentHandoffDescriptor> = new Map(),
@@ -220,6 +226,7 @@ export function collectSubagentHandoffTargets(
       description: config.description,
     });
     collectSubagentHandoffTargets(config.subagentConfigs, into);
+    collectSubagentHandoffTargets(config.agents, into);
   }
   return into;
 }

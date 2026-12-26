@@ -1,4 +1,10 @@
-const { createWorkflow, getWorkflowRun, listWorkflows, getWorkflow } = require('~/models');
+const {
+  createWorkflow,
+  getWorkflowRun,
+  listWorkflows,
+  getWorkflow,
+  listWorkflowApprovalAudits,
+} = require('~/models');
 const logger = require('@librechat/data-schemas').logger;
 const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
 const {
@@ -181,6 +187,24 @@ async function rejectRun(req, res) {
   return res.status(200).json({ rejected: true });
 }
 
+/** Lists approval request/decision audit rows for one owner-scoped run. */
+async function listRunApprovals(req, res) {
+  const userId = resolveUserId(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  const rawRunId = req.params?.runId ?? req.query?.runId;
+  const runId = typeof rawRunId === 'string' ? rawRunId.trim() : '';
+  if (!runId) {
+    return res.status(400).json({ error: 'runId is required' });
+  }
+  if (typeof listWorkflowApprovalAudits !== 'function') {
+    return res.status(200).json({ approvals: [] });
+  }
+  const approvals = await listWorkflowApprovalAudits(userId, runId);
+  return res.status(200).json({ approvals });
+}
+
 module.exports = {
   handlers: {
     list,
@@ -192,5 +216,6 @@ module.exports = {
     cancelRun,
     approveRun,
     rejectRun,
+    listRunApprovals,
   },
 };

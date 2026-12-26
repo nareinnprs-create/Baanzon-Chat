@@ -2,6 +2,7 @@ const { randomUUID } = require('crypto');
 const {
   checkEmailConfig,
   createDigestDelivery,
+  createDatabaseDigestLock,
   createNotificationsService,
   createNotificationStreamHub,
   createNotificationsHandlers,
@@ -21,6 +22,8 @@ const {
   getUserById,
   getUserNotificationPrefs,
   markNotificationDigestSent,
+  acquireDigestLock,
+  releaseDigestLock,
 } = require('~/models');
 const sendEmail = require('~/server/utils/sendEmail');
 const {
@@ -145,11 +148,7 @@ const DIGEST_LOCK_TTL_MS =
 const digestLockReleaseScript =
   "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
-/**
- * Cross-replica scheduler lock: Redis SET NX PX when Redis is configured,
- * otherwise null so the delivery helper's in-process guard is the fallback.
- */
-const digestLock = ioredisClient
+const redisDigestLock = ioredisClient
   ? {
       acquire: async (key, ttlMs) => {
         const token = randomUUID();
@@ -161,6 +160,20 @@ const digestLock = ioredisClient
       },
     }
   : null;
+
+/**
+ * Cross-replica scheduler lock: Redis when configured, otherwise the shared
+ * DB lock record. Null only when neither is available, so the delivery
+ * helper's in-process guard is the last-resort fallback.
+ */
+const digestLock =
+  redisDigestLock ??
+  createDatabaseDigestLock({
+    store:
+      typeof acquireDigestLock === 'function' && typeof releaseDigestLock === 'function'
+        ? { acquireDigestLock, releaseDigestLock }
+        : null,
+  });
 
 const digestDelivery = createDigestDelivery({
   notifications: notificationDataSource,

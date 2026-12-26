@@ -208,9 +208,10 @@ export type TMemoryExpiringSoon = {
 };
 
 export type TMemoryMetadataInput = {
-  source?: TMemorySource;
-  confidence?: number;
-  metadata?: Record<string, unknown>;
+  /** null clears the stored field on update; undefined leaves it unchanged. */
+  source?: TMemorySource | null;
+  confidence?: number | null;
+  metadata?: Record<string, unknown> | null;
   expiresInDays?: number | null;
 };
 

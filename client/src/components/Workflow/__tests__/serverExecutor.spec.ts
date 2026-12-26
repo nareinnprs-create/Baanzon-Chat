@@ -74,4 +74,77 @@ describe('createServerExecutor', () => {
     expect(callbacks.onRunCompleted).toHaveBeenCalled();
     expect(callbacks.onRunFailed).not.toHaveBeenCalled();
   });
+
+  it('detects a pending approval step and posts approve/reject to the run endpoints', async () => {
+    const approvalWorkflow: WorkflowStartInput = {
+      id: 'flow-1',
+      name: 'Flow',
+      definition: {
+        steps: [{ id: 'gate', type: 'approval', input: { prompt: 'Ship it?' } }],
+      },
+    };
+    let runCounter = 0;
+    mockPost.mockImplementation(async (url: string) => {
+      if (url === '/api/workflows') {
+        return { workflow: { _id: 'wf-1' } };
+      }
+      if (url.endsWith('/runs')) {
+        runCounter += 1;
+        return { runId: `run-${runCounter}` };
+      }
+      if (url.endsWith('/approve')) {
+        return { approved: true };
+      }
+      if (url.endsWith('/reject')) {
+        return { rejected: true };
+      }
+      return {};
+    });
+    const responses = [
+      { run: { runId: 'run-1', status: 'paused', nextStepId: 'gate', steps: {} } },
+      { run: { runId: 'run-1', status: 'running', steps: {} } },
+      { run: { runId: 'run-1', status: 'succeeded', steps: {} } },
+    ];
+    mockGet.mockImplementation(async () => responses.shift());
+
+    const callbacks = {
+      onApprovalRequested: jest.fn(),
+      onApprovalResolved: jest.fn(),
+      onRunPaused: jest.fn(),
+      onRunCompleted: jest.fn(),
+      onRunFailed: jest.fn(),
+    };
+    const handle = createServerExecutor(5).startRun(approvalWorkflow, callbacks);
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(callbacks.onApprovalRequested).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'gate', type: 'approval' }),
+    );
+    expect(callbacks.onRunPaused).not.toHaveBeenCalled();
+    handle.approve?.();
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(mockPost).toHaveBeenCalledWith('/api/workflows/runs/run-1/approve', {});
+    expect(callbacks.onApprovalResolved).toHaveBeenCalledWith(true);
+    expect(callbacks.onRunCompleted).toHaveBeenCalled();
+
+    // Reject path on a fresh run.
+    mockGet.mockImplementation(async () => ({
+      run: { runId: 'run-2', status: 'paused', nextStepId: 'gate', steps: {} },
+    }));
+    const rejectCallbacks = {
+      onApprovalRequested: jest.fn(),
+      onApprovalResolved: jest.fn(),
+    };
+    const rejectHandle = createServerExecutor(5).startRun(approvalWorkflow, rejectCallbacks);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    rejectHandle.reject?.('not ready');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(mockPost).toHaveBeenCalledWith('/api/workflows/runs/run-2/reject', {
+      reason: 'not ready',
+    });
+    expect(rejectCallbacks.onApprovalResolved).toHaveBeenCalledWith(false);
+    rejectHandle.cancel?.();
+    handle.cancel?.();
+  });
 });

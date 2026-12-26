@@ -100,6 +100,97 @@ describe('createArtifactVersion', () => {
   });
 });
 
+describe('cross-instance revision concurrency', () => {
+  it('allocates unique sequential versions for concurrent unversioned writers', async () => {
+    const artifact = await seedArtifact();
+    const artifactId = artifact._id!.toString();
+    const otherMethods = createArtifactVersionMethods(mongoose);
+
+    const writers = Array.from({ length: 8 }, (_, index) =>
+      (index % 2 === 0 ? methods : otherMethods).createArtifactVersion({
+        artifactId,
+        createdBy: user,
+        content: `writer-${index}`,
+      }),
+    );
+    const created = await Promise.all(writers);
+    expect(created.map((entry) => entry.version).sort((a, b) => a - b)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8,
+    ]);
+
+    const rows = await ArtifactVersion.find({ artifactId }).lean();
+    expect(rows).toHaveLength(8);
+    expect(new Set(rows.map((row) => row.version)).size).toBe(8);
+    expect((await Artifact.findById(artifactId).lean<IArtifact>())?.currentVersion).toBe(8);
+  });
+
+  it('rejects stale expectedVersion and lets only one concurrent writer win', async () => {
+    const artifact = await seedArtifact();
+    const artifactId = artifact._id!.toString();
+    await methods.createArtifactVersion({ artifactId, createdBy: user, content: 'one' });
+    const otherMethods = createArtifactVersionMethods(mongoose);
+
+    const stale = await methods
+      .createArtifactVersion({
+        artifactId,
+        createdBy: user,
+        content: 'stale',
+        expectedVersion: 0,
+      })
+      .catch((error) => error);
+    expect(stale).toMatchObject({ code: 'VERSION_CONFLICT', currentVersion: 1 });
+
+    const results = await Promise.allSettled([
+      methods.createArtifactVersion({
+        artifactId,
+        createdBy: user,
+        content: 'left',
+        expectedVersion: 1,
+      }),
+      otherMethods.createArtifactVersion({
+        artifactId,
+        createdBy: user,
+        content: 'right',
+        expectedVersion: 1,
+      }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === 'fulfilled');
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    );
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toMatchObject({ code: 'VERSION_CONFLICT', currentVersion: 2 });
+
+    expect((await Artifact.findById(artifactId).lean<IArtifact>())?.currentVersion).toBe(2);
+    expect(await ArtifactVersion.countDocuments({ artifactId })).toBe(2);
+    expect((await methods.getLatestArtifactVersion(artifactId))?.content).toBe(
+      (fulfilled[0] as PromiseFulfilledResult<IArtifactVersion>).value.content,
+    );
+  });
+
+  it('reports missing artifacts and invalid expectedVersion values', async () => {
+    const artifact = await seedArtifact();
+    const artifactId = artifact._id!.toString();
+    await expect(
+      methods.createArtifactVersion({
+        artifactId,
+        createdBy: user,
+        content: 'x',
+        expectedVersion: -1,
+      }),
+    ).rejects.toThrow(/expectedVersion/i);
+    await expect(
+      methods.createArtifactVersion({
+        artifactId: new mongoose.Types.ObjectId().toString(),
+        createdBy: user,
+        content: 'x',
+        expectedVersion: 0,
+      }),
+    ).rejects.toMatchObject({ code: 'ARTIFACT_NOT_FOUND' });
+  });
+});
+
 describe('getArtifactVersion / getLatestArtifactVersion', () => {
   it('fetches a revision and the newest revision', async () => {
     const artifact = await seedArtifact();

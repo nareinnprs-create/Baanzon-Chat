@@ -283,5 +283,21 @@ describe('memories routes', () => {
         .send({ value: 'updated value', metadata: ['not-an-object'] });
       expect(bad.status).toBe(400);
     });
+
+    it('forwards explicit clears for source, confidence and metadata on update', async () => {
+      getUserMemories
+        .mockResolvedValueOnce([{ key: 'my_key', value: 'old value', tokenCount: 5 }])
+        .mockResolvedValueOnce([{ key: 'my_key', value: 'updated value', tokenCount: 5 }]);
+      setMemory.mockResolvedValue({ ok: true });
+
+      const response = await request(app)
+        .patch('/api/memories/my_key')
+        .send({ value: 'updated value', source: null, confidence: null, metadata: null });
+
+      expect(response.status).toBe(200);
+      expect(setMemory).toHaveBeenCalledWith(
+        expect.objectContaining({ source: null, confidence: null, metadata: null }),
+      );
+    });
   });
 });

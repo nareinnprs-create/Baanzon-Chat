@@ -15,9 +15,10 @@ export interface MemoryRelevanceRecord {
 }
 
 export interface MemoryMetadataPatch {
-  source?: MemorySource;
-  confidence?: number;
-  metadata?: Record<string, unknown>;
+  /** null clears the stored field; undefined leaves it unchanged. */
+  source?: MemorySource | null;
+  confidence?: number | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export type MemoryMetadataParseResult =
@@ -210,55 +211,70 @@ function hasForbiddenKey(value: unknown): boolean {
 
 /**
  * Validates the optional `source`, `confidence` and `metadata` fields on a
- * memory write. Absent fields stay absent so updates never clear existing data.
+ * memory write. Absent fields stay absent; `null` (or an empty source string /
+ * empty metadata object) clears the stored field.
  */
 export function normalizeMemoryMetadataInput(input: unknown): MemoryMetadataParseResult {
   const body = (input != null && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const patch: MemoryMetadataPatch = {};
 
   if (body.source !== undefined) {
-    if (typeof body.source !== 'string' || !MEMORY_SOURCES.includes(body.source as MemorySource)) {
+    if (body.source === null || body.source === '') {
+      patch.source = null;
+    } else if (
+      typeof body.source !== 'string' ||
+      !MEMORY_SOURCES.includes(body.source as MemorySource)
+    ) {
       return {
         valid: false,
         error: `source must be one of ${MEMORY_SOURCES.join(', ')}.`,
       };
+    } else {
+      patch.source = body.source as MemorySource;
     }
-    patch.source = body.source as MemorySource;
   }
 
   if (body.confidence !== undefined) {
-    if (
+    if (body.confidence === null) {
+      patch.confidence = null;
+    } else if (
       typeof body.confidence !== 'number' ||
       !Number.isFinite(body.confidence) ||
       body.confidence < 0 ||
       body.confidence > 1
     ) {
       return { valid: false, error: 'confidence must be a number between 0 and 1.' };
+    } else {
+      patch.confidence = body.confidence;
     }
-    patch.confidence = body.confidence;
   }
 
   if (body.metadata !== undefined) {
-    if (
-      body.metadata === null ||
-      typeof body.metadata !== 'object' ||
-      Array.isArray(body.metadata)
-    ) {
-      return { valid: false, error: 'metadata must be a plain object.' };
+    if (body.metadata === null) {
+      patch.metadata = null;
+    } else {
+      if (typeof body.metadata !== 'object' || Array.isArray(body.metadata)) {
+        return { valid: false, error: 'metadata must be a plain object.' };
+      }
+      const entries = Object.keys(body.metadata as Record<string, unknown>).length;
+      if (entries === 0) {
+        patch.metadata = null;
+      } else {
+        if (hasForbiddenKey(body.metadata)) {
+          return { valid: false, error: 'metadata contains a reserved key.' };
+        }
+        let serialized: string;
+        try {
+          serialized = JSON.stringify(body.metadata);
+        } catch {
+          return { valid: false, error: 'metadata must be JSON-serializable.' };
+        }
+        if (serialized.length > MAX_METADATA_BYTES) {
+          return { valid: false, error: `metadata must be at most ${MAX_METADATA_BYTES} bytes.` };
+        }
+        patch.metadata = body.metadata as Record<string, unknown>;
+      }
     }
-    if (hasForbiddenKey(body.metadata)) {
-      return { valid: false, error: 'metadata contains a reserved key.' };
-    }
-    let serialized: string;
-    try {
-      serialized = JSON.stringify(body.metadata);
-    } catch {
-      return { valid: false, error: 'metadata must be JSON-serializable.' };
-    }
-    if (serialized.length > MAX_METADATA_BYTES) {
-      return { valid: false, error: `metadata must be at most ${MAX_METADATA_BYTES} bytes.` };
-    }
-    patch.metadata = body.metadata as Record<string, unknown>;
   }
 
   return { valid: true, patch };

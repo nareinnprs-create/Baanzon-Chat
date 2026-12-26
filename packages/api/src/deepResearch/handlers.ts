@@ -108,6 +108,7 @@ const askRequestSchema = z.object({
 
 const exportRequestSchema = z.object({
   format: z.enum(['markdown', 'md', 'json']).optional(),
+  strict: z.boolean().optional(),
   report: z.object({
     planId: z.string().max(200).optional(),
     title: z.string().trim().min(1).max(500),
@@ -379,6 +380,20 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
       generatedAt: rawReport.generatedAt ?? new Date().toISOString(),
     };
     const issues = notifyCitationIssues(report);
+    const query = (req.query ?? {}) as Record<string, unknown>;
+    const strict =
+      parsed.data.strict === true ||
+      query.strict === true ||
+      query.strict === 'true' ||
+      query.strict === '1';
+    if (strict && issues.length > 0) {
+      res.setHeader('X-Research-Citation-Issues', String(issues.length));
+      return res.status(422).json({
+        error: 'Report has citation issues and strict export is enabled',
+        code: 'CITATION_VALIDATION_FAILED',
+        issues,
+      });
+    }
     const extension = format === 'json' ? 'json' : 'md';
     const contentType =
       format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8';

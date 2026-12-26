@@ -135,6 +135,7 @@ export default function OpenAIImageGen({
     height: imageHeight,
     filepath = null,
     filename = '',
+    file_id: fileId,
   } = (attachment as TFile & TAttachmentMetadata) || {};
 
   let origWidth = width ?? imageWidth;
@@ -290,6 +291,7 @@ export default function OpenAIImageGen({
                 width={Number(dimensions.width?.split('px')[0])}
                 height={Number(dimensions.height?.split('px')[0])}
                 args={parsedArgs}
+                fileId={fileId}
               />
             )}
           </div>

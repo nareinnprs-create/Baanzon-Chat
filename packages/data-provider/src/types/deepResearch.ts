@@ -122,6 +122,8 @@ export type TDeepResearchExportFormat = 'markdown' | 'json';
 export type TDeepResearchExportRequest = {
   report: TDeepResearchReport;
   format: TDeepResearchExportFormat;
+  /** Reject the export with 422 when citation validation finds issues. */
+  strict?: boolean;
 };
 
 /** Result of the server export: the file body plus server citation validation count. */

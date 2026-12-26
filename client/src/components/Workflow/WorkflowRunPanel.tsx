@@ -53,6 +53,8 @@ export interface WorkflowRunPanelHandle {
   pause(): void;
   resume(): void;
   cancel(reason?: string): void;
+  approve(): void;
+  reject(reason?: string): void;
 }
 
 const RUN_STATE_LABELS: Record<WorkflowRunLifecycle, string> = {
@@ -190,8 +192,17 @@ const WorkflowRunPanel = forwardRef<WorkflowRunPanelHandle, WorkflowRunPanelProp
         pause: controls.pause,
         resume: controls.resume,
         cancel: controls.cancel,
+        approve: controls.approve,
+        reject: controls.reject,
       }),
-      [controls.start, controls.pause, controls.resume, controls.cancel],
+      [
+        controls.start,
+        controls.pause,
+        controls.resume,
+        controls.cancel,
+        controls.approve,
+        controls.reject,
+      ],
     );
 
     const isRunning = activeRun?.state === 'running' || activeRun?.state === 'queued';
@@ -288,6 +299,32 @@ const WorkflowRunPanel = forwardRef<WorkflowRunPanelHandle, WorkflowRunPanelProp
               <p role="status" className="text-xs text-status-warning">
                 {L.runPausedHint}
               </p>
+            ) : null}
+
+            {activeRun.pendingApproval != null ? (
+              <section
+                aria-label={L.approvalHeading}
+                data-testid="workflow-approval-pending"
+                className="flex flex-col gap-2 rounded-lg border border-border-light bg-surface-secondary p-3"
+              >
+                <h3 className="text-sm font-semibold text-text-primary">{L.approvalHeading}</h3>
+                <p className="text-sm text-text-secondary">
+                  {activeRun.pendingApproval.prompt || L.approvalPending}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" size="sm" onClick={controls.approve}>
+                    {L.approvalApprove}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => controls.reject()}
+                  >
+                    {L.approvalReject}
+                  </Button>
+                </div>
+              </section>
             ) : null}
 
             <ol

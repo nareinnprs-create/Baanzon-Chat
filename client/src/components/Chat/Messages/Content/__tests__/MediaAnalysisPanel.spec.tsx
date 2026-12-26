@@ -104,4 +104,18 @@ describe('MediaAnalysisPanel', () => {
       "This file type can't be analyzed.",
     );
   });
+
+  it('re-analyzes with force to refresh a cached result', async () => {
+    const analyze = jest.fn().mockResolvedValue(analysis);
+    render(<MediaAnalysisPanel fileId="file-5" analyze={analyze} />);
+
+    fireEvent.click(screen.getByTestId('media-analysis-button'));
+    await screen.findByTestId('media-analysis-result');
+    expect(analyze).toHaveBeenCalledWith('file-5');
+
+    fireEvent.click(screen.getByTestId('media-analysis-refresh'));
+    await waitFor(() => {
+      expect(analyze).toHaveBeenLastCalledWith('file-5', { force: true });
+    });
+  });
 });

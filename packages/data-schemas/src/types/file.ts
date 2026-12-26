@@ -8,6 +8,15 @@ export interface FileSearchHit {
   updatedAt: string | null;
 }
 
+export interface FileMediaAnalysisRecord {
+  kind: 'image' | 'audio' | 'video';
+  mimeType: string;
+  transcript: string;
+  summary: string;
+  segments: Array<{ text: string; startMs?: number; endMs?: number }>;
+  analyzedAt?: Date | string;
+}
+
 export interface IMongoFile extends Omit<Document, 'model'> {
   user: Types.ObjectId;
   conversationId?: string;
@@ -86,6 +95,8 @@ export interface IMongoFile extends Omit<Document, 'model'> {
     destinationChosen?: boolean;
     /** The type the delivery route was resolved against, when conversion changed it. */
     routingMimeType?: string;
+    /** Last persisted media analysis for this file, reused until forced to refresh. */
+    mediaAnalysis?: FileMediaAnalysisRecord;
   };
   /** Upload-time inference, not a durable contract. See the schema field for why. */
   llmDeliveryPath?: string;

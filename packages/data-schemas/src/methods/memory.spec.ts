@@ -310,6 +310,53 @@ describe('memory depth metadata and search', () => {
     });
   });
 
+  it('clears source, confidence and metadata when null is passed', async () => {
+    await methods.createMemory({
+      userId,
+      key: 'clearable',
+      value: 'first',
+      source: 'agent',
+      confidence: 0.6,
+      metadata: { tag: 'x' },
+    });
+    const [created] = await methods.getUserMemories({ userId });
+    expect(created.source).toBe('agent');
+
+    await methods.setMemory({
+      userId,
+      key: 'clearable',
+      value: 'second',
+      source: null,
+      confidence: null,
+      metadata: null,
+    });
+    const [cleared] = await methods.getUserMemories({ userId });
+    expect(cleared.source).toBeUndefined();
+    expect(cleared.confidence).toBeUndefined();
+    expect(cleared.metadata).toBeUndefined();
+
+    await methods.setMemoryById({
+      userId,
+      id: created._id.toString(),
+      value: 'third',
+      source: 'user',
+      confidence: 0.9,
+      metadata: { tag: 'y' },
+    });
+    const byId = await methods.setMemoryById({
+      userId,
+      id: created._id.toString(),
+      value: 'fourth',
+      source: null,
+      confidence: null,
+      metadata: null,
+    });
+    expect(byId.ok).toBe(true);
+    expect(byId.memory?.source).toBeUndefined();
+    expect(byId.memory?.confidence).toBeUndefined();
+    expect(byId.memory?.metadata).toBeUndefined();
+  });
+
   it('rejects confidence outside [0, 1] and unknown sources', async () => {
     await expect(
       methods.createMemory({ userId, key: 'bad_confidence', value: 'x', confidence: 2 }),

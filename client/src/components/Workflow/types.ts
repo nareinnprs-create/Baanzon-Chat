@@ -10,7 +10,14 @@
  */
 
 /** Step kinds accepted by the backend engine, in the same order. */
-export type WorkflowStepType = 'transform' | 'http' | 'tool' | 'branch' | 'delay' | 'custom';
+export type WorkflowStepType =
+  | 'transform'
+  | 'http'
+  | 'tool'
+  | 'branch'
+  | 'delay'
+  | 'approval'
+  | 'custom';
 
 /** Retry policy for one step; mirrors `StepRetryPolicy`. */
 export interface StepRetryPolicy {

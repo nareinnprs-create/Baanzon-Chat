@@ -709,7 +709,17 @@ export function createIndiaResearchHandlers(deps: IndiaResearchHandlerDeps): Ind
         body.financials && typeof body.financials === 'object'
           ? (body.financials as FinancialResult)
           : computeFinancials(body);
-      const exported = exportFinancialModel({ financials, format: body.format });
+      const exported = exportFinancialModel({
+        financials,
+        format: body.format,
+        loan: {
+          loanAmountInr: body.loanAmountInr,
+          interestRatePct: body.interestRatePct,
+          annualInterestRatePct: body.annualInterestRatePct,
+          tenureMonths: body.tenureMonths,
+          moratoriumMonths: body.moratoriumMonths,
+        },
+      });
       return res.status(200).json(exported);
     } catch (error) {
       return res.status(400).json({ message: (error as Error).message });

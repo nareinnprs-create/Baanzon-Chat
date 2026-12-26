@@ -178,6 +178,24 @@ describe('createMemoryManagementHandlers', () => {
     });
   });
 
+  it('forwards explicit clears for source, confidence and metadata', async () => {
+    const response = createResponse();
+    const request = createRequest({
+      params: { id: storedId.toString() },
+      query: {},
+      body: { value: 'safe replacement', source: null, confidence: null, metadata: null },
+      user: { id: userId.toString() },
+      config: { filters },
+    });
+
+    await handlers.updateById(request, response);
+
+    expect(setMemoryById).toHaveBeenCalledWith(
+      expect.objectContaining({ source: null, confidence: null, metadata: null }),
+    );
+    expect(response.status).toHaveBeenCalledWith(200);
+  });
+
   it('forwards expiry updates and clears expiry when expiresInDays is null', async () => {
     const before = Date.now();
     const response = createResponse();

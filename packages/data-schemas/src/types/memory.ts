@@ -71,9 +71,10 @@ export interface SetMemoryParams {
   agentId?: string;
   /** Future date = expires then; null = clear an existing expiry; absent = unchanged. */
   expiresAt?: Date | null;
-  source?: MemorySource;
-  confidence?: number;
-  metadata?: Record<string, unknown>;
+  /** null = clear an existing value; absent = unchanged. */
+  source?: MemorySource | null;
+  confidence?: number | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface DeleteMemoryParams {
@@ -95,9 +96,10 @@ export interface SetMemoryByIdParams extends MemoryByIdParams {
   tokenCount?: number;
   /** Future date = expires then; null = clear an existing expiry; absent = unchanged. */
   expiresAt?: Date | null;
-  source?: MemorySource;
-  confidence?: number;
-  metadata?: Record<string, unknown>;
+  /** null = clear an existing value; absent = unchanged. */
+  source?: MemorySource | null;
+  confidence?: number | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface GetUserMemoriesParams {

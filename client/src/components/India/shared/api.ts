@@ -201,5 +201,11 @@ export const indiaApi = {
     httpPost<unknown>(`${base()}/marketplace/bookings/${seg(id)}/payment`, {}),
   requestBookingPayout: (id: string) =>
     httpPost<unknown>(`${base()}/marketplace/bookings/${seg(id)}/payout`, {}),
+  settleBookingPayment: (id: string, payload: { paymentRef?: string; note?: string } = {}) =>
+    httpPost<unknown>(`${base()}/marketplace/bookings/${seg(id)}/settle`, payload),
+  updateBookingPayoutStatus: (
+    id: string,
+    payload: { payoutStatus: string; payoutRef?: string; note?: string },
+  ) => httpPatch<unknown>(`${base()}/marketplace/bookings/${seg(id)}/payout/status`, payload),
   getPayoutLedger: () => httpGet<unknown>(`${base()}/marketplace/payouts`),
 };

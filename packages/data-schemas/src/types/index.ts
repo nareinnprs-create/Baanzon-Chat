@@ -72,6 +72,7 @@ export * from './artifactVersion';
 /* Workflows (§45) */
 export * from './workflow';
 export * from './workflowRun';
+export * from './workflowApproval';
 /* Devices (§45) */
 export * from './device';
 /* Subscriptions (§45) */

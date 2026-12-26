@@ -260,6 +260,75 @@ describe('CanvasWorkspace', () => {
     expect(await screen.findByDisplayValue('Old')).toBeInTheDocument();
   });
 
+  it('deletes a remote version through the backend hook before dropping the local copy', async () => {
+    const onDeleteVersion = jest.fn().mockResolvedValue(undefined);
+    const version = {
+      id: 'version-1',
+      label: 'Remote first',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      document: makeDocument([makeBlock('block-1', 'Old')]),
+      remoteVersion: 1,
+    };
+    renderWorkspace({
+      document: makeDocument([makeBlock('block-1', 'Current')]),
+      initialVersions: [version],
+      onDeleteVersion,
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+    expect(screen.getByText('Remote first')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: L.deleteVersion }));
+
+    await waitFor(() => expect(onDeleteVersion).toHaveBeenCalledWith(version));
+    await waitFor(() => expect(screen.queryByText('Remote first')).not.toBeInTheDocument());
+    expect(screen.getByText(L.versionDeleted)).toBeInTheDocument();
+  });
+
+  it('keeps the local version and announces an error when backend delete fails', async () => {
+    const onDeleteVersion = jest.fn().mockRejectedValue(new Error('offline'));
+    const version = {
+      id: 'version-1',
+      label: 'Remote first',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      document: makeDocument([makeBlock('block-1', 'Old')]),
+      remoteVersion: 1,
+    };
+    renderWorkspace({
+      document: makeDocument([makeBlock('block-1', 'Current')]),
+      initialVersions: [version],
+      onDeleteVersion,
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+    fireEvent.click(screen.getByRole('button', { name: L.deleteVersion }));
+
+    await waitFor(() => expect(onDeleteVersion).toHaveBeenCalledWith(version));
+    expect(await screen.findByText(L.versionDeleteFailed)).toBeInTheDocument();
+    expect(screen.getByText('Remote first')).toBeInTheDocument();
+  });
+
+  it('deletes a local-only version without calling the backend hook', async () => {
+    const onDeleteVersion = jest.fn().mockResolvedValue(undefined);
+    const version = {
+      id: 'version-1',
+      label: 'Local only',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      document: makeDocument([makeBlock('block-1', 'Old')]),
+    };
+    renderWorkspace({
+      document: makeDocument([makeBlock('block-1', 'Current')]),
+      initialVersions: [version],
+      onDeleteVersion,
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+    fireEvent.click(screen.getByRole('button', { name: L.deleteVersion }));
+
+    await waitFor(() => expect(screen.queryByText('Local only')).not.toBeInTheDocument());
+    expect(onDeleteVersion).not.toHaveBeenCalled();
+    expect(screen.getByText(L.versionDeleted)).toBeInTheDocument();
+  });
+
   it('uses the backend export hook and falls back to local markdown when it fails', async () => {
     const createObjectURL = jest.fn(() => 'blob:canvas');
     const revokeObjectURL = jest.fn();

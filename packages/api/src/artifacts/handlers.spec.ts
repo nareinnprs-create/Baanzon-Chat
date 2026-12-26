@@ -81,13 +81,26 @@ function createFakeDeps() {
       return true;
     },
     async createArtifactVersion(input) {
-      versionSeq += 1;
+      // Yield once so concurrent handler calls can interleave, then claim the
+      // revision atomically like the Mongo implementation does.
+      await Promise.resolve();
       const artifact = artifacts.find((entry) => String(entry._id) === input.artifactId);
+      if (input.expectedVersion !== undefined) {
+        if (!artifact) {
+          throw Object.assign(new Error('Artifact not found'), { code: 'ARTIFACT_NOT_FOUND' });
+        }
+        if (artifact.currentVersion !== input.expectedVersion) {
+          throw Object.assign(new Error('Artifact has a newer revision'), {
+            code: 'VERSION_CONFLICT',
+            currentVersion: artifact.currentVersion,
+          });
+        }
+      }
       const latest = versions
         .filter((entry) => entry.artifactId === input.artifactId)
         .reduce((max, entry) => Math.max(max, entry.version), 0);
       const version = {
-        _id: `version-${versionSeq}`,
+        _id: `version-${versionSeq + 1}`,
         artifactId: input.artifactId,
         version: latest + 1,
         content: input.content,
@@ -95,9 +108,10 @@ function createFakeDeps() {
         createdBy: input.createdBy,
         createdAt: now(),
       } as unknown as FakeVersion;
+      versionSeq += 1;
       versions.push(version);
       if (artifact) {
-        artifact.currentVersion = version.version;
+        artifact.currentVersion = Math.max(artifact.currentVersion, version.version);
       }
       return version as unknown as IArtifactVersion;
     },
@@ -379,6 +393,44 @@ describe('artifact library and revision handlers', () => {
       .send({ content: 'dup' });
     expect(conflict.status).toBe(409);
     expect(conflict.body.code).toBe('VERSION_CONFLICT');
+  });
+
+  it('serializes concurrent writers across handler instances without a process-local lock', async () => {
+    const { deps, versions } = createFakeDeps();
+    const appA = buildApp(deps);
+    const appB = buildApp(deps);
+    const created = await request(appA)
+      .post('/api/artifacts')
+      .send({ title: 'Distributed', content: 'v1' });
+    const id = created.body.artifact.id;
+
+    const results = await Promise.all([
+      request(appA).post(`/api/artifacts/${id}/versions`).send({ content: 'a' }),
+      request(appB).post(`/api/artifacts/${id}/versions`).send({ content: 'b' }),
+      request(appA).post(`/api/artifacts/${id}/versions`).send({ content: 'c' }),
+    ]);
+    expect(results.map((response) => response.status)).toEqual([201, 201, 201]);
+    expect(
+      results
+        .map((response) => response.body.version.version)
+        .sort((left: number, right: number) => left - right),
+    ).toEqual([2, 3, 4]);
+    expect(versions.filter((entry) => entry.artifactId === id)).toHaveLength(4);
+
+    // Two writers holding the same expectedVersion: one wins, one gets 409.
+    const [first, second] = await Promise.all([
+      request(appA)
+        .post(`/api/artifacts/${id}/versions`)
+        .send({ content: 'd', expectedVersion: 4 }),
+      request(appB)
+        .post(`/api/artifacts/${id}/versions`)
+        .send({ content: 'e', expectedVersion: 4 }),
+    ]);
+    const statuses = [first.status, second.status].sort();
+    expect(statuses).toEqual([201, 409]);
+    const conflict = first.status === 409 ? first : second;
+    expect(conflict.body).toMatchObject({ code: 'VERSION_CONFLICT', currentVersion: 5 });
+    expect(versions.filter((entry) => entry.artifactId === id)).toHaveLength(5);
   });
 
   it('compares canvas revisions block by block and text revisions line by line', async () => {

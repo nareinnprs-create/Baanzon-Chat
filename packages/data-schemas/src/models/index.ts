@@ -7,6 +7,7 @@ import { createOpenIDRefreshFlightModel } from './openidRefreshFlight';
 import { createKnowledgeCollectionModel } from './knowledgeCollection';
 import { createStudySessionModel, createStudySetModel } from './study';
 import { createAgentTriggerUserPurgeModel } from './triggerUserPurge';
+import { createWorkflowApprovalAuditModel } from './workflowApproval';
 import { createRefreshTokenBridgeModel } from './refreshTokenBridge';
 import { createAgentTriggerDeliveryModel } from './triggerDelivery';
 import { createPushSubscriptionModel } from './pushSubscription';
@@ -148,6 +149,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   ArtifactVersion: ReturnType<typeof createArtifactVersionModel>;
   Workflow: ReturnType<typeof createWorkflowModel>;
   WorkflowRun: ReturnType<typeof createWorkflowRunModel>;
+  WorkflowApprovalAudit: ReturnType<typeof createWorkflowApprovalAuditModel>;
   Device: ReturnType<typeof createDeviceModel>;
   Subscription: ReturnType<typeof createSubscriptionModel>;
   UsageRecord: ReturnType<typeof createUsageRecordModel>;
@@ -233,6 +235,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     ArtifactVersion: createArtifactVersionModel(mongoose),
     Workflow: createWorkflowModel(mongoose),
     WorkflowRun: createWorkflowRunModel(mongoose),
+    WorkflowApprovalAudit: createWorkflowApprovalAuditModel(mongoose),
     Device: createDeviceModel(mongoose),
     Subscription: createSubscriptionModel(mongoose),
     UsageRecord: createUsageRecordModel(mongoose),

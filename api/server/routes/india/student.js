@@ -22,11 +22,14 @@ const {
   judgeCodingAnswer,
   listLabReportTemplates,
   listMedicalCases,
+  listStudentImportHistory,
+  listStudentTimetable,
   listUniversityPresets,
   normalizeMedicalCaseInput,
   normalizePlacementJob,
   normalizeSemesterCourse,
   parseStudentImport,
+  persistStudentImport,
   runIndiaCreditedAction,
   solveStemProblem,
 } = require('@librechat/api');
@@ -419,7 +422,30 @@ router.post(
   '/student/import',
   route(async (req, res) => {
     const body = req.body || {};
-    res.json({ result: parseStudentImport(body) });
+    const parsed = parseStudentImport(body);
+    const result = await persistStudentImport({
+      db,
+      userId: req.indiaUserId,
+      parsed,
+      now: new Date(),
+    });
+    res.json({ result });
+  }),
+);
+
+router.get(
+  '/student/timetable',
+  route(async (req, res) => {
+    const entries = await listStudentTimetable({ db, userId: req.indiaUserId });
+    res.json({ entries });
+  }),
+);
+
+router.get(
+  '/student/import/history',
+  route(async (req, res) => {
+    const history = await listStudentImportHistory({ db, userId: req.indiaUserId });
+    res.json({ history });
   }),
 );
 

@@ -29,6 +29,10 @@ export interface WorkflowRunControls {
   resume(): void;
   /** Requests cancellation. */
   cancel(reason?: string): void;
+  /** Approves the pending approval gate, if any. */
+  approve(): void;
+  /** Rejects the pending approval gate, if any. */
+  reject(reason?: string): void;
   /** Whether the current draft may start a run. */
   canStart: boolean;
   /** The blocking validation error for the draft, or `null`. */
@@ -74,6 +78,14 @@ export function useWorkflowRun(executor: WorkflowExecutor): WorkflowRunControls 
         onRunCancelled: () => dispatch({ type: 'run_cancelled', runId }),
         onRunPaused: () => dispatch({ type: 'run_paused', runId }),
         onRunResumed: () => dispatch({ type: 'run_resumed', runId }),
+        onApprovalRequested: (step) =>
+          dispatch({
+            type: 'approval_requested',
+            runId,
+            stepId: step.id,
+            prompt: typeof step.input?.prompt === 'string' ? step.input.prompt : undefined,
+          }),
+        onApprovalResolved: (approved) => dispatch({ type: 'approval_resolved', runId, approved }),
       };
       dispatch({ type: 'run_started', runId });
       handleRef.current = executor.startRun(target, callbacks);
@@ -94,8 +106,16 @@ export function useWorkflowRun(executor: WorkflowExecutor): WorkflowRunControls 
     handleRef.current?.cancel(reason);
   }, []);
 
+  const approve = useCallback(() => {
+    handleRef.current?.approve?.();
+  }, []);
+
+  const reject = useCallback((reason?: string) => {
+    handleRef.current?.reject?.(reason);
+  }, []);
+
   return useMemo(
-    () => ({ start, pause, resume, cancel, canStart, blocker, activeRun }),
-    [start, pause, resume, cancel, canStart, blocker, activeRun],
+    () => ({ start, pause, resume, cancel, approve, reject, canStart, blocker, activeRun }),
+    [start, pause, resume, cancel, approve, reject, canStart, blocker, activeRun],
   );
 }

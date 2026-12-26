@@ -127,6 +127,8 @@ export const DATA_LAB_LABELS = {
   sharedViewReadOnly: pendingLabel('com_ui_data_lab_shared_view_read_only'),
   importSharedView: pendingLabel('com_ui_data_lab_import_shared_view'),
   sharedViewImported: pendingLabel('com_ui_data_lab_shared_view_imported'),
+  liveShare: pendingLabel('com_ui_data_lab_live_share'),
+  liveShareHint: pendingLabel('com_ui_data_lab_live_share_hint'),
 } as const;
 
 export type DataLabLabelKey = keyof typeof DATA_LAB_LABELS;

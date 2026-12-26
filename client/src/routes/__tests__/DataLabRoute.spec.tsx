@@ -161,6 +161,7 @@ describe('DataLabRoute', () => {
       derived: [],
       chartKind: 'bar',
       sharedAt: null,
+      mode: 'live',
     });
     try {
       render(<DataLabRoute />);

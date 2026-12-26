@@ -5,6 +5,8 @@ const mockApi = {
   cancelIndiaExpertBooking: jest.fn(),
   initiateIndiaExpertPayment: jest.fn(),
   requestIndiaExpertPayout: jest.fn(),
+  settleIndiaExpertBookingPayment: jest.fn(),
+  updateIndiaExpertPayoutStatus: jest.fn(),
   getIndiaExpertPayoutLedger: jest.fn(),
 };
 
@@ -151,6 +153,65 @@ describe('india marketplace booking route wiring', () => {
     res = await request(app).get('/api/india/marketplace/payouts');
     expect(res.status).toBe(200);
     expect(mockApi.getIndiaExpertPayoutLedger).toHaveBeenCalledWith({ db, userId: 'u1' });
+  });
+
+  it('wires manual settlement and payout status transition routes', async () => {
+    mockApi.settleIndiaExpertBookingPayment.mockResolvedValue({
+      ok: true,
+      idempotent: false,
+      paymentStatus: 'paid',
+      payoutStatus: 'pending',
+      booking: { id: 'b1' },
+    });
+    mockApi.updateIndiaExpertPayoutStatus.mockResolvedValue({
+      ok: true,
+      idempotent: false,
+      payoutStatus: 'approved',
+      booking: { id: 'b1' },
+    });
+    const app = buildApp();
+
+    let res = await request(app)
+      .post('/api/india/marketplace/bookings/b1/settle')
+      .send({ paymentRef: 'UTR123', note: 'Cash received' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ paymentStatus: 'paid', payoutStatus: 'pending' });
+    expect(mockApi.settleIndiaExpertBookingPayment).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      bookingId: 'b1',
+      body: { paymentRef: 'UTR123', note: 'Cash received' },
+    });
+
+    res = await request(app)
+      .patch('/api/india/marketplace/bookings/b1/payout/status')
+      .send({ payoutStatus: 'approved' });
+    expect(res.status).toBe(200);
+    expect(res.body.payoutStatus).toBe('approved');
+    expect(mockApi.updateIndiaExpertPayoutStatus).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      bookingId: 'b1',
+      body: { payoutStatus: 'approved' },
+    });
+
+    res = await request(app).post('/api/india/marketplace/bookings/b1/settle');
+    expect(res.status).toBe(200);
+    expect(mockApi.settleIndiaExpertBookingPayment).toHaveBeenLastCalledWith({
+      db,
+      userId: 'u1',
+      bookingId: 'b1',
+      body: {},
+    });
+
+    mockApi.updateIndiaExpertPayoutStatus.mockRejectedValueOnce(
+      Object.assign(new Error('Cannot change payout status from pending to paid'), { status: 409 }),
+    );
+    res = await request(app)
+      .patch('/api/india/marketplace/bookings/b1/payout/status')
+      .send({ payoutStatus: 'paid' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain('Cannot change payout status');
   });
 
   it('maps CommerceError status/details and unknown errors', async () => {

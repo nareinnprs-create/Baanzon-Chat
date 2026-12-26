@@ -135,6 +135,21 @@ export type {
 } from './importPresets';
 
 export {
+  INDIA_STUDENT_IMPORT_KINDS,
+  listStudentImportHistory,
+  listStudentTimetable,
+  persistStudentImport,
+} from './importPersistence';
+export type {
+  PersistedAttendanceEntry,
+  PersistedStudentImport,
+  PersistedTimetableEntry,
+  StudentImportRecord,
+  StudentImportStore,
+  UpdatedCourseAttendance,
+} from './importPersistence';
+
+export {
   ExpressionError,
   evaluateExpression,
   formatStudentNumber,

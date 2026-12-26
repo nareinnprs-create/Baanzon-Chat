@@ -11,6 +11,8 @@ router.use(configMiddleware);
 router.get('/', handlers.list);
 router.post('/', handlers.create);
 router.get('/runs/:id', handlers.getRun);
+router.get('/runs/:runId/approvals', handlers.listRunApprovals);
+router.get('/approvals', handlers.listRunApprovals);
 router.post('/:id/runs', handlers.startRun);
 router.post('/runs/:runId/pause', handlers.pauseRun);
 router.post('/runs/:runId/resume', handlers.resumeRun);

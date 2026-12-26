@@ -6,6 +6,7 @@ const request = require('supertest');
 
 const mockGetFiles = jest.fn();
 const mockGetAgents = jest.fn();
+const mockUpdateFile = jest.fn();
 
 jest.mock('@librechat/data-schemas', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -17,7 +18,7 @@ jest.mock('~/models', () => ({
   getAgents: (...args) => mockGetAgents(...args),
   getAgent: jest.fn(),
   getAssistant: jest.fn(),
-  updateFile: jest.fn(),
+  updateFile: (...args) => mockUpdateFile(...args),
   findFileById: jest.fn(),
   batchUpdateFiles: jest.fn(),
   extendFilesTTL: jest.fn(),
@@ -119,6 +120,7 @@ describe('POST /api/files/:file_id/analyze', () => {
   beforeEach(() => {
     mockGetFiles.mockReset();
     mockGetAgents.mockReset().mockResolvedValue([]);
+    mockUpdateFile.mockReset();
     delete process.env.OPRAIZ_BASEURL;
     delete process.env.OPRAIZ_API_KEY;
     delete process.env.CF_ACCOUNT_ID;
@@ -233,6 +235,103 @@ describe('POST /api/files/:file_id/analyze', () => {
       'https://gateway.test/v1/audio/transcriptions',
       expect.objectContaining({ method: 'POST' }),
     );
+  });
+
+  it('persists the analysis on the file and serves it from cache until forced', async () => {
+    process.env.OPRAIZ_BASEURL = 'https://gateway.test/v1';
+    process.env.OPRAIZ_API_KEY = 'key';
+    const filePath = path.join(tmpDir, 'cached.png');
+    fs.writeFileSync(filePath, PNG);
+    const baseFile = {
+      file_id: 'file-5',
+      user: 'owner-1',
+      filename: 'cached.png',
+      type: 'image/png',
+      source: 'local',
+      path: filePath,
+      metadata: {},
+    };
+    mockGetFiles.mockResolvedValue([baseFile]);
+    global.fetch.mockResolvedValue(
+      jsonResponse({
+        choices: [
+          {
+            message: {
+              content: '{"summary":"Cached chart","transcript":"","segments":[]}',
+            },
+          },
+        ],
+      }),
+    );
+
+    const first = await request(app).post('/files/file-5/analyze').send({});
+    expect(first.status).toBe(200);
+    expect(first.body.summary).toBe('Cached chart');
+    expect(first.headers['x-media-analysis-cached']).toBe('false');
+    expect(mockUpdateFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        file_id: 'file-5',
+        metadata: expect.objectContaining({
+          mediaAnalysis: expect.objectContaining({
+            kind: 'image',
+            mimeType: 'image/png',
+            summary: 'Cached chart',
+          }),
+        }),
+      }),
+    );
+    const savedMetadata = mockUpdateFile.mock.calls[0][0].metadata;
+    expect(savedMetadata.mediaAnalysis.analyzedAt).toBeInstanceOf(Date);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    mockGetFiles.mockResolvedValue([{ ...baseFile, metadata: savedMetadata }]);
+    const cached = await request(app).post('/files/file-5/analyze').send({});
+    expect(cached.status).toBe(200);
+    expect(cached.body).toEqual(first.body);
+    expect(cached.headers['x-media-analysis-cached']).toBe('true');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(mockUpdateFile).toHaveBeenCalledTimes(1);
+
+    const forced = await request(app).post('/files/file-5/analyze').send({ force: true });
+    expect(forced.status).toBe(200);
+    expect(forced.headers['x-media-analysis-cached']).toBe('false');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(mockUpdateFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('serves cached analysis even when the gateway is not configured', async () => {
+    mockGetFiles.mockResolvedValue([
+      {
+        file_id: 'file-6',
+        user: 'owner-1',
+        filename: 'cached.png',
+        type: 'image/png',
+        source: 'local',
+        path: path.join(tmpDir, 'missing.png'),
+        metadata: {
+          mediaAnalysis: {
+            kind: 'image',
+            mimeType: 'image/png',
+            summary: 'Stored summary',
+            transcript: '',
+            segments: [],
+          },
+        },
+      },
+    ]);
+
+    const res = await request(app).post('/files/file-6/analyze').send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      kind: 'image',
+      mimeType: 'image/png',
+      summary: 'Stored summary',
+      transcript: '',
+      segments: [],
+    });
+    expect(res.headers['x-media-analysis-cached']).toBe('true');
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it('returns 403 for a file the caller cannot access', async () => {

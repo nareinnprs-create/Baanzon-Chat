@@ -27,6 +27,7 @@ import { createOfficeAssist } from './ai';
 import { generateDocx } from './docx';
 import { generatePptx } from './pptx';
 import { generateXlsx } from './xlsx';
+import { generatePdf } from './pdf';
 
 const assistSchema = z.object({
   kind: z.enum(['doc', 'slides', 'sheet']),
@@ -51,6 +52,11 @@ const CONFLICT_CODE = 'OFFICE_DOCUMENT_CONFLICT';
 function documentIdFrom(req: ServerRequest): string {
   const params = (req.params ?? {}) as Record<string, string | undefined>;
   return params.documentId ?? params.id ?? '';
+}
+
+function commentIdFrom(req: ServerRequest): string {
+  const params = (req.params ?? {}) as Record<string, string | undefined>;
+  return params.commentId ?? params.id ?? '';
 }
 
 function sanitizeExportFilename(title: string, format: string): string {
@@ -286,7 +292,7 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
         });
       }
       const content = normalizeContentForKind(kind, record.content);
-      if (printable) {
+      if (requested === 'html') {
         const html = renderOfficeHtml(kind, record.title, content);
         const filename = sanitizeExportFilename(record.title, 'html');
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -299,6 +305,16 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
         res.setHeader('X-Office-Export-Format', 'html');
         res.setHeader('X-Office-Print-Instructions', OFFICE_PRINT_INSTRUCTIONS);
         return res.status(200).send(html);
+      }
+      if (requested === 'pdf') {
+        const pdf = generatePdf(kind, record.title, content);
+        const filename = sanitizeExportFilename(record.title, 'pdf');
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', contentDisposition(filename));
+        res.setHeader('Content-Length', String(pdf.length));
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Office-Export-Format', 'pdf');
+        return res.status(200).send(pdf);
       }
       const buffer = await buildExportBuffer(kind, record.title, content);
       const filename = sanitizeExportFilename(record.title, expectedFormat);
@@ -385,6 +401,63 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
     }
   }
 
+  async function updateComment(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = requireUserId(req, res);
+    if (!userId) {
+      return res;
+    }
+    const commentId = commentIdFrom(req);
+    if (!commentId) {
+      return res.status(400).json({ error: 'Comment id is required' });
+    }
+    const parsed = commentSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Comment text is required',
+        code: 'INVALID_OFFICE_COMMENT',
+      });
+    }
+    try {
+      const updated = await deps.updateOfficeComment(userId, documentIdFrom(req), commentId, {
+        authorId: userId,
+        text: parsed.data.text,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Comment not found' });
+      }
+      return res.status(200).json({ document: serializeOfficeDocument(updated) });
+    } catch (error) {
+      logger.error('[office] Failed to update comment:', error);
+      return res.status(500).json({ error: 'Failed to update comment' });
+    }
+  }
+
+  async function deleteComment(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = requireUserId(req, res);
+    if (!userId) {
+      return res;
+    }
+    const commentId = commentIdFrom(req);
+    if (!commentId) {
+      return res.status(400).json({ error: 'Comment id is required' });
+    }
+    try {
+      const updated = await deps.deleteOfficeComment(
+        userId,
+        documentIdFrom(req),
+        commentId,
+        userId,
+      );
+      if (!updated) {
+        return res.status(404).json({ error: 'Comment not found' });
+      }
+      return res.status(200).json({ document: serializeOfficeDocument(updated) });
+    } catch (error) {
+      logger.error('[office] Failed to delete comment:', error);
+      return res.status(500).json({ error: 'Failed to delete comment' });
+    }
+  }
+
   async function assist(req: ServerRequest, res: Response): Promise<Response> {
     const userId = requireUserId(req, res);
     if (!userId) {
@@ -429,6 +502,8 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
     exportDocument,
     importDocument,
     addComment,
+    updateComment,
+    deleteComment,
     assist,
   };
 }

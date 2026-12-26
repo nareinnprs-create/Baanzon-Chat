@@ -163,6 +163,21 @@ describe('artifacts route wiring', () => {
     expect(removed.body).toEqual({ deleted: true, version: 1 });
     expect(db.deleteArtifactVersion).toHaveBeenCalledWith(ARTIFACT_ID, 1);
 
+    db.createArtifactVersion.mockRejectedValueOnce(
+      Object.assign(new Error('stale'), { code: 'VERSION_CONFLICT', currentVersion: 3 }),
+    );
+    const conflicted = await request(buildApp())
+      .post(`/api/artifacts/${ARTIFACT_ID}/versions`)
+      .send({ content: 'stale', expectedVersion: 2 });
+    expect(conflicted.status).toBe(409);
+    expect(conflicted.body).toMatchObject({ code: 'VERSION_CONFLICT', currentVersion: 3 });
+    expect(db.createArtifactVersion).toHaveBeenLastCalledWith({
+      artifactId: ARTIFACT_ID,
+      createdBy: USER_ID,
+      content: 'stale',
+      expectedVersion: 2,
+    });
+
     db.deleteArtifactVersion.mockResolvedValue(false);
     const missing = await request(buildApp()).delete(`/api/artifacts/${ARTIFACT_ID}/versions/9`);
     expect(missing.status).toBe(404);

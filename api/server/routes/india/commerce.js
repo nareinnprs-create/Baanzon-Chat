@@ -24,6 +24,12 @@ const {
   bookIndiaExpert,
   createIndiaCreditEnforcement,
   runIndiaCreditedAction,
+  listIndiaPlanSubscriptions,
+  enrollIndiaPlanSubscription,
+  cancelIndiaPlanSubscription,
+  runIndiaPlanRenewals,
+  reverseIndiaPaymentCredits,
+  reverseIndiaCreditGrant,
 } = require('@librechat/api');
 
 const router = express.Router();
@@ -100,6 +106,74 @@ router.post(
   '/payments/referrals/apply',
   route(async (req) =>
     applyReferralCode({ db, userId: req.user.id, body: req.body || {}, env: env() }),
+  ),
+);
+
+/* Recurring renewal, dunning and refund reversal lifecycle */
+router.get(
+  '/payments/subscriptions',
+  route(async (req) => listIndiaPlanSubscriptions({ db, userId: req.user.id })),
+);
+
+router.post(
+  '/payments/subscriptions',
+  route(async (req) =>
+    enrollIndiaPlanSubscription({
+      db,
+      userId: req.user.id,
+      planId: req.body?.planId,
+      now: new Date(),
+    }),
+  ),
+);
+
+router.post(
+  '/payments/subscriptions/:id/cancel',
+  route(async (req) =>
+    cancelIndiaPlanSubscription({
+      db,
+      userId: req.user.id,
+      subscriptionId: req.params.id,
+      now: new Date(),
+    }),
+  ),
+);
+
+router.post(
+  '/payments/renewals/run',
+  route(async (req) =>
+    runIndiaPlanRenewals({
+      db,
+      userId: req.user.id,
+      now: new Date(),
+      maxAttempts: req.body?.maxAttempts,
+    }),
+  ),
+);
+
+router.post(
+  '/payments/refunds',
+  route(async (req) =>
+    reverseIndiaPaymentCredits({
+      db,
+      userId: req.user.id,
+      paymentId: req.body?.paymentId,
+      reason: req.body?.reason,
+      now: new Date(),
+    }),
+  ),
+);
+
+router.post(
+  '/payments/grants/:id/reverse',
+  route(async (req) =>
+    reverseIndiaCreditGrant({
+      db,
+      userId: req.user.id,
+      grantId: req.params.id,
+      reason: req.body?.reason,
+      now: new Date(),
+    }),
   ),
 );
 

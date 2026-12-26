@@ -41,6 +41,8 @@ jest.mock('~/components/India/shared/api', () => ({
     cancelBooking: jest.fn(),
     initiateBookingPayment: jest.fn(),
     requestBookingPayout: jest.fn(),
+    settleBookingPayment: jest.fn(),
+    updateBookingPayoutStatus: jest.fn(),
     getPayoutLedger: jest.fn(),
   },
   errorMessage: (error: unknown, fallback: string) =>
@@ -301,6 +303,28 @@ describe('ExpertsWorkspace', () => {
           paymentStatus: 'pending',
           priceInr: 499,
         },
+        {
+          id: 'b3',
+          expertId: 'e1',
+          expertName: 'CA Meera',
+          topic: 'GST notice',
+          slot: null,
+          status: 'completed',
+          paymentStatus: 'paid',
+          payoutStatus: 'pending',
+          priceInr: 499,
+        },
+        {
+          id: 'b4',
+          expertId: 'e1',
+          expertName: 'CA Meera',
+          topic: 'Tax review',
+          slot: null,
+          status: 'completed',
+          paymentStatus: 'paid',
+          payoutStatus: 'approved',
+          priceInr: 499,
+        },
       ],
     });
     api.updateBookingStatus.mockResolvedValue({ ok: true, booking: { id: 'b2' } });
@@ -310,6 +334,15 @@ describe('ExpertsWorkspace', () => {
       ok: true,
       status: 'not_configured',
       paymentStatus: 'pending',
+    });
+    api.settleBookingPayment.mockResolvedValue({
+      ok: true,
+      paymentStatus: 'paid',
+      payoutStatus: 'pending',
+    });
+    api.updateBookingPayoutStatus.mockResolvedValue({
+      ok: true,
+      payoutStatus: 'approved',
     });
 
     renderWithQuery(<ExpertsWorkspace />);
@@ -366,6 +399,9 @@ describe('ExpertsWorkspace', () => {
     fireEvent.click(within(requestedCard).getByRole('button', { name: 'Start payment' }));
     await waitFor(() => expect(api.initiateBookingPayment).toHaveBeenCalledWith('b2'));
 
+    fireEvent.click(within(requestedCard).getByRole('button', { name: 'Mark paid (manual)' }));
+    await waitFor(() => expect(api.settleBookingPayment).toHaveBeenCalledWith('b2'));
+
     fireEvent.click(within(requestedCard).getByRole('button', { name: 'Cancel booking' }));
     await waitFor(() => expect(api.cancelBooking).toHaveBeenCalledWith('b2'));
 
@@ -373,6 +409,34 @@ describe('ExpertsWorkspace', () => {
     fireEvent.click(within(confirmedCard).getByRole('button', { name: 'Mark completed' }));
     await waitFor(() =>
       expect(api.updateBookingStatus).toHaveBeenCalledWith('b1', { status: 'completed' }),
+    );
+
+    const pendingPayoutCard = screen.getByRole('listitem', { name: 'GST notice booking' });
+    expect(within(pendingPayoutCard).getByText('payout: pending')).toBeInTheDocument();
+    fireEvent.click(within(pendingPayoutCard).getByRole('button', { name: 'Approve payout' }));
+    await waitFor(() =>
+      expect(api.updateBookingPayoutStatus).toHaveBeenCalledWith('b3', {
+        payoutStatus: 'approved',
+      }),
+    );
+
+    const approvedPayoutCard = screen.getByRole('listitem', { name: 'Tax review booking' });
+    expect(within(approvedPayoutCard).getByText('payout: approved')).toBeInTheDocument();
+    fireEvent.change(within(approvedPayoutCard).getByLabelText('Payout reference'), {
+      target: { value: 'UTR999' },
+    });
+    fireEvent.click(within(approvedPayoutCard).getByRole('button', { name: 'Mark payout paid' }));
+    await waitFor(() =>
+      expect(api.updateBookingPayoutStatus).toHaveBeenCalledWith('b4', {
+        payoutStatus: 'paid',
+        payoutRef: 'UTR999',
+      }),
+    );
+    fireEvent.click(within(approvedPayoutCard).getByRole('button', { name: 'Mark payout failed' }));
+    await waitFor(() =>
+      expect(api.updateBookingPayoutStatus).toHaveBeenCalledWith('b4', {
+        payoutStatus: 'failed',
+      }),
     );
   });
 });
