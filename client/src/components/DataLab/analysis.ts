@@ -172,3 +172,35 @@ export function formatCell(value: DataCellValue, type: DataColumnType): string {
   }
   return String(value);
 }
+
+export const ANALYSIS_CSV_HEADER = [
+  'Column',
+  'Type',
+  'Count',
+  'Missing',
+  'Unique',
+  'Min',
+  'Max',
+  'Mean',
+  'Sum',
+];
+
+/** One CSV row per column statistic, in the same order as {@link describeTable}. */
+export function buildAnalysisRows(stats: ColumnStats[]): Array<Array<string | number>> {
+  return stats.map((stat) => [
+    stat.label,
+    stat.type,
+    stat.count,
+    stat.missing,
+    stat.unique,
+    stat.min ?? '',
+    stat.max ?? '',
+    stat.mean ?? '',
+    stat.sum ?? '',
+  ]);
+}
+
+/** Machine-readable analysis report (JSON export alongside the CSV table). */
+export function buildAnalysisReport(stats: ColumnStats[]): string {
+  return JSON.stringify({ columns: stats }, null, 2);
+}

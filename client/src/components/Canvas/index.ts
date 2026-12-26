@@ -62,7 +62,12 @@ export {
   describeVersionDiff,
   selectVersion,
 } from './state';
-export { documentExportFilename, documentToMarkdown } from './utils';
+export {
+  documentExportFilename,
+  documentToMarkdown,
+  parseCanvasDocument,
+  serializeCanvasDocument,
+} from './utils';
 export { CANVAS_LABELS } from './labels';
 export type { CanvasLabelKey } from './labels';
 export type { CanvasWorkspaceProps } from './CanvasWorkspace';

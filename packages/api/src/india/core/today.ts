@@ -1,4 +1,8 @@
+import type { DailyBriefSchedule } from '../../tasks/brief';
+import type { ProactiveBrief } from '../../tasks/proactive';
+import type { TaskRecord } from '../../tasks/types';
 import type { IndiaRecordLike } from './types';
+import { buildProactiveBrief } from '../../tasks/proactive';
 import { getLocalDateKey } from '../../tasks/time';
 import { serializeHabit } from './habits';
 
@@ -15,12 +19,14 @@ export interface TodayDashboardInput {
   research?: IndiaRecordLike[];
   reminders?: IndiaRecordLike[];
   notifications?: Array<Record<string, unknown>>;
+  schedules?: DailyBriefSchedule[];
 }
 
 export interface TodayDashboard {
   dateKey: string;
   timezone: string;
   greeting: string;
+  proactive: ProactiveBrief;
   sections: {
     tasks: Record<string, unknown>;
     habits: Record<string, unknown>;
@@ -265,6 +271,40 @@ export function buildTodayDashboard(input: TodayDashboardInput): TodayDashboard 
     (notification) => notification.read !== true,
   ).length;
 
+  const proactiveTasks: TaskRecord[] = taskItems.map((task) => ({
+    id: task.id,
+    user: '',
+    title: task.title,
+    status: task.status === 'completed' ? 'completed' : 'open',
+    priority: task.priority === 'high' || task.priority === 'low' ? task.priority : 'medium',
+    ...(task.dueAt != null ? { dueAt: task.dueAt } : {}),
+  }));
+  const proactiveNotifications = (input.notifications ?? []).map((notification) => {
+    const id = text(notification.id ?? notification._id);
+    const link = text(notification.link);
+    return {
+      ...(id !== '' ? { id } : {}),
+      type: text(notification.type, 'system'),
+      title: text(notification.title, 'Notification'),
+      ...(link !== '' ? { link } : {}),
+      read: notification.read === true,
+      createdAt: toIso(notification.createdAt),
+    };
+  });
+  const proactive = buildProactiveBrief({
+    now: date,
+    timezone,
+    tasks: proactiveTasks,
+    notifications: proactiveNotifications,
+    habits: habitItems.map((habit) => ({
+      id: habit.id,
+      title: habit.title,
+      doneToday: habit.doneToday,
+      streak: habit.streak,
+    })),
+    schedules: input.schedules ?? [],
+  });
+
   const summaryParts = [
     `${openTasks.length} open task${openTasks.length === 1 ? '' : 's'} (${dueTodayTasks.length} due today)`,
     `${habitsDoneToday}/${habitItems.length} habits done`,
@@ -278,6 +318,7 @@ export function buildTodayDashboard(input: TodayDashboardInput): TodayDashboard 
     dateKey,
     timezone,
     greeting,
+    proactive,
     sections: {
       tasks: {
         total: taskItems.length,

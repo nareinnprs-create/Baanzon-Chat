@@ -9,6 +9,8 @@ export * from './documents/crud';
 export * from './documents/pdfOcr';
 export * from './encode';
 export * from './filter';
+export * from './media';
+export * from './mediaHandler';
 export * from './mime';
 export * from './mistral/crud';
 export * from './ocr';

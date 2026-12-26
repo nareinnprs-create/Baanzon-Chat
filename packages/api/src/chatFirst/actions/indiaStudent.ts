@@ -6,6 +6,7 @@ import {
   buildExamAnalytics,
   buildMockInterview,
   buildSemesterSummary,
+  convertUnits,
   generateCodingPractice,
   generateExamSet,
   generateLabReport,
@@ -16,7 +17,10 @@ import {
   getSeededMedicalCase,
   gradeExamAttempt,
   gradeMedicalAttempt,
+  judgeCodingAnswer,
+  listLabReportTemplates,
   listMedicalCases,
+  normalizeEngineeringBranch,
   normalizeMedicalCaseInput,
   normalizePlacementJob,
   normalizeSemesterCourse,
@@ -457,6 +461,37 @@ export function createIndiaStudentActionHandlers(deps: {
             { practices },
             ENGINEERING_URL,
           );
+        }
+        case 'coding_judge': {
+          const result = judgeCodingAnswer(input);
+          const label = result.question?.title ?? (str(input.questionTitle) || 'problem');
+          return ok(
+            'Coding answer checked',
+            result.passed
+              ? `Passed: output matches expected output for ${label}.`
+              : `Not yet: ${result.reason} for ${label}.`,
+            { result },
+            ENGINEERING_URL,
+          );
+        }
+        case 'lab_templates': {
+          const templates = listLabReportTemplates(input.branch);
+          return ok(
+            'Lab report templates',
+            `${templates.length} lab template(s)${
+              input.branch ? ` for ${normalizeEngineeringBranch(input.branch)}` : ''
+            }`,
+            { templates },
+            ENGINEERING_URL,
+          );
+        }
+        case 'convert_units': {
+          const conversion = convertUnits(
+            input.value,
+            input.fromUnit ?? input.from,
+            input.toUnit ?? input.to,
+          );
+          return ok('Unit conversion', conversion.answer, { conversion }, ENGINEERING_URL);
         }
         default:
           return {

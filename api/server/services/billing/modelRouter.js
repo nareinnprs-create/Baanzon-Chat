@@ -394,6 +394,32 @@ function routeModelForTask(tier, requested, text) {
   return routed ? { ...routed, lane: lane ?? 'balanced' } : null;
 }
 
+/**
+ * Single entry point for generation call sites that have an optional explicit
+ * lane and a requested model that may be empty/`auto`.
+ * - An explicit non-balanced lane wins (including `vision`).
+ * - `balanced` keeps an explicit model; on auto it pins the balanced model.
+ * - No lane falls through to task-aware auto routing.
+ */
+function routeRequestModel(tier, requested, lane, text) {
+  const requestedLane = String(lane || '')
+    .trim()
+    .toLowerCase();
+  if (requestedLane && requestedLane !== 'balanced') {
+    return routeModel(tier, requested, requestedLane, text);
+  }
+  const raw = String(requested || '').trim();
+  const isAuto = raw === '' || raw.toLowerCase() === 'auto';
+  if (requestedLane === 'balanced') {
+    if (!isAuto) {
+      return routeModel(tier, raw, undefined, text);
+    }
+    const routed = routeModel(tier, 'baanzon-intelligence', undefined, text);
+    return routed ? { ...routed, lane: 'balanced' } : null;
+  }
+  return routeModelForTask(tier, raw, text);
+}
+
 /** Maps a concrete model id back to its public slug, for user-facing payloads.
  *  Every chain member maps, so failover never leaks a vendor id to the UI. */
 const PUBLIC_MODEL_BY_RAW = {};
@@ -456,6 +482,7 @@ function toPublicAgentId(agentId) {
 module.exports = {
   routeModel,
   routeModelForTask,
+  routeRequestModel,
   inferTaskLane,
   resolveModelChain,
   setModelAssignment,

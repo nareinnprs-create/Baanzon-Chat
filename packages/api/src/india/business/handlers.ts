@@ -31,7 +31,13 @@ import {
   summarizeUdhaar,
   type UdhaarEntryData,
 } from './udhaar';
+import {
+  createIndiaCreditGuard,
+  type IndiaCreditCharge,
+  type IndiaUsageAction,
+} from '../commerce/credits';
 import { buildExpense, parseBillText, summarizeCashflow, type ExpenseData } from './expenses';
+import { CommerceError, type IndiaStore } from '../commerce/errors';
 import { generateWhatsAppCopilot } from './whatsapp';
 
 export const BUSINESS_KINDS = {
@@ -201,8 +207,17 @@ function fail(res: Response, error: unknown, label: string): Response {
   if (error instanceof BusinessValidationError) {
     return res.status(400).json({ error: error.message });
   }
+  if (error instanceof CommerceError) {
+    return res.status(error.status).json({ error: error.message, ...(error.details ?? {}) });
+  }
   logger.error(`[business] Error ${label}`, error);
   return res.status(500).json({ error: `Error ${label}` });
+}
+
+function requestIndiaConfig(req: ServerRequest): unknown {
+  const config = (req as unknown as { config?: { india?: unknown; config?: { india?: unknown } } })
+    .config;
+  return config?.india ?? config?.config?.india;
 }
 
 /**
@@ -215,6 +230,44 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
   const { store, llm, ocr } = deps;
   const now = (): Date => deps.now?.() ?? new Date();
   const generateId = (prefix: string): string => deps.generateId?.() ?? `${prefix}-${randomUUID()}`;
+  const creditGuard = createIndiaCreditGuard({
+    db: store as unknown as IndiaStore,
+    env: deps.enforcement?.env,
+    config: deps.enforcement?.config,
+    resolvePlan: deps.enforcement?.resolvePlan,
+    recordUsage: deps.enforcement?.recordUsage,
+    now,
+  });
+
+  async function chargeFor(
+    req: ServerRequest,
+    userId: string,
+    action: IndiaUsageAction,
+    metadata: Record<string, unknown>,
+  ): Promise<IndiaCreditCharge | null> {
+    return creditGuard.charge({
+      userId,
+      action,
+      metadata,
+      config: requestIndiaConfig(req),
+    });
+  }
+
+  async function commitCharge(
+    userId: string,
+    action: IndiaUsageAction,
+    charge: IndiaCreditCharge | null,
+    metadata: Record<string, unknown>,
+  ): Promise<void> {
+    if (!charge) return;
+    await creditGuard.recordUsage({
+      userId,
+      action,
+      credits: charge.credits,
+      chargeId: charge.id,
+      metadata,
+    });
+  }
 
   function gate(req: ServerRequest, res: Response): string | null {
     const userId = resolveUserId(req);
@@ -236,13 +289,22 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     }
     const controller = new AbortController();
     res.on('close', () => controller.abort());
+    const metadata = { intent: parsed.data.intent };
+    let charge: IndiaCreditCharge | null = null;
     try {
+      charge = await chargeFor(req, userId, 'whatsapp.copilot', metadata);
       const result = await generateWhatsAppCopilot(parsed.data, {
         llm,
         signal: controller.signal,
       });
+      await commitCharge(userId, 'whatsapp.copilot', charge, metadata);
       return res.json({ ok: true, ...result });
     } catch (error) {
+      await creditGuard.refund({
+        userId,
+        charge,
+        reason: error instanceof Error ? error.message : 'action_failed',
+      });
       return fail(res, error, 'generating WhatsApp copilot reply');
     }
   }
@@ -281,6 +343,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
       return res.status(400).json({ error: firstIssue(parsed.error) });
     }
     const body = parsed.data;
+    let charge: IndiaCreditCharge | null = null;
     try {
       let customerData: Record<string, unknown> = {};
       if (body.customerId) {
@@ -311,10 +374,18 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
         customerState: body.customerState ?? str(customerData.state),
       };
       const invoice = buildInvoice(input, { existingNumbers, now: now() });
+      const metadata = { docType: invoice.docType, invoiceNumber: invoice.invoiceNumber };
+      charge = await chargeFor(req, userId, 'invoice.create', metadata);
       const record = await store.createIndiaRecord(userId, BUSINESS_KINDS.invoice, toData(invoice));
+      await commitCharge(userId, 'invoice.create', charge, metadata);
       const decorated = decorateInvoice(invoice, { upiVpa: deps.upiVpa, now: now() });
       return res.status(201).json({ invoice: { ...decorated, id: record.id } });
     } catch (error) {
+      await creditGuard.refund({
+        userId,
+        charge,
+        reason: error instanceof Error ? error.message : 'action_failed',
+      });
       return fail(res, error, 'creating invoice');
     }
   }
@@ -710,6 +781,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
       return res.status(400).json({ error: firstIssue(parsed.error) });
     }
     const body = parsed.data;
+    let charge: IndiaCreditCharge | null = null;
     try {
       const customer = await store.getIndiaRecord(userId, BUSINESS_KINDS.customer, body.customerId);
       if (!customer) {
@@ -734,6 +806,8 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
       if (ledger.balance <= 0) {
         return res.status(400).json({ error: 'No outstanding balance for this customer' });
       }
+      const metadata = { customerId: body.customerId, language: body.language ?? 'en' };
+      charge = await chargeFor(req, userId, 'udhaar.reminder', metadata);
       const businessName = body.businessName?.trim() || deps.businessName || 'Business';
       const upi = buildUpiUri({
         vpa: deps.upiVpa,
@@ -749,6 +823,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
         upiUri: upi.upiUri,
         language: body.language,
       });
+      await commitCharge(userId, 'udhaar.reminder', charge, metadata);
       return res.json({
         ok: true,
         reminder: {
@@ -761,6 +836,11 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
         },
       });
     } catch (error) {
+      await creditGuard.refund({
+        userId,
+        charge,
+        reason: error instanceof Error ? error.message : 'action_failed',
+      });
       return fail(res, error, 'generating payment reminder');
     }
   }
@@ -819,6 +899,11 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
       return res.status(400).json({ error: firstIssue(parsed.error) });
     }
     const body = parsed.data;
+    const metadata = { hasText: Boolean(body.text?.trim()), hasImage: Boolean(body.imageBase64) };
+    let charge: IndiaCreditCharge | null = null;
+    const refundCharge = async (reason: string) => {
+      await creditGuard.refund({ userId, charge, reason });
+    };
     try {
       let text = String(body.text ?? '').trim();
       let ocrInfo: { configured: boolean; mode: 'live' | 'mock' } = {
@@ -826,6 +911,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
         mode: ocr?.mode ?? 'mock',
       };
       if (!text && body.imageBase64 && ocr) {
+        charge = await chargeFor(req, userId, 'expense.from_bill', metadata);
         try {
           const extracted = await ocr.extractText({
             imageBase64: body.imageBase64,
@@ -834,6 +920,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
           ocrInfo = { configured: extracted.configured, mode: extracted.mode };
           text = extracted.text.trim();
         } catch (error) {
+          await refundCharge('ocr_provider_failed');
           logger.error('[business] Error running OCR', error);
           return res.status(502).json({
             error: 'OCR provider failed',
@@ -843,6 +930,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
         }
       }
       if (!text) {
+        await refundCharge('bill_text_missing');
         return res.status(422).json({
           error: 'Bill text is required; provide text or configure OCR',
           configured: ocrInfo.configured,
@@ -851,6 +939,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
       }
       const bill = parseBillText(text);
       if (bill.amount === null) {
+        await refundCharge('bill_amount_missing');
         return res.status(422).json({
           error: 'Could not detect bill amount',
           parsed: bill,
@@ -874,12 +963,14 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
         { now: now() },
       );
       const record = await store.createIndiaRecord(userId, BUSINESS_KINDS.expense, toData(expense));
+      await commitCharge(userId, 'expense.from_bill', charge, metadata);
       return res.status(201).json({
         expense: recordView(record),
         parsed: bill,
         ocr: ocrInfo,
       });
     } catch (error) {
+      await refundCharge(error instanceof Error ? error.message : 'action_failed');
       return fail(res, error, 'creating expense from bill');
     }
   }

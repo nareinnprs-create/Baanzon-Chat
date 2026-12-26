@@ -1,6 +1,6 @@
 import { memo, useRef, useMemo, useEffect, useState, useCallback } from 'react';
-import { useAtom } from 'jotai';
 import { useWatch } from 'react-hook-form';
+import { useAtom, useSetAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { Clock, SlidersHorizontal, Zap } from 'lucide-react';
 import { useRecoilState, useRecoilValue, useRecoilCallback } from 'recoil';
@@ -61,7 +61,7 @@ import {
   PendingToolApprovalPanel,
 } from '~/components/Chat/approval/Review';
 import useChatFirstSlash, { isChatFirstSlashInput } from '~/components/ChatFirst/useChatFirstSlash';
-import { chatFirstRoleAtom, roleOnboardingDismissedAtom } from '~/components/ChatFirst/state';
+import { chatFirstRoleAtom, completeRoleOnboardingAtom } from '~/components/ChatFirst/state';
 import { VoiceRealtimeOverlay, VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
 import ChatFirstSlashResult from '~/components/ChatFirst/ChatFirstSlashResult';
 import PromptLab, { usePromptLabAction } from './PromptLab/PromptLab';
@@ -184,7 +184,7 @@ const ChatForm = memo(function ChatForm({
   const closeTools = useCallback(() => setToolsOpen(false), []);
   const [isImageGenOpen, setIsImageGenOpen] = useAtom(imageGenOpenAtom);
   const [chatFirstRole, setChatFirstRole] = useAtom(chatFirstRoleAtom);
-  const [, setRoleOnboardingDismissed] = useAtom(roleOnboardingDismissedAtom);
+  const completeRoleOnboarding = useSetAtom(completeRoleOnboardingAtom);
   const quickTools = useMemo(() => {
     const preset = chatFirstRole != null ? getChatFirstRolePreset(chatFirstRole) : undefined;
     if (!preset) {
@@ -1092,7 +1092,7 @@ const ChatForm = memo(function ChatForm({
                       activeRole={chatFirstRole}
                       onSelectRole={(nextRole) => {
                         setChatFirstRole(nextRole);
-                        setRoleOnboardingDismissed(true);
+                        completeRoleOnboarding({ role: nextRole });
                       }}
                     />
                     <ComposerWebSearchToggle disabled={disableInputs} />

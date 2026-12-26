@@ -120,7 +120,7 @@ describe('Notifications handlers push seam', () => {
     );
   });
 
-  it('wires a digest sender only when email is configured and not preview', () => {
+  it('wires a digest sender only when email or push is configured and not preview', () => {
     pushWiring.configured = false;
     pushWiring.dispatcher = null;
     emailConfig.configured = false;
@@ -144,5 +144,64 @@ describe('Notifications handlers push seam', () => {
         sender: expect.objectContaining({ channel: 'email', send: expect.any(Function) }),
       }),
     );
+  });
+
+  it('wires a push digest sender when only web push is configured', async () => {
+    emailConfig.configured = false;
+    emailConfig.preview = false;
+    pushWiring.configured = true;
+    pushWiring.dispatcher = { dispatch: jest.fn().mockResolvedValue(1) };
+
+    const { api } = loadWired();
+    const call = api.createDigestDelivery.mock.calls.at(-1)[0];
+    expect(call.sender).toEqual(
+      expect.objectContaining({ channel: 'push', send: expect.any(Function) }),
+    );
+
+    const ok = await call.sender.send({
+      userId: 'user-1',
+      digest: { title: 'You have 1 unread notification', body: '1 system' },
+    });
+    expect(ok).toBe(true);
+    expect(pushWiring.dispatcher.dispatch).toHaveBeenCalledWith('user-1', {
+      title: 'You have 1 unread notification',
+      body: '1 system',
+    });
+  });
+
+  it('reports push as not delivered when no device is subscribed', async () => {
+    emailConfig.configured = false;
+    emailConfig.preview = false;
+    pushWiring.configured = true;
+    pushWiring.dispatcher = { dispatch: jest.fn().mockResolvedValue(0) };
+
+    const { api } = loadWired();
+    const call = api.createDigestDelivery.mock.calls.at(-1)[0];
+    const ok = await call.sender.send({
+      userId: 'user-1',
+      digest: { title: 'Digest', body: 'Body' },
+    });
+    expect(ok).toBe(false);
+  });
+
+  it('combines email and push digest senders when both are configured', async () => {
+    emailConfig.configured = true;
+    emailConfig.preview = false;
+    pushWiring.configured = true;
+    pushWiring.dispatcher = { dispatch: jest.fn().mockResolvedValue(1) };
+
+    const { api } = loadWired();
+    const call = api.createDigestDelivery.mock.calls.at(-1)[0];
+    expect(call.sender.channel).toBe('email+push');
+
+    const ok = await call.sender.send({
+      userId: 'user-1',
+      digest: { title: 'Digest', body: 'Body' },
+    });
+    expect(ok).toBe(true);
+    expect(pushWiring.dispatcher.dispatch).toHaveBeenCalledWith('user-1', {
+      title: 'Digest',
+      body: 'Body',
+    });
   });
 });

@@ -48,6 +48,9 @@ const TAB_LABELS: Record<CommandPaletteTab, { key: TranslationKeys; fallback?: s
   all: { key: 'com_ui_command_palette_filter_all' },
   chats: { key: 'com_ui_chats' },
   projects: { key: 'com_ui_projects' },
+  memories: { key: 'com_ui_memories' },
+  files: { key: 'com_ui_files' },
+  artifacts: { key: 'com_ui_artifacts' },
   agents: { key: 'com_ui_agents' },
   skills: {
     key: 'com_ui_command_palette_tab_skills' as TranslationKeys,
@@ -81,6 +84,14 @@ const RESULT_ICONS: Record<TSearchAllRecordType, typeof MessageSquare> = {
   memory: Brain,
   file: FileText,
   artifact: LayoutTemplate,
+};
+
+const TYPE_TABS: Partial<Record<CommandPaletteTab, TSearchAllRecordType>> = {
+  chats: 'conversation',
+  projects: 'project',
+  memories: 'memory',
+  files: 'file',
+  artifacts: 'artifact',
 };
 
 const RECENTS_KEY = 'baanzon.paletteRecents';
@@ -194,23 +205,21 @@ export default function CommandPalette({
   const crossSearch = useCrossEntitySearch(query);
   const searchActive = query.trim().length >= CROSS_SEARCH_MIN_QUERY_LENGTH;
   const commandsEnabled = tab === 'all' || tab === 'actions';
+  const typeTabType = TYPE_TABS[tab];
 
   const resultRecords = useMemo(() => {
     if (!searchActive) {
       return [];
     }
     const records = crossSearch.data?.results ?? [];
-    if (tab === 'chats') {
-      return records.filter((record) => record.type === 'conversation');
-    }
-    if (tab === 'projects') {
-      return records.filter((record) => record.type === 'project');
+    if (typeTabType != null) {
+      return records.filter((record) => record.type === typeTabType);
     }
     if (tab === 'all') {
       return records.filter((record) => typeFilter === 'all' || record.type === typeFilter);
     }
     return [];
-  }, [crossSearch.data, searchActive, tab, typeFilter]);
+  }, [crossSearch.data, searchActive, tab, typeFilter, typeTabType]);
 
   const searchFetching = searchActive && crossSearch.isFetching;
   const searchEmpty =
@@ -292,7 +301,7 @@ export default function CommandPalette({
     const resultRows = resultRecords.map(
       (record): PaletteRow => ({ kind: 'result', id: `${record.type}-${record.id}`, record }),
     );
-    if (tab === 'chats' || tab === 'projects') {
+    if (typeTabType != null) {
       return resultRows;
     }
     return [
@@ -301,6 +310,7 @@ export default function CommandPalette({
     ];
   }, [
     tab,
+    typeTabType,
     agentRecords,
     skillRecords,
     query,
@@ -503,7 +513,7 @@ export default function CommandPalette({
       emptyText = tr('com_ui_command_palette_no_agents', 'No agents available');
     } else if (rows.length === 0 && tab === 'skills') {
       emptyText = tr('com_ui_command_palette_no_skills', 'No skills or prompts available');
-    } else if (rows.length === 0 && (tab === 'chats' || tab === 'projects')) {
+    } else if (rows.length === 0 && typeTabType != null) {
       emptyText = tr(
         'com_ui_command_palette_search_hint',
         'Type at least two characters to search.',
@@ -515,7 +525,7 @@ export default function CommandPalette({
     !isLoading &&
     (rows.length > 0 ||
       showResultsGroup ||
-      ((tab === 'chats' || tab === 'projects') && searchActive && searchFetching));
+      (typeTabType != null && searchActive && searchFetching));
 
   const optionClass = (isActive: boolean) =>
     cn(
@@ -621,7 +631,7 @@ export default function CommandPalette({
           </Fragment>
         )}
 
-        {(tab === 'chats' || tab === 'projects') && (
+        {typeTabType != null && (
           <Fragment key="type-results">
             <li
               role="presentation"

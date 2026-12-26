@@ -568,6 +568,7 @@ const startServer = async () => {
   app.use('/api/notifications', routes.notifications);
   app.use('/api/push', routes.push);
   app.use('/api/devices', routes.devices);
+  app.use('/api/artifacts', routes.artifacts);
   app.use('/api/datalab', routes.datalab);
   app.use('/api/agent-ratings', routes.agentRatings);
   app.use('/api/agent-blocks', routes.agentBlocks);

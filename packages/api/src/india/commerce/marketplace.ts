@@ -1,4 +1,125 @@
-import { CommerceError, requireString, type IndiaStore } from './errors';
+import { CommerceError, requireString, type IndiaStore, type IndiaStoreRecord } from './errors';
+
+export const INDIA_EXPERT_BOOKING_STATUSES = [
+  'requested',
+  'confirmed',
+  'completed',
+  'cancelled',
+] as const;
+export type IndiaExpertBookingStatus = (typeof INDIA_EXPERT_BOOKING_STATUSES)[number];
+
+export const INDIA_EXPERT_PAYMENT_STATUSES = ['unpaid', 'pending', 'paid', 'refunded'] as const;
+export type IndiaExpertPaymentStatus = (typeof INDIA_EXPERT_PAYMENT_STATUSES)[number];
+
+export const INDIA_EXPERT_LEAD_STATUSES = ['new', 'contacted', 'converted', 'lost'] as const;
+export type IndiaExpertLeadStatus = (typeof INDIA_EXPERT_LEAD_STATUSES)[number];
+
+/** Allowed booking status transitions; same-status updates are idempotent. */
+export const INDIA_EXPERT_BOOKING_TRANSITIONS: Record<
+  IndiaExpertBookingStatus,
+  readonly IndiaExpertBookingStatus[]
+> = {
+  requested: ['confirmed', 'cancelled'],
+  confirmed: ['completed', 'cancelled'],
+  completed: [],
+  cancelled: [],
+};
+
+export interface IndiaExpertBooking {
+  id: string;
+  expertId: string;
+  expertName: string;
+  topic: string;
+  slot: string | null;
+  status: IndiaExpertBookingStatus;
+  paymentStatus: IndiaExpertPaymentStatus;
+  leadStatus: IndiaExpertLeadStatus;
+  priceInr: number;
+  currency: 'INR';
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  completedAt?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+}
+
+function parseEnum<T extends string>(value: unknown, allowed: readonly T[], label: string): T {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new CommerceError(400, `${label} is required`);
+  }
+  const normalized = value.trim().toLowerCase();
+  if (!(allowed as readonly string[]).includes(normalized)) {
+    throw new CommerceError(400, `${label} must be one of: ${allowed.join(', ')}`);
+  }
+  return normalized as T;
+}
+
+export function parseIndiaExpertBookingStatus(value: unknown): IndiaExpertBookingStatus {
+  return parseEnum(value, INDIA_EXPERT_BOOKING_STATUSES, 'status');
+}
+
+export function parseIndiaExpertPaymentStatus(value: unknown): IndiaExpertPaymentStatus {
+  return parseEnum(value, INDIA_EXPERT_PAYMENT_STATUSES, 'paymentStatus');
+}
+
+export function parseIndiaExpertLeadStatus(value: unknown): IndiaExpertLeadStatus {
+  return parseEnum(value, INDIA_EXPERT_LEAD_STATUSES, 'leadStatus');
+}
+
+export function canTransitionExpertBooking(
+  from: IndiaExpertBookingStatus,
+  to: IndiaExpertBookingStatus,
+): boolean {
+  return from === to || INDIA_EXPERT_BOOKING_TRANSITIONS[from].includes(to);
+}
+
+function enumOrDefault<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return (allowed as readonly string[]).includes(normalized) ? (normalized as T) : fallback;
+}
+
+function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
+  const data = record.data ?? {};
+  const notes = typeof data.notes === 'string' && data.notes.trim() !== '' ? data.notes : undefined;
+  const completedAt = typeof data.completedAt === 'string' ? data.completedAt : undefined;
+  const cancelledAt = typeof data.cancelledAt === 'string' ? data.cancelledAt : undefined;
+  const cancelReason = typeof data.cancelReason === 'string' ? data.cancelReason : undefined;
+  const createdAt = typeof data.createdAt === 'string' ? data.createdAt : record.createdAt;
+  const updatedAt =
+    typeof data.updatedAt === 'string' ? data.updatedAt : (record.updatedAt ?? record.createdAt);
+  return {
+    id: record.id,
+    expertId: typeof data.expertId === 'string' ? data.expertId : '',
+    expertName: typeof data.expertName === 'string' ? data.expertName : '',
+    topic: typeof data.topic === 'string' ? data.topic : '',
+    slot: typeof data.slot === 'string' && data.slot !== '' ? data.slot : null,
+    status: enumOrDefault(data.status, INDIA_EXPERT_BOOKING_STATUSES, 'requested'),
+    paymentStatus: enumOrDefault(data.paymentStatus, INDIA_EXPERT_PAYMENT_STATUSES, 'unpaid'),
+    leadStatus: enumOrDefault(data.leadStatus, INDIA_EXPERT_LEAD_STATUSES, 'new'),
+    priceInr: Number(data.priceInr ?? 0),
+    currency: 'INR',
+    ...(notes !== undefined ? { notes } : {}),
+    ...(createdAt !== undefined ? { createdAt } : {}),
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
+    ...(completedAt !== undefined ? { completedAt } : {}),
+    ...(cancelledAt !== undefined ? { cancelledAt } : {}),
+    ...(cancelReason !== undefined ? { cancelReason } : {}),
+  };
+}
+
+async function loadBookingRecord(
+  db: IndiaStore,
+  userId: string,
+  bookingId: unknown,
+): Promise<{ record: IndiaStoreRecord; booking: IndiaExpertBooking }> {
+  const id = requireString(bookingId, 'bookingId', { maxLength: 100 });
+  const record = await db.getIndiaRecord(userId, 'india_expert_booking', id);
+  if (!record) {
+    throw new CommerceError(404, `Unknown booking: ${id}`);
+  }
+  return { record, booking: bookingFromRecord(record) };
+}
 
 export interface IndiaExpertReview {
   id: string;
@@ -481,17 +602,7 @@ export async function bookIndiaExpert(params: {
   now?: Date;
 }): Promise<{
   ok: true;
-  booking: {
-    id: string;
-    expertId: string;
-    expertName: string;
-    topic: string;
-    slot: string | null;
-    status: string;
-    priceInr: number;
-    currency: 'INR';
-    createdAt?: string;
-  };
+  booking: IndiaExpertBooking;
 }> {
   const { db, userId, body = {} } = params;
   const now = params.now ?? new Date();
@@ -501,28 +612,162 @@ export async function bookIndiaExpert(params: {
   if (body.slot !== undefined && body.slot !== null && body.slot !== '') {
     slot = requireString(body.slot, 'slot', { maxLength: 100 });
   }
+  let notes: string | undefined;
+  if (body.notes !== undefined && body.notes !== null && body.notes !== '') {
+    notes = requireString(body.notes, 'notes', { maxLength: 1000 });
+  }
   const record = await db.createIndiaRecord(userId, 'india_expert_booking', {
     expertId: seed.id,
     expertName: seed.name,
     topic,
     slot,
     status: 'requested',
+    paymentStatus: 'unpaid',
+    leadStatus: 'new',
     priceInr: seed.priceInr,
     currency: 'INR',
+    ...(notes !== undefined ? { notes } : {}),
     createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
   });
   return {
     ok: true,
-    booking: {
-      id: record.id,
-      expertId: seed.id,
-      expertName: seed.name,
-      topic,
-      slot,
-      status: 'requested',
-      priceInr: seed.priceInr,
-      currency: 'INR',
-      createdAt: record.createdAt,
-    },
+    booking: bookingFromRecord(record),
   };
+}
+
+export async function listIndiaExpertBookings(params: {
+  db: IndiaStore;
+  userId: string;
+  expertId?: string;
+  status?: string;
+}): Promise<{ bookings: IndiaExpertBooking[] }> {
+  const { db, userId } = params;
+  const expertId =
+    params.expertId !== undefined && params.expertId !== ''
+      ? requireString(params.expertId, 'expertId', { maxLength: 100 })
+      : undefined;
+  const records = await db.listIndiaRecords(userId, 'india_expert_booking', {
+    limit: 200,
+    ...(expertId ? { filter: { expertId } } : {}),
+  });
+  let bookings = records.map(bookingFromRecord);
+  if (params.status !== undefined && params.status !== '') {
+    const status = parseIndiaExpertBookingStatus(params.status);
+    bookings = bookings.filter((booking) => booking.status === status);
+  }
+  return { bookings };
+}
+
+export async function updateIndiaExpertBookingStatus(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<{ ok: true; booking: IndiaExpertBooking }> {
+  const { db, userId, body = {} } = params;
+  const now = params.now ?? new Date();
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  if (
+    body.status === undefined &&
+    body.paymentStatus === undefined &&
+    body.leadStatus === undefined
+  ) {
+    throw new CommerceError(400, 'Provide at least one of status, paymentStatus, leadStatus');
+  }
+  const target =
+    body.status !== undefined ? parseIndiaExpertBookingStatus(body.status) : booking.status;
+  if (!canTransitionExpertBooking(booking.status, target)) {
+    throw new CommerceError(
+      409,
+      `Cannot change booking status from ${booking.status} to ${target}`,
+    );
+  }
+  const paymentStatus =
+    body.paymentStatus !== undefined
+      ? parseIndiaExpertPaymentStatus(body.paymentStatus)
+      : booking.paymentStatus;
+  const leadStatus =
+    body.leadStatus !== undefined
+      ? parseIndiaExpertLeadStatus(body.leadStatus)
+      : booking.leadStatus;
+  const timestamp = now.toISOString();
+  const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+    ...record.data,
+    status: target,
+    paymentStatus,
+    leadStatus,
+    updatedAt: timestamp,
+    ...(target === 'completed' && !booking.completedAt ? { completedAt: timestamp } : {}),
+    ...(target === 'cancelled' && !booking.cancelledAt ? { cancelledAt: timestamp } : {}),
+  });
+  if (!updated) {
+    throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+  }
+  return { ok: true, booking: bookingFromRecord(updated) };
+}
+
+export async function cancelIndiaExpertBooking(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  body?: Record<string, unknown>;
+  now?: Date;
+}): Promise<{ ok: true; booking: IndiaExpertBooking }> {
+  const { db, userId, body = {} } = params;
+  const now = params.now ?? new Date();
+  let reason: string | undefined;
+  if (body.reason !== undefined && body.reason !== null && body.reason !== '') {
+    reason = requireString(body.reason, 'reason', { maxLength: 300 });
+  }
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  if (booking.status === 'cancelled') {
+    return { ok: true, booking };
+  }
+  if (!canTransitionExpertBooking(booking.status, 'cancelled')) {
+    throw new CommerceError(409, `Cannot cancel a ${booking.status} booking`);
+  }
+  const paymentStatus =
+    body.paymentStatus !== undefined
+      ? parseIndiaExpertPaymentStatus(body.paymentStatus)
+      : booking.paymentStatus;
+  const timestamp = now.toISOString();
+  const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+    ...record.data,
+    status: 'cancelled',
+    paymentStatus,
+    cancelledAt: timestamp,
+    ...(reason !== undefined ? { cancelReason: reason } : {}),
+    updatedAt: timestamp,
+  });
+  if (!updated) {
+    throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+  }
+  return { ok: true, booking: bookingFromRecord(updated) };
+}
+
+export async function rescheduleIndiaExpertBooking(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<{ ok: true; booking: IndiaExpertBooking }> {
+  const { db, userId, body = {} } = params;
+  const now = params.now ?? new Date();
+  const slot = requireString(body.slot, 'slot', { maxLength: 100 });
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  if (booking.status !== 'requested' && booking.status !== 'confirmed') {
+    throw new CommerceError(409, `Cannot reschedule a ${booking.status} booking`);
+  }
+  const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+    ...record.data,
+    slot,
+    updatedAt: now.toISOString(),
+  });
+  if (!updated) {
+    throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+  }
+  return { ok: true, booking: bookingFromRecord(updated) };
 }

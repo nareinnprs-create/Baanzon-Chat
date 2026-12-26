@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Provider } from 'jotai';
+import { dataService } from 'librechat-data-provider';
 import {
   CanvasWorkspace,
   createInMemoryEditSelection,
   createSampleDocument,
+  parseCanvasDocument,
+  serializeCanvasDocument,
 } from '~/components/Canvas';
 import { loadCanvasSnapshot } from '~/components/Canvas/storage';
 import { useAuthContext } from '~/hooks';
@@ -13,9 +16,9 @@ import { useAuthContext } from '~/hooks';
 const sampleDocument = createSampleDocument();
 const editSelection = createInMemoryEditSelection();
 
-/** One document per user per browser. The feature has no backend yet, so
- *  without this a reload or PWA restart discarded every edit; scoping by user
- *  keeps a shared device from showing one account's document to another. */
+/** One document per user per browser. Without a backend artifact the workspace
+ *  mirrors its state to localStorage under this key; scoping by user keeps a
+ *  shared device from showing one account's document to another. */
 const storageKeyFor = (userId?: string) => `baanzon-canvas-document-v1:${userId ?? 'guest'}`;
 
 function StoredCanvas({ storageKey }: { storageKey: string }) {
@@ -32,20 +35,68 @@ function StoredCanvas({ storageKey }: { storageKey: string }) {
 }
 
 /**
- * Route shell for Canvas. The in-memory `editSelection` is the feature's
- * dependency-free reference backend, used until a real AI edit transport is
- * injected; the stored snapshot (or the sample document on first visit) gives
- * the workspace content to edit. The per-mount Jotai store keeps document,
- * selection, comments and version state local to the page, and the workspace
- * mirrors it to `localStorage`. The provider is keyed by the storage key so
- * switching accounts starts from that account's own document.
+ * A canvas opened from the artifact library (`/canvas?artifactId=...`): the
+ * latest revision is loaded through the artifacts API and each saved version
+ * is appended back as a new revision, so history survives across devices.
+ */
+function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageKey: string }) {
+  const [snapshot] = useState(() => loadCanvasSnapshot(storageKey));
+  const loadDocument = useCallback(async () => {
+    const result = await dataService.getArtifact(artifactId);
+    const content = result.latestVersion?.content;
+    const parsed = content ? parseCanvasDocument(content) : null;
+    if (parsed) {
+      return parsed;
+    }
+    return snapshot?.document ?? sampleDocument;
+  }, [artifactId, snapshot]);
+  const handleCreateVersion = useCallback(
+    async ({
+      document,
+    }: {
+      label: string;
+      document: Parameters<typeof serializeCanvasDocument>[0];
+    }) => {
+      await dataService.createArtifactVersion(artifactId, {
+        content: serializeCanvasDocument(document),
+        language: 'canvas',
+      });
+    },
+    [artifactId],
+  );
+  return (
+    <CanvasWorkspace
+      loadDocument={loadDocument}
+      initialComments={snapshot?.comments}
+      initialVersions={snapshot?.versions}
+      editSelection={editSelection}
+      persistKey={storageKey}
+      onCreateVersion={handleCreateVersion}
+    />
+  );
+}
+
+/**
+ * Route shell for Canvas. With `?artifactId=` the workspace loads and saves
+ * through the artifacts API; otherwise it keeps the local snapshot (or the
+ * sample document on first visit) and the in-memory edit transport. The
+ * per-mount Jotai store keeps document, selection, comments and version state
+ * local to the page, and the workspace mirrors it to `localStorage`.
  */
 export default function CanvasRoute() {
   const { user } = useAuthContext();
   const storageKey = storageKeyFor(user?.id);
+  const artifactId =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('artifactId')
+      : null;
   return (
     <Provider key={storageKey}>
-      <StoredCanvas storageKey={storageKey} />
+      {artifactId && user?.id ? (
+        <RemoteCanvas artifactId={artifactId} storageKey={storageKey} />
+      ) : (
+        <StoredCanvas storageKey={storageKey} />
+      )}
     </Provider>
   );
 }

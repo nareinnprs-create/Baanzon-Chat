@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import type { IndiaCreditUsageRecordInput } from '../commerce/credits';
 import type { ServerRequest } from '~/types/http';
 
 export class BusinessValidationError extends Error {
@@ -64,12 +65,20 @@ export interface OcrAdapter {
   extractText(input: OcrExtractInput): Promise<OcrExtractResult>;
 }
 
+export interface BusinessEnforcementDeps {
+  env?: NodeJS.ProcessEnv;
+  config?: unknown;
+  resolvePlan?: (userId: string) => Promise<string | null | undefined>;
+  recordUsage?: (input: IndiaCreditUsageRecordInput) => Promise<void> | void;
+}
+
 export interface BusinessHandlerDeps {
   store: BusinessStore;
   llm?: BusinessLlm;
   ocr?: OcrAdapter;
   upiVpa?: string;
   businessName?: string;
+  enforcement?: BusinessEnforcementDeps;
   now?: () => Date;
   generateId?: () => string;
 }

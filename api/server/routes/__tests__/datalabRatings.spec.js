@@ -75,19 +75,24 @@ function mockFakeCollection(name) {
   };
 }
 
-jest.mock('mongoose', () => ({
-  connection: { db: { collection: (name) => mockFakeCollection(name) } },
-  Types: {
-    ObjectId: class ObjectId {
-      constructor(value) {
-        this.value = String(value);
-      }
-      toString() {
-        return this.value;
-      }
+jest.mock('mongoose', () => {
+  const actual = jest.requireActual('mongoose');
+  return {
+    ...actual,
+    connection: { db: { collection: (name) => mockFakeCollection(name) } },
+    Types: {
+      ...actual.Types,
+      ObjectId: class ObjectId {
+        constructor(value) {
+          this.value = String(value);
+        }
+        toString() {
+          return this.value;
+        }
+      },
     },
-  },
-}));
+  };
+});
 
 function buildApp() {
   const app = express();
@@ -144,6 +149,68 @@ describe('data lab dashboards and agent ratings routes', () => {
           .send({ name: 'x', table: { columns: [], rows: [] } })
       ).status,
     ).toBe(400);
+  });
+
+  it('enforces large-table limits on saved views', async () => {
+    const app = buildApp();
+    const tooManyRows = {
+      columns: [{ key: 'a', label: 'A' }],
+      rows: Array.from({ length: 5001 }, () => ({ a: 1 })),
+    };
+    const rowsResponse = await request(app)
+      .post('/api/datalab/dashboards')
+      .send({ name: 'big', table: tooManyRows });
+    expect(rowsResponse.status).toBe(413);
+    expect(rowsResponse.body.error).toContain('5000');
+
+    const tooManyColumns = {
+      columns: Array.from({ length: 101 }, (_, index) => ({
+        key: `c${index}`,
+        label: `C${index}`,
+      })),
+      rows: [],
+    };
+    expect(
+      (
+        await request(app)
+          .post('/api/datalab/dashboards')
+          .send({ name: 'wide', table: tooManyColumns })
+      ).status,
+    ).toBe(413);
+  });
+
+  it('shares a saved view through a read-only token and revokes it', async () => {
+    const app = buildApp();
+    const created = await request(app)
+      .post('/api/datalab/dashboards')
+      .send({
+        name: 'Shared view',
+        table: { columns: [{ key: 'a', label: 'A' }], rows: [{ a: 1 }] },
+      });
+    const id = created.body.dashboard.id;
+
+    const shared = await request(app).post(`/api/datalab/dashboards/${id}/share`);
+    expect(shared.status).toBe(200);
+    expect(shared.body.shared).toBe(true);
+    expect(shared.body.token).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+
+    const read = await request(app).get(`/api/datalab/shared/${shared.body.token}`);
+    expect(read.status).toBe(200);
+    expect(read.body).toMatchObject({ id, name: 'Shared view' });
+    expect(read.body.table.rows).toEqual([{ a: 1 }]);
+
+    expect((await request(app).get('/api/datalab/shared/unknown-token')).status).toBe(404);
+
+    const revoked = await request(app).delete(`/api/datalab/dashboards/${id}/share`);
+    expect(revoked.body).toEqual({ shared: false });
+    expect((await request(app).get(`/api/datalab/shared/${shared.body.token}`)).status).toBe(404);
+  });
+
+  it('answers NOT_CONFIGURED for Python when no sandbox is configured', async () => {
+    const app = buildApp();
+    const response = await request(app).post('/api/datalab/python').send({ code: 'print(1)' });
+    expect(response.status).toBe(503);
+    expect(response.body.code).toBe('NOT_CONFIGURED');
   });
 
   it('rates an agent and clears the rating', async () => {

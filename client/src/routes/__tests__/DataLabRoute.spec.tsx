@@ -119,4 +119,72 @@ describe('DataLabRoute', () => {
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(fmt('importFailed')));
   });
+
+  it('rejects a file above the size limit before reading it', async () => {
+    render(<DataLabRoute />);
+    const input = screen.getByTestId('datalab-file-input');
+    const file = csvFile('huge.csv');
+    Object.defineProperty(file, 'size', { value: 10 * 1024 * 1024 + 1 });
+
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(fmt('importFailed'));
+    expect(file.text).not.toHaveBeenCalled();
+    expect(screen.getByText(fmt('emptyTitle'))).toBeInTheDocument();
+  });
+
+  it('rejects a table above the row limit', async () => {
+    render(<DataLabRoute />);
+    const input = screen.getByTestId('datalab-file-input');
+    const rows = Array.from({ length: 5001 }, (_, index) => `r${index},${index}`).join('\n');
+    fireEvent.change(input, {
+      target: { files: [csvFile('wide.csv', `name,value\n${rows}\n`)] },
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(fmt('importFailed'));
+    expect(screen.getByText(fmt('emptyTitle'))).toBeInTheDocument();
+  });
+
+  it('loads a read-only shared view from the share query', async () => {
+    window.history.replaceState({}, '', '/data-lab?share=shared-token');
+    const shared = jest.spyOn(dataService, 'getSharedDataLabDashboard').mockResolvedValue({
+      id: 'view-1',
+      name: 'Shared sales',
+      table: {
+        columns: [
+          { key: 'name', label: 'Name', type: 'string' },
+          { key: 'value', label: 'Value', type: 'number' },
+        ],
+        rows: [{ name: 'A', value: 1 }],
+      },
+      filters: [],
+      derived: [],
+      chartKind: 'bar',
+      sharedAt: null,
+    });
+    try {
+      render(<DataLabRoute />);
+
+      expect(await screen.findByText(fmt('tableCaption'))).toBeInTheDocument();
+      expect(shared).toHaveBeenCalledWith('shared-token');
+      expect(
+        screen.getByRole('img', { name: fmt('chartAria', { 0: fmt('chartBar') }) }),
+      ).toBeInTheDocument();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('shows the import error when a shared view cannot be loaded', async () => {
+    window.history.replaceState({}, '', '/data-lab?share=missing-token');
+    jest.spyOn(dataService, 'getSharedDataLabDashboard').mockRejectedValue(new Error('404'));
+    try {
+      render(<DataLabRoute />);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(fmt('importFailed'));
+      expect(screen.getByText(fmt('emptyTitle'))).toBeInTheDocument();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
 });

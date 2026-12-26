@@ -113,6 +113,7 @@ export default function TodayWorkspace() {
   const today = todayQuery.data;
   const habits = habitsQuery.data?.habits ?? [];
   const sections = today?.sections ?? {};
+  const proactive = today?.proactive;
 
   let content;
   if (todayQuery.isLoading) {
@@ -140,6 +141,62 @@ export default function TodayWorkspace() {
             emptyLabel={l('com_ui_india_today_no_summary', 'No summary for today yet.')}
           />
         </SectionCard>
+
+        {proactive != null ? (
+          <SectionCard
+            title={l('com_ui_india_proactive_title', 'Your proactive brief')}
+            description={proactive.summary}
+          >
+            <p className="whitespace-pre-wrap break-words text-sm text-text-primary">
+              {proactive.text}
+            </p>
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                {l('com_ui_india_proactive_next_actions', 'Next actions')}
+              </h3>
+              {proactive.nextActions.length === 0 ? (
+                <p className="mt-1 text-xs text-text-secondary">
+                  {l(
+                    'com_ui_india_proactive_no_actions',
+                    'Nothing needs your attention right now.',
+                  )}
+                </p>
+              ) : (
+                <ul
+                  aria-label={l('com_ui_india_proactive_next_actions', 'Next actions')}
+                  className="mt-1 flex flex-col gap-1.5"
+                >
+                  {proactive.nextActions.map((action, index) => (
+                    <li
+                      key={`${action.kind}-${index}`}
+                      className="rounded-lg border border-border-light bg-surface-secondary px-3 py-2 text-sm text-text-primary"
+                    >
+                      {action.link != null && action.link !== '' ? (
+                        <a
+                          href={action.link}
+                          className="font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary"
+                        >
+                          {action.title}
+                        </a>
+                      ) : (
+                        <span className="font-medium">{action.title}</span>
+                      )}
+                      {action.detail != null && action.detail !== '' && (
+                        <span className="ml-1 text-xs text-text-secondary">{action.detail}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </SectionCard>
+        ) : (
+          <SectionCard title={l('com_ui_india_proactive_title', 'Your proactive brief')}>
+            <p className="text-xs text-text-secondary">
+              {l('com_ui_india_proactive_empty', 'No proactive brief for today yet.')}
+            </p>
+          </SectionCard>
+        )}
 
         <div className="grid gap-4 md:grid-cols-2">
           {SECTION_KEYS.map((key) => (

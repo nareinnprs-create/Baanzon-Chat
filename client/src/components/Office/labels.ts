@@ -122,6 +122,10 @@ export const OFFICE_LABELS = {
   printTitle: 'com_ui_office_print_title',
   printPage: 'com_ui_office_print_page',
   blockPreviewAlt: 'com_ui_office_block_preview_alt',
+  importFile: 'com_ui_office_import_file',
+  importing: 'com_ui_office_importing',
+  importFailed: 'com_ui_office_import_failed',
+  saveConflict: 'com_ui_office_save_conflict',
 } as const;
 
 export type OfficeLabelKey = (typeof OFFICE_LABELS)[keyof typeof OFFICE_LABELS];

@@ -1241,6 +1241,87 @@ export interface ProjectMembersResponse {
   members: ProjectMember[];
 }
 
+/** A saved Data Lab view read through its public share token. */
+export interface DataLabSharedView {
+  id: string;
+  name: string;
+  table: { columns: unknown[]; rows: unknown[] };
+  filters: unknown[];
+  derived: unknown[];
+  chartKind: string;
+  sharedAt: string | null;
+}
+
+export interface DataLabShareResponse {
+  shared: boolean;
+  token: string;
+  path: string;
+}
+
+/** Result of running a Python snippet through the deployment's Code API sandbox. */
+export interface DataLabPythonResult {
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  timedOut: boolean;
+  truncated: boolean;
+}
+
+export type ArtifactType = 'code' | 'document' | 'html' | 'image' | 'data' | 'other';
+
+export interface ArtifactSummary {
+  id: string;
+  title: string;
+  type: ArtifactType;
+  conversationId: string | null;
+  currentVersion: number;
+  metadata: Record<string, unknown> | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface ArtifactVersionSummary {
+  version: number;
+  language: string | null;
+  createdBy: string;
+  createdAt: string | null;
+  size: number;
+}
+
+export interface ArtifactVersionDetail {
+  id: string;
+  artifactId: string;
+  version: number;
+  content: string;
+  language: string | null;
+  createdBy: string;
+  createdAt: string | null;
+}
+
+export interface ArtifactDetailResponse {
+  artifact: ArtifactSummary;
+  latestVersion: ArtifactVersionDetail | null;
+}
+
+export interface ArtifactCompareChange {
+  kind: 'added' | 'removed' | 'changed';
+  blockId?: string;
+  text: string;
+  previousText?: string;
+}
+
+export interface ArtifactCompareResponse {
+  from: { version: number; language: string | null; createdAt: string | null };
+  to: { version: number; language: string | null; createdAt: string | null };
+  format: 'canvas' | 'text';
+  summary: { added: number; removed: number; changed: number; unchanged: number };
+  changes: ArtifactCompareChange[];
+  titleChanged?: boolean;
+  titleFrom?: string;
+  titleTo?: string;
+}
+
 /** A validated natural-language view change from `POST /api/datalab/query`. */
 export interface DataLabQueryResult {
   filters: Array<{

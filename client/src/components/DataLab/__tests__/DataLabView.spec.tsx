@@ -327,6 +327,79 @@ describe('DataLabView', () => {
     expect(clickSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('exports the column analysis as a csv from the chart toolbar', () => {
+    Object.defineProperty(URL, 'createObjectURL', {
+      writable: true,
+      value: jest.fn(() => 'blob:test'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      writable: true,
+      value: jest.fn(),
+    });
+    const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    renderView(<DataLabView dataset={dataset} title="Sales" />);
+    fireEvent.click(screen.getByTestId('datalab-export-analysis'));
+
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(clickSpy.mock.instances[0]).toHaveProperty('download', 'Sales-analysis.csv');
+  });
+
+  it('shares a saved view, copies the public link and shows confirmation', async () => {
+    jest
+      .spyOn(dataService, 'listDataLabDashboards')
+      .mockResolvedValue({ dashboards: [savedViewSummary] });
+    const share = jest.spyOn(dataService, 'shareDataLabDashboard').mockResolvedValue({
+      shared: true,
+      token: 'tok-abc',
+      path: '/api/datalab/shared/tok-abc',
+    });
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    renderView(<DataLabView dataset={{ columns: [], rows: [] }} />);
+    fireEvent.click(await screen.findByRole('button', { name: `${L.savedViews} (1)` }));
+    fireEvent.click(await screen.findByRole('button', { name: `${L.shareView}: Sales` }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledWith('view-1'));
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/data-lab?share=tok-abc`);
+    expect(await screen.findByText(L.shareLinkCopied)).toBeInTheDocument();
+  });
+
+  it('shows an error when sharing a saved view fails', async () => {
+    jest
+      .spyOn(dataService, 'listDataLabDashboards')
+      .mockResolvedValue({ dashboards: [savedViewSummary] });
+    jest.spyOn(dataService, 'shareDataLabDashboard').mockRejectedValue(new Error('nope'));
+
+    renderView(<DataLabView dataset={{ columns: [], rows: [] }} />);
+    fireEvent.click(await screen.findByRole('button', { name: `${L.savedViews} (1)` }));
+    fireEvent.click(await screen.findByRole('button', { name: `${L.shareView}: Sales` }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(L.shareViewFailed);
+  });
+
+  it('loads an initial shared view with its filters and chart kind', () => {
+    renderView(
+      <DataLabView
+        initialView={{
+          table: dataset,
+          filters: [{ column: 'value', operator: 'greaterThan', value: '1' }],
+          derived: [],
+          chartKind: 'bar',
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole('img', { name: fmt('chartAria', { 0: L.chartBar }) }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(L.emptyTitle)).not.toBeInTheDocument();
+  });
+
   it('shows chart axis and series controls when there are multiple numeric columns', () => {
     const multi: DataTable = {
       columns: [...dataset.columns, { key: 'other', label: 'Other', type: 'number' }],

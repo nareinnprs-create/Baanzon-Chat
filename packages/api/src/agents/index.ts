@@ -56,6 +56,7 @@ export * from './subagentThreads';
 export * from './subagentActivity';
 export * from './subagentCompletionWakeup';
 export * from './subagentTaskRouting';
+export * from './subagentHandoff';
 export * from './skillConfigurable';
 export * from './skillFiles';
 export * from './codeFilesSession';

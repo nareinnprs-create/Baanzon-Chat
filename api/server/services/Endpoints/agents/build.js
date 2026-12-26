@@ -7,7 +7,7 @@ const {
 const { isAgentsEndpoint, removeNullishValues, Constants } = require('librechat-data-provider');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
-const { routeModel, toPublicModelId } = require('~/server/services/billing/modelRouter');
+const { routeRequestModel, toPublicModelId } = require('~/server/services/billing/modelRouter');
 const db = require('~/models');
 
 const loadAgent = (params) =>
@@ -32,7 +32,12 @@ const buildOptions = (req, endpoint, parsedBody, endpointType) => {
       : requestedModel;
   delete model_parameters.lane;
   const tier = String(req.user?.subscriptionTier || 'free').toLowerCase();
-  const routedCfg = routeModel(tier, routedModel, requestedLane, String(req.body?.text || '')) || {
+  const routedCfg = routeRequestModel(
+    tier,
+    routedModel,
+    requestedLane,
+    String(req.body?.text || ''),
+  ) || {
     model: routedModel,
   };
   model_parameters.model = routedCfg.model;

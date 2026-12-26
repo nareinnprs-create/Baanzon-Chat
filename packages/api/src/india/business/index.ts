@@ -87,6 +87,7 @@ export {
 } from './expenses';
 export {
   BusinessValidationError,
+  type BusinessEnforcementDeps,
   type BusinessHandlerDeps,
   type BusinessHandlers,
   type BusinessLlm,

@@ -83,6 +83,24 @@ describe('TodayWorkspace', () => {
         reminders: ['Call mom'],
         notifications: [],
       },
+      proactive: {
+        dateKey: '2026-12-22',
+        timezone: 'Asia/Kolkata',
+        generatedAt: '2026-12-22T03:30:00.000Z',
+        greeting: 'Good morning',
+        summary: 'Good morning. 1 task due today, 1 unread notification.',
+        counts: { dueTodayTasks: 1, unreadNotifications: 1 },
+        nextActions: [
+          {
+            kind: 'due_today_task',
+            title: 'Pay rent',
+            detail: 'high, due 2026-12-22T10:00:00.000Z',
+            link: '/tasks?task=t1',
+          },
+          { kind: 'notification', title: 'Welcome', detail: 'system' },
+        ],
+        text: '## Daily brief — 2026-12-22\n\n### Due today\n- [ ] Pay rent',
+      },
     });
     api.getHabits.mockResolvedValue({
       habits: [{ id: 'h1', title: 'Walk', cadence: 'daily', streak: 3 }],
@@ -98,8 +116,19 @@ describe('TodayWorkspace', () => {
 
     expect(await screen.findByText('Good morning')).toBeInTheDocument();
     expect(screen.getByText('3 tasks due today')).toBeInTheDocument();
-    expect(screen.getByText('Pay rent')).toBeInTheDocument();
+    expect(screen.getAllByText('Pay rent').length).toBeGreaterThan(0);
     expect(screen.getByText('Call mom')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your proactive brief' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Good morning. 1 task due today, 1 unread notification.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/## Daily brief — 2026-12-22/)).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Next actions' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Pay rent' })).toHaveAttribute(
+      'href',
+      '/tasks?task=t1',
+    );
+    expect(screen.getByText('Welcome')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Document AI' })).toHaveAttribute(
       'href',
       '/document-ai',
@@ -120,6 +149,22 @@ describe('TodayWorkspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Check in Walk' }));
     await waitFor(() => expect(api.checkinHabit).toHaveBeenCalledWith('h1', expect.any(String)));
+  });
+
+  it('shows a fallback proactive brief card when the API omits it', async () => {
+    api.getToday.mockResolvedValue({
+      dateKey: '2026-12-22',
+      timezone: 'Asia/Kolkata',
+      greeting: 'Good morning',
+      summary: 'Nothing due',
+      sections: {},
+    });
+    api.getHabits.mockResolvedValue({ habits: [] });
+
+    renderWithQuery(<TodayWorkspace />);
+
+    expect(await screen.findByText('No proactive brief for today yet.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your proactive brief' })).toBeInTheDocument();
   });
 
   it('shows an error with retry when today fails', async () => {

@@ -1,4 +1,9 @@
 import { createHash, randomUUID } from 'crypto';
+import {
+  listIndiaCreditUsage,
+  sumIndiaCommittedCreditUsage,
+  type IndiaCreditUsageEntry,
+} from './credits';
 import { CommerceError, hydrateRecord, requireString, type IndiaStore } from './errors';
 
 export type PaymentAudience = 'student' | 'family' | 'sme' | 'group' | 'college';
@@ -664,7 +669,9 @@ export async function getIndiaPaymentCredits(params: { db: IndiaStore; userId: s
   balance: number;
   currency: 'INR';
   totalSpentInr: number;
+  usedCredits: number;
   credits: IndiaCreditEntry[];
+  usage: IndiaCreditUsageEntry[];
   referralRewards: { total: number; count: number };
 }> {
   const { transactions } = await listIndiaPaymentTransactions(params);
@@ -682,11 +689,17 @@ export async function getIndiaPaymentCredits(params: { db: IndiaStore; userId: s
   const { applied } = await loadReferralRecords(params.db, params.userId);
   const rewarded = applied.filter((item) => item.status === 'rewarded');
   const referralTotal = rewarded.reduce((sum, item) => sum + (Number(item.rewardCredits) || 0), 0);
+  const [usedCredits, usage] = await Promise.all([
+    sumIndiaCommittedCreditUsage(params),
+    listIndiaCreditUsage(params),
+  ]);
   return {
-    balance: credits.reduce((sum, entry) => sum + entry.credits, 0) + referralTotal,
+    balance: credits.reduce((sum, entry) => sum + entry.credits, 0) + referralTotal - usedCredits,
     currency: 'INR',
     totalSpentInr: paid.reduce((sum, txn) => sum + txn.amountInr, 0),
+    usedCredits,
     credits,
+    usage,
     referralRewards: { total: referralTotal, count: rewarded.length },
   };
 }

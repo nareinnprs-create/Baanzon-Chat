@@ -35,6 +35,7 @@ describe('deepResearch route wiring', () => {
       runStep: jest.fn(),
       buildReport: jest.fn(),
       askReport: jest.fn(),
+      exportReport: jest.fn((_req, res) => res.status(200).json({ exported: true })),
     });
     mockCreateDeepResearchRunner.mockReset().mockReturnValue({ runner: true });
     mockCreateDeepResearchSearchProvider.mockReset().mockReturnValue({ provider: true });
@@ -101,5 +102,19 @@ describe('deepResearch route wiring', () => {
       searchProvider: { provider: true },
       llm: undefined,
     });
+  });
+
+  it('registers the report export endpoint', async () => {
+    const express = require('express');
+    const request = require('supertest');
+    const router = require('./deepResearch');
+    const app = express();
+    app.use(express.json());
+    app.use('/api/deep-research', router);
+
+    const response = await request(app).post('/api/deep-research/report/export').send({});
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ exported: true });
   });
 });

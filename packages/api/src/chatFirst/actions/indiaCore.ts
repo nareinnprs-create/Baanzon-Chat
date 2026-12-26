@@ -6,6 +6,7 @@ import type {
 import {
   applyIndiaTemplate,
   bookIndiaExpert,
+  cancelIndiaExpertBooking,
   connectIndiaConnector,
   createIndiaUpiPayment,
   disconnectIndiaConnector,
@@ -15,11 +16,14 @@ import {
   getIndiaPaymentCredits,
   getIndiaTemplate,
   listIndiaConnectors,
+  listIndiaExpertBookings,
   listIndiaExperts,
   listIndiaPaymentPlans,
   listIndiaPaymentTransactions,
   listIndiaTemplates,
   rateIndiaExpert,
+  rescheduleIndiaExpertBooking,
+  updateIndiaExpertBookingStatus,
   verifyIndiaUpiPayment,
 } from '~/india/commerce';
 import { createIndiaCoreHandlers } from '~/india/core';
@@ -1063,6 +1067,77 @@ export function createIndiaCoreActionHandlers(
         ok: true,
         title: 'Expert booked',
         summary: `Booked ${booking.expertName} for "${booking.topic}" (${booking.status}, ₹${booking.priceInr}).`,
+        data: { booking },
+        url: '/experts',
+      };
+    }
+
+    if (action === 'bookings' || action === 'booking_list') {
+      const result = await listIndiaExpertBookings({
+        db,
+        userId: ctx.userId,
+        ...(str(input.expertId) ? { expertId: str(input.expertId) } : {}),
+        ...(str(input.status) ? { status: str(input.status) } : {}),
+      });
+      const bookings = result.bookings ?? [];
+      return {
+        ok: true,
+        title: 'Expert bookings',
+        summary: `${bookings.length} booking(s) found${str(input.status) ? ` with status ${str(input.status).toLowerCase()}` : ''}.`,
+        data: { bookings },
+        url: '/experts',
+      };
+    }
+
+    if (action === 'booking_status' || action === 'status') {
+      const result = await updateIndiaExpertBookingStatus({
+        db,
+        userId: ctx.userId,
+        bookingId: str(input.bookingId),
+        body: pickBody(input, ['status', 'paymentStatus', 'leadStatus']),
+        now: now(),
+      });
+      const booking = result.booking;
+      return {
+        ok: true,
+        title: 'Booking updated',
+        summary: `Booking ${booking.id} is ${booking.status} (payment ${booking.paymentStatus}, lead ${booking.leadStatus}).`,
+        data: { booking },
+        url: '/experts',
+      };
+    }
+
+    if (action === 'booking_cancel' || action === 'cancel') {
+      const result = await cancelIndiaExpertBooking({
+        db,
+        userId: ctx.userId,
+        bookingId: str(input.bookingId),
+        body: pickBody(input, ['reason', 'paymentStatus']),
+        now: now(),
+      });
+      const booking = result.booking;
+      return {
+        ok: true,
+        title: 'Booking cancelled',
+        summary: `Booking ${booking.id} is ${booking.status}${booking.cancelReason ? ` (${booking.cancelReason})` : ''}.`,
+        data: { booking },
+        url: '/experts',
+      };
+    }
+
+    if (action === 'booking_reschedule' || action === 'reschedule') {
+      const result = await rescheduleIndiaExpertBooking({
+        db,
+        userId: ctx.userId,
+        bookingId: str(input.bookingId),
+        body: pickBody(input, ['slot']),
+        now: now(),
+      });
+      const booking = result.booking;
+      return {
+        ok: true,
+        title: 'Booking rescheduled',
+        summary: `Booking ${booking.id} moved to ${booking.slot ?? 'no slot'} (${booking.status}).`,
         data: { booking },
         url: '/experts',
       };

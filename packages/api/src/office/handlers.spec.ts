@@ -7,7 +7,9 @@ import type {
   OfficeExportFormat,
 } from './types';
 import type { ServerRequest } from '~/types';
+import { OFFICE_PRINT_INSTRUCTIONS } from './html';
 import { createOfficeHandlers } from './handlers';
+import { generateDocx } from './docx';
 
 function mockReq(overrides: Partial<ServerRequest> = {}): ServerRequest {
   return {
@@ -383,6 +385,190 @@ describe('office handlers', () => {
       const missing = mockRes();
       await handlers.exportDocument(mockReq({ params: { documentId: 'nope' } }), missing);
       expect(missing.statusCode).toBe(404);
+    });
+  });
+
+  describe('print-ready HTML / PDF export', () => {
+    it('returns printable HTML for a doc with instructions and does not record a binary export', async () => {
+      const { handlers, repo } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+
+      const res = mockRes();
+      await handlers.exportDocument(
+        mockReq({ params: { documentId: 'doc-1' }, query: { format: 'html' } }),
+        res,
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
+      expect(res.headers['content-disposition']).toContain('inline; filename="Project brief.html"');
+      expect(res.headers['x-office-export-format']).toBe('html');
+      expect(res.headers['x-office-print-instructions']).toBe(OFFICE_PRINT_INSTRUCTIONS);
+      const html = res.buffer as unknown as string;
+      expect(html).toContain('<!doctype html>');
+      expect(html).toContain('window.print()');
+      expect(html).toContain('Hello world');
+      expect(html).toContain('Project brief');
+      expect(repo.recordOfficeExport).not.toHaveBeenCalled();
+    });
+
+    it('accepts pdf as an alias and renders slides and sheets too', async () => {
+      const { handlers } = createHandlers();
+      await handlers.createDocument(
+        mockReq({
+          body: {
+            kind: 'slides',
+            title: 'Deck',
+            content: {
+              slides: [{ id: 's1', layout: 'title', title: 'Hello <Slide>', bullets: [] }],
+            },
+          },
+        }),
+        mockRes(),
+      );
+      await handlers.createDocument(
+        mockReq({
+          body: {
+            kind: 'sheet',
+            title: 'Budget',
+            content: {
+              columns: [{ id: 'c1', label: 'Cost' }],
+              rows: [{ id: 'r1', cells: { c1: '=1+2' } }],
+            },
+          },
+        }),
+        mockRes(),
+      );
+
+      const slidesRes = mockRes();
+      await handlers.exportDocument(
+        mockReq({ params: { documentId: 'doc-1' }, query: { format: 'pdf' } }),
+        slidesRes,
+      );
+      expect(slidesRes.statusCode).toBe(200);
+      expect(slidesRes.headers['content-type']).toBe('text/html; charset=utf-8');
+      const slidesHtml = slidesRes.buffer as unknown as string;
+      expect(slidesHtml).toContain('office-slides');
+      expect(slidesHtml).toContain('Hello &lt;Slide&gt;');
+
+      const sheetRes = mockRes();
+      await handlers.exportDocument(
+        mockReq({ params: { documentId: 'doc-2' }, query: { format: 'html' } }),
+        sheetRes,
+      );
+      expect(sheetRes.statusCode).toBe(200);
+      expect(sheetRes.buffer as unknown as string).toContain('<td>3</td>');
+    });
+  });
+
+  describe('import', () => {
+    it('imports a DOCX upload into a new document', async () => {
+      const { handlers, repo } = createHandlers();
+      const buffer = await generateDocx('Imported brief', {
+        blocks: [
+          { id: 'b1', type: 'heading', level: 1, text: 'Overview' },
+          { id: 'b2', type: 'paragraph', text: 'Imported paragraph' },
+        ],
+      });
+
+      const res = mockRes();
+      await handlers.importDocument(
+        mockReq({
+          body: { filename: 'Imported brief.docx', data: buffer.toString('base64') },
+        }),
+        res,
+      );
+
+      expect(res.statusCode).toBe(201);
+      expect(repo.createOfficeDocument).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user: 'user-1',
+          kind: 'doc',
+          title: 'Imported brief',
+          content: expect.objectContaining({
+            blocks: expect.arrayContaining([
+              expect.objectContaining({ type: 'paragraph', text: 'Imported paragraph' }),
+            ]),
+          }),
+        }),
+      );
+      const document = (res.body as { document: { id: string; kind: string } }).document;
+      expect(document).toMatchObject({ id: 'doc-1', kind: 'doc' });
+    });
+
+    it('rejects invalid import payloads, unsupported types and unauthenticated calls', async () => {
+      const { handlers, repo } = createHandlers();
+
+      const invalid = mockRes();
+      await handlers.importDocument(mockReq({ body: {} }), invalid);
+      expect(invalid.statusCode).toBe(400);
+
+      const unsupported = mockRes();
+      await handlers.importDocument(
+        mockReq({ body: { filename: 'notes.txt', data: 'aGVsbG8=' } }),
+        unsupported,
+      );
+      expect(unsupported.statusCode).toBe(400);
+      expect((unsupported.body as { code: string }).code).toBe('UNSUPPORTED_OFFICE_FILE');
+
+      const unauth = mockRes();
+      await handlers.importDocument(
+        mockReq({ user: undefined, body: { filename: 'a.docx', data: 'aGVsbG8=' } }),
+        unauth,
+      );
+      expect(unauth.statusCode).toBe(401);
+      expect(repo.createOfficeDocument).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('conflict handling', () => {
+    it('rejects a stale update with 409 and accepts a matching baseUpdatedAt', async () => {
+      const { handlers, repo } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+
+      const stale = mockRes();
+      await handlers.updateDocument(
+        mockReq({
+          params: { documentId: 'doc-1' },
+          body: {
+            title: 'Stale edit',
+            content: { blocks: [{ id: 'b1', type: 'paragraph', text: 'Stale' }] },
+            baseUpdatedAt: '2025-12-31T00:00:00.000Z',
+          },
+        }),
+        stale,
+      );
+      expect(stale.statusCode).toBe(409);
+      expect(stale.body).toMatchObject({
+        code: 'OFFICE_DOCUMENT_CONFLICT',
+        document: expect.objectContaining({ title: 'Project brief' }),
+      });
+      expect(repo.updateOfficeDocument).not.toHaveBeenCalled();
+
+      const current = mockRes();
+      await handlers.updateDocument(
+        mockReq({
+          params: { documentId: 'doc-1' },
+          body: {
+            title: 'Fresh edit',
+            content: { blocks: [{ id: 'b1', type: 'paragraph', text: 'Fresh' }] },
+            baseUpdatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        }),
+        current,
+      );
+      expect(current.statusCode).toBe(200);
+      expect((current.body as { document: { title: string } }).document.title).toBe('Fresh edit');
+
+      const legacy = mockRes();
+      await handlers.updateDocument(
+        mockReq({
+          params: { documentId: 'doc-1' },
+          body: { content: { blocks: [{ id: 'b1', type: 'paragraph', text: 'Legacy' }] } },
+        }),
+        legacy,
+      );
+      expect(legacy.statusCode).toBe(200);
     });
   });
 

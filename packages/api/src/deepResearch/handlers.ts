@@ -14,6 +14,12 @@ import type {
   DeepResearchPlanInput,
 } from './types';
 import type { ServerRequest } from '~/types/http';
+import {
+  reportToJson,
+  reportToMarkdown,
+  validateReportCitations,
+  type DeepResearchCitationIssue,
+} from './report';
 import { DeepResearchUnsupportedError } from './types';
 import { resolveDeepResearchSettings } from './config';
 
@@ -29,6 +35,7 @@ const INVALID_TOPIC = 'topic is required as a non-empty string';
 const INVALID_RUN_PARAMS = 'topic, stepId, title and query are required as non-empty strings';
 const INVALID_PLAN = 'plan requires a topic and at least one step with id, title and query';
 const INVALID_ASK = 'report and question are required';
+const INVALID_EXPORT = 'report and format (markdown or json) are required';
 
 const topicSchema = z.string().trim().min(1).max(500);
 
@@ -99,6 +106,27 @@ const askRequestSchema = z.object({
   question: z.string().trim().min(1).max(2000),
 });
 
+const exportRequestSchema = z.object({
+  format: z.enum(['markdown', 'md', 'json']).optional(),
+  report: z.object({
+    planId: z.string().max(200).optional(),
+    title: z.string().trim().min(1).max(500),
+    summary: z.string().max(20000).optional(),
+    sections: z
+      .array(
+        z.object({
+          id: z.string().max(200),
+          heading: z.string().max(500),
+          body: z.string().max(100000),
+          citations: citationSchema.array().max(200).optional(),
+        }),
+      )
+      .max(64),
+    citations: citationSchema.array().max(500).optional(),
+    generatedAt: z.string().max(100).optional(),
+  }),
+});
+
 function resolveUserId(req: ServerRequest): string | null {
   const user = req.user;
   if (!user) {
@@ -120,6 +148,22 @@ const isAbortError = (error: unknown): boolean =>
  */
 export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): DeepResearchHandlers {
   const { runner } = deps;
+
+  function notifyCitationIssues(report: TDeepResearchReport): DeepResearchCitationIssue[] {
+    const issues = validateReportCitations(report);
+    if (issues.length > 0) {
+      logger.warn('[deepResearch] Citation validation found issues', {
+        count: issues.length,
+        codes: Array.from(new Set(issues.map((issue) => issue.code))),
+      });
+    }
+    try {
+      deps.onCitationIssues?.(issues, report);
+    } catch (error) {
+      logger.warn('[deepResearch] onCitationIssues hook failed', error);
+    }
+    return issues;
+  }
 
   function gate(req: ServerRequest, res: Response): { userId: string } | null {
     const userId = resolveUserId(req);
@@ -264,6 +308,7 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
        */
       const plan = { ...parsed.data.plan, id: parsed.data.plan.id ?? randomUUID() };
       const report = await runner.buildReport(plan, controller.signal);
+      notifyCitationIssues(report);
       return res.status(200).json(report);
     } catch (error) {
       if (isAbortError(error)) {
@@ -310,5 +355,42 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
     }
   }
 
-  return { createPlan, runStep, buildReport, askReport };
+  async function exportReport(req: ServerRequest, res: Response): Promise<Response> {
+    if (!gate(req, res)) {
+      return res;
+    }
+    const parsed = exportRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: INVALID_EXPORT });
+    }
+    const format = parsed.data.format === 'json' ? 'json' : 'markdown';
+    const rawReport = parsed.data.report;
+    const report: TDeepResearchReport = {
+      planId: rawReport.planId ?? '',
+      title: rawReport.title,
+      summary: rawReport.summary ?? '',
+      sections: rawReport.sections.map((section) => ({
+        id: section.id,
+        heading: section.heading,
+        body: section.body,
+        citations: section.citations ?? [],
+      })),
+      citations: rawReport.citations ?? [],
+      generatedAt: rawReport.generatedAt ?? new Date().toISOString(),
+    };
+    const issues = notifyCitationIssues(report);
+    const extension = format === 'json' ? 'json' : 'md';
+    const contentType =
+      format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8';
+    const body = format === 'json' ? reportToJson(report) : reportToMarkdown(report);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="research-report.${extension}"`);
+    res.setHeader('Content-Length', String(Buffer.byteLength(body, 'utf8')));
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Research-Export-Format', format);
+    res.setHeader('X-Research-Citation-Issues', String(issues.length));
+    return res.status(200).send(body);
+  }
+
+  return { createPlan, runStep, buildReport, askReport, exportReport };
 }

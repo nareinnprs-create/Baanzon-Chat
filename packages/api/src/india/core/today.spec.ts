@@ -76,12 +76,17 @@ describe('India core today dashboard', () => {
       notifications: [
         {
           id: 'n1',
+          type: 'system',
           title: 'Welcome',
           body: 'Hi',
           read: false,
           createdAt: '2026-12-22T01:00:00.000Z',
         },
-        { id: 'n2', title: 'Read one', body: 'Done', read: true },
+        { id: 'n2', type: 'system', title: 'Read one', body: 'Done', read: true },
+      ],
+      schedules: [
+        { id: 's1', name: 'Daily standup', nextRunAt: '2026-12-22T04:30:00.000Z' },
+        { id: 's2', name: 'Tomorrow', nextRunAt: '2026-12-23T04:30:00.000Z' },
       ],
     });
 
@@ -118,6 +123,35 @@ describe('India core today dashboard', () => {
     expect(dashboard.summary).toContain('2 open tasks (1 due today)');
     expect(dashboard.summary).toContain('1/1 habits done');
     expect(dashboard.summary).toContain('₹1000 outstanding');
+
+    expect(dashboard.proactive).toMatchObject({
+      dateKey: '2026-12-22',
+      timezone: 'Asia/Kolkata',
+      greeting: 'Good morning',
+      counts: {
+        overdueTasks: 1,
+        dueTodayTasks: 1,
+        upcomingTasks: 0,
+        unreadNotifications: 1,
+        habitsDone: 1,
+        habitsPending: 0,
+        schedulesToday: 1,
+      },
+    });
+    expect(dashboard.proactive.summary).toContain('1 task overdue');
+    expect(dashboard.proactive.summary).toContain('1 task due today');
+    expect(dashboard.proactive.summary).toContain('1 unread notification');
+    expect(dashboard.proactive.summary).toContain('1 scheduled chat today');
+    expect(dashboard.proactive.nextActions.map((action) => action.title)).toEqual(
+      expect.arrayContaining(['Old task', 'Pay GST', 'Welcome', 'Daily standup']),
+    );
+    expect(dashboard.proactive.nextActions[0]).toMatchObject({
+      kind: 'overdue_task',
+      title: 'Old task',
+      link: '/tasks?task=t2',
+    });
+    expect(dashboard.proactive.text).toContain('### Due today');
+    expect(dashboard.proactive.text).toContain('- [x] Read');
   });
 
   it('tolerates an empty or partial database', () => {
@@ -140,5 +174,7 @@ describe('India core today dashboard', () => {
     expect(dashboard.sections.study).toMatchObject({ totalSets: 0 });
     expect(dashboard.summary).toContain('0 open tasks (0 due today)');
     expect(dashboard.summary).toContain('0 unread notifications');
+    expect(dashboard.proactive.summary).toBe("Good morning. You're all clear for today.");
+    expect(dashboard.proactive.nextActions).toEqual([]);
   });
 });

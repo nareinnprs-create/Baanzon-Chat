@@ -553,6 +553,75 @@ describe('createIndiaStudentActionHandlers', () => {
       });
       expect(invalid).toMatchObject({ ok: false, code: 'VALIDATION' });
     });
+
+    it('judges coding output, converts units and lists branch lab templates', async () => {
+      const { call } = makeHarness();
+
+      const passed = await call('engineering_actions', {
+        action: 'coding_judge',
+        questionTitle: 'Two Sum',
+        actualOutput: '[0, 1]',
+      });
+      expect(passed.ok).toBe(true);
+      expect(passed.summary).toContain('Passed');
+      expect((passed.data as any).result).toMatchObject({ passed: true });
+
+      const failed = await call('engineering_actions', {
+        action: 'coding_judge',
+        questionTitle: 'Two Sum',
+        actualOutput: '[1, 0]',
+      });
+      expect(failed.ok).toBe(true);
+      expect(failed.summary).toContain('Not yet');
+      expect((failed.data as any).result.passed).toBe(false);
+
+      const missingExpected = await call('engineering_actions', {
+        action: 'coding_judge',
+        actualOutput: '[0,1]',
+      });
+      expect(missingExpected).toMatchObject({ ok: false, code: 'VALIDATION' });
+
+      const converted = await call('engineering_actions', {
+        action: 'convert_units',
+        value: 5,
+        fromUnit: 'km',
+        toUnit: 'm',
+      });
+      expect(converted.ok).toBe(true);
+      expect(converted.summary).toBe('5 km = 5000 m');
+      expect((converted.data as any).conversion).toMatchObject({
+        dimension: 'length',
+        converted: 5000,
+      });
+
+      const badConvert = await call('engineering_actions', {
+        action: 'convert_units',
+        value: 5,
+        fromUnit: 'kg',
+        toUnit: 'm',
+      });
+      expect(badConvert).toMatchObject({ ok: false, code: 'VALIDATION' });
+
+      const templates = await call('engineering_actions', {
+        action: 'lab_templates',
+        branch: 'civil',
+      });
+      expect(templates.ok).toBe(true);
+      expect(templates.summary).toContain('Civil Engineering');
+      expect(
+        (templates.data as any).templates.some(
+          (template: { id: string }) => template.id === 'concrete-compressive-strength',
+        ),
+      ).toBe(true);
+
+      const explicitReport = await call('engineering_actions', {
+        action: 'lab_report',
+        experiment: 'Lab exercise',
+        templateId: 'thevenin-norton',
+      });
+      expect(explicitReport.ok).toBe(true);
+      expect((explicitReport.data as any).report.templateId).toBe('thevenin-norton');
+    });
   });
 
   it('returns VALIDATION for unknown actions on every tool', async () => {

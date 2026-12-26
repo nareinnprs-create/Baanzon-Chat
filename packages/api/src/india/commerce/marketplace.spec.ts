@@ -1,10 +1,17 @@
 import type { IndiaStore, IndiaStoreRecord } from './errors';
 import {
   INDIA_EXPERTS,
+  INDIA_EXPERT_BOOKING_TRANSITIONS,
   bookIndiaExpert,
+  canTransitionExpertBooking,
+  cancelIndiaExpertBooking,
   getIndiaExpert,
+  listIndiaExpertBookings,
   listIndiaExperts,
+  parseIndiaExpertBookingStatus,
   rateIndiaExpert,
+  rescheduleIndiaExpertBooking,
+  updateIndiaExpertBookingStatus,
 } from './marketplace';
 
 function makeStore() {
@@ -224,5 +231,233 @@ describe('Indian expert agents marketplace (H4)', () => {
         body: { topic: 'Tax' },
       }),
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('defaults payment and lead fields and stores booking notes', async () => {
+    const { store } = makeStore();
+    const booked = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'Mock interview', slot: 'Sat 5 PM', notes: 'Focus on DP' },
+      now: new Date('2026-12-22T10:00:00.000Z'),
+    });
+    expect(booked.booking).toMatchObject({
+      status: 'requested',
+      paymentStatus: 'unpaid',
+      leadStatus: 'new',
+      notes: 'Focus on DP',
+      updatedAt: '2026-12-22T10:00:00.000Z',
+    });
+    await expect(
+      bookIndiaExpert({
+        db: store,
+        userId: 'u1',
+        expertId: 'dsa-coach',
+        body: { topic: 'Mock interview', notes: 42 },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('enforces booking status transitions and records payment/lead status', async () => {
+    expect(INDIA_EXPERT_BOOKING_TRANSITIONS).toEqual({
+      requested: ['confirmed', 'cancelled'],
+      confirmed: ['completed', 'cancelled'],
+      completed: [],
+      cancelled: [],
+    });
+    expect(canTransitionExpertBooking('requested', 'confirmed')).toBe(true);
+    expect(canTransitionExpertBooking('requested', 'completed')).toBe(false);
+    expect(canTransitionExpertBooking('requested', 'requested')).toBe(true);
+    expect(canTransitionExpertBooking('completed', 'cancelled')).toBe(false);
+    expect(() => parseIndiaExpertBookingStatus('pending')).toThrow(/must be one of/);
+
+    const { store } = makeStore();
+    const booked = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST notice', slot: 'Mon 11 AM' },
+      now: new Date('2026-12-22T10:00:00.000Z'),
+    });
+    const bookingId = booked.booking.id;
+
+    const confirmed = await updateIndiaExpertBookingStatus({
+      db: store,
+      userId: 'u1',
+      bookingId,
+      body: { status: 'confirmed', paymentStatus: 'pending', leadStatus: 'contacted' },
+      now: new Date('2026-12-22T11:00:00.000Z'),
+    });
+    expect(confirmed.booking).toMatchObject({
+      status: 'confirmed',
+      paymentStatus: 'pending',
+      leadStatus: 'contacted',
+      updatedAt: '2026-12-22T11:00:00.000Z',
+    });
+
+    const completed = await updateIndiaExpertBookingStatus({
+      db: store,
+      userId: 'u1',
+      bookingId,
+      body: { status: 'completed', paymentStatus: 'paid', leadStatus: 'converted' },
+      now: new Date('2026-12-23T11:00:00.000Z'),
+    });
+    expect(completed.booking).toMatchObject({
+      status: 'completed',
+      paymentStatus: 'paid',
+      leadStatus: 'converted',
+      completedAt: '2026-12-23T11:00:00.000Z',
+    });
+
+    await expect(
+      updateIndiaExpertBookingStatus({
+        db: store,
+        userId: 'u1',
+        bookingId,
+        body: { status: 'cancelled' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      cancelIndiaExpertBooking({ db: store, userId: 'u1', bookingId }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      rescheduleIndiaExpertBooking({
+        db: store,
+        userId: 'u1',
+        bookingId,
+        body: { slot: 'Tue 4 PM' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    await expect(
+      updateIndiaExpertBookingStatus({ db: store, userId: 'u1', bookingId, body: {} }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      updateIndiaExpertBookingStatus({
+        db: store,
+        userId: 'u1',
+        bookingId,
+        body: { paymentStatus: 'part-paid' },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      updateIndiaExpertBookingStatus({
+        db: store,
+        userId: 'u1',
+        bookingId: 'missing',
+        body: { status: 'confirmed' },
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('lists, reschedules and cancels bookings with validation', async () => {
+    const { store, rows } = makeStore();
+    const first = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'DSA mock', slot: 'Mon 5 PM' },
+      now: new Date('2026-12-22T10:00:00.000Z'),
+    });
+    const second = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'upsc-mentor',
+      body: { topic: 'Essay review' },
+      now: new Date('2026-12-22T10:05:00.000Z'),
+    });
+    await bookIndiaExpert({
+      db: store,
+      userId: 'u2',
+      expertId: 'dsa-coach',
+      body: { topic: 'Other user' },
+    });
+
+    const all = await listIndiaExpertBookings({ db: store, userId: 'u1' });
+    expect(all.bookings).toHaveLength(2);
+    const byExpert = await listIndiaExpertBookings({
+      db: store,
+      userId: 'u1',
+      expertId: 'upsc-mentor',
+    });
+    expect(byExpert.bookings.map((booking) => booking.id)).toEqual([second.booking.id]);
+
+    const rescheduled = await rescheduleIndiaExpertBooking({
+      db: store,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      body: { slot: 'Wed 6 PM' },
+      now: new Date('2026-12-22T12:00:00.000Z'),
+    });
+    expect(rescheduled.booking.slot).toBe('Wed 6 PM');
+    expect(rescheduled.booking.status).toBe('requested');
+
+    await expect(
+      rescheduleIndiaExpertBooking({
+        db: store,
+        userId: 'u1',
+        bookingId: first.booking.id,
+        body: {},
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const cancelled = await cancelIndiaExpertBooking({
+      db: store,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      body: { reason: 'Schedule clash', paymentStatus: 'refunded' },
+      now: new Date('2026-12-22T13:00:00.000Z'),
+    });
+    expect(cancelled.booking).toMatchObject({
+      status: 'cancelled',
+      paymentStatus: 'refunded',
+      cancelReason: 'Schedule clash',
+      cancelledAt: '2026-12-22T13:00:00.000Z',
+    });
+    const cancelAgain = await cancelIndiaExpertBooking({
+      db: store,
+      userId: 'u1',
+      bookingId: first.booking.id,
+    });
+    expect(cancelAgain.booking.status).toBe('cancelled');
+
+    const cancelledOnly = await listIndiaExpertBookings({
+      db: store,
+      userId: 'u1',
+      status: 'cancelled',
+    });
+    expect(cancelledOnly.bookings.map((booking) => booking.id)).toEqual([first.booking.id]);
+    await expect(
+      listIndiaExpertBookings({ db: store, userId: 'u1', status: 'bogus' }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      cancelIndiaExpertBooking({ db: store, userId: 'u1', bookingId: 'missing' }),
+    ).rejects.toMatchObject({ status: 404 });
+
+    // Legacy booking records without payment/lead fields hydrate with defaults.
+    rows.set('legacy', {
+      id: 'legacy',
+      user: 'u1',
+      kind: 'india_expert_booking',
+      data: {
+        expertId: 'dsa-coach',
+        expertName: 'Ananya Iyer',
+        topic: 'Old',
+        slot: null,
+        status: 'requested',
+        priceInr: 299,
+        currency: 'INR',
+      },
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    });
+    const legacy = await listIndiaExpertBookings({ db: store, userId: 'u1' });
+    expect(legacy.bookings.find((booking) => booking.id === 'legacy')).toMatchObject({
+      status: 'requested',
+      paymentStatus: 'unpaid',
+      leadStatus: 'new',
+      slot: null,
+    });
   });
 });

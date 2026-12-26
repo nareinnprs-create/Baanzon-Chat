@@ -5,5 +5,6 @@ export { default as AuditLogPanel } from './AuditLogPanel';
 export { default as RetentionPoliciesPanel } from './RetentionPoliciesPanel';
 export { default as DomainVerificationPanel } from './DomainVerificationPanel';
 export { default as ComplianceExportPanel } from './ComplianceExportPanel';
+export { default as UsageAnalyticsPanel } from './UsageAnalyticsPanel';
 export { enterpriseTabAtom, auditFiltersAtom, defaultAuditFilters } from './store';
 export type { EnterpriseTab } from './store';

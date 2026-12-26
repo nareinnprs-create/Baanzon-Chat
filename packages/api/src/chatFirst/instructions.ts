@@ -44,7 +44,7 @@ const GUIDANCE: Partial<Record<ChatFirstToolId, string>> = {
   templates:
     'You have Baanzon Templates actions via templates_actions. Use search, get, apply and save for Indian templates.',
   experts:
-    'You have Baanzon Expert Agents actions via experts_actions. Use search, get, rate and book; booking needs approval.',
+    'You have Baanzon Expert Agents actions via experts_actions. Use search, get, rate and book; booking needs approval. Manage bookings with bookings, booking_status (requested/confirmed/completed/cancelled plus paymentStatus/leadStatus), booking_reschedule and booking_cancel.',
   'india-connectors':
     'You have Baanzon India Connector actions via india_connectors_actions. Use list, status, connect, disconnect and execute for DigiLocker, NPTEL, Tally, Razorpay, PhonePe, Paytm, Zoho, Shiprocket, Delhivery, SWAYAM and ABC.',
   student:
@@ -52,7 +52,7 @@ const GUIDANCE: Partial<Record<ChatFirstToolId, string>> = {
   medical:
     'You have Baanzon Medical Viva actions via medical_actions. Use cases, case_add, viva_start, viva_grade and reference for clinical cases and viva practice.',
   engineering:
-    'You have Baanzon Engineering Lab actions via engineering_actions. Use lab_report, viva, solve, coding_practice and coding_list for lab work, STEM solving and DSA practice.',
+    'You have Baanzon Engineering Lab actions via engineering_actions. Use lab_report and lab_templates (optional templateId/branch) for lab work, viva for oral practice, solve and convert_units for STEM problems and unit conversion, and coding_practice, coding_list and coding_judge for DSA practice and output checking.',
   'research-studio':
     'You have Baanzon Research Studio actions via research_actions. Use paper_*, matrix, bibtex_import, bibtex_export, chapter_*, comment_add, originality and thesis_format.',
   founder:

@@ -79,22 +79,34 @@ export type {
 
 export {
   computeMolarMass,
+  convertUnits,
+  engineeringBranchKey,
   generateLabReport,
   generateVivaQuestions,
+  listLabReportTemplates,
   normalizeEngineeringBranch,
   solveStemProblem,
 } from './engineering';
 export type {
   LabReport,
+  LabTemplateSummary,
   StemSolution,
   StemSolveInput,
   StemStep,
+  UnitConversion,
   VivaQuestion,
 } from './engineering';
 
-export { generateCodingPractice, normalizeCodingTrack } from './codingPractice';
+export {
+  findCodingQuestion,
+  generateCodingPractice,
+  judgeCodingAnswer,
+  normalizeCodingTrack,
+} from './codingPractice';
 export type {
   CodingDifficulty,
+  CodingJudgeInput,
+  CodingJudgeResult,
   CodingPracticeInput,
   CodingPracticeSet,
   CodingQuestion,

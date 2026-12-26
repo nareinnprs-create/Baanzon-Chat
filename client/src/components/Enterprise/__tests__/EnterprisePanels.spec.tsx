@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import DomainVerificationPanel from '../DomainVerificationPanel';
 import RetentionPoliciesPanel from '../RetentionPoliciesPanel';
 import ComplianceExportPanel from '../ComplianceExportPanel';
+import UsageAnalyticsPanel from '../UsageAnalyticsPanel';
 import { AuthContext } from '~/hooks/AuthContext';
 import EnterpriseRoute from '../EnterpriseRoute';
 import ScimTokensPanel from '../ScimTokensPanel';
@@ -31,6 +32,7 @@ const mockRemoveDomain = jest.fn();
 const mockComplianceQuery = jest.fn();
 const mockCreateCompliance = jest.fn();
 const mockDownloadCompliance = jest.fn();
+const mockUsageQuery = jest.fn();
 
 jest.mock('~/data-provider/Enterprise', () => ({
   useScimStatusQuery: (...args: unknown[]) => mockScimStatusQuery(...args),
@@ -51,6 +53,7 @@ jest.mock('~/data-provider/Enterprise', () => ({
   useComplianceExportsQuery: (...args: unknown[]) => mockComplianceQuery(...args),
   useCreateComplianceExportMutation: () => ({ mutate: mockCreateCompliance, isPending: false }),
   downloadComplianceExport: (...args: unknown[]) => mockDownloadCompliance(...args),
+  useAdminUsageQuery: (...args: unknown[]) => mockUsageQuery(...args),
 }));
 
 jest.mock('~/hooks', () => ({
@@ -164,6 +167,26 @@ beforeEach(() => {
     error: null,
     refetch: mockRefetch,
   });
+  mockUsageQuery.mockReturnValue({
+    data: {
+      usage: [
+        {
+          key: 'agentCompute',
+          scope: 'user',
+          unit: 'message',
+          total: 42,
+          count: 12,
+          lastRecordedAt: '2025-01-15T10:00:00.000Z',
+        },
+      ],
+      totalRecords: 12,
+      from: null,
+      to: null,
+    },
+    isLoading: false,
+    error: null,
+    refetch: mockRefetch,
+  });
 });
 
 describe('EnterpriseRoute', () => {
@@ -189,6 +212,10 @@ describe('EnterpriseRoute', () => {
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_tab_domains' }));
     expect(
       screen.getByRole('heading', { name: 'com_ui_enterprise_domains_title' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_tab_usage' }));
+    expect(
+      screen.getByRole('heading', { name: 'com_ui_enterprise_usage_title' }),
     ).toBeInTheDocument();
   });
 });
@@ -355,6 +382,61 @@ describe('RetentionPoliciesPanel', () => {
         message: 'com_ui_enterprise_retention_dry_run_result',
       }),
     );
+  });
+});
+
+describe('UsageAnalyticsPanel', () => {
+  it('renders usage rollup rows and forwards filters to /api/admin/usage', () => {
+    renderWithStore(<UsageAnalyticsPanel />);
+    expect(screen.getByText('agentCompute')).toBeInTheDocument();
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(mockUsageQuery).toHaveBeenCalledWith({}, true);
+
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_usage_key'), {
+      target: { value: 'india.invoice.create' },
+    });
+    expect(mockUsageQuery.mock.calls.at(-1)?.[0]).toEqual({ key: 'india.invoice.create' });
+
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_usage_scope'), {
+      target: { value: 'workspace' },
+    });
+    expect(mockUsageQuery.mock.calls.at(-1)?.[0]).toEqual({
+      key: 'india.invoice.create',
+      scope: 'workspace',
+    });
+
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_usage_from'), {
+      target: { value: '2025-01-01' },
+    });
+    expect(mockUsageQuery.mock.calls.at(-1)?.[0]).toMatchObject({
+      from: '2025-01-01',
+      key: 'india.invoice.create',
+      scope: 'workspace',
+    });
+  });
+
+  it('renders empty and error states', () => {
+    mockUsageQuery.mockReturnValue({
+      data: { usage: [], totalRecords: 0, from: null, to: null },
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+    const { rerender } = renderWithStore(<UsageAnalyticsPanel />);
+    expect(screen.getAllByText('com_ui_enterprise_usage_empty').length).toBeGreaterThan(0);
+
+    mockUsageQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: new Error('boom'),
+      refetch: mockRefetch,
+    });
+    rerender(
+      <Provider store={createStore()}>
+        <UsageAnalyticsPanel />
+      </Provider>,
+    );
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent('com_ui_enterprise_error');
   });
 });
 

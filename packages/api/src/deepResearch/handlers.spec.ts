@@ -19,6 +19,8 @@ interface MockResponse {
   body?: Record<string, unknown>;
   writes: string[];
   ended: boolean;
+  headers: Record<string, string>;
+  sent?: string;
   /** Registered `close` listener from the SSE handler. */
   close?: () => void;
 }
@@ -31,6 +33,8 @@ function mockResponse(): MockResponse {
     body: undefined,
     writes: [],
     ended: false,
+    headers: {},
+    sent: undefined,
     close: undefined,
   };
   const res = {
@@ -40,6 +44,14 @@ function mockResponse(): MockResponse {
     },
     json(value: Record<string, unknown>) {
       state.body = value;
+      return res;
+    },
+    setHeader(name: string, value: string) {
+      state.headers[name.toLowerCase()] = value;
+      return res;
+    },
+    send(value: string) {
+      state.sent = value;
       return res;
     },
     writeHead(code: number) {
@@ -82,6 +94,7 @@ function runner(overrides: Partial<DeepResearchRunner> = {}): jest.Mocked<DeepRe
     createPlan: jest.fn(),
     runStep: jest.fn(),
     buildReport: jest.fn(),
+    askReport: jest.fn(),
     ...overrides,
   } as unknown as jest.Mocked<DeepResearchRunner>;
 }
@@ -465,6 +478,170 @@ describe('createDeepResearchHandlers', () => {
 
       expect(response.statusCode).toBe(401);
       expect(mock.buildReport).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('report export and citation validation', () => {
+    function exportBody(format: string, overrides: Record<string, unknown> = {}) {
+      return {
+        format,
+        report: {
+          planId: 'plan-1',
+          title: 'Fusion outlook',
+          summary: 'Demand is rising.',
+          generatedAt: '2026-01-01T00:00:00.000Z',
+          sections: [
+            {
+              id: 'section-1',
+              heading: 'Demand',
+              body: 'Buyers are piloting systems.',
+              citations: [{ id: 'citation-1', title: 'EV report', url: 'https://ev.test' }],
+            },
+          ],
+          citations: [{ id: 'citation-1', title: 'EV report', url: 'https://ev.test' }],
+          ...overrides,
+        },
+      };
+    }
+
+    it('exports a report as Markdown with attachment headers and no citation issues', async () => {
+      const mock = runner();
+      const handlers = createDeepResearchHandlers({ runner: mock });
+      const response = mockResponse();
+
+      await handlers.exportReport(serverRequest({ body: exportBody('markdown') }), response.res);
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toBe('text/markdown; charset=utf-8');
+      expect(response.headers['content-disposition']).toBe(
+        'attachment; filename="research-report.md"',
+      );
+      expect(response.headers['x-research-export-format']).toBe('markdown');
+      expect(response.headers['x-research-citation-issues']).toBe('0');
+      expect(response.sent).toContain('# Fusion outlook');
+      expect(response.sent).toContain('## Demand');
+      expect(response.sent).toContain('[1] EV report — https://ev.test');
+      expect(mock.buildReport).not.toHaveBeenCalled();
+    });
+
+    it('exports a report as JSON', async () => {
+      const handlers = createDeepResearchHandlers({ runner: runner() });
+      const response = mockResponse();
+
+      await handlers.exportReport(serverRequest({ body: exportBody('json') }), response.res);
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+      expect(response.headers['content-disposition']).toBe(
+        'attachment; filename="research-report.json"',
+      );
+      const parsed = JSON.parse(response.sent ?? '{}');
+      expect(parsed.title).toBe('Fusion outlook');
+      expect(parsed.citations).toHaveLength(1);
+    });
+
+    it('reports citation validation issues in the response header and hook', async () => {
+      const issuesHook = jest.fn();
+      const handlers = createDeepResearchHandlers({
+        runner: runner(),
+        onCitationIssues: issuesHook,
+      });
+      const response = mockResponse();
+
+      await handlers.exportReport(
+        serverRequest({
+          body: exportBody('markdown', {
+            citations: [
+              { id: 'citation-1', title: 'EV report', url: 'javascript:alert(1)' },
+              { id: 'citation-1', title: '   ', url: 'https://dup.test' },
+            ],
+            sections: [
+              {
+                id: 'section-1',
+                heading: 'Demand',
+                body: 'Body',
+                citations: [{ id: 'citation-9', title: 'Unlisted', url: 'https://x.test' }],
+              },
+            ],
+          }),
+        }),
+        response.res,
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['x-research-citation-issues']).toBe('4');
+      expect(issuesHook).toHaveBeenCalledTimes(1);
+      const [issues, report] = issuesHook.mock.calls[0];
+      expect(issues.map((issue: { code: string }) => issue.code)).toEqual([
+        'invalid_url',
+        'missing_title',
+        'duplicate_id',
+        'unlisted_citation',
+      ]);
+      expect(report.title).toBe('Fusion outlook');
+    });
+
+    it('fires the citation hook after building a report', async () => {
+      const issuesHook = jest.fn();
+      const mock = runner();
+      mock.buildReport.mockResolvedValue(
+        report({
+          sections: [
+            {
+              id: 'section-1',
+              heading: 'Demand',
+              body: 'Body',
+              citations: [{ id: 'missing', title: 'Not listed' }],
+            },
+          ],
+          citations: [],
+        }),
+      );
+      const handlers = createDeepResearchHandlers({ runner: mock, onCitationIssues: issuesHook });
+      const response = mockResponse();
+
+      await handlers.buildReport(serverRequest({ body: singleStepPlanBody() }), response.res);
+
+      expect(response.statusCode).toBe(200);
+      expect(issuesHook).toHaveBeenCalledTimes(1);
+      expect(issuesHook.mock.calls[0][0][0].code).toBe('unlisted_citation');
+    });
+
+    it('rejects invalid export payloads and formats with 400', async () => {
+      const handlers = createDeepResearchHandlers({ runner: runner() });
+      const missingReport = mockResponse();
+      await handlers.exportReport(
+        serverRequest({ body: { format: 'markdown' } }),
+        missingReport.res,
+      );
+      expect(missingReport.statusCode).toBe(400);
+
+      const badFormat = mockResponse();
+      await handlers.exportReport(serverRequest({ body: exportBody('pdf') }), badFormat.res);
+      expect(badFormat.statusCode).toBe(400);
+      expect(badFormat.body).toEqual({
+        error: 'report and format (markdown or json) are required',
+      });
+    });
+
+    it('requires authentication and honours the config lever', async () => {
+      const handlers = createDeepResearchHandlers({ runner: runner() });
+      const unauth = mockResponse();
+      await handlers.exportReport(
+        serverRequest({ user: undefined, body: exportBody('markdown') }),
+        unauth.res,
+      );
+      expect(unauth.statusCode).toBe(401);
+
+      const disabled = mockResponse();
+      await handlers.exportReport(
+        serverRequest({
+          config: { config: { deepResearch: { enabled: false } } },
+          body: exportBody('markdown'),
+        }),
+        disabled.res,
+      );
+      expect(disabled.statusCode).toBe(503);
     });
   });
 

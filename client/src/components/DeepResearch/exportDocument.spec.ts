@@ -1,5 +1,5 @@
 import type { ResearchReport } from './types';
-import { reportToExportDocument } from './exportDocument';
+import { reportToExportDocument, reportToJson, reportToMarkdown } from './exportDocument';
 
 function makeReport(overrides: Partial<ResearchReport> = {}): ResearchReport {
   return {
@@ -89,5 +89,24 @@ describe('reportToExportDocument', () => {
     );
 
     expect(document.messages.map((message) => message.sender)).toEqual(['Summary', 'Only']);
+  });
+});
+
+describe('reportToMarkdown and reportToJson', () => {
+  it('renders a markdown export with sections and numbered sources', () => {
+    const markdown = reportToMarkdown(makeReport());
+
+    expect(markdown).toContain('# Market scan: EV charging');
+    expect(markdown).toContain('Demand is growing.');
+    expect(markdown).toContain('## Demand');
+    expect(markdown).toContain('- EV report — https://ev.test');
+    expect(markdown).toContain('## Sources');
+    expect(markdown).toContain('[2] Grid outlook — https://grid.test');
+    expect(markdown.endsWith('\n')).toBe(true);
+  });
+
+  it('renders a JSON export that round-trips the report', () => {
+    const report = makeReport();
+    expect(JSON.parse(reportToJson(report))).toEqual(report);
   });
 });

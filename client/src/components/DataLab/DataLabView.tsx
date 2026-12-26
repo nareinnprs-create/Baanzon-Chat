@@ -17,6 +17,8 @@ import {
   getNumericColumns,
   pickXColumn,
   sortRows,
+  buildAnalysisRows,
+  ANALYSIS_CSV_HEADER,
 } from './analysis';
 import {
   dataLabChartKindAtom,
@@ -47,9 +49,18 @@ type RemoteState =
   | { status: 'success'; data: DataTable }
   | { status: 'error'; error?: string };
 
+export interface DataLabInitialView {
+  table: DataTable;
+  filters: DataLabDashboardPayload['filters'];
+  derived: DerivedSeries[];
+  chartKind: ChartKind;
+}
+
 export interface DataLabViewProps {
   /** Dataset supplied directly by the host. Keep the reference stable / memoized. */
   dataset?: DataTable | null;
+  /** A read-only saved/shared view to load on mount (table plus view state). */
+  initialView?: DataLabInitialView | null;
   /** External loading flag; otherwise derived from the injected loader. */
   isLoading?: boolean;
   /** External failure message; otherwise derived from the injected loader. */
@@ -107,6 +118,7 @@ function formatStat(value: number | undefined): string {
  */
 export default function DataLabView({
   dataset,
+  initialView,
   isLoading,
   error,
   onRetry,
@@ -149,6 +161,7 @@ export default function DataLabView({
   const [showSave, setShowSave] = useState(false);
   const [showDashboards, setShowDashboards] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [shareNotice, setShareNotice] = useState('');
   const [askText, setAskText] = useState('');
   const [asking, setAsking] = useState(false);
   const [askExplanation, setAskExplanation] = useState('');
@@ -227,6 +240,20 @@ export default function DataLabView({
     setChartKind(savedView.chartKind);
   }, [savedView, setFilters, setDerived, setChartKind]);
 
+  /** A shared read-only view arrives from the route with its table and view state. */
+  useEffect(() => {
+    if (initialView == null) {
+      return;
+    }
+    setSavedTable(initialView.table);
+    setSavedView({
+      filters: initialView.filters ?? [],
+      derived: initialView.derived ?? [],
+      chartKind: initialView.chartKind ?? 'line',
+    });
+    setActiveDashboardId(null);
+  }, [initialView]);
+
   const loadDashboards = useCallback(async () => {
     setDashboardsLoading(true);
     setDashboardsError('');
@@ -277,6 +304,27 @@ export default function DataLabView({
       }
     },
     [activeDashboardId, loadDashboards, localize],
+  );
+
+  const shareDashboard = useCallback(
+    async (id: string) => {
+      try {
+        setSaveError('');
+        setShareNotice('');
+        const result = await dataService.shareDataLabDashboard(id);
+        const link = `${window.location.origin}/data-lab?share=${result.token}`;
+        try {
+          await navigator.clipboard?.writeText(link);
+        } catch {
+          /* Clipboard access can be blocked; the link still exists on the server. */
+        }
+        setShareNotice(localize(DATA_LAB_LABELS.shareLinkCopied));
+        await loadDashboards();
+      } catch {
+        setSaveError(localize(DATA_LAB_LABELS.shareViewFailed));
+      }
+    },
+    [loadDashboards, localize],
   );
 
   const trimmedSaveName = saveName.trim();
@@ -441,6 +489,14 @@ export default function DataLabView({
     downloadCsv(title || 'data-lab', header, body);
   }, [derived, derivedValues, rows, table, title]);
 
+  const exportAnalysis = useCallback(() => {
+    if (!table) {
+      return;
+    }
+    const stats = describeTable({ columns: table.columns, rows });
+    downloadCsv(`${title || 'data-lab'}-analysis`, ANALYSIS_CSV_HEADER, buildAnalysisRows(stats));
+  }, [rows, table, title]);
+
   const handleChartInstance = useCallback((chart: ChartInstance | null) => {
     chartInstanceRef.current = chart;
   }, []);
@@ -497,6 +553,7 @@ export default function DataLabView({
       showHeading={showHeading}
       onOpen={openDashboard}
       onDelete={removeDashboard}
+      onShare={shareDashboard}
       onRetry={() => void loadDashboards()}
     />
   );
@@ -789,6 +846,16 @@ export default function DataLabView({
                 <Download className="size-4" aria-hidden="true" />
                 {localize(DATA_LAB_LABELS.exportXlsx)}
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={exportAnalysis}
+                data-testid="datalab-export-analysis"
+              >
+                <Download className="size-4" aria-hidden="true" />
+                {localize(DATA_LAB_LABELS.exportAnalysis)}
+              </Button>
             </div>
           </div>
           {chart}
@@ -855,6 +922,11 @@ export default function DataLabView({
       {saveError !== '' && !showSave ? (
         <span role="alert" className="text-xs text-text-destructive">
           {saveError}
+        </span>
+      ) : null}
+      {shareNotice !== '' ? (
+        <span role="status" className="text-xs text-text-secondary">
+          {shareNotice}
         </span>
       ) : null}
     </>

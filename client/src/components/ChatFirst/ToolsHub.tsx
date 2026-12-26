@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useAtom } from 'jotai';
 import { useSetRecoilState } from 'recoil';
+import { useAtom, useSetAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { Button, Input } from '@librechat/client';
 import { ArrowUpRight, Pin, PinOff, Search, Sparkles, Wrench } from 'lucide-react';
@@ -14,9 +14,9 @@ import {
 } from 'librechat-data-provider';
 import {
   chatFirstRoleAtom,
+  completeRoleOnboardingAtom,
   pinnedToolsAtom,
   recentToolsAtom,
-  roleOnboardingDismissedAtom,
 } from './state';
 import { CATEGORY_LABELS, getChatFirstIcon, localizeOrFallback } from './utils';
 import { WorkspaceShell } from '~/components/Workspace';
@@ -46,7 +46,7 @@ export default function ToolsHub() {
   const navigate = useNavigate();
   const setActivePrompt = useSetRecoilState(store.activePromptByIndex(0));
   const [role, setRole] = useAtom(chatFirstRoleAtom);
-  const [, setOnboardingDismissed] = useAtom(roleOnboardingDismissedAtom);
+  const completeOnboarding = useSetAtom(completeRoleOnboardingAtom);
   const [pinned, setPinned] = useAtom(pinnedToolsAtom);
   const [recent, setRecent] = useAtom(recentToolsAtom);
   const [query, setQuery] = useState('');
@@ -218,8 +218,9 @@ export default function ToolsHub() {
                 data-testid={`tools-hub-role-${preset.id}`}
                 aria-pressed={selected}
                 onClick={() => {
-                  setRole(selected ? null : (preset.id as ChatFirstRoleId));
-                  setOnboardingDismissed(true);
+                  const nextRole = selected ? null : (preset.id as ChatFirstRoleId);
+                  setRole(nextRole);
+                  completeOnboarding({ role: nextRole });
                 }}
                 className={cn(
                   'flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors',
@@ -320,8 +321,9 @@ export default function ToolsHub() {
                 data-testid={`tools-hub-role-chip-${preset.id}`}
                 aria-pressed={selected}
                 onClick={() => {
-                  setRole(selected ? null : (preset.id as ChatFirstRoleId));
-                  setOnboardingDismissed(true);
+                  const nextRole = selected ? null : (preset.id as ChatFirstRoleId);
+                  setRole(nextRole);
+                  completeOnboarding({ role: nextRole });
                 }}
                 className={cn(
                   'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',

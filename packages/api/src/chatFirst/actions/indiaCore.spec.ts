@@ -600,6 +600,110 @@ describe('createIndiaCoreActionHandlers', () => {
     expect(unknownExpert).toMatchObject({ ok: false, code: 'VALIDATION' });
   });
 
+  it('manages expert booking lifecycle: list, status, reschedule and cancel', async () => {
+    const { handlers, ctx } = createHandlers();
+
+    const booked = await handlers.experts_actions(
+      {
+        action: 'book',
+        expertId: 'ca-gst-advisor',
+        topic: 'GST filing',
+        slot: '2026-12-26 11:00',
+        notes: 'First return',
+      },
+      ctx,
+    );
+    expect(booked.ok).toBe(true);
+    const bookingId = (booked.data?.booking as { id: string }).id;
+    expect(booked.data?.booking).toMatchObject({
+      status: 'requested',
+      paymentStatus: 'unpaid',
+      leadStatus: 'new',
+      notes: 'First return',
+    });
+
+    const listed = await handlers.experts_actions({ action: 'bookings', status: 'requested' }, ctx);
+    expect(listed.ok).toBe(true);
+    expect((listed.data?.bookings as unknown[]).length).toBe(1);
+
+    const confirmed = await handlers.experts_actions(
+      {
+        action: 'booking_status',
+        bookingId,
+        status: 'confirmed',
+        paymentStatus: 'pending',
+        leadStatus: 'contacted',
+      },
+      ctx,
+    );
+    expect(confirmed.ok).toBe(true);
+    expect(confirmed.data?.booking).toMatchObject({
+      status: 'confirmed',
+      paymentStatus: 'pending',
+      leadStatus: 'contacted',
+    });
+
+    const rescheduled = await handlers.experts_actions(
+      { action: 'booking_reschedule', bookingId, slot: '2026-12-27 16:00' },
+      ctx,
+    );
+    expect(rescheduled.ok).toBe(true);
+    expect(rescheduled.data?.booking).toMatchObject({ slot: '2026-12-27 16:00' });
+
+    const completed = await handlers.experts_actions(
+      {
+        action: 'booking_status',
+        bookingId,
+        status: 'completed',
+        paymentStatus: 'paid',
+        leadStatus: 'converted',
+      },
+      ctx,
+    );
+    expect(completed.ok).toBe(true);
+    expect(completed.data?.booking).toMatchObject({
+      status: 'completed',
+      paymentStatus: 'paid',
+      leadStatus: 'converted',
+    });
+
+    const cancelCompleted = await handlers.experts_actions(
+      { action: 'booking_cancel', bookingId, reason: 'Too late' },
+      ctx,
+    );
+    expect(cancelCompleted).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(cancelCompleted.summary).toContain('Cannot cancel a completed booking');
+
+    const second = await handlers.experts_actions(
+      { action: 'book', expertId: 'dsa-coach', topic: 'Mock interview' },
+      ctx,
+    );
+    const secondId = (second.data?.booking as { id: string }).id;
+    const cancelled = await handlers.experts_actions(
+      { action: 'booking_cancel', bookingId: secondId, reason: 'Schedule clash' },
+      ctx,
+    );
+    expect(cancelled.ok).toBe(true);
+    expect(cancelled.data?.booking).toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'Schedule clash',
+    });
+
+    const filtered = await handlers.experts_actions(
+      { action: 'bookings', status: 'cancelled' },
+      ctx,
+    );
+    expect((filtered.data?.bookings as Array<{ id: string }>).map((booking) => booking.id)).toEqual(
+      [secondId],
+    );
+
+    const missing = await handlers.experts_actions(
+      { action: 'booking_status', bookingId: 'missing', status: 'confirmed' },
+      ctx,
+    );
+    expect(missing).toMatchObject({ ok: false, code: 'VALIDATION' });
+  });
+
   it('runs india connectors list, status, connect, execute and disconnect', async () => {
     const { handlers, ctx } = createHandlers();
 

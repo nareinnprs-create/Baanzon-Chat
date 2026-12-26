@@ -9,6 +9,12 @@ export {
 } from './providers';
 export type { DeepResearchLlmOptions, SearxngSearchProviderOptions } from './providers';
 export { DeepResearchUnsupportedError } from './types';
+export { reportToJson, reportToMarkdown, validateReportCitations } from './report';
+export type {
+  DeepResearchCitationIssue,
+  DeepResearchCitationIssueCode,
+  DeepResearchExportFormat,
+} from './report';
 export type {
   DeepResearchHandlers,
   DeepResearchHandlersDeps,

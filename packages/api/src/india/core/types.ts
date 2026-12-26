@@ -42,6 +42,7 @@ export interface IndiaCoreDb {
     userId: string,
     options?: Record<string, unknown>,
   ): Promise<Array<Record<string, unknown>>>;
+  getSchedulesByUser?(userId: string): Promise<Array<Record<string, unknown>>>;
 }
 
 export type EnvLike = Record<string, string | undefined>;

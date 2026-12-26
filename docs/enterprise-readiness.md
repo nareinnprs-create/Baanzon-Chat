@@ -10,20 +10,21 @@ third-party access; **gap** = not present in this repo.
 
 ## Summary
 
-| ID | Area | Status | Primary evidence |
-|---|---|---|---|
-| N1 | Admin console | done | `client/src/components/Admin/*`, `client/src/components/Enterprise/*`, `api/server/routes/admin/*` |
-| N2 | RBAC / capabilities | done | `packages/api/src/acl/*`, `packages/api/src/admin/{roles,groups,grants}.ts`, `requireCapability` middleware |
-| N3 | Retention / purge | partial | `packages/api/src/enterprise/retention.ts`, `api/server/routes/admin/enterprise.js`, `baanzon.example.yaml` chat retention |
-| N4 | Compliance export | partial | `packages/api/src/enterprise/{audit,compliance}.ts`, `/api/admin/enterprise/compliance-exports`, `/api/admin/audit-log/export.{csv,json}` |
-| N5 | Usage analytics | partial | `api/server/routes/usage.js`, `usage-records.js`, `/api/admin/usage` rollup, `packages/api/src/insights`, `metering`, `admin/telemetry.js` |
-| N6 | Multi-tenancy | partial | `packages/api/src/organizations/*`, `middleware/tenant.ts`, `preAuthTenant.ts`, `TENANT_ISOLATION_STRICT`, tenant-scoped audit/retention |
-| N7 | Support / onboarding | partial | `api/server/routes/feedback.js`, `packages/api/src/feedback`, `ops-summary` / `ops-action`, role onboarding in chat-first |
-| N8 | SLA / reliability | partial / external | `docs/reliability-runbook.md`, `scripts/uptime-monitor.sh`, `/livez`, `/readyz`, `/metrics`; no contractual SLA or hosted status page |
+| ID  | Area                 | Status             | Primary evidence                                                                                                                                                           |
+| --- | -------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N1  | Admin console        | done               | `client/src/components/Admin/*`, `client/src/components/Enterprise/*`, `api/server/routes/admin/*`                                                                         |
+| N2  | RBAC / capabilities  | done               | `packages/api/src/acl/*`, `packages/api/src/admin/{roles,groups,grants}.ts`, `requireCapability` middleware                                                                |
+| N3  | Retention / purge    | partial            | `packages/api/src/enterprise/retention.ts`, `api/server/routes/admin/enterprise.js`, `baanzon.example.yaml` chat retention                                                 |
+| N4  | Compliance export    | partial            | `packages/api/src/enterprise/{audit,compliance}.ts`, `/api/admin/enterprise/compliance-exports`, `/api/admin/audit-log/export.{csv,json}`                                  |
+| N5  | Usage analytics      | partial            | `api/server/routes/usage.js`, `usage-records.js`, `/api/admin/usage` rollup, `UsageAnalyticsPanel` admin UI, `packages/api/src/insights`, `metering`, `admin/telemetry.js` |
+| N6  | Multi-tenancy        | partial            | `packages/api/src/organizations/*`, `middleware/tenant.ts`, `preAuthTenant.ts`, `TENANT_ISOLATION_STRICT`, tenant-scoped audit/retention                                   |
+| N7  | Support / onboarding | partial            | `api/server/routes/feedback.js`, `packages/api/src/feedback`, `ops-summary` / `ops-action`, role onboarding in chat-first                                                  |
+| N8  | SLA / reliability    | partial / external | `docs/reliability-runbook.md`, `scripts/uptime-monitor.sh`, `/livez`, `/readyz`, `/metrics`; no contractual SLA or hosted status page                                      |
 
 ## N1 - Admin console
 
 **Exists**
+
 - Client: `AdminLayout`, `UsersManagement`, `ProvidersManagement`,
   `BillingPaymentsManagement`, `FeedbackManagement`, `StudentVerifications`,
   and the Enterprise panels (`AuditLogPanel`, `ComplianceExportPanel`,
@@ -37,6 +38,7 @@ third-party access; **gap** = not present in this repo.
   (`users.spec.ts`, `roles.spec.ts`, `auditLog.spec.ts`, `config.spec.ts`, ...).
 
 **Gaps / limits**
+
 - Admin UI access still depends on `ACCESS_ADMIN` / capability wiring in the
   deployment's role documents; a fresh database needs an operator to assign
   admin capabilities before the console is usable.
@@ -45,6 +47,7 @@ third-party access; **gap** = not present in this repo.
 ## N2 - RBAC / capabilities
 
 **Exists**
+
 - `packages/api/src/acl/accessControlService.ts` and `middleware.ts` provide
   permission-bit and capability checks; `api/server/middleware/roles/capabilities`
   exposes `requireCapability` used by every admin router.
@@ -60,8 +63,15 @@ third-party access; **gap** = not present in this repo.
   (`api/server/routes/admin/usage.test.js`) verify `ACCESS_ADMIN` plus the
   feature capability (`READ_AUDIT_LOG`, `READ_USAGE`), including 403s when
   either capability is absent.
+- `api/server/routes/admin/enterprise.test.js` now includes denial tests for
+  every enterprise capability pair: missing `READ_CONFIGS` on retention/domain
+  reads, missing `MANAGE_CONFIGS` on retention run/domain create, missing
+  `READ_AUDIT_LOG` on audit, missing `READ_USERS` on compliance exports, missing
+  `MANAGE_USERS` on SCIM token creation, and compliance download denied when
+  `READ_USERS` is present but `READ_AUDIT_LOG` is absent (handler not called).
 
 **Gaps / limits**
+
 - Enterprise SSO/MFA/SCIM against a real IdP tenant is **external** (S11 in the
   approval tracker): SCIM token/status routes and handlers exist
   (`packages/api/src/enterprise/scim.ts`, `/api/admin/enterprise/scim/*`,
@@ -75,6 +85,7 @@ third-party access; **gap** = not present in this repo.
 ## N3 - Retention / purge
 
 **Exists**
+
 - Enterprise retention handlers in `packages/api/src/enterprise/retention.ts`
   (create/list/get/update/delete policies, dry-run and run purge) with routes
   under `/api/admin/enterprise/retention` and audit entries for every change/run.
@@ -84,8 +95,14 @@ third-party access; **gap** = not present in this repo.
   `temporaryChatRetention`, `generalChatRetention`, `retainAgentFiles`).
 - Tests: `packages/api/src/enterprise/retention.spec.ts` and
   `api/server/routes/admin/enterprise.test.js`.
+- Admin UI: `RetentionPoliciesPanel` (Enterprise → Retention) exposes policy
+  CRUD plus per-policy **Dry run** and **Run purge** actions with report counts
+  in a toast; covered by `client/src/components/Enterprise/__tests__/EnterprisePanels.spec.tsx`.
+- RBAC: list/get require `READ_CONFIGS`, create/update/delete/run require
+  `MANAGE_CONFIGS`; route-level 403 denial tests were added in this wave.
 
 **Gaps / limits**
+
 - No global automatic purge is documented or enabled for free-tier accounts;
   operators must configure policies and schedule `/retention/run` or the
   policy run endpoint.
@@ -97,6 +114,7 @@ third-party access; **gap** = not present in this repo.
 ## N4 - Compliance / audit export
 
 **Exists**
+
 - Audit log viewer + CSV/JSON export with filters, cursor pagination, chain
   verification and retention metadata: `packages/api/src/enterprise/audit.ts`,
   routes `/api/admin/enterprise/audit`, `/audit/export.csv|json`,
@@ -116,8 +134,14 @@ third-party access; **gap** = not present in this repo.
 - Tests: `packages/api/src/enterprise/{audit,compliance,domains}.spec.ts`,
   `packages/api/src/admin/auditLog.spec.ts`,
   `api/server/routes/admin/audit.test.js`.
+- Admin UI: `ComplianceExportPanel` (Enterprise → Compliance) lists export
+  jobs with status, counts, created/expiry timestamps and a download action for
+  completed archives; it polls while any export is pending/processing and shows
+  errors. `AuditLogPanel` exposes filters, CSV/JSON export and retention
+  metadata. Covered by `EnterprisePanels.spec.tsx`.
 
 **Gaps / limits**
+
 - No self-serve full-account export worker (`user.export` ops action is
   disabled); per-user chat export exists only as conversation markdown/json/pdf
   via chat-first `export_actions`.
@@ -127,6 +151,7 @@ third-party access; **gap** = not present in this repo.
 ## N5 - Usage analytics
 
 **Exists**
+
 - Per-user usage summary and meters: `api/server/routes/usage.js` (`/summary`,
   `/meters`); usage records CRUD in `usage-records.js` +
   `packages/api/src/usageRecords/*`.
@@ -143,26 +168,36 @@ third-party access; **gap** = not present in this repo.
 - Admin telemetry/Langfuse routes: `api/server/routes/admin/telemetry.js`,
   `admin/langfuse.js`; chat-first `insights_actions` (`usage`, `breakdown`)
   reports metered totals when configured, otherwise `NOT_CONFIGURED`.
+- Admin UI: `UsageAnalyticsPanel` (Enterprise → Usage analytics) wires
+  `useAdminUsageQuery` to `GET /api/admin/usage` with `from`, `to`, `key` and
+  `scope` filters, renders rollup rows (key, scope, unit, total, records, last
+  recorded) and total record count, and handles loading/empty/error/refresh.
+  Covered by `EnterprisePanels.spec.tsx`.
+- India credit charges from `packages/api/src/india/commerce/credits.ts` emit
+  usage records under keys `india.<action>` (e.g. `india.invoice.create`), so
+  they appear in the same rollup when enforcement is enabled.
 - Tests: `packages/api/src/usageRecords/handlers.spec.ts`,
   `packages/data-schemas/src/methods/usageRecord.spec.ts` (rollup grouping,
   filters, tenant isolation), `packages/api/src/admin/usage.spec.ts`,
   `api/server/routes/admin/usage.test.js` (RBAC/403s),
   `packages/api/src/insights/*.spec.ts`, `packages/api/src/metering/meter.spec.ts`,
-  `packages/api/src/chatFirst/actions/corePlatform.spec.ts`.
+  `packages/api/src/chatFirst/actions/corePlatform.spec.ts`,
+  `client/src/components/Enterprise/__tests__/EnterprisePanels.spec.tsx`.
 
 **Gaps / limits**
+
 - No hosted analytics dashboard or data warehouse pipeline in this repo; RUM
   and metrics depend on the deployment's scraper (`/metrics`).
-- The `/api/admin/usage` rollup has no admin UI panel yet (API-only), and no
-  model price table exists in this repo, so spend/cost is not computed here;
+- No model price table exists in this repo, so spend/cost is not computed here;
   `ops-summary`'s `cost` section reports `{ available: false }` and operators
   must price tokens from the usage totals outside the app.
 - Rollup totals are grouped by key/scope/unit per tenant; cross-tenant or
-  per-user breakdowns are not exposed by this endpoint.
+  per-user breakdowns are not exposed by this endpoint or the panel.
 
 ## N6 - Multi-tenancy
 
 **Exists**
+
 - Tenant resolution: `packages/api/src/middleware/tenant.ts`,
   `preAuthTenant.ts` (`TRUST_TENANT_HEADER` disabled by default), tenant
   propagation in admin routes and audit context.
@@ -177,6 +212,7 @@ third-party access; **gap** = not present in this repo.
   `api/server/routes/skills.tenant.test.js`, `files/index.tenant.test.js`.
 
 **Gaps / limits**
+
 - Tenant isolation is per-collection/user scoping, not separate databases;
   strict mode must be enabled and verified in staging before selling
   multi-tenant isolation. `TRUST_TENANT_HEADER` must stay off unless a trusted
@@ -187,6 +223,7 @@ third-party access; **gap** = not present in this repo.
 ## N7 - Support / onboarding
 
 **Exists**
+
 - Feedback/reporting API with admin moderation: `api/server/routes/feedback.js`
   (`/api/feedback`, `/api/feedback/admin`, `.../moderate`) and admin UI
   `FeedbackManagement`.
@@ -198,7 +235,31 @@ third-party access; **gap** = not present in this repo.
 - Tests: `packages/api/src/feedback` specs, ops-action tests under `api/server/routes/__tests__`,
   chat-first client specs.
 
+**Support and onboarding runbook (documented depth)**
+
+- **Enterprise onboarding checklist** (operator, in order):
+  1. Assign a role with `ACCESS_ADMIN` and the needed capabilities
+     (`READ_USERS`, `MANAGE_USERS`, `READ_AUDIT_LOG`, `READ_CONFIGS`,
+     `MANAGE_CONFIGS`, `READ_USAGE`) via `/api/admin/roles` or `user.set_role`
+     ops action; verify the console at `/admin/enterprise`.
+  2. Configure SCIM (`/api/admin/enterprise/scim/*`) and verify email domains
+     (`/api/admin/enterprise/domains`) — real IdP checks remain external (S11).
+  3. Create retention policies and run a **Dry run** first, then schedule
+     `/api/admin/enterprise/retention/:id/run` (or the ops scheduler).
+  4. Create a compliance export (`/api/admin/enterprise/compliance-exports`) and
+     verify status/download before promising an export SLA; archives expire
+     after `enterprise.compliance.downloadTtlHours`.
+  5. Confirm `GET /api/admin/usage` and Enterprise → Usage analytics show
+     metered usage for the tenant.
+- **Support flow**: users report via `/api/feedback` (admin moderation in
+  `FeedbackManagement`); operators triage with `GET /api/admin/ops-summary` and
+  apply audited actions via `POST /api/admin/ops-action` (see
+  `docs/ops-actions.md`; actor + reason + confirm required for destructive
+  actions). Escalation path: on-call operator → repo owner; no ticket system is
+  integrated in this repo.
+
 **Gaps / limits**
+
 - No ticketing/helpdesk integration or in-app live support chat in this repo;
   support runs through email/ops actions.
 - No end-user help center beyond legal pages (`/privacy`, `/terms`,
@@ -207,6 +268,7 @@ third-party access; **gap** = not present in this repo.
 ## N8 - SLA / reliability
 
 **Exists**
+
 - Health/readiness: `/livez` (process liveness) and `/readyz` (MongoDB ping,
   503 degraded when down) in `api/server/index.js`; Prometheus `/metrics`
   behind `METRICS_SECRET`.
@@ -221,7 +283,24 @@ third-party access; **gap** = not present in this repo.
   `packages/api/src/chatFirst/actions/failureInjection.spec.ts`,
   `e2e/chat-first-authenticated.spec.ts` (route-mocked auth).
 
+**SLA / reliability operating targets (internal, not contractual)**
+
+- Availability signal: `scripts/uptime-monitor.sh` polls `/readyz` and alerts
+  after 3 consecutive failures; `/livez` is liveness only. Recommended internal
+  target: acknowledge alerts within 30 minutes during business hours, restore
+  `/readyz` to 200 within 4 hours, and publish incidents via the hosted status
+  page once R2 is provisioned (external gap).
+- Data durability: 7 nightly rotating backups (`scripts/db-backup.sh`) with
+  restore drill in `docs/dr-runbook.md`; recovery objective is bounded by the
+  backup schedule (up to 24h RPO) until continuous backup is configured.
+- Release safety: blue-green rollback via `scripts/pod-apply-release.sh`
+  (see `docs/reliability-runbook.md`); verify `/readyz` after every deploy.
+- These are operator targets documented for enterprise questionnaires; a
+  contractual SLA, credits/remedies and 24×7 paging require legal/ops sign-off
+  and remain external.
+
 **Gaps / limits**
+
 - No contractual SLA, no hosted public status page in this repo (R2 external
   checklist), and no multi-replica Redis-backed rate limiter/SSE yet
   (documented in `docs/reliability-runbook.md`); single active pod is the
@@ -230,11 +309,16 @@ third-party access; **gap** = not present in this repo.
   not checked there. Pen test (S2), SOC 2/ISO roadmap (S12) and real IdP
   verification (S11) are external.
 
-## Local verification (2026-12-26)
+## Local verification (2026-12-26, wave 4)
 
 Focused checks run on branch `b1` (no deploy/Runpod changes):
 
 - `packages/data-schemas`: `npx jest src/methods/usageRecord.spec.ts --runInBand --coverage=false` (19 passed) and `npx tsc --noEmit`.
 - `packages/api`: `npx jest src/admin/usage.spec.ts src/admin/auditLog.spec.ts --runInBand --coverage=false` (50 passed) and `npx tsc --noEmit`.
 - `api`: `npx jest server/routes/admin/usage.test.js server/routes/admin/audit.test.js server/routes/admin/enterprise.test.js --runInBand --coverage=false` (37 passed).
-- Rebuilt `packages/data-schemas` and `packages/api` (`npm run build`) so the new exports are present in `dist`.
+- `api` (wave 4): `npx jest server/routes/admin/enterprise.test.js server/routes/admin/usage.test.js server/routes/india/business.test.js server/routes/india/commerce.test.js --runInBand --coverage=false` (46 passed; includes new enterprise RBAC 403 denial tests).
+- `packages/api` (wave 4): `npx jest src/india/commerce/credits.spec.ts src/india/commerce/payments.spec.ts src/india/business/business.spec.ts --runInBand --coverage=false` (59 passed; includes G1/G2 enforcement tests).
+- `client` (wave 4): `npx jest src/components/Enterprise/__tests__/EnterprisePanels.spec.tsx --runInBand --coverage=false` (13 passed; includes `UsageAnalyticsPanel`).
+- Rebuilt `packages/data-schemas` and `packages/api` (`npm run build`) so the new exports are present in `dist` (earlier wave; not rerun here).
+- `packages/data-provider`: `npx tsc --noEmit` passed after adding `indiaConfigSchema`.
+- `packages/api`: `npx tsc --noEmit` had no diagnostics in the India files changed here; the workspace run reported pre-existing missing-file errors from concurrent unrelated worktree changes.

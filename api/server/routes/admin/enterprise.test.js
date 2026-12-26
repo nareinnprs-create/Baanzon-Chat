@@ -12,8 +12,11 @@ const mockConfigMiddleware = jest.fn((req, _res, next) => {
   req.config = { enterprise: { scim: { enabled: true } } };
   next();
 });
-const mockRequireCapability = jest.fn((capability) => (req, _res, next) => {
+const mockRequireCapability = jest.fn((capability) => (req, res, next) => {
   middlewareCalls.push(capability);
+  if (Array.isArray(req.user?.capabilities) && !req.user.capabilities.includes(capability)) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
   next();
 });
 
@@ -206,5 +209,64 @@ describe('admin enterprise routes', () => {
     await request(app).get('/api/admin/enterprise/compliance-exports').expect(200);
     expect(middlewareCalls).toContain('read:users');
     expect(middlewareCalls).toContain('read:audit_log');
+  });
+
+  const allCapabilities = [
+    'access:admin',
+    'read:users',
+    'manage:users',
+    'read:audit_log',
+    'read:configs',
+    'manage:configs',
+  ];
+
+  it.each([
+    ['get', '/api/admin/enterprise/retention', 'read:configs'],
+    ['post', '/api/admin/enterprise/retention/p1/run', 'manage:configs'],
+    ['get', '/api/admin/enterprise/audit', 'read:audit_log'],
+    ['get', '/api/admin/enterprise/compliance-exports', 'read:users'],
+    ['post', '/api/admin/enterprise/scim/tokens', 'manage:users'],
+    ['post', '/api/admin/enterprise/domains', 'manage:configs'],
+  ])('returns 403 for %s %s without %s', async (method, path, missingCapability) => {
+    mockRequireJwtAuth.mockImplementationOnce((req, _res, next) => {
+      middlewareCalls.push('jwt');
+      req.user = {
+        id: 'admin-2',
+        role: 'DELEGATED_ADMIN',
+        tenantId: 'tenant-a',
+        capabilities: allCapabilities.filter((capability) => capability !== missingCapability),
+      };
+      next();
+    });
+    const app = createApp();
+    const response = await request(app)[method](path).expect(403);
+    expect(response.body).toEqual({ error: 'Forbidden' });
+    expect(middlewareCalls).toContain(missingCapability);
+  });
+
+  it('denies compliance export download when the caller lacks READ_AUDIT_LOG', async () => {
+    mockRequireJwtAuth.mockImplementationOnce((req, _res, next) => {
+      middlewareCalls.push('jwt');
+      req.user = {
+        id: 'admin-3',
+        role: 'DELEGATED_ADMIN',
+        tenantId: 'tenant-a',
+        capabilities: ['access:admin', 'read:users'],
+      };
+      next();
+    });
+    const app = createApp();
+    const response = await request(app)
+      .get('/api/admin/enterprise/compliance-exports/e1/download')
+      .expect(403);
+    expect(response.body).toEqual({ error: 'Forbidden' });
+    expect(middlewareCalls).toEqual([
+      'jwt',
+      'access:admin',
+      'config',
+      'read:users',
+      'read:audit_log',
+    ]);
+    expect(mockHandlers.downloadComplianceExport).not.toHaveBeenCalled();
   });
 });

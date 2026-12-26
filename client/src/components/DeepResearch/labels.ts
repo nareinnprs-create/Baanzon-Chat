@@ -84,6 +84,8 @@ export const DEEP_RESEARCH_LABELS = {
   synthesisAnnouncement: 'com_ui_deep_research_synthesis_announcement',
   retryStep: 'com_ui_deep_research_retry_step',
   reportOutline: 'com_ui_deep_research_report_outline',
+  exportMarkdown: 'com_ui_deep_research_export_markdown',
+  exportJson: 'com_ui_deep_research_export_json',
 } as const;
 
 export type DeepResearchLabelKey = keyof typeof DEEP_RESEARCH_LABELS;
@@ -101,6 +103,8 @@ export const DEEP_RESEARCH_FALLBACKS: Partial<Record<DeepResearchLabelKey, strin
   synthesisAnnouncement: 'All steps complete. Synthesizing the report.',
   retryStep: 'Retry step',
   reportOutline: 'Outline',
+  exportMarkdown: 'Export Markdown',
+  exportJson: 'Export JSON',
 };
 
 type Localize = (key: TranslationKeys, options?: TOptions) => string;

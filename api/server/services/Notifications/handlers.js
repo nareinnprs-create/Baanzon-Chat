@@ -59,11 +59,12 @@ const service = createNotificationsService({
 });
 
 /**
- * Digest email transport: wired only when email is configured and not a
- * preview deployment. Without it the delivery helper reports
- * `delivery: 'not_configured'` instead of marking anything as sent.
+ * Digest transports: email when SMTP is configured, web push when VAPID is
+ * configured, both skipped on preview deployments. Without any transport the
+ * delivery helper reports `delivery: 'not_configured'` instead of marking
+ * anything as sent.
  */
-const digestSender =
+const emailDigestSender =
   checkEmailConfig() && !isPreviewMode()
     ? {
         channel: 'email',
@@ -90,6 +91,44 @@ const digestSender =
         },
       }
     : null;
+
+const pushDigestSender =
+  pushConfigured && pushDispatcher && !isPreviewMode()
+    ? {
+        channel: 'push',
+        send: async ({ userId, digest }) => {
+          const delivered = await pushDispatcher.dispatch(userId, {
+            title: digest.title,
+            body: digest.body,
+          });
+          return delivered > 0;
+        },
+      }
+    : null;
+
+const digestSenders = [emailDigestSender, pushDigestSender].filter(Boolean);
+
+let digestSender = null;
+if (digestSenders.length === 1) {
+  digestSender = digestSenders[0];
+} else if (digestSenders.length > 1) {
+  digestSender = {
+    channel: digestSenders.map((sender) => sender.channel).join('+'),
+    send: async (message) => {
+      let delivered = false;
+      for (const sender of digestSenders) {
+        try {
+          if (await sender.send(message)) {
+            delivered = true;
+          }
+        } catch (err) {
+          logger.error(`[notifications] digest ${sender.channel} send failed:`, err);
+        }
+      }
+      return delivered;
+    },
+  };
+}
 
 const digestDelivery = createDigestDelivery({
   notifications: notificationDataSource,

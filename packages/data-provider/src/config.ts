@@ -2963,6 +2963,26 @@ export const enterpriseConfigSchema = z.object({
 
 export type EnterpriseConfig = z.infer<typeof enterpriseConfigSchema>;
 
+/**
+ * India credit/entitlement enforcement levers (`india.enforcement`). Off by
+ * default so existing deployments keep today's free India business routes.
+ */
+export const indiaEnforcementConfigSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    costs: z.record(z.string(), z.number().int().min(0).max(100000)).optional(),
+    allowedPlans: z.array(z.string()).optional(),
+  })
+  .strict();
+
+export const indiaConfigSchema = z
+  .object({
+    enforcement: indiaEnforcementConfigSchema.optional(),
+  })
+  .strict();
+
+export type IndiaConfig = z.infer<typeof indiaConfigSchema>;
+
 export const configSchema = z.object({
   version: z.string(),
   cache: z.boolean().default(true),
@@ -2974,6 +2994,7 @@ export const configSchema = z.object({
   webPush: webPushSchema.optional(),
   telemetry: telemetryConfigSchema.optional(),
   enterprise: enterpriseConfigSchema.optional(),
+  india: indiaConfigSchema.optional(),
   langfuse: langfuseConfigSchema.optional(),
   memory: memorySchema.optional(),
   rag: ragSchema.optional(),

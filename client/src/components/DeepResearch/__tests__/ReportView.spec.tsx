@@ -173,4 +173,32 @@ describe('ReportView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(L.askFailed);
     expect(screen.queryByTestId('deep-research-answer')).not.toBeInTheDocument();
   });
+
+  it('downloads the report as Markdown and JSON', () => {
+    const createObjectURL = jest.fn(() => 'blob:report');
+    const revokeObjectURL = jest.fn();
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    const downloads: string[] = [];
+    const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+
+    try {
+      render(<ReportView report={makeReport()} />);
+      fireEvent.click(screen.getByTestId('deep-research-export-markdown'));
+      fireEvent.click(screen.getByTestId('deep-research-export-json'));
+
+      expect(downloads).toEqual(['research-report.md', 'research-report.json']);
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+      expect(createObjectURL).toHaveBeenCalledTimes(2);
+    } finally {
+      clickSpy.mockRestore();
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
 });

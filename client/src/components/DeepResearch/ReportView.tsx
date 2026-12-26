@@ -1,12 +1,17 @@
 import { forwardRef, useCallback, useId, useImperativeHandle, useRef, useState } from 'react';
 import { Alert, Button, Input, Spinner } from '@librechat/client';
-import { Check, Copy, ExternalLink, List, Printer, RotateCcw, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, List, Printer, RotateCcw, X } from 'lucide-react';
 import type { ExportDocument } from '~/components/ExportPdf/types';
 import type { ResearchCitation, ResearchReport } from './types';
+import {
+  downloadReportFile,
+  reportToExportDocument,
+  reportToJson,
+  reportToMarkdown,
+} from './exportDocument';
 import { DEEP_RESEARCH_LABELS, localizeDeepResearch } from './labels';
 import PrintDocument from '~/components/ExportPdf/PrintDocument';
 import { printDocument } from '~/components/ExportPdf/print';
-import { reportToExportDocument } from './exportDocument';
 import useLocalize from '~/hooks/useLocalize';
 import cn from '~/utils/cn';
 
@@ -126,6 +131,22 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
     void writeToClipboard(text);
   };
 
+  const handleExportMarkdown = () => {
+    downloadReportFile(
+      'research-report.md',
+      reportToMarkdown(report),
+      'text/markdown;charset=utf-8',
+    );
+  };
+
+  const handleExportJson = () => {
+    downloadReportFile(
+      'research-report.json',
+      reportToJson(report),
+      'application/json;charset=utf-8',
+    );
+  };
+
   /** Print through the same white-label document conversations export with, so
    *  the report carries the brand kit, the Indic fallbacks and the citation
    *  styling without a second renderer. */
@@ -225,6 +246,26 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
           >
             <Printer className="size-4" aria-hidden="true" />
             {localizeDeepResearch(localize, 'exportPdf')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportMarkdown}
+            data-testid="deep-research-export-markdown"
+          >
+            <Download className="size-4" aria-hidden="true" />
+            {localizeDeepResearch(localize, 'exportMarkdown')}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportJson}
+            data-testid="deep-research-export-json"
+          >
+            <Download className="size-4" aria-hidden="true" />
+            {localizeDeepResearch(localize, 'exportJson')}
           </Button>
           <Button
             type="button"

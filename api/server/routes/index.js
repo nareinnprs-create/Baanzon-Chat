@@ -45,6 +45,7 @@ const evals = require('./evals');
 const trust = require('./trust');
 const searchAll = require('./search-all');
 const devices = require('./devices');
+const artifacts = require('./artifacts');
 const datalab = require('./datalab');
 const agentRatings = require('./agentRatings');
 const agentBlocks = require('./agentBlocks');
@@ -163,6 +164,7 @@ module.exports = {
   notifications,
   push,
   devices,
+  artifacts,
   datalab,
   agentRatings,
   agentBlocks,

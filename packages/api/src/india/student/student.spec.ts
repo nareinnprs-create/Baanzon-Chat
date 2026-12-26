@@ -6,8 +6,11 @@ import {
   buildSemesterSummary,
   buildStudyPlan,
   computeMolarMass,
+  convertUnits,
+  engineeringBranchKey,
   evaluateExpression,
   ExpressionError,
+  findCodingQuestion,
   generateCodingPractice,
   generateExamSet,
   generateLabReport,
@@ -17,6 +20,8 @@ import {
   getSeededMedicalCase,
   gradeExamAttempt,
   gradeMedicalAttempt,
+  judgeCodingAnswer,
+  listLabReportTemplates,
   listMedicalCases,
   normalizeCodingTrack,
   normalizeExam,
@@ -680,5 +685,130 @@ describe('D2 coding practice generator', () => {
     expect(sql.questions.some((q) => /Window|Rank|Running/i.test(q.title + q.topic))).toBe(true);
     expect(normalizeCodingTrack('data structures')).toBe('dsa');
     expect(() => generateCodingPractice({ track: 'quantum' })).toThrow('Unsupported track');
+  });
+
+  it('judges coding output deterministically across JSON, numeric, SQL and text forms', () => {
+    expect(findCodingQuestion('two sum')?.title).toBe('Two Sum');
+    const byTitle = judgeCodingAnswer({ questionTitle: 'Two Sum', actualOutput: '[0, 1]' });
+    expect(byTitle.passed).toBe(true);
+    expect(byTitle.question).toMatchObject({ title: 'Two Sum', track: 'dsa', topic: 'Hashing' });
+    expect(byTitle.normalizedExpected).toBe('[0,1]');
+
+    expect(
+      judgeCodingAnswer({
+        questionTitle: 'Two Sum',
+        actualOutput: [0, 1],
+      }).passed,
+    ).toBe(true);
+    expect(judgeCodingAnswer({ questionTitle: 'Two Sum', actualOutput: '[1,0]' }).passed).toBe(
+      false,
+    );
+
+    expect(
+      judgeCodingAnswer({
+        expectedOutput: '[0,1]',
+        actualOutput: '[0, 1]',
+      }).passed,
+    ).toBe(true);
+    expect(
+      judgeCodingAnswer({
+        expectedOutput: { a: 1, b: [2, 3] },
+        actualOutput: '{"b":[2,3],"a":1}',
+      }).passed,
+    ).toBe(true);
+    expect(
+      judgeCodingAnswer({ expectedOutput: '0.333333', actualOutput: '0.3333331' }).passed,
+    ).toBe(true);
+    expect(judgeCodingAnswer({ expectedOutput: '0.333333', actualOutput: '0.34' }).passed).toBe(
+      false,
+    );
+    expect(
+      judgeCodingAnswer({
+        expectedOutput: '3 -> 2 -> 1 -> null',
+        actualOutput: '3  ->  2 -> 1 -> null',
+      }).passed,
+    ).toBe(true);
+
+    const sql = judgeCodingAnswer({
+      track: 'sql',
+      expectedOutput: 'SELECT email FROM Person GROUP BY email HAVING COUNT(*) > 1;',
+      actualOutput: 'select  email\nfrom person group by email having count (*) > 1',
+    });
+    expect(sql.passed).toBe(true);
+    expect(sql.normalizedActual).toBe('select email from person group by email having count(*)> 1');
+
+    expect(() => judgeCodingAnswer({ actualOutput: '[0,1]' })).toThrow(
+      'Expected output is required',
+    );
+    expect(() => judgeCodingAnswer({ expectedOutput: '[0,1]', actualOutput: undefined })).toThrow(
+      'Actual output is required',
+    );
+    expect(() =>
+      judgeCodingAnswer({ questionTitle: 'Two Sum', track: 'quantum', actualOutput: 'x' }),
+    ).toThrow('Unsupported track');
+  });
+});
+
+describe('D1 engineering depth: unit conversion and branch lab templates', () => {
+  it('converts units deterministically with dimension checks', () => {
+    expect(convertUnits('5', 'km', 'm')).toMatchObject({
+      from: 'km',
+      to: 'm',
+      dimension: 'length',
+      converted: 5000,
+    });
+    expect(convertUnits(100, 'celsius', 'fahrenheit').converted).toBe(212);
+    expect(convertUnits(212, '°F', '°C').converted).toBe(100);
+    expect(convertUnits(1, 'kwh', 'j').converted).toBe(3600000);
+    expect(convertUnits(2, 'm/s', 'km/h').converted).toBeCloseTo(7.2, 6);
+    expect(() => convertUnits('abc', 'm', 'km')).toThrow('finite numeric value');
+    expect(() => convertUnits(1, 'kg', 'm')).toThrow('different dimensions');
+    expect(() => convertUnits(1, 'parsec', 'm')).toThrow('Unknown unit');
+    expect(() => convertUnits(1, '', 'm')).toThrow('Both from and to units are required');
+  });
+
+  it('lists lab report templates by branch and selects explicit templates', () => {
+    expect(engineeringBranchKey('ECE')).toBe('ece');
+    expect(engineeringBranchKey('Computer Science & Engineering')).toBe('cse');
+    expect(engineeringBranchKey('Mechanical')).toBe('mech');
+    expect(engineeringBranchKey('')).toBe('general');
+
+    const civil = listLabReportTemplates('civil').map((template) => template.id);
+    expect(civil).toContain('concrete-compressive-strength');
+    expect(civil).toContain('youngs-modulus');
+    expect(civil).not.toContain('programming-lab');
+
+    const cse = listLabReportTemplates('CSE').map((template) => template.id);
+    expect(cse).toEqual(expect.arrayContaining(['programming-lab', 'sql-dbms-lab']));
+    expect(cse).not.toContain('concrete-compressive-strength');
+
+    const ece = listLabReportTemplates('ece').map((template) => template.id);
+    expect(ece).toEqual(expect.arrayContaining(['logic-gates', 'thevenin-norton']));
+
+    expect(listLabReportTemplates().length).toBeGreaterThanOrEqual(10);
+    expect(listLabReportTemplates('unknown branch').length).toBeGreaterThanOrEqual(10);
+
+    const civilReport = generateLabReport({
+      experiment: 'Concrete cube test',
+      branch: 'Civil',
+    });
+    expect(civilReport.templateId).toBe('concrete-compressive-strength');
+    expect(civilReport.branch).toBe('Civil Engineering');
+    expect(civilReport.calculations.join(' ')).toMatch(/f_ck = P \/ A/);
+
+    const explicit = generateLabReport({
+      experiment: 'Lab exercise',
+      templateId: 'thevenin-norton',
+      branch: 'ECE',
+    });
+    expect(explicit.templateId).toBe('thevenin-norton');
+    expect(explicit.aim).toMatch(/Thevenin/i);
+    expect(explicit.apparatus.join(' ')).toMatch(/multimeter/i);
+
+    const generic = generateLabReport({ experiment: 'Underwater basket weaving' });
+    expect(generic.templateId).toBe('generic');
+    expect(() => generateLabReport({ experiment: 'x', templateId: 'nope' })).toThrow(
+      'Unknown lab template: nope',
+    );
   });
 });

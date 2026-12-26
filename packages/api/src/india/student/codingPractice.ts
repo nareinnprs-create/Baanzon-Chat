@@ -743,3 +743,194 @@ export function generateCodingPractice(input: CodingPracticeInput): CodingPracti
     createdAt: new Date().toISOString(),
   };
 }
+
+export interface CodingJudgeInput {
+  questionTitle?: unknown;
+  title?: unknown;
+  track?: unknown;
+  expectedOutput?: unknown;
+  sampleOutput?: unknown;
+  actualOutput?: unknown;
+  output?: unknown;
+  tolerance?: unknown;
+}
+
+export interface CodingJudgeResult {
+  passed: boolean;
+  expected: string;
+  actual: string;
+  normalizedExpected: string;
+  normalizedActual: string;
+  reason: string;
+  question?: { title: string; track: CodingTrack; topic: string };
+}
+
+function findBankQuestion(
+  title: string,
+  track?: CodingTrack,
+): (Omit<CodingQuestion, 'id'> & { track: CodingTrack }) | undefined {
+  const needle = title.trim().toLowerCase();
+  if (!needle) return undefined;
+  const candidates = QUESTION_BANK.filter((question) => !track || question.track === track);
+  return (
+    candidates.find((question) => question.title.toLowerCase() === needle) ??
+    candidates.find(
+      (question) =>
+        question.title.toLowerCase().replace(/[^a-z0-9]/g, '') === needle.replace(/[^a-z0-9]/g, ''),
+    )
+  );
+}
+
+export function findCodingQuestion(
+  title: string,
+  track?: unknown,
+): (Omit<CodingQuestion, 'id'> & { track: CodingTrack }) | undefined {
+  const normalizedTrack =
+    track === undefined || track === null || track === '' ? undefined : normalizeCodingTrack(track);
+  return findBankQuestion(normalizeText(title), normalizedTrack);
+}
+
+function outputToText(value: unknown, label: string): string {
+  if (value === undefined || value === null) {
+    throw new Error(`${label} is required`);
+  }
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  try {
+    return JSON.stringify(value);
+  } catch {
+    throw new Error(`${label} must be a string, number, boolean, array or object`);
+  }
+}
+
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value && typeof value === 'object') {
+    const source = value as Record<string, unknown>;
+    return Object.keys(source)
+      .sort()
+      .reduce<Record<string, unknown>>((out, key) => {
+        out[key] = canonicalJson(source[key]);
+        return out;
+      }, {});
+  }
+  return value;
+}
+
+function jsonEqual(a: unknown, b: unknown, tolerance: number): boolean {
+  if (typeof a === 'number' && typeof b === 'number') {
+    return Math.abs(a - b) <= tolerance * Math.max(1, Math.abs(a), Math.abs(b));
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, index) => jsonEqual(item, b[index], tolerance));
+  }
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const aKeys = Object.keys(a as Record<string, unknown>);
+    const bKeys = Object.keys(b as Record<string, unknown>);
+    if (aKeys.length !== bKeys.length) return false;
+    return aKeys.every(
+      (key) =>
+        key in (b as Record<string, unknown>) &&
+        jsonEqual(
+          (a as Record<string, unknown>)[key],
+          (b as Record<string, unknown>)[key],
+          tolerance,
+        ),
+    );
+  }
+  return a === b;
+}
+
+function parseJsonOutput(text: string): { ok: true; value: unknown } | { ok: false } {
+  const trimmed = text.trim();
+  if (!/^[[{"]|^-?\d|^(true|false|null)$/.test(trimmed)) return { ok: false };
+  try {
+    return { ok: true, value: JSON.parse(trimmed) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function normalizeTextOutput(value: string, track?: CodingTrack): string {
+  const collapsed = value.trim().replace(/\s+/g, ' ');
+  const looksSql = track === 'sql' || /^(select|with|insert|update|delete)\b/i.test(collapsed);
+  if (looksSql) {
+    return collapsed
+      .toLowerCase()
+      .replace(/;+\s*$/, '')
+      .replace(/\s*([(),])\s*/g, '$1')
+      .trim();
+  }
+  return collapsed;
+}
+
+/**
+ * Deterministic output checker for coding practice. Compares JSON arrays/objects
+ * and numbers with tolerance, normalizes SQL whitespace/case, and otherwise
+ * compares whitespace-collapsed text.
+ */
+export function judgeCodingAnswer(input: CodingJudgeInput): CodingJudgeResult {
+  const track =
+    input.track !== undefined && input.track !== null && input.track !== ''
+      ? normalizeCodingTrack(input.track)
+      : undefined;
+  const title = normalizeText(input.questionTitle ?? input.title);
+  const bankQuestion = title ? findBankQuestion(title, track) : undefined;
+  const rawExpected = input.expectedOutput ?? input.sampleOutput ?? bankQuestion?.sampleOutput;
+  if (
+    rawExpected === undefined ||
+    rawExpected === null ||
+    normalizeText(String(rawExpected)) === ''
+  ) {
+    throw new Error(
+      'Expected output is required (pass expectedOutput or a question title that has a sample output)',
+    );
+  }
+  const expected = outputToText(rawExpected, 'Expected output');
+  const actual = outputToText(input.actualOutput ?? input.output, 'Actual output');
+  const toleranceRaw = toFiniteNumber(input.tolerance, 1e-6);
+  const tolerance = toleranceRaw > 0 ? toleranceRaw : 1e-6;
+
+  const effectiveTrack = track ?? bankQuestion?.track;
+  const parsedExpected = parseJsonOutput(expected);
+  const parsedActual = parseJsonOutput(actual);
+  let passed = false;
+  let normalizedExpected = '';
+  let normalizedActual = '';
+
+  if (parsedExpected.ok && parsedActual.ok) {
+    normalizedExpected = JSON.stringify(canonicalJson(parsedExpected.value));
+    normalizedActual = JSON.stringify(canonicalJson(parsedActual.value));
+    passed = jsonEqual(parsedExpected.value, parsedActual.value, tolerance);
+  } else {
+    const numericExpected = expected.trim();
+    const numericActual = actual.trim();
+    if (/^-?\d+(?:\.\d+)?$/.test(numericExpected) && /^-?\d+(?:\.\d+)?$/.test(numericActual)) {
+      normalizedExpected = String(Number(numericExpected));
+      normalizedActual = String(Number(numericActual));
+      passed = jsonEqual(Number(numericExpected), Number(numericActual), tolerance);
+    } else {
+      normalizedExpected = normalizeTextOutput(expected, effectiveTrack);
+      normalizedActual = normalizeTextOutput(actual, effectiveTrack);
+      passed = normalizedExpected === normalizedActual;
+    }
+  }
+
+  return {
+    passed,
+    expected,
+    actual,
+    normalizedExpected,
+    normalizedActual,
+    reason: passed ? 'Output matches expected output' : 'Output differs from expected output',
+    ...(bankQuestion
+      ? {
+          question: {
+            title: bankQuestion.title,
+            track: bankQuestion.track,
+            topic: bankQuestion.topic,
+          },
+        }
+      : {}),
+  };
+}

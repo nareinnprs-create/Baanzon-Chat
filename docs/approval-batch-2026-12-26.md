@@ -73,22 +73,22 @@ Status legend: `pending` / `in progress` / `done` / `external` / `held`
 | C2 | Web search live | batch 2 | in progress | verify wiring + failure states |
 | C3 | File search/RAG live | batch 2 | in progress | verify RAG_API_URL wiring + citations |
 | C4 | MCP runtime live | batch 2 | in progress | wire list/run services where runtime available |
-| C5 | Proactive assistant | batch 5 | pending | scoped design/implementation next batch |
+| C5 | Proactive assistant | batch 5 | done | deterministic proactive brief wired into `GET /api/india/today` (tasks/notifications/habits/schedules) + Today UI card with links/fallback; tests in `packages/api/src/india/core/{today,handlers}.spec.ts` and `client/src/components/India/__tests__/coreWorkspaces.spec.tsx`; see `docs/batch5-depth-status.md` |
 | C6 | Memory depth | batch 5 | pending | next batch |
 | C7 | Model routing + evals | batch 5 | pending | next batch |
 | C8 | Multimodal depth | batch 5 | pending | next batch |
-| C9 | Research depth | batch 5 | pending | next batch |
-| C10 | Office depth | batch 5 | pending | next batch |
-| C11 | Data Lab depth | batch 5 | pending | next batch |
-| C12 | Canvas/Artifacts depth | batch 5 | pending | next batch |
+| C9 | Research depth | batch 5 | done | editable plan/progress/pause-resume/cancel already in client; added `POST /api/deep-research/report/export` (Markdown/JSON, attachment headers), citation validation `validateReportCitations` + `onCitationIssues` hook on build/export, executor citation canonicalization, client Markdown/JSON export buttons; tests in `packages/api/src/deepResearch/{report,handlers}.spec.ts`, `api/server/routes/__tests__/deepResearch.spec.js`, `client/src/components/DeepResearch/{exportDocument,__tests__/ReportView}.spec.tsx`; see `docs/batch5-depth-status.md` |
+| C10 | Office depth | batch 5 | done | server print-ready HTML/PDF export (`GET /api/office/documents/:id/export?format=html|pdf`, clear content-type + print instructions), DOCX/PPTX/XLSX import (`POST /api/office/documents/import`, mammoth/xlsx/jszip only), optimistic `baseUpdatedAt` 409 conflict check + client conflict message and import UI; tests in `packages/api/src/office/{html,import,handlers}.spec.ts`, `api/server/routes/__tests__/office.spec.js`, `client/src/components/Office/__tests__/OfficeWorkspace.spec.tsx`; see `docs/batch5-depth-status.md` |
+| C11 | Data Lab depth | batch 5 | done | `packages/api/src/datalab/*` handlers/store/python + thin `datalab.js`: dashboard limits (50 views, 5000 rows, 100 cols), share tokens (create/revoke/public read), analysis CSV export, client share link + `?share=` load, 10 MiB file cap; Python bridge wired to Code API when configured with explicit `503 NOT_CONFIGURED` otherwise; tests `packages/api` datalab specs, `api` datalabRatings.spec, client DataLab specs. Gap: Python endpoint has no client UI; live sandbox not exercised. |
+| C12 | Canvas/Artifacts depth | batch 5 | done | `packages/api/src/artifacts/handlers.ts` + `api/server/routes/artifacts.js` (`/api/artifacts`): CRUD, append-only versions, restore, compare (canvas block diff / text line diff), export md/json/txt/html; data-provider helpers; `CanvasRoute` loads `?artifactId=` and appends revisions via `CanvasWorkspace.onCreateVersion`; tests `packages/api` artifacts spec, `api` artifacts.spec, client Canvas specs. Gap: backend restore/compare/export not wired to client buttons; no artifact list UI. |
 | C13 | Workflow depth | batch 2 | in progress | MCP step wiring / retries audit |
 | C14 | Agent depth | batch 5 | pending | next batch |
 | C15 | Collaboration depth | batch 5 | pending | next batch |
 | C16 | Browser Agent depth | batch 2 | in progress | config/readiness audit + tests |
 | C17 | Slash/action depth | batch 2 | in progress | attachFile staging / schedule UX |
 | C18 | Audit/activity depth | batch 2 | in progress | filters/export for `/api/chat-first/audit` |
-| C19 | Search across workspace | batch 5 | pending | next batch |
-| C20 | Notifications depth | batch 5 | pending | next batch |
+| C19 | Search across workspace | batch 5 | done | `/api/search/all` memories/files/artifacts + dedicated palette Memories/Files/Artifacts tabs with href navigation; bounded regex only (no Meilisearch); tests `packages/api/src/search/handlers.spec.ts`, `client/src/components/CommandPalette/CommandPalette{,.tabs}.spec.tsx`; see `docs/batch5-depth-status.md` |
+| C20 | Notifications depth | batch 5 | done | digest preview/delivery: Settings preview + Activity Center digest section, email and web-push senders (explicit `not_configured` when neither configured); tests `packages/api/src/notifications/*.spec.ts`, `api/server/services/Notifications/__tests__/handlers.spec.js`, `client/src/components/Notifications/NotificationsBell.spec.tsx`, `NotificationPreferences.spec.tsx`; see `docs/batch5-depth-status.md` |
 
 ## Batch 3 — India, role packs, billing depth
 
@@ -126,6 +126,20 @@ Status legend: `pending` / `in progress` / `done` / `external` / `held`
 | Q6 | Migration safety | batch 4 | in progress | document/test |
 | Q7 | Release checklist | batch 4 | in progress | add `docs/release-checklist.md` |
 | A1-A8 | Native/store/physical QA | operator | external | requires signing/store/device access; add readiness docs/scripts |
+
+## Batch 6/7 — Remaining depth wave (started 2026-12-26 12:45 +08:00, base head `4930b5369`)
+
+Goal: complete code-side remaining items from the approved backlog. Pod/deploy (R1) remains held; external credentials/certifications/store accounts remain operator actions.
+
+- Batch 6 agents:
+  - C5 wire proactive brief into Today/notifications/UI + C20 digest delivery/Activity view + C19 palette tabs/full-text where available.
+    - Delivered: C5 proactive brief wired into Today API/UI; C20 Activity Center digest preview + web-push digest sender (explicit `not_configured` when unconfigured); C19 dedicated Memories/Files/Artifacts palette tabs with link navigation (bounded regex search kept; no Meilisearch present).
+  - C7 wire task-aware model routing into call sites + routing eval; C8 media understanding depth; C14 agent/subagent/skill depth.
+  - C9 research editable plan/progress/export/citation validation + C10 Office depth (PDF/import/export).
+    - Delivered: C9 report Markdown/JSON export API + client buttons, citation validation hook/canonicalization (plan editor/progress/pause-resume/cancel verified already present); C10 print-ready HTML/PDF export endpoint, DOCX/PPTX/XLSX import endpoint + client Import UI, `baseUpdatedAt` 409 conflict handling.
+  - C11 Data Lab depth + C12 Canvas/Artifacts versioning/restore/compare.
+  - E5 engineering depth + E8 role onboarding depth + D12 translation key promotion (English fallback pending human review) + D15 marketplace booking/payment states.
+  - N2-N8 enterprise admin surfaces/tests + G1/G2 credit/entitlement enforcement on India routes.
 
 ## Batch 5 — Deeper AI parity work (next wave after batches 1-4)
 

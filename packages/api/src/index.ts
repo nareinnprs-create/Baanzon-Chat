@@ -18,6 +18,8 @@ export * from './usageMeters';
 export * from './luckyDraw';
 /* Artifacts */
 export * from './artifacts';
+/* Data Lab */
+export * from './datalab';
 /* Admin */
 export * from './admin';
 export * from './cdn';

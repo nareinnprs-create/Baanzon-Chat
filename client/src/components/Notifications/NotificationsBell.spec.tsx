@@ -1,8 +1,9 @@
 import { createStore, Provider } from 'jotai';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
+import { dataService } from 'librechat-data-provider';
 import { render, screen } from '@testing-library/react';
-import type { TNotification } from 'librechat-data-provider';
+import type { TNotification, TNotificationDigestResponse } from 'librechat-data-provider';
 import type { UseNotificationsResult } from '~/hooks/useNotifications';
 import useNotifications from '~/hooks/useNotifications';
 import { notificationsPanelOpenAtom } from './atoms';
@@ -13,7 +14,28 @@ jest.mock('~/hooks/useNotifications', () => ({
   default: jest.fn(),
 }));
 
+jest.mock('librechat-data-provider', () => {
+  const actual = jest.requireActual('librechat-data-provider');
+  return {
+    ...actual,
+    dataService: {
+      ...actual.dataService,
+      getNotificationDigest: jest.fn(),
+    },
+  };
+});
+
 const mockedUseNotifications = useNotifications as jest.MockedFunction<typeof useNotifications>;
+const mockedGetDigest = dataService.getNotificationDigest as jest.MockedFunction<
+  typeof dataService.getNotificationDigest
+>;
+
+const EMPTY_DIGEST: TNotificationDigestResponse = {
+  due: false,
+  digest: null,
+  preferences: { digest: 'off' },
+  settings: { enabled: true, realtime: true, pollingIntervalMs: 60000 },
+};
 
 function notification(overrides: Partial<TNotification> = {}): TNotification {
   return {
@@ -62,6 +84,10 @@ function renderBell(open = false) {
 }
 
 describe('NotificationsBell', () => {
+  beforeEach(() => {
+    mockedGetDigest.mockReset().mockResolvedValue(EMPTY_DIGEST);
+  });
+
   it('shows an unread badge and an accessible trigger label', () => {
     mockNotifications({ unreadCount: 3 });
     renderBell();
@@ -222,6 +248,43 @@ describe('NotificationsBell', () => {
     await user.click(screen.getByRole('button', { name: /Run finished/ }));
     expect(markRead).toHaveBeenCalledWith('n-1');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('renders the digest preview with due status in the Activity Center', async () => {
+    mockNotifications({ notifications: [], unreadCount: 0 });
+    mockedGetDigest.mockResolvedValue({
+      due: true,
+      digest: {
+        total: 2,
+        countsByType: { system: 1, mention: 1 },
+        items: [],
+        title: 'You have 2 unread notifications',
+        body: '1 mention, 1 system\n- [mention] You were mentioned',
+      },
+      preferences: { digest: 'daily' },
+      settings: { enabled: true, realtime: true, pollingIntervalMs: 60000 },
+    });
+    renderBell(true);
+
+    expect(await screen.findByTestId('activity-center-digest')).toHaveTextContent(
+      'You have 2 unread notifications',
+    );
+    expect(screen.getByTestId('activity-center-digest')).toHaveTextContent(
+      '1 mention, 1 system - [mention] You were mentioned',
+    );
+    expect(screen.getByText("Today's digest is ready to send.")).toBeInTheDocument();
+  });
+
+  it('shows the digest empty and error states without breaking the panel', async () => {
+    mockNotifications({ notifications: [], unreadCount: 0 });
+    const emptyView = renderBell(true);
+    expect(await screen.findByText('No unread notifications right now.')).toBeInTheDocument();
+    emptyView.unmount();
+
+    mockedGetDigest.mockRejectedValue(new Error('digest down'));
+    renderBell(true);
+    expect(await screen.findByText("Couldn't load the digest preview.")).toBeInTheDocument();
+    expect(screen.getByText("You're all caught up.")).toBeInTheDocument();
   });
 
   it('announces the unread count through a polite live region', () => {

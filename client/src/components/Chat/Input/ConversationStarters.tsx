@@ -50,6 +50,8 @@ const ConversationStarters = () => {
     [conversation?.spec, startupConfig],
   );
 
+  const rolePreset = chatFirstRole != null ? getChatFirstRolePreset(chatFirstRole) : undefined;
+
   const conversation_starters = useMemo(() => {
     if (entity?.conversation_starters?.length) {
       return entity.conversation_starters;
@@ -68,7 +70,6 @@ const ConversationStarters = () => {
       return configured;
     }
 
-    const rolePreset = chatFirstRole != null ? getChatFirstRolePreset(chatFirstRole) : undefined;
     if (rolePreset != null) {
       return rolePreset.starterPrompts.map((starter) =>
         localizeOrFallback(localize, starter.key, starter.fallback),
@@ -84,7 +85,18 @@ const ConversationStarters = () => {
       localize('com_ui_starter_2'),
       localize('com_ui_starter_3'),
     ];
-  }, [chatFirstRole, documentsMap, entity, isAgent, localize, modelSpec]);
+  }, [documentsMap, entity, isAgent, localize, modelSpec, rolePreset]);
+
+  const roleHome =
+    rolePreset != null
+      ? {
+          titleKey: rolePreset.titleKey,
+          fallbackTitle: rolePreset.fallbackTitle,
+          descriptionKey: rolePreset.descriptionKey,
+          fallbackDescription: rolePreset.fallbackDescription,
+          workspacePath: rolePreset.workspacePath,
+        }
+      : undefined;
 
   const { submitMessage } = useSubmitMessage();
   const sendConversationStarter = useCallback(
@@ -102,6 +114,23 @@ const ConversationStarters = () => {
       data-role={chatFirstRole ?? 'default'}
       className="mb-8 mt-2 flex w-full flex-wrap items-stretch justify-center gap-2 px-4"
     >
+      {roleHome != null && (
+        <div data-testid="conversation-starters-role-home" className="mb-1 w-full text-center">
+          <h2 className="text-base font-semibold text-text-primary">
+            {localizeOrFallback(localize, roleHome.titleKey, roleHome.fallbackTitle)}
+          </h2>
+          <p className="mt-0.5 text-xs text-text-secondary">
+            {localizeOrFallback(localize, roleHome.descriptionKey, roleHome.fallbackDescription)}
+          </p>
+          <a
+            href={roleHome.workspacePath}
+            className="mt-1 inline-block text-xs font-medium text-text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+          >
+            {localizeOrFallback(localize, 'com_ui_open', 'Open')}{' '}
+            {localizeOrFallback(localize, roleHome.titleKey, roleHome.fallbackTitle)}
+          </a>
+        </div>
+      )}
       {conversation_starters
         .slice(0, Constants.MAX_CONVO_STARTERS)
         .map((text: string, index: number) => (

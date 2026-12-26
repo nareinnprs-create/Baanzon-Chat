@@ -30,18 +30,32 @@ export interface LabReport {
   precautions: string[];
   vivaQuestions: Array<{ question: string; answer: string }>;
   generatedBy: 'template' | 'input' | 'mixed';
+  templateId: string;
+}
+
+export interface LabTemplateSummary {
+  id: string;
+  title: string;
+  aim: string;
+  branches: string[];
 }
 
 interface LabTemplate {
+  id: string;
+  title: string;
+  branches: string[];
   pattern: RegExp;
   build: (
     experiment: string,
     branch: string,
-  ) => Omit<LabReport, 'title' | 'branch' | 'vivaQuestions' | 'generatedBy'>;
+  ) => Omit<LabReport, 'title' | 'branch' | 'vivaQuestions' | 'generatedBy' | 'templateId'>;
 }
 
 const LAB_TEMPLATES: LabTemplate[] = [
   {
+    id: 'ohms-law',
+    title: "Verification of Ohm's Law",
+    branches: ['first', 'eee', 'ece', 'mech', 'civil', 'chemical', 'biotech', 'general'],
     pattern: /ohm|resistance|v\s*=\s*i\s*r/i,
     build: () => ({
       aim: "To verify Ohm's law and determine the resistance of a given resistor using a voltmeter-ammeter method.",
@@ -84,6 +98,9 @@ const LAB_TEMPLATES: LabTemplate[] = [
     }),
   },
   {
+    id: 'logic-gates',
+    title: 'Verification of Logic Gates',
+    branches: ['ece', 'eee', 'cse', 'it', 'first', 'general'],
     pattern: /logic\s*gate|and\s*gate|or\s*gate|nand|truth\s*table/i,
     build: () => ({
       aim: 'To verify the truth tables of basic and universal logic gates (AND, OR, NOT, NAND) using ICs.',
@@ -123,6 +140,9 @@ const LAB_TEMPLATES: LabTemplate[] = [
     }),
   },
   {
+    id: 'pn-junction-diode',
+    title: 'PN Junction Diode V-I Characteristics',
+    branches: ['ece', 'eee', 'first', 'general'],
     pattern: /pn\s*junction|diode|zener|v-i\s*characteristic/i,
     build: () => ({
       aim: 'To study the forward and reverse V-I characteristics of a PN junction diode and determine its cut-in voltage.',
@@ -162,6 +182,9 @@ const LAB_TEMPLATES: LabTemplate[] = [
     }),
   },
   {
+    id: 'simple-pendulum',
+    title: 'Acceleration due to Gravity using Simple Pendulum',
+    branches: ['first', 'mech', 'civil', 'chemical', 'biotech', 'general'],
     pattern: /pendulum|acceleration\s*due\s*to\s*gravity|\bg\b/i,
     build: () => ({
       aim: 'To determine the acceleration due to gravity using a simple pendulum and plot L-T² graph.',
@@ -202,6 +225,9 @@ const LAB_TEMPLATES: LabTemplate[] = [
     }),
   },
   {
+    id: 'volumetric-titration',
+    title: 'Volumetric Titration',
+    branches: ['first', 'chemical', 'biotech', 'general'],
     pattern: /titration|volumetric|neutrali|molarity|acid\s*base/i,
     build: () => ({
       aim: 'To determine the concentration of a given acid/base solution by volumetric titration using a standard solution.',
@@ -242,6 +268,9 @@ const LAB_TEMPLATES: LabTemplate[] = [
     }),
   },
   {
+    id: 'youngs-modulus',
+    title: "Young's Modulus of Elasticity",
+    branches: ['mech', 'civil', 'general'],
     pattern: /young|tensile|stress|strain|elongation/i,
     build: () => ({
       aim: "To determine Young's modulus of elasticity of a given wire/material using a tensile test or Searle's apparatus.",
@@ -280,6 +309,9 @@ const LAB_TEMPLATES: LabTemplate[] = [
     }),
   },
   {
+    id: 'programming-lab',
+    title: 'Programming & Data Structures Lab',
+    branches: ['cse', 'it', 'general'],
     pattern: /sorting|searching|algorithm|program|data\s*structure|stack|queue|linked\s*list/i,
     build: (experiment) => ({
       aim: `To design, implement and test ${experiment} using a suitable programming language and analyse its time complexity.`,
@@ -316,6 +348,9 @@ const LAB_TEMPLATES: LabTemplate[] = [
     }),
   },
   {
+    id: 'sql-dbms-lab',
+    title: 'SQL & DBMS Lab',
+    branches: ['cse', 'it', 'general'],
     pattern: /\bsql\b|dbms|database|query|normalization/i,
     build: (experiment) => ({
       aim: `To design database tables and execute SQL queries to demonstrate ${experiment}.`,
@@ -351,6 +386,92 @@ const LAB_TEMPLATES: LabTemplate[] = [
       ],
     }),
   },
+  {
+    id: 'concrete-compressive-strength',
+    title: 'Compressive Strength of Concrete Cubes',
+    branches: ['civil', 'general'],
+    pattern: /concrete|compressive\s*strength|slump|cube\s*test|cement/i,
+    build: (experiment) => ({
+      aim: `To determine the compressive strength of concrete cubes and workability for ${experiment}.`,
+      apparatus: [
+        'Concrete cube moulds (150 mm × 150 mm × 150 mm)',
+        'Compression testing machine',
+        'Slump cone and tamping rod',
+        'Weighing balance and mixing tray',
+        'Curing tank',
+      ],
+      theory:
+        'Concrete gains strength through hydration of cement. Compressive strength is measured on standard cubes cured for 7 and 28 days and loaded until failure: f_ck = P / A, where P is the ultimate load in N and A is the cube face area in mm². Slump measures workability of the fresh mix.',
+      procedure: [
+        'Proportion cement, fine aggregate, coarse aggregate and water as per the mix design.',
+        'Perform the slump test on the fresh mix and record the slump value in mm.',
+        'Fill the cube moulds in three layers, tamping each layer 25 times, and level the top surface.',
+        'Demould the cubes after 24 hours and cure them in water for 7 or 28 days.',
+        'Test the cubes in the compression testing machine at a steady loading rate and record the failure load.',
+      ],
+      observations: [
+        'Mix ratio: ___ ; water-cement ratio: ___ ; slump: ___ mm',
+        'Table: Cube ID | Age (days) | Mass (kg) | Failure load P (kN) | Compressive strength (N/mm²)',
+      ],
+      calculations: [
+        'A = 150 mm × 150 mm = 22500 mm² (for 150 mm cubes)',
+        'f_ck = P / A, converting P from kN to N',
+        'Compare mean strength with the target characteristic strength for the grade.',
+      ],
+      result: 'The average compressive strength of the concrete cubes at ___ days is ___ N/mm².',
+      conclusion:
+        'The measured compressive strength and slump confirm whether the mix meets the specified grade and workability requirements.',
+      precautions: [
+        'Cure cubes continuously and test at the specified age.',
+        'Apply load without shock and at a uniform rate.',
+        'Use standard moulds and compact each layer uniformly to avoid honeycombing.',
+      ],
+    }),
+  },
+  {
+    id: 'thevenin-norton',
+    title: "Thevenin's and Norton's Theorem",
+    branches: ['ece', 'eee', 'first', 'general'],
+    pattern: /thevenin|norton|superposition|kirchhoff|kvl|kcl/i,
+    build: (experiment) => ({
+      aim: `To verify Thevenin's and Norton's theorem for a DC network in ${experiment}.`,
+      apparatus: [
+        'DC regulated power supply',
+        'Resistors of known values',
+        'Breadboard and connecting wires',
+        'Digital multimeter',
+        'Variable load resistor (potentiometer or decade box)',
+      ],
+      theory:
+        'Any linear two-terminal network can be replaced by a Thevenin equivalent voltage source V_th in series with resistance R_th, or a Norton equivalent current source I_N in parallel with R_N. R_th is the resistance seen from the load terminals with independent sources replaced by their internal resistances, and V_th = I_N × R_th.',
+      procedure: [
+        'Connect the given DC network on the breadboard and measure the load current and voltage.',
+        'Remove the load and measure the open-circuit voltage V_th across the load terminals.',
+        'Short the source and measure the equivalent resistance R_th across the load terminals.',
+        'Construct the Thevenin equivalent circuit with V_th and R_th and reconnect the load resistor.',
+        'Measure load current and voltage for several load values and compare with the original network.',
+      ],
+      observations: [
+        'Original network: V_L = ___ V, I_L = ___ mA',
+        'Thevenin values: V_th = ___ V, R_th = ___ ohm, I_N = V_th / R_th = ___ mA',
+        'Table: Load R_L (ohm) | Original I_L (mA) | Thevenin I_L (mA) | Error (%)',
+      ],
+      calculations: [
+        'R_th = V_oc / I_sc where I_sc is the short-circuit current',
+        'I_L = V_th / (R_th + R_L) for the Thevenin equivalent',
+        'Percentage error = |I_original - I_equivalent| / I_original × 100',
+      ],
+      result:
+        'The Thevenin and Norton equivalent circuits give load currents that agree with the original network within experimental error.',
+      conclusion:
+        'Thevenin and Norton theorems were verified, showing that a linear network can be reduced to a single source and resistance for load analysis.',
+      precautions: [
+        'Switch off the supply before changing circuit connections.',
+        'Measure R_th with all independent sources replaced by their internal resistances, not left active.',
+        'Use multimeter ranges that suit the expected voltage and current values.',
+      ],
+    }),
+  },
 ];
 
 const BRANCH_NAMES: Record<string, string> = {
@@ -378,6 +499,72 @@ export function normalizeEngineeringBranch(value: unknown): string {
   if (!raw) return 'General Engineering';
   const key = raw.toLowerCase().replace(/[^a-z]/g, '');
   return BRANCH_NAMES[key] ?? raw;
+}
+
+const BRANCH_KEY_ALIASES: Record<string, string> = {
+  cse: 'cse',
+  computer: 'cse',
+  computerscience: 'cse',
+  computerscienceengineering: 'cse',
+  it: 'it',
+  informationtechnology: 'it',
+  ece: 'ece',
+  electronics: 'ece',
+  electronicscommunication: 'ece',
+  electronicsandcommunicationengineering: 'ece',
+  eee: 'eee',
+  electrical: 'eee',
+  electricalelectronics: 'eee',
+  electricalandelectronicsengineering: 'eee',
+  mech: 'mech',
+  mechanical: 'mech',
+  mechanicalengineering: 'mech',
+  civil: 'civil',
+  civilengineering: 'civil',
+  chemical: 'chemical',
+  chemicalengineering: 'chemical',
+  biotech: 'biotech',
+  biotechnology: 'biotech',
+  first: 'first',
+  firstyear: 'first',
+  firstyearengineering: 'first',
+  firstyearengineeringsciences: 'first',
+  physics: 'first',
+  chemistry: 'first',
+  general: 'general',
+  generalengineering: 'general',
+};
+
+export function engineeringBranchKey(value: unknown): string {
+  const raw = normalizeText(value)
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
+  if (!raw) return 'general';
+  if (BRANCH_KEY_ALIASES[raw]) return BRANCH_KEY_ALIASES[raw];
+  const canonical = normalizeEngineeringBranch(value);
+  for (const [key, name] of Object.entries(BRANCH_NAMES)) {
+    if (name === canonical) return BRANCH_KEY_ALIASES[key] ?? key;
+  }
+  return 'general';
+}
+
+export function listLabReportTemplates(branch?: unknown): LabTemplateSummary[] {
+  const key =
+    branch === undefined || branch === null || normalizeText(branch) === ''
+      ? 'general'
+      : engineeringBranchKey(branch);
+  const templates = LAB_TEMPLATES.filter(
+    (template) => key === 'general' || template.branches.includes(key),
+  );
+  return templates.map((template) => {
+    const sample = template.build(template.title, normalizeEngineeringBranch(branch));
+    return {
+      id: template.id,
+      title: template.title,
+      aim: sample.aim,
+      branches: [...template.branches],
+    };
+  });
 }
 
 interface VivaBankEntry {
@@ -952,7 +1139,16 @@ export function generateLabReport(input: Record<string, unknown>): LabReport {
     throw new Error('Experiment is required');
   }
   const branch = normalizeEngineeringBranch(input.branch);
-  const template = LAB_TEMPLATES.find((entry) => entry.pattern.test(experiment));
+  const requestedTemplateId = normalizeText(input.templateId).toLowerCase();
+  let template: LabTemplate | undefined;
+  if (requestedTemplateId && requestedTemplateId !== 'auto') {
+    template = LAB_TEMPLATES.find((entry) => entry.id === requestedTemplateId);
+    if (!template) {
+      throw new Error(`Unknown lab template: ${requestedTemplateId}`);
+    }
+  } else {
+    template = LAB_TEMPLATES.find((entry) => entry.pattern.test(experiment));
+  }
   const base = template
     ? template.build(experiment, branch)
     : {
@@ -1034,6 +1230,7 @@ export function generateLabReport(input: Record<string, unknown>): LabReport {
     precautions,
     vivaQuestions: viva.questions.map((item) => ({ question: item.question, answer: item.answer })),
     generatedBy,
+    templateId: template?.id ?? 'generic',
   };
 }
 
@@ -2638,6 +2835,67 @@ function solveUnitConversion(problem: string): StemSolution | null {
       unit: to,
     },
   );
+}
+
+export interface UnitConversion {
+  value: number;
+  from: string;
+  to: string;
+  dimension: string;
+  converted: number;
+  answer: string;
+}
+
+/** Deterministic unit converter using the same unit table as the STEM solver. */
+export function convertUnits(value: unknown, fromUnit: unknown, toUnit: unknown): UnitConversion {
+  const numeric =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : NaN;
+  if (!Number.isFinite(numeric)) {
+    throw new Error('A finite numeric value is required');
+  }
+  const fromRaw = typeof fromUnit === 'string' ? fromUnit : '';
+  const toRaw = typeof toUnit === 'string' ? toUnit : '';
+  const from = normalizeUnit(fromRaw);
+  const to = normalizeUnit(toRaw);
+  if (!from || !to) {
+    throw new Error('Both from and to units are required');
+  }
+  const fromEntry = UNIT_TABLE[from];
+  const toEntry = UNIT_TABLE[to];
+  if (!fromEntry) {
+    throw new Error(`Unknown unit: ${fromRaw}`);
+  }
+  if (!toEntry) {
+    throw new Error(`Unknown unit: ${toRaw}`);
+  }
+  if (fromEntry.dimension !== toEntry.dimension) {
+    throw new Error(
+      `Cannot convert ${from} to ${to}: different dimensions (${fromEntry.dimension} vs ${toEntry.dimension})`,
+    );
+  }
+  let converted: number;
+  if (fromEntry.dimension === 'temperature') {
+    const result = convertTemperature(numeric, from, to);
+    if (result === null) {
+      throw new Error(`Cannot convert ${from} to ${to}`);
+    }
+    converted = result;
+  } else {
+    converted = (numeric * fromEntry.factor) / toEntry.factor;
+  }
+  const rounded = roundTo(converted, 6);
+  return {
+    value: numeric,
+    from,
+    to,
+    dimension: fromEntry.dimension,
+    converted: rounded,
+    answer: `${formatStudentNumber(numeric)} ${from} = ${formatStudentNumber(rounded)} ${to}`,
+  };
 }
 
 function inferSubject(problem: string): string {

@@ -1,5 +1,10 @@
 import type { CanvasDocument } from '../types';
-import { documentExportFilename, documentToMarkdown } from '../utils';
+import {
+  documentExportFilename,
+  documentToMarkdown,
+  parseCanvasDocument,
+  serializeCanvasDocument,
+} from '../utils';
 
 const document: CanvasDocument = {
   id: 'document-1',
@@ -36,5 +41,26 @@ describe('Canvas export helpers', () => {
     expect(documentExportFilename('Launch plan')).toBe('Launch-plan.md');
     expect(documentExportFilename('  ')).toBe('canvas.md');
     expect(documentExportFilename('a/b:c')).toBe('a-b-c.md');
+  });
+
+  it('round-trips a document through the artifact revision format', () => {
+    const encoded = serializeCanvasDocument(document);
+    expect(JSON.parse(encoded)).toMatchObject({
+      version: 1,
+      id: 'document-1',
+      title: 'Launch plan',
+    });
+    expect(parseCanvasDocument(encoded)).toEqual(document);
+  });
+
+  it('rejects malformed artifact content instead of guessing a document', () => {
+    expect(parseCanvasDocument('not json')).toBeNull();
+    expect(parseCanvasDocument('[]')).toBeNull();
+    expect(parseCanvasDocument('{"id":"d","title":"T","blocks":[{"id":"b1"}]}')).toBeNull();
+    expect(
+      parseCanvasDocument(
+        '{"id":"d","title":"T","blocks":[{"id":"b1","kind":"diagram","text":"x"}]}',
+      ),
+    ).toBeNull();
   });
 });

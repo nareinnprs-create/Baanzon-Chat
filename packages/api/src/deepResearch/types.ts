@@ -7,6 +7,7 @@ import type {
   TDeepResearchStepResult,
 } from 'librechat-data-provider';
 import type { Response } from 'express';
+import type { DeepResearchCitationIssue } from './report';
 import type { ServerRequest } from '~/types/http';
 
 /**
@@ -91,10 +92,14 @@ export interface DeepResearchHandlers {
   buildReport: (req: ServerRequest, res: Response) => Promise<Response>;
   /** `POST /report/ask`: answers a follow-up question against the report. */
   askReport: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** `POST /report/export`: returns the report as Markdown or JSON. */
+  exportReport: (req: ServerRequest, res: Response) => Promise<Response>;
 }
 
 export interface DeepResearchHandlersDeps {
   runner: DeepResearchRunner;
+  /** Observability hook fired with citation validation issues after build/export. */
+  onCitationIssues?: (issues: DeepResearchCitationIssue[], report: TDeepResearchReport) => void;
 }
 
 /**

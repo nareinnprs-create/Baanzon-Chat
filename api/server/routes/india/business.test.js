@@ -10,6 +10,7 @@ jest.mock('@librechat/api', () => ({
 }));
 
 jest.mock('~/server/middleware/requireJwtAuth', () => mockRequireJwtAuth);
+jest.mock('~/server/middleware/config/app', () => (req, _res, next) => next());
 
 jest.mock('~/models', () => ({
   createIndiaRecord: jest.fn(),

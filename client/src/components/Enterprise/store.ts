@@ -1,7 +1,7 @@
 import { atom } from 'jotai';
 import type { EnterpriseAuditFilters } from '~/data-provider/Enterprise';
 
-export type EnterpriseTab = 'scim' | 'audit' | 'retention' | 'domains' | 'compliance';
+export type EnterpriseTab = 'scim' | 'audit' | 'retention' | 'domains' | 'compliance' | 'usage';
 
 export const enterpriseTabAtom = atom<EnterpriseTab>('scim');
 

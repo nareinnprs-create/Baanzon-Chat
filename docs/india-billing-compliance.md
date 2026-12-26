@@ -10,14 +10,15 @@ or tax advice.
 ## 1. Plans, referrals and rewards (G3 / H5)
 
 ### Plans
+
 `listIndiaPaymentPlans()` (`GET /api/india/payments/plans`) now returns:
 
-| Audience | Plans |
-|---|---|
-| `student` | daily, weekly, monthly, micro-credit pack |
-| `family` | weekly, monthly, micro-credit pack |
-| `sme` | weekly, monthly, micro-credit pack |
-| `group` | `group-family-annual` (annual, 9000 credits, up to 6 seats), `group-seat-pack` (no expiry) |
+| Audience  | Plans                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `student` | daily, weekly, monthly, micro-credit pack                                                          |
+| `family`  | weekly, monthly, micro-credit pack                                                                 |
+| `sme`     | weekly, monthly, micro-credit pack                                                                 |
+| `group`   | `group-family-annual` (annual, 9000 credits, up to 6 seats), `group-seat-pack` (no expiry)         |
 | `college` | `college-cohort-monthly` (monthly, 10000 credits, up to 30 seats), `college-seat-pack` (no expiry) |
 
 Prices and credit counts are static constants in code. There is no seat-level
@@ -25,6 +26,7 @@ allocation, proration, renewal, refund or invoice generation for these plans yet
 the payment creates a UPI intent and credits the purchasing account on verify.
 
 ### Referrals
+
 Records live in the existing user-scoped India store under kind `india_referral`:
 
 - `role: 'code'` — one record per user, deterministic code `BZ` + 8 uppercase hex
@@ -34,6 +36,7 @@ Records live in the existing user-scoped India store under kind `india_referral`
   `appliedAt`, `rewardedAt`.
 
 Functions:
+
 - `getOrCreateReferral({ db, userId, env?, now? })` / `listReferrals(...)` →
   `{ code, shareUrl, rewardCredits, totalRewardCredits, pendingCount, rewardedCount, referrals }`.
   `shareUrl` uses `APP_PUBLIC_URL` (or `PUBLIC_APP_URL`) + `/register?ref=<code>`,
@@ -45,10 +48,12 @@ Functions:
   applicant's balance (`getIndiaPaymentCredits().balance` and `referralRewards`).
 
 Routes (JWT required via router-level `requireJwtAuth`):
+
 - `GET /api/india/payments/referrals`
 - `POST /api/india/payments/referrals/apply` `{ code }`
 
 ### Referral reward accounting limits
+
 - The India store is **user-scoped**: a user cannot read or write another user's
   records. `applyReferralCode` therefore validates the code format and records the
   application on the applicant's ledger, but it cannot look up or credit the
@@ -63,12 +68,13 @@ Routes (JWT required via router-level `requireJwtAuth`):
 ## 2. GST invoice rules, numbering and state codes (D8 / D18)
 
 ### What the code enforces
+
 - GSTIN shape: `^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$` (15 chars, state
   code prefix + PAN + entity code + `Z` + checksum character). **The checksum
   digit is not validated** and the state code prefix is not cross-checked against
   the state name.
 - Intra-state vs inter-state: `isInterState(sellerState, buyerState)` compares
-  normalised state *names*; different names → IGST only, same/unknown → CGST +
+  normalised state _names_; different names → IGST only, same/unknown → CGST +
   SGST split with the remainder rounded into SGST. Callers may override with
   `interState`. State names must be entered consistently (e.g. "Maharashtra" vs
   "MH" would be treated as inter-state).
@@ -84,6 +90,7 @@ Routes (JWT required via router-level `requireJwtAuth`):
   validation. The GSTR CSV is a summary for review by a CA, not a filing upload.
 
 ### State codes (reference for future validation)
+
 `01` Jammu & Kashmir, `02` Himachal Pradesh, `03` Punjab, `04` Chandigarh,
 `05` Uttarakhand, `06` Haryana, `07` Delhi, `08` Rajasthan, `09` Uttar Pradesh,
 `10` Bihar, `11` Sikkim, `12` Arunachal Pradesh, `13` Nagaland, `14` Manipur,
@@ -95,6 +102,7 @@ Routes (JWT required via router-level `requireJwtAuth`):
 Pradesh, `38` Ladakh, `96` Foreign Country, `97` Other Territory.
 
 ### Exports
+
 - **Print-ready HTML**: `GET /api/india/business/invoices/:id/export?format=html`
   (`exportInvoiceHtml`) returns a self-contained HTML document (inline CSS, no
   external assets) with seller/buyer blocks, GSTINs, line items, CGST/SGST/IGST
@@ -110,8 +118,8 @@ Pradesh, `38` Ladakh, `96` Foreign Country, `97` Other Territory.
 - **Accounting CSV (Tally-friendly columns)**:
   `GET /api/india/business/reports/accounting.csv?from=&to=`
   (`exportAccountingCsv`) — `Voucher Date, Voucher Type, Voucher Number, Party
-  Ledger, GSTIN, Taxable Value, CGST, SGST, IGST, GST Amount, Total, Amount Paid,
-  Balance Due, Payment Mode, Category, Narration`. Invoices become `Sales` rows;
+Ledger, GSTIN, Taxable Value, CGST, SGST, IGST, GST Amount, Total, Amount Paid,
+Balance Due, Payment Mode, Category, Narration`. Invoices become `Sales` rows;
   expenses become `Purchase` rows with taxable = amount − GST and total GST in
   `GST Amount` (CGST/SGST/IGST stay 0 because expense GST split is not captured).
   This is a CSV for import/manual mapping, not a Tally XML purchase voucher; the
@@ -125,7 +133,7 @@ Pradesh, `38` Ladakh, `96` Foreign Country, `97` Other Territory.
 
 - `POST /business/udhaar/reminders` already builds a UPI intent for the full
   outstanding balance with `buildUpiUri({ vpa: UPI_VPA, payeeName: businessName,
-  amount: balance, note: 'Udhaar <name>' })` and embeds it in the localised
+amount: balance, note: 'Udhaar <name>' })` and embeds it in the localised
   reminder text. Without `UPI_VPA` the link uses the deterministic `demo@upi` mock
   VPA (`configured: false, mode: 'mock'`) — never send that as a real collect link.
 - `GET /business/udhaar` now attaches the same per-ledger `upi` object for every
@@ -167,7 +175,7 @@ Pradesh, `38` Ladakh, `96` Foreign Country, `97` Other Territory.
   URI with `pa, pn, am, cu=INR, tr, tn`.
 - `verifyIndiaUpiPayment` is idempotent (already-`paid` returns as-is). In `live`
   mode with `UPI_VERIFY_URL` set it POSTs `{ provider, tr, providerTxnId?,
-  amountInr }` and requires `{ paid: true, providerTxnId? }`. Without
+amountInr }` and requires `{ paid: true, providerTxnId? }`. Without
   `UPI_VERIFY_URL`, a caller-supplied `providerTxnId` (6–64 chars) is trusted —
   that is an honour-system fallback and a fraud risk for real money; configure
   `UPI_VERIFY_URL` or a bank/PSP webhook before live launch.
@@ -198,16 +206,16 @@ Pradesh, `38` Ladakh, `96` Foreign Country, `97` Other Territory.
 
 ## 7. Live provider credentials needed (external)
 
-| Area | Env / credential | Needed for |
-|---|---|---|
-| UPI | `UPI_VPA`, `UPI_PROVIDER`, `UPI_PAYEE_NAME`, `UPI_VERIFY_URL` | live collect + server-side verification |
-| PSP connectors | Razorpay / PhonePe / Paytm merchant keys via connector flow | payment links, settlement (see connectors module) |
-| LLM | `OPRAIZ_BASEURL`, `OPRAIZ_API_KEY`, `BUSINESS_MODEL` | copilot LLM replies (template fallback otherwise) |
-| OCR | `OCR_API_URL`, `OCR_API_KEY` | bill photo OCR (text paste works without it) |
-| Public URL | `APP_PUBLIC_URL` or `PUBLIC_APP_URL` | absolute referral share links |
-| Messaging | WhatsApp Cloud API / Telegram bot tokens | actual sending of reminders/replies (external) |
-| GST/e-invoice | GSTN / IRP / GSP credentials | e-invoicing, GSTR filing (not implemented) |
-| Accounting | Tally / Zoho Books API credentials | live ledger sync (XML/CSV export works offline) |
+| Area           | Env / credential                                              | Needed for                                        |
+| -------------- | ------------------------------------------------------------- | ------------------------------------------------- |
+| UPI            | `UPI_VPA`, `UPI_PROVIDER`, `UPI_PAYEE_NAME`, `UPI_VERIFY_URL` | live collect + server-side verification           |
+| PSP connectors | Razorpay / PhonePe / Paytm merchant keys via connector flow   | payment links, settlement (see connectors module) |
+| LLM            | `OPRAIZ_BASEURL`, `OPRAIZ_API_KEY`, `BUSINESS_MODEL`          | copilot LLM replies (template fallback otherwise) |
+| OCR            | `OCR_API_URL`, `OCR_API_KEY`                                  | bill photo OCR (text paste works without it)      |
+| Public URL     | `APP_PUBLIC_URL` or `PUBLIC_APP_URL`                          | absolute referral share links                     |
+| Messaging      | WhatsApp Cloud API / Telegram bot tokens                      | actual sending of reminders/replies (external)    |
+| GST/e-invoice  | GSTN / IRP / GSP credentials                                  | e-invoicing, GSTR filing (not implemented)        |
+| Accounting     | Tally / Zoho Books API credentials                            | live ledger sync (XML/CSV export works offline)   |
 
 ## 8. Expert marketplace audit (D15)
 
@@ -223,10 +231,10 @@ Pradesh, `38` Ladakh, `96` Foreign Country, `97` Other Territory.
   status update endpoint. Monetization is therefore not live: bookings are leads
   only, and the platform earns nothing from them today.
 - Recommended next slice: booking status machine (`requested → accepted →
-  completed/cancelled`), list/my-bookings, expert payout ledger, and a paid
+completed/cancelled`), list/my-bookings, expert payout ledger, and a paid
   booking flow that reuses the UPI create/verify pair or PSP connector.
 
-## 9. G1 / G2 enforcement audit
+## 9. G1 / G2 credit and entitlement enforcement
 
 - Auth: every India commerce and business route is behind `requireJwtAuth` and
   handlers resolve the user id from the JWT; business handlers re-check auth
@@ -235,17 +243,62 @@ Pradesh, `38` Ladakh, `96` Foreign Country, `97` Other Territory.
   404, production-unconfigured 503, mock mode outside production, live
   verification requires provider confirmation or a validated reference as noted
   in §5.
-- Credits: `getIndiaPaymentCredits` is an append-only sum of paid payment credits
-  plus rewarded referral credits. **There is no credit deduction, quota or
-  entitlement check on any India business/commerce route or chat-first business
-  action** — a user with zero paid credits can still call invoices, udhaar,
-  expenses, copilot, templates, connectors and expert booking. The platform
-  plan-entitlement service (`packages/api/src/billing`, `/api/billing/entitlements`)
-  governs core workspace resources and is not wired to these India routes.
-- Test coverage added here pins the live-verification reference validation gap
-  fix (§5) and route auth wiring; credit/plan enforcement remains a known gap
-  that needs a product decision on per-action costs and a usage ledger before
-  turning on a paywall. Do not assume India plans gate features today.
+- **Opt-in guard** (`packages/api/src/india/commerce/credits.ts`):
+  `createIndiaCreditGuard` is wired into the SME business handlers for four
+  metered actions:
+  | Action | Default cost | Route |
+  |---|---|---|
+  | `invoice.create` | 5 credits | `POST /api/india/invoices` |
+  | `expense.from_bill` | 5 credits | `POST /api/india/expenses/from-bill` when OCR runs |
+  | `whatsapp.copilot` | 2 credits | `POST /api/india/whatsapp-copilot` |
+  | `udhaar.reminder` | 1 credit | `POST /api/india/udhaar/reminders` |
+
+  Reads, exports, customers, udhaar entries, manual expenses, payment
+  create/verify, credits/referrals, templates, connectors and marketplace routes
+  are not charged. In particular, UPI create/verify and credit/referral reads
+  are funding/read paths and must stay callable without credits.
+
+- **Enablement**: off by default; when disabled no ledger or usage records are
+  written and responses are unchanged.
+  - Env: `INDIA_ENFORCEMENT_ENABLED=true` (also accepts `1/yes/on`).
+  - Config (`baanzon.yaml` / request config): `india.enforcement.enabled`,
+    optional `india.enforcement.costs` per-action overrides and
+    `india.enforcement.allowedPlans` (lowercase plan tiers; env
+    `INDIA_ENFORCEMENT_ALLOWED_PLANS=pro,enterprise` overrides).
+  - The business router loads request config via `configMiddleware` and passes
+    `req.config.india` per request; env is the fallback.
+- **Checks and error codes**:
+  - `403 { code: 'plan_not_eligible', action, plan }` when `allowedPlans` is
+    configured and the caller's resolved plan (`subscriptionTier`; cancelled or
+    expired subscriptions resolve to `free`) is not listed.
+  - `402 { code: 'insufficient_credits', action, requiredCredits, balance }`
+    when the ledger balance is below the action cost.
+- **Ledger and atomicity**: deductions are records under kind
+  `india_credit_usage` (`action`, `credits`, `status: committed|refunded`,
+  `referenceId`, `metadata`, `createdAt`, `refundedAt`, `refundReason`).
+  `getIndiaPaymentCredits` now returns net `balance` (paid payment credits +
+  rewarded referrals − committed usage), `usedCredits` and `usage` entries.
+  The guard pre-checks the balance, inserts the debit, then re-checks the
+  balance and refunds/throws 402 if a concurrent debit overdraws it. On action
+  failure the handler calls `refund`, which marks the record `refunded` once
+  (idempotent via status check). This is atomic-enough for single-node
+  sequential traffic, not a Mongo transaction: concurrent requests can
+  false-deny rather than overdraw, and the store caps listings at 200 records.
+- **Audit/usage**: every committed charge leaves an `india_credit_usage` audit
+  record. On success the route emits a platform `UsageRecord` with key
+  `india.<action>` (scope `user`, unit `credit`) through `db.createUsageRecord`,
+  so the admin usage rollup (`GET /api/admin/usage`, `key=india.*`) includes
+  India consumption. Failed actions refund the ledger debit and do not emit a
+  usage record.
+- **Tests**: `packages/api/src/india/commerce/credits.spec.ts` covers disabled
+  passthrough, 402/403 codes, deduction/balance, idempotent refund, usage
+  emission and handler integration; existing payments/business specs and India
+  route tests remain green.
+- **Honest gaps**: no Mongo transaction/unique debit index; only the four
+  business actions above are wired (connectors/templates/marketplace/student
+  routes are not charged yet); no recurring plan renewal or per-plan credit
+  grants beyond the existing paid-credit ledger; `allowedPlans` plan resolution
+  reads the user document per charged request.
 
 ## 10. Honest limits summary
 
@@ -257,7 +310,10 @@ Pradesh, `38` Ladakh, `96` Foreign Country, `97` Other Territory.
 - Live UPI verification without `UPI_VERIFY_URL` trusts a client reference; no
   webhook/reconciliation automation.
 - No server-side consent store for campaign opt-in; callers pass `optedIn`.
-- No credit/entitlement enforcement on India routes; no marketplace payment flow.
+- Credit enforcement is opt-in and covers the four SME business actions in §9;
+  connectors, templates, marketplace bookings and student/research routes are
+  not gated, and the ledger is not transactional under concurrent load.
+- No marketplace payment flow.
 - No UI added in this batch for referrals/new plans (client API layer lives in
   `client/src/components/India/shared/api.ts`, outside this batch's edit scope);
   the existing `/payments` page will show the new plans automatically because it

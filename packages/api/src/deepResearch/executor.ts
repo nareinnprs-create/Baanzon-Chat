@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type {
+  TDeepResearchCitation,
   TDeepResearchPlan,
   TDeepResearchScope,
   TDeepResearchStatus,
@@ -132,13 +133,13 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
     if (signal.aborted) {
       throw abortError();
     }
+    const { citations, stepCitations } = collectReportCitations(plan);
     const sections = plan.steps.map((step, index) => ({
       id: `section-${index + 1}`,
       heading: step.title,
       body: step.detail && step.detail.trim() !== '' ? step.detail : EMPTY_STEP_BODY,
-      citations: step.citations ?? [],
+      citations: stepCitations[index],
     }));
-    const citations = plan.steps.flatMap((step) => step.citations ?? []);
     return {
       planId: plan.id,
       title: `Research report: ${plan.topic}`,
@@ -210,6 +211,32 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
 }
 
 const EMPTY_STEP_BODY = 'This step did not produce a summary.';
+
+/**
+ * Steps mint citation ids per step (`citation-1`, `citation-2`, ...), so a
+ * multi-step report would otherwise carry duplicate ids. Canonicalize by URL
+ * (or title when there is no URL) and re-number globally so report citations
+ * and section citations share one stable, unique id space.
+ */
+function collectReportCitations(plan: TDeepResearchPlan): {
+  citations: TDeepResearchCitation[];
+  stepCitations: TDeepResearchCitation[][];
+} {
+  const byKey = new Map<string, TDeepResearchCitation>();
+  const stepCitations = plan.steps.map((step) =>
+    (step.citations ?? []).map((citation) => {
+      const urlKey = citation.url?.trim().toLowerCase();
+      const key = urlKey ? `url:${urlKey}` : `title:${citation.title.trim().toLowerCase()}`;
+      let canonical = byKey.get(key);
+      if (!canonical) {
+        canonical = { ...citation, id: `citation-${byKey.size + 1}` };
+        byKey.set(key, canonical);
+      }
+      return canonical;
+    }),
+  );
+  return { citations: Array.from(byKey.values()), stepCitations };
+}
 
 /** Bounded plan shape: at least one, at most five steps. */
 const PLAN_MIN_STEPS = 1;

@@ -7,6 +7,7 @@ import {
   CHAT_FIRST_TOOL_NAMES,
   CHAT_FIRST_TOOLS,
   assessActionApproval,
+  getChatFirstRoleHome,
   getChatFirstRolePreset,
   getChatFirstSlashCommands,
   getChatFirstToolIdForToolName,
@@ -49,6 +50,32 @@ describe('chat-first contract', () => {
     }
     expect(getChatFirstRolePreset('student')?.workspacePath).toBe('/study');
     expect(getChatFirstRolePreset('sme')?.workspacePath).toBe('/office');
+  });
+
+  it('builds a role-specific home config for every preset', () => {
+    for (const id of CHAT_FIRST_ROLE_IDS) {
+      const preset = getChatFirstRolePreset(id)!;
+      const home = getChatFirstRoleHome(id);
+      expect(home).toBeDefined();
+      expect(home).toMatchObject({
+        role: id,
+        titleKey: preset.titleKey,
+        fallbackTitle: preset.fallbackTitle,
+        descriptionKey: preset.descriptionKey,
+        fallbackDescription: preset.fallbackDescription,
+        icon: preset.icon,
+        workspacePath: preset.workspacePath,
+      });
+      expect(home?.starterPrompts).toEqual(preset.starterPrompts);
+      expect(home?.quickToolIds).toEqual(preset.toolIds.slice(0, 4));
+      expect(home?.quickToolIds.length).toBeGreaterThan(0);
+      expect(home?.starterPrompts.length).toBeGreaterThanOrEqual(3);
+    }
+    expect(getChatFirstRoleHome('engineering')).toMatchObject({
+      fallbackTitle: 'Engineering',
+      workspacePath: '/office',
+    });
+    expect(getChatFirstRoleHome('missing' as never)).toBeUndefined();
   });
 
   it('maps action tools to tool ids and accepts them as chat-first tool names', () => {

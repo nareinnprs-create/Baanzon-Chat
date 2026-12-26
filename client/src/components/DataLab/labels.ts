@@ -107,6 +107,10 @@ export const DATA_LAB_LABELS = {
   tableSummary: pendingLabel('com_ui_data_lab_table_summary'),
   resizeColumn: pendingLabel('com_ui_data_lab_resize_column'),
   activeFilters: pendingLabel('com_ui_data_lab_active_filters'),
+  exportAnalysis: pendingLabel('com_ui_data_lab_export_analysis'),
+  shareView: pendingLabel('com_ui_data_lab_share_view'),
+  shareViewFailed: pendingLabel('com_ui_data_lab_share_view_failed'),
+  shareLinkCopied: pendingLabel('com_ui_data_lab_share_link_copied'),
 } as const;
 
 export type DataLabLabelKey = keyof typeof DATA_LAB_LABELS;

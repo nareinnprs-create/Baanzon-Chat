@@ -2,6 +2,15 @@ import type { AxiosResponse } from 'axios';
 import type {
   DataLabDashboardPayload,
   DataLabDashboardSummary,
+  DataLabPythonResult,
+  DataLabShareResponse,
+  DataLabSharedView,
+  ArtifactCompareResponse,
+  ArtifactDetailResponse,
+  ArtifactSummary,
+  ArtifactType,
+  ArtifactVersionDetail,
+  ArtifactVersionSummary,
   AgentRatingSummary,
   SkillTestResult,
   SkillVersionSummary,
@@ -1160,6 +1169,102 @@ export function queryDataLab(payload: {
   sampleRows: unknown[];
 }): Promise<DataLabQueryResult> {
   return request.post(`${endpoints.apiBaseUrl()}/api/datalab/query`, payload);
+}
+
+/** Creates (or rotates) the read-only share token for a saved Data Lab view. */
+export function shareDataLabDashboard(id: string): Promise<DataLabShareResponse> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/datalab/dashboards/${id}/share`);
+}
+
+/** Revokes a saved view's share token. */
+export function unshareDataLabDashboard(id: string): Promise<{ shared: boolean }> {
+  return request.delete(`${endpoints.apiBaseUrl()}/api/datalab/dashboards/${id}/share`);
+}
+
+/** Reads a shared saved view by its public token (no auth required). */
+export function getSharedDataLabDashboard(token: string): Promise<DataLabSharedView> {
+  return request.get(`${endpoints.apiBaseUrl()}/api/datalab/shared/${encodeURIComponent(token)}`);
+}
+
+/** Runs a Python snippet in the configured sandbox; rejects with 503 NOT_CONFIGURED when absent. */
+export function runDataLabPython(payload: {
+  code: string;
+  table?: { columns: unknown[]; rows: unknown[] };
+}): Promise<DataLabPythonResult> {
+  return request.post(`${endpoints.apiBaseUrl()}/api/datalab/python`, payload);
+}
+
+const artifactsUrl = (path = '') => `${endpoints.apiBaseUrl()}/api/artifacts${path}`;
+
+export function listArtifacts(limit?: number): Promise<{ artifacts: ArtifactSummary[] }> {
+  const query = limit != null ? `?limit=${encodeURIComponent(String(limit))}` : '';
+  return request.get(`${artifactsUrl()}${query}`);
+}
+
+export function createArtifact(payload: {
+  title: string;
+  type?: ArtifactType;
+  conversationId?: string;
+  metadata?: Record<string, unknown>;
+  content?: string;
+  language?: string;
+}): Promise<{ artifact: ArtifactSummary; version?: ArtifactVersionDetail }> {
+  return request.post(artifactsUrl(), payload);
+}
+
+export function getArtifact(id: string): Promise<ArtifactDetailResponse> {
+  return request.get(artifactsUrl(`/${id}`));
+}
+
+export function updateArtifact(
+  id: string,
+  patch: { title?: string; metadata?: Record<string, unknown> },
+): Promise<{ artifact: ArtifactSummary }> {
+  return request.patch(artifactsUrl(`/${id}`), patch);
+}
+
+export function deleteArtifact(id: string): Promise<{ deleted: boolean }> {
+  return request.delete(artifactsUrl(`/${id}`));
+}
+
+export function listArtifactVersions(id: string): Promise<{ versions: ArtifactVersionSummary[] }> {
+  return request.get(artifactsUrl(`/${id}/versions`));
+}
+
+export function createArtifactVersion(
+  id: string,
+  payload: { content: string; language?: string },
+): Promise<{ version: ArtifactVersionDetail }> {
+  return request.post(artifactsUrl(`/${id}/versions`), payload);
+}
+
+export function getArtifactVersion(
+  id: string,
+  version: number,
+): Promise<{ version: ArtifactVersionDetail }> {
+  return request.get(artifactsUrl(`/${id}/versions/${version}`));
+}
+
+export function restoreArtifactVersion(
+  id: string,
+  version: number,
+): Promise<{ version: ArtifactVersionDetail; restoredFrom: number }> {
+  return request.post(artifactsUrl(`/${id}/versions/${version}/restore`));
+}
+
+export function compareArtifactVersions(
+  id: string,
+  params?: { from?: number; to?: number },
+): Promise<ArtifactCompareResponse> {
+  const query = new URLSearchParams();
+  if (params?.from != null) {
+    query.set('from', String(params.from));
+  }
+  if (params?.to != null) {
+    query.set('to', String(params.to));
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return request.get(artifactsUrl(`/${id}/compare${suffix}`));
 }
 
 /** Workflows available to run in evals. */

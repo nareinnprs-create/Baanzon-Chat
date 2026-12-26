@@ -1259,6 +1259,37 @@ export function getChatFirstRolePreset(id: ChatFirstRoleId): ChatFirstRolePreset
   return ROLE_BY_ID.get(id);
 }
 
+/** Role-specific home/empty-chat config derived from the role preset. */
+export interface ChatFirstRoleHome {
+  role: ChatFirstRoleId;
+  titleKey: string;
+  fallbackTitle: string;
+  descriptionKey: string;
+  fallbackDescription: string;
+  icon: string;
+  starterPrompts: Array<{ key: string; fallback: string }>;
+  quickToolIds: ChatFirstToolId[];
+  workspacePath: string;
+}
+
+export function getChatFirstRoleHome(id: ChatFirstRoleId): ChatFirstRoleHome | undefined {
+  const preset = ROLE_BY_ID.get(id);
+  if (!preset) {
+    return undefined;
+  }
+  return {
+    role: preset.id,
+    titleKey: preset.titleKey,
+    fallbackTitle: preset.fallbackTitle,
+    descriptionKey: preset.descriptionKey,
+    fallbackDescription: preset.fallbackDescription,
+    icon: preset.icon,
+    starterPrompts: preset.starterPrompts.map((starter) => ({ ...starter })),
+    quickToolIds: preset.toolIds.slice(0, 4),
+    workspacePath: preset.workspacePath,
+  };
+}
+
 /* ------------------------------------------------------------------ Slash */
 
 export interface ChatFirstSlashCommand {

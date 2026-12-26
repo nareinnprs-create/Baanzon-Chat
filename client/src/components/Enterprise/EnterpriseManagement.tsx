@@ -1,11 +1,20 @@
 import { useAtom } from 'jotai';
 import { Button } from '@librechat/client';
-import { Archive, Building2, FileArchive, Globe, KeyRound, ScrollText } from 'lucide-react';
+import {
+  Archive,
+  BarChart3,
+  Building2,
+  FileArchive,
+  Globe,
+  KeyRound,
+  ScrollText,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { EnterpriseTab } from './store';
 import DomainVerificationPanel from './DomainVerificationPanel';
 import RetentionPoliciesPanel from './RetentionPoliciesPanel';
 import ComplianceExportPanel from './ComplianceExportPanel';
+import UsageAnalyticsPanel from './UsageAnalyticsPanel';
 import { AdminHeader, localizeKey } from '../Admin';
 import ScimTokensPanel from './ScimTokensPanel';
 import AuditLogPanel from './AuditLogPanel';
@@ -18,6 +27,7 @@ const TABS: Array<{ id: EnterpriseTab; labelKey: string; icon: LucideIcon }> = [
   { id: 'retention', labelKey: 'com_ui_enterprise_tab_retention', icon: Archive },
   { id: 'domains', labelKey: 'com_ui_enterprise_tab_domains', icon: Globe },
   { id: 'compliance', labelKey: 'com_ui_enterprise_tab_compliance', icon: FileArchive },
+  { id: 'usage', labelKey: 'com_ui_enterprise_tab_usage', icon: BarChart3 },
 ];
 
 export default function EnterpriseManagement() {
@@ -58,6 +68,7 @@ export default function EnterpriseManagement() {
       {tab === 'retention' && <RetentionPoliciesPanel />}
       {tab === 'domains' && <DomainVerificationPanel />}
       {tab === 'compliance' && <ComplianceExportPanel />}
+      {tab === 'usage' && <UsageAnalyticsPanel />}
     </div>
   );
 }

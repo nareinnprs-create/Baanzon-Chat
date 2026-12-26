@@ -2,7 +2,7 @@ import { createStore, Provider } from 'jotai';
 import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from '@testing-library/react';
 import type { TSearchAllResponse } from 'librechat-data-provider';
-import type { CommandPaletteItem } from './types';
+import type { CommandPaletteItem, CommandPaletteTab } from './types';
 import { useCrossEntitySearch } from '~/data-provider/CrossSearch/queries';
 import { commandPaletteOpenAtom, commandPaletteTabAtom } from './state';
 import CommandPalette from './CommandPalette';
@@ -59,7 +59,7 @@ const items: CommandPaletteItem[] = [
 
 function renderPalette(
   props: Partial<React.ComponentProps<typeof CommandPalette>> = {},
-  initialTab: 'all' | 'agents' | 'skills' | 'ask' = 'all',
+  initialTab: CommandPaletteTab = 'all',
 ) {
   const store = createStore();
   store.set(commandPaletteOpenAtom, true);
@@ -92,6 +92,9 @@ describe('CommandPalette unified surface', () => {
       'All',
       'Chats',
       'Projects',
+      'Memories',
+      'Files',
+      'Artifacts',
       'Agents',
       'Skills & Prompts',
       'Actions',
@@ -183,6 +186,61 @@ describe('CommandPalette unified surface', () => {
     expect(screen.getByRole('option', { name: /Weekly Update/ })).toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: /Weekly Update/ }));
     expect(onNavigate).toHaveBeenCalledWith('/prompts/p1');
+  });
+
+  it('shows dedicated Memories, Files and Artifacts tabs filtered to their type and navigates hits', async () => {
+    const user = userEvent.setup();
+    const onNavigate = jest.fn();
+    mockSearchResult({
+      results: [
+        {
+          type: 'memory',
+          id: 'mem-1',
+          title: 'diet: vegetarian',
+          updatedAt: '2026-10-27T10:00:00Z',
+          href: '/library?tab=memories',
+        },
+        {
+          type: 'file',
+          id: 'file-1',
+          title: 'Q3 budget.xlsx',
+          updatedAt: '2026-10-26T10:00:00Z',
+          href: '/c/conv-1',
+        },
+        {
+          type: 'artifact',
+          id: 'art-1',
+          title: 'Launch brief',
+          updatedAt: '2026-10-25T10:00:00Z',
+          href: '/canvas?artifactId=art-1',
+        },
+      ],
+    });
+    const memoriesView = renderPalette({ onNavigate }, 'memories');
+
+    expect(screen.getByRole('tab', { name: 'Memories' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Type at least two characters to search.')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('combobox'), 'bud');
+    expect(screen.getByRole('option', { name: 'diet: vegetarian' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Q3 budget.xlsx' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Launch brief' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'diet: vegetarian' }));
+    expect(onNavigate).toHaveBeenCalledWith('/library?tab=memories');
+    memoriesView.unmount();
+
+    const filesView = renderPalette({ onNavigate }, 'files');
+    await user.type(screen.getByRole('combobox'), 'bud');
+    expect(screen.getByRole('option', { name: 'Q3 budget.xlsx' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'diet: vegetarian' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Q3 budget.xlsx' }));
+    expect(onNavigate).toHaveBeenCalledWith('/c/conv-1');
+    filesView.unmount();
+
+    renderPalette({ onNavigate }, 'artifacts');
+    await user.type(screen.getByRole('combobox'), 'bud');
+    await user.click(screen.getByRole('option', { name: 'Launch brief' }));
+    expect(onNavigate).toHaveBeenCalledWith('/canvas?artifactId=art-1');
   });
 
   it('shows Recall hits and asks the AI from the Ask tab', async () => {

@@ -1,6 +1,10 @@
 import { Provider, createStore } from 'jotai';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { chatFirstRoleAtom, roleOnboardingDismissedAtom } from '../state';
+import {
+  chatFirstRoleAtom,
+  roleOnboardingCompletedAtom,
+  roleOnboardingDismissedAtom,
+} from '../state';
 import RoleOnboarding from '../RoleOnboarding';
 
 jest.mock('~/hooks', () => ({
@@ -24,6 +28,14 @@ describe('RoleOnboarding', () => {
     expect(store.get(chatFirstRoleAtom)).toBe('student');
     expect(store.get(roleOnboardingDismissedAtom)).toBe(true);
     expect(screen.queryByTestId('chat-first-role-onboarding')).not.toBeInTheDocument();
+    const completion = store.get(roleOnboardingCompletedAtom);
+    expect(completion).toMatchObject({ role: 'student', skipped: false });
+    expect(typeof completion?.completedAt).toBe('string');
+    expect(Number.isNaN(Date.parse(completion!.completedAt))).toBe(false);
+    const persisted = JSON.parse(
+      localStorage.getItem('baanzon.chatFirst.roleOnboardingCompleted') ?? 'null',
+    );
+    expect(persisted).toMatchObject({ role: 'student', skipped: false });
   });
 
   it('can be skipped and stays hidden on later renders', () => {
@@ -35,6 +47,19 @@ describe('RoleOnboarding', () => {
     );
     fireEvent.click(screen.getByTestId('role-onboarding-dismiss'));
     expect(store.get(roleOnboardingDismissedAtom)).toBe(true);
+    expect(store.get(roleOnboardingCompletedAtom)).toMatchObject({
+      role: null,
+      skipped: true,
+    });
+    expect(screen.queryByTestId('chat-first-role-onboarding')).not.toBeInTheDocument();
+
+    const secondStore = createStore();
+    render(
+      <Provider store={secondStore}>
+        <RoleOnboarding />
+      </Provider>,
+    );
+    expect(secondStore.get(roleOnboardingDismissedAtom)).toBe(true);
     expect(screen.queryByTestId('chat-first-role-onboarding')).not.toBeInTheDocument();
   });
 

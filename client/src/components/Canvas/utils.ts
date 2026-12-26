@@ -44,3 +44,57 @@ export function documentExportFilename(title: string): string {
     .replace(/^-+|-+$/g, '');
   return `${base || 'canvas'}.md`;
 }
+
+/** Serializes a canvas document to the JSON stored in artifact revisions. */
+export function serializeCanvasDocument(document: CanvasDocument): string {
+  return JSON.stringify({
+    version: 1,
+    id: document.id,
+    title: document.title,
+    blocks: document.blocks,
+    ...(document.updatedAt ? { updatedAt: document.updatedAt } : {}),
+  });
+}
+
+/** Parses an artifact revision back into a canvas document; null when malformed. */
+export function parseCanvasDocument(content: string): CanvasDocument | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const candidate = parsed as { id?: unknown; title?: unknown; blocks?: unknown };
+  if (typeof candidate.id !== 'string' || typeof candidate.title !== 'string') {
+    return null;
+  }
+  if (!Array.isArray(candidate.blocks)) {
+    return null;
+  }
+  const allowedKinds = new Set(['paragraph', 'heading', 'quote', 'code']);
+  const blocks: CanvasDocument['blocks'] = [];
+  for (const block of candidate.blocks) {
+    if (
+      block == null ||
+      typeof block !== 'object' ||
+      typeof (block as { id?: unknown }).id !== 'string' ||
+      typeof (block as { kind?: unknown }).kind !== 'string' ||
+      typeof (block as { text?: unknown }).text !== 'string'
+    ) {
+      return null;
+    }
+    const typed = block as { id: string; kind: string; text: string };
+    if (!allowedKinds.has(typed.kind)) {
+      return null;
+    }
+    blocks.push({
+      id: typed.id,
+      kind: typed.kind as CanvasDocument['blocks'][number]['kind'],
+      text: typed.text,
+    });
+  }
+  return { id: candidate.id, title: candidate.title, blocks };
+}

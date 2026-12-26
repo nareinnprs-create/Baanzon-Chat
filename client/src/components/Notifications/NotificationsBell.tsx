@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
+import { dataService } from 'librechat-data-provider';
 import { Button, EmptyState, IconButton, Skeleton } from '@librechat/client';
 import {
   AtSign,
@@ -17,7 +18,11 @@ import {
   AlertTriangle,
   ArrowUpRight,
 } from 'lucide-react';
-import type { TNotification, TNotificationType } from 'librechat-data-provider';
+import type {
+  TNotification,
+  TNotificationDigestResponse,
+  TNotificationType,
+} from 'librechat-data-provider';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks';
@@ -196,6 +201,9 @@ export default function NotificationsBell() {
   const navigate = useNavigate();
   const [open, setOpen] = useAtom(notificationsPanelOpenAtom);
   const [filter, setFilter] = useState<NotificationFilter>('all');
+  const [digest, setDigest] = useState<TNotificationDigestResponse | null>(null);
+  const [digestLoading, setDigestLoading] = useState(false);
+  const [digestError, setDigestError] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), [setOpen]);
   useFocusTrap(panelRef, open, close);
@@ -211,6 +219,35 @@ export default function NotificationsBell() {
     markAllRead,
     remove,
   } = useNotifications();
+
+  useEffect(() => {
+    if (!open || isDisabled) {
+      return;
+    }
+    let active = true;
+    setDigestLoading(true);
+    setDigestError(false);
+    dataService
+      .getNotificationDigest()
+      .then((response) => {
+        if (active) {
+          setDigest(response);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setDigestError(true);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setDigestLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, isDisabled]);
 
   const presentTypes = useMemo(() => {
     const seen = new Set<TNotificationType>();
@@ -431,7 +468,56 @@ export default function NotificationsBell() {
                 })}
               </div>
             )}
-            <div className="min-h-0 flex-1 overflow-y-auto">{panelContent}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <section
+                aria-labelledby={`${PANEL_ID}-digest`}
+                className="border-b border-border-light px-3 py-2"
+              >
+                <h3
+                  id={`${PANEL_ID}-digest`}
+                  className="text-[11px] font-semibold uppercase tracking-wide text-text-tertiary"
+                >
+                  {localize('com_ui_notification_digest_preview')}
+                </h3>
+                {(() => {
+                  if (digestLoading) {
+                    return (
+                      <p aria-live="polite" className="text-xs text-text-secondary">
+                        {localize('com_ui_notification_digest_preview_loading')}
+                      </p>
+                    );
+                  }
+                  if (digestError) {
+                    return (
+                      <p role="alert" className="text-xs text-text-secondary">
+                        {localize('com_ui_notification_digest_preview_error')}
+                      </p>
+                    );
+                  }
+                  if (digest?.digest == null) {
+                    return (
+                      <p className="text-xs text-text-secondary">
+                        {localize('com_ui_notification_digest_preview_empty')}
+                      </p>
+                    );
+                  }
+                  return (
+                    <div data-testid="activity-center-digest" className="flex flex-col gap-0.5">
+                      <p className="text-xs font-medium text-text-primary">{digest.digest.title}</p>
+                      <p className="whitespace-pre-wrap text-xs text-text-secondary">
+                        {digest.digest.body}
+                      </p>
+                      {digest.due && digest.preferences.digest === 'daily' && (
+                        <p className="text-[11px] text-text-tertiary">
+                          {localize('com_ui_notification_digest_due')}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+              </section>
+              {panelContent}
+            </div>
           </div>
         </>
       )}

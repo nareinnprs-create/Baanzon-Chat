@@ -213,6 +213,19 @@ describe('CanvasWorkspace', () => {
     expect(screen.getByText(L.savedStatus)).toBeInTheDocument();
   });
 
+  it('notifies the host after saving a version so it can be persisted', () => {
+    const onCreateVersion = jest.fn();
+    const document = makeDocument([makeBlock('block-1', 'Hello')]);
+    renderWorkspace({ document, onCreateVersion });
+
+    fireEvent.click(screen.getByRole('button', { name: L.createVersion }));
+
+    expect(onCreateVersion).toHaveBeenCalledWith({
+      label: t(CANVAS_LABELS.versionLabel, { number: 1 }),
+      document,
+    });
+  });
+
   it('switches the side panel from the toolbar and hides it in focus mode', () => {
     renderWorkspace({ document: makeDocument([makeBlock('block-1', 'Hello')]) });
 

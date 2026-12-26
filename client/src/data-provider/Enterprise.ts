@@ -452,3 +452,39 @@ export function useCreateComplianceExportMutation() {
     onSuccess: () => queryClient.invalidateQueries(['enterprise', 'compliance']),
   });
 }
+
+/* Usage analytics rollup */
+export interface AdminUsageRow {
+  key: string;
+  scope: 'user' | 'organization' | 'workspace';
+  unit: string | null;
+  total: number;
+  count: number;
+  lastRecordedAt: string | null;
+}
+
+export interface AdminUsageResponse {
+  usage: AdminUsageRow[];
+  totalRecords: number;
+  from: string | null;
+  to: string | null;
+}
+
+export interface AdminUsageFilters {
+  from?: string;
+  to?: string;
+  key?: string;
+  scope?: 'user' | 'organization' | 'workspace' | '';
+}
+
+export function getAdminUsage(filters: AdminUsageFilters = {}): Promise<AdminUsageResponse> {
+  return request.get(`${apiBaseUrl()}/api/admin/usage${buildQuery({ ...filters })}`);
+}
+
+export function useAdminUsageQuery(filters: AdminUsageFilters = {}, enabled = true) {
+  return useQuery<AdminUsageResponse>(['admin', 'usage', filters], () => getAdminUsage(filters), {
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}

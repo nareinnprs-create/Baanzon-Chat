@@ -10,6 +10,9 @@ export type CommandPaletteTab =
   | 'all'
   | 'chats'
   | 'projects'
+  | 'memories'
+  | 'files'
+  | 'artifacts'
   | 'agents'
   | 'skills'
   | 'actions'
@@ -19,6 +22,9 @@ export const COMMAND_PALETTE_TABS: CommandPaletteTab[] = [
   'all',
   'chats',
   'projects',
+  'memories',
+  'files',
+  'artifacts',
   'agents',
   'skills',
   'actions',

@@ -88,7 +88,11 @@ function createFakeDb() {
     ]),
     listStudySets: jest.fn(async () => [{ id: 's1', title: 'Physics', topic: 'Optics' }]),
     listNotifications: jest.fn(async () => [
-      { id: 'n1', title: 'Welcome', body: 'Hi', read: false },
+      { id: 'n1', type: 'system', title: 'Welcome', body: 'Hi', read: false },
+    ]),
+    getSchedulesByUser: jest.fn(async () => [
+      { id: 'sc1', name: 'Daily standup', nextRunAt: '2026-12-22T04:30:00.000Z', enabled: true },
+      { id: 'sc2', name: 'Tomorrow', nextRunAt: '2026-12-23T04:30:00.000Z', enabled: true },
     ]),
   };
   return db;
@@ -497,6 +501,29 @@ describe('India core handlers', () => {
     expect(today.body.sections.business.expenses).toMatchObject({ today: 120 });
     expect(today.body.sections.notifications).toMatchObject({ unread: 1 });
     expect(today.body.summary).toContain('1 open task (1 due today)');
+    expect(today.body.proactive).toMatchObject({
+      dateKey: '2026-12-22',
+      timezone: 'Asia/Kolkata',
+      greeting: 'Good morning',
+      counts: {
+        overdueTasks: 0,
+        dueTodayTasks: 1,
+        unreadNotifications: 1,
+        habitsDone: 1,
+        habitsPending: 0,
+        schedulesToday: 1,
+      },
+    });
+    expect(today.body.proactive.summary).toContain('1 task due today');
+    expect(today.body.proactive.nextActions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'due_today_task', title: 'Pay GST' }),
+        expect.objectContaining({ kind: 'notification', title: 'Welcome' }),
+        expect.objectContaining({ kind: 'schedule', title: 'Daily standup' }),
+      ]),
+    );
+    expect(today.body.proactive.text).toContain('### Due today');
+    expect(db.getSchedulesByUser).toHaveBeenCalledWith(USER_ID);
 
     const invalid = await request(app).get('/api/india/today?timezone=Not/AZone');
     expect(invalid.status).toBe(400);

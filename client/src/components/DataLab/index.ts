@@ -67,6 +67,9 @@ export {
   sortRows,
   deriveValues,
   aggregateByCategory,
+  buildAnalysisRows,
+  buildAnalysisReport,
+  ANALYSIS_CSV_HEADER,
 } from './analysis';
 export {
   dataLabChartKindAtom,
@@ -99,4 +102,4 @@ export type {
   SortState,
 } from './types';
 export type { DataFormat } from './parse';
-export type { DataLabViewProps } from './DataLabView';
+export type { DataLabInitialView, DataLabViewProps } from './DataLabView';

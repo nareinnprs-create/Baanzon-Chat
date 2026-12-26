@@ -15,6 +15,33 @@ export const roleOnboardingDismissedAtom = atomWithStorage<boolean>(
   false,
 );
 
+export interface RoleOnboardingCompletion {
+  role: ChatFirstRoleId | null;
+  skipped: boolean;
+  completedAt: string;
+}
+
+/** Structured onboarding completion persisted alongside the legacy boolean flag. */
+export const roleOnboardingCompletedAtom = atomWithStorage<RoleOnboardingCompletion | null>(
+  'baanzon.chatFirst.roleOnboardingCompleted',
+  null,
+);
+
+/** Marks onboarding complete (role chosen or skipped) and records when. */
+export const completeRoleOnboardingAtom = atom(
+  null,
+  (get, set, outcome: { role?: ChatFirstRoleId | null; skipped?: boolean }) => {
+    const skipped = outcome.skipped === true;
+    const role = skipped ? null : (outcome.role ?? get(chatFirstRoleAtom));
+    set(roleOnboardingDismissedAtom, true);
+    set(roleOnboardingCompletedAtom, {
+      role,
+      skipped,
+      completedAt: new Date().toISOString(),
+    });
+  },
+);
+
 /** Tools the user pinned in the Tools Hub, newest first. */
 export const pinnedToolsAtom = atomWithStorage<ChatFirstToolId[]>('baanzon.toolsHub.pinned', []);
 

@@ -11,6 +11,7 @@ import {
   Sparkles,
   Table2,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -46,10 +47,10 @@ import {
   sheetContentOf,
   slidesContentOf,
 } from './model';
+import { OFFICE_CONFLICT_ERROR, officeApi as defaultOfficeApi, readFileAsDataUrl } from './api';
 import { OFFICE_LABELS as L, useOfficeLocalize } from './labels';
 import { WorkspaceShell } from '~/components/Workspace';
 import OfficePrintDocument from './OfficePrintDocument';
-import { officeApi as defaultOfficeApi } from './api';
 import AiAssistPanel from './AiAssistPanel';
 import SheetsEditor from './SheetsEditor';
 import SlidesEditor from './SlidesEditor';
@@ -128,6 +129,8 @@ export default function OfficeWorkspace({
   const [assistNotice, setAssistNotice] = useAtom(officeAssistNoticeAtom);
   const [printing, setPrinting] = useAtom(officePrintingAtom);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const activeDocRef = useRef<OfficeDocument | null>(activeDocument);
   const saveStateRef = useRef(saveState);
@@ -199,6 +202,7 @@ export default function OfficeWorkspace({
         const saved = await apiRef.current.updateDocument(doc.id, {
           title: doc.title.trim() || defaultTitleForKind(doc.kind),
           content: doc.content,
+          ...(doc.updatedAt ? { baseUpdatedAt: doc.updatedAt } : {}),
         });
         setDocuments((prev) =>
           prev.map((item) =>
@@ -236,10 +240,13 @@ export default function OfficeWorkspace({
           }
         }
         return true;
-      } catch {
+      } catch (caught) {
         if (activeDocRef.current?.id === doc.id) {
           saveStateRef.current = 'error';
           setSaveState('error');
+          if (caught instanceof Error && caught.message === OFFICE_CONFLICT_ERROR) {
+            setActionError(localizeRef.current(L.saveConflict));
+          }
         }
         return false;
       }
@@ -445,6 +452,42 @@ export default function OfficeWorkspace({
       setActiveDocument,
       setDocuments,
       setError,
+      setSaveState,
+      setStatus,
+    ],
+  );
+
+  const handleImportFile = useCallback(
+    async (file: File) => {
+      clearTransientErrors();
+      setImporting(true);
+      try {
+        await persistActive();
+        const data = await readFileAsDataUrl(file);
+        const imported = await apiRef.current.importDocument({ filename: file.name, data });
+        editVersionRef.current += 1;
+        setKind(imported.kind);
+        setActiveDocument(imported);
+        setSaveState('saved');
+        setStatus('ready');
+        try {
+          const list = await apiRef.current.listDocuments(imported.kind);
+          setDocuments(list.length > 0 ? list : [summaryFromDocument(imported)]);
+        } catch {
+          setDocuments([summaryFromDocument(imported)]);
+        }
+      } catch {
+        setActionError(localizeRef.current(L.importFailed));
+      } finally {
+        setImporting(false);
+      }
+    },
+    [
+      clearTransientErrors,
+      persistActive,
+      setActiveDocument,
+      setDocuments,
+      setKind,
       setSaveState,
       setStatus,
     ],
@@ -823,10 +866,37 @@ export default function OfficeWorkspace({
         description={t(L.description)}
         icon={<FileText className="size-4" aria-hidden="true" />}
         actions={
-          <Button type="button" variant="outline" size="sm" onClick={() => void handleCreate()}>
-            <Plus className="size-3.5" aria-hidden="true" />
-            {t(L.newDocument)}
-          </Button>
+          <>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".docx,.pptx,.xlsx,.xls"
+              className="hidden"
+              data-testid="office-import-input"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) {
+                  void handleImportFile(file);
+                }
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={importing}
+              onClick={() => importInputRef.current?.click()}
+              data-testid="office-import-button"
+            >
+              <Upload className="size-3.5" aria-hidden="true" />
+              {importing ? t(L.importing) : t(L.importFile)}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void handleCreate()}>
+              <Plus className="size-3.5" aria-hidden="true" />
+              {t(L.newDocument)}
+            </Button>
+          </>
         }
         tabs={tabs}
         activeTab={kind}

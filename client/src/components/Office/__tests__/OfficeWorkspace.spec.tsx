@@ -132,6 +132,36 @@ function createFakeApi() {
       return clone(copy);
     }),
     exportDocument: jest.fn(async () => undefined),
+    importDocument: jest.fn(async (input) => {
+      sequence += 1;
+      const lower = input.filename.toLowerCase();
+      let kind: OfficeDocumentKind = 'doc';
+      let content: OfficeContent = {
+        blocks: [{ id: 'block-1', type: 'paragraph', text: 'Imported text' }],
+      };
+      if (lower.endsWith('.pptx')) {
+        kind = 'slides';
+        content = {
+          slides: [{ id: 'slide-1', layout: 'title', title: 'Imported deck', bullets: [] }],
+        };
+      } else if (lower.endsWith('.xlsx')) {
+        kind = 'sheet';
+        content = {
+          columns: [{ id: 'col-1', label: 'Imported' }],
+          rows: [{ id: 'row-1', cells: { 'col-1': 'Cell' } }],
+        };
+      }
+      const doc = normalizeOfficeDocument({
+        id: `doc-${sequence}`,
+        kind,
+        title: input.filename.replace(/\.[^.]+$/, ''),
+        content,
+        createdAt: '2026-01-03T00:00:00.000Z',
+        updatedAt: '2026-01-03T00:00:00.000Z',
+      });
+      docs.set(doc.id, doc);
+      return clone(doc);
+    }),
     assist: jest.fn(async (input) => {
       let content: OfficeContent;
       if (input.kind === 'slides') {
@@ -460,5 +490,37 @@ describe('OfficeWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: msg(L.retry) }));
     expect(await screen.findByText(msg(L.emptyTitle))).toBeInTheDocument();
     expect(listMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('imports a file and opens the imported document', async () => {
+    const { api } = createFakeApi();
+    renderWorkspace(api);
+    await screen.findByText(msg(L.emptyTitle));
+
+    const file = new File(['deck-bytes'], 'imported.pptx', {
+      type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    });
+    fireEvent.change(screen.getByTestId('office-import-input'), { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(api.importDocument).toHaveBeenCalledWith({
+        filename: 'imported.pptx',
+        data: expect.stringMatching(/^data:.*;base64,/),
+      });
+    });
+    expect(await screen.findByLabelText(msg(L.titleLabel))).toHaveValue('imported');
+    expect(await screen.findByLabelText(msg(L.slideTitleLabel))).toHaveValue('Imported deck');
+  });
+
+  it('shows a conflict message when autosave hits a 409', async () => {
+    const { api, seed } = createFakeApi();
+    seed('doc', 'Shared brief', { blocks: [{ id: 'block-1', type: 'paragraph', text: 'Body' }] });
+    jest.mocked(api.updateDocument).mockRejectedValueOnce(new Error('OFFICE_DOCUMENT_CONFLICT'));
+    renderWorkspace(api);
+
+    const titleInput = await screen.findByLabelText(msg(L.titleLabel));
+    fireEvent.change(titleInput, { target: { value: 'Local edit' } });
+
+    expect(await screen.findByText(msg(L.saveConflict))).toBeInTheDocument();
   });
 });

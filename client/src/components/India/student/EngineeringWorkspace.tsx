@@ -34,9 +34,17 @@ function LabReportPanel() {
     calculations: '',
     result: '',
   });
+  const [branch, setBranch] = useState('');
+  const [templateId, setTemplateId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Rec | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const { data: templateData } = useAsync(async () => {
+    const res = await india.get('/student/engineering/lab-templates');
+    return { templates: listOf<Rec>(res, 'templates') };
+  }, []);
+  const templates = templateData?.templates ?? [];
 
   const set = (key: keyof typeof form, value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -60,6 +68,8 @@ function LabReportPanel() {
         observations: form.observations,
         calculations: form.calculations,
         result: form.result,
+        ...(branch.trim() ? { branch: branch.trim() } : {}),
+        ...(templateId ? { templateId } : {}),
       });
       const unwrapped = unwrapResult(res);
       setResult(asRec(unwrapped.report ?? unwrapped));
@@ -79,6 +89,24 @@ function LabReportPanel() {
             value={form.title}
             onChange={(v) => set('title', v)}
             required
+          />
+          <TextField
+            label="Branch (optional)"
+            value={branch}
+            onChange={setBranch}
+            placeholder="e.g. CSE, ECE, Civil"
+          />
+          <SelectField
+            label="Template (optional)"
+            value={templateId}
+            onChange={setTemplateId}
+            options={[
+              { value: '', label: 'Auto-detect from experiment' },
+              ...templates.map((template) => ({
+                value: str(template.id),
+                label: str(template.title, str(template.id)),
+              })),
+            ]}
           />
           <TextAreaField label="Aim" value={form.aim} onChange={(v) => set('aim', v)} rows={2} />
           <TextAreaField
@@ -259,6 +287,7 @@ function SolverPanel() {
               { value: 'mathematics', label: 'Mathematics' },
               { value: 'physics', label: 'Physics' },
               { value: 'chemistry', label: 'Chemistry' },
+              { value: 'unit_conversion', label: 'Unit conversion' },
             ]}
           />
           <TextAreaField
@@ -266,7 +295,7 @@ function SolverPanel() {
             value={problem}
             onChange={setProblem}
             rows={5}
-            placeholder="e.g. Solve 2x + 5 = 17 or integrate x^2 dx"
+            placeholder="e.g. Solve 2x + 5 = 17, integrate x^2 dx, or 5 km to m"
           />
           <ErrorAlert message={error} />
           <Button type="submit" disabled={busy}>
@@ -302,6 +331,56 @@ function flattenPractice(res: unknown): Rec[] {
     }
   }
   return out;
+}
+
+function PracticeJudge({ title, track }: { title: string; track?: string }) {
+  const [output, setOutput] = useState('');
+  const [result, setResult] = useState<Rec | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const handleCheck = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await india.post('/student/engineering/coding-practice/judge', {
+        questionTitle: title,
+        ...(track ? { track } : {}),
+        actualOutput: output,
+      });
+      const unwrapped = unwrapResult(res);
+      setResult(asRec(unwrapped.result ?? unwrapped));
+    } catch (err) {
+      setResult(null);
+      setError(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={handleCheck} noValidate>
+      <div className="min-w-[10rem] flex-1">
+        <TextField
+          label="Your output"
+          value={output}
+          onChange={setOutput}
+          placeholder="e.g. [0,1]"
+        />
+      </div>
+      <Button type="submit" size="sm" variant="outline" disabled={busy}>
+        {busy ? 'Checking…' : 'Check output'}
+      </Button>
+      {error ? <p className="text-xs text-text-secondary">{error}</p> : null}
+      {result ? (
+        <p className="text-xs text-text-primary">
+          {result.passed === true ? 'Passed' : 'Not yet'}
+          {typeof result.reason === 'string' && result.reason !== '' ? `: ${result.reason}` : ''}
+        </p>
+      ) : null}
+    </form>
+  );
 }
 
 function PracticePanel() {
@@ -416,6 +495,9 @@ function PracticePanel() {
                       Input: {str(problem.sampleInput)}
                       {problem.sampleOutput ? ` → ${str(problem.sampleOutput)}` : ''}
                     </p>
+                  ) : null}
+                  {str(problem.title) ? (
+                    <PracticeJudge title={str(problem.title)} track={str(problem.track)} />
                   ) : null}
                   {problem.hint || problem.hints ? (
                     <details className="mt-2 text-xs text-text-secondary">

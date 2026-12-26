@@ -9,8 +9,11 @@ export { default as useChatFirstSlash } from './useChatFirstSlash';
 export {
   chatFirstRoleAtom,
   chatFirstSlashStateAtom,
+  completeRoleOnboardingAtom,
   pinnedToolsAtom,
   recentToolsAtom,
+  roleOnboardingCompletedAtom,
   roleOnboardingDismissedAtom,
 } from './state';
+export type { RoleOnboardingCompletion } from './state';
 export type { ChatFirstExecuteResult, ChatFirstSlashState, ChatFirstSlashStep } from './types';

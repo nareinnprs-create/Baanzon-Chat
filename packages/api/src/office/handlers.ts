@@ -4,7 +4,6 @@ import type { Response } from 'express';
 import type {
   OfficeAssistAction,
   OfficeDocumentKind,
-  OfficeExportFormat,
   OfficeHandlers,
   OfficeHandlersDeps,
 } from './types';
@@ -21,7 +20,9 @@ import {
   validateCreateDocumentInput,
   validateUpdateDocumentInput,
 } from './validation';
+import { OfficeImportError, importOfficeFile, OFFICE_IMPORT_MAX_BYTES } from './import';
 import { OFFICE_EXPORT_FORMAT_BY_KIND, OFFICE_MIME_TYPES } from './types';
+import { OFFICE_PRINT_INSTRUCTIONS, renderOfficeHtml } from './html';
 import { createOfficeAssist } from './ai';
 import { generateDocx } from './docx';
 import { generatePptx } from './pptx';
@@ -34,12 +35,21 @@ const assistSchema = z.object({
   content: z.unknown().optional(),
 });
 
+const MAX_IMPORT_BASE64_LENGTH = Math.ceil((OFFICE_IMPORT_MAX_BYTES * 4) / 3) + 1024;
+
+const importSchema = z.object({
+  filename: z.string().trim().min(1).max(255),
+  data: z.string().trim().min(1).max(MAX_IMPORT_BASE64_LENGTH),
+});
+
+const CONFLICT_CODE = 'OFFICE_DOCUMENT_CONFLICT';
+
 function documentIdFrom(req: ServerRequest): string {
   const params = (req.params ?? {}) as Record<string, string | undefined>;
   return params.documentId ?? params.id ?? '';
 }
 
-function sanitizeExportFilename(title: string, format: OfficeExportFormat): string {
+function sanitizeExportFilename(title: string, format: string): string {
   const cleaned = (title || 'document')
     // eslint-disable-next-line no-control-regex -- strip characters illegal in filenames
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
@@ -168,6 +178,24 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
       if (!validated.ok) {
         return res.status(400).json({ error: validated.error, code: 'INVALID_OFFICE_DOCUMENT' });
       }
+      const rawBody = (req.body ?? {}) as Record<string, unknown>;
+      const baseUpdatedAt =
+        typeof rawBody.baseUpdatedAt === 'string' && rawBody.baseUpdatedAt.trim() !== ''
+          ? rawBody.baseUpdatedAt.trim()
+          : undefined;
+      if (baseUpdatedAt && existing.updatedAt != null) {
+        const existingUpdatedAt =
+          existing.updatedAt instanceof Date
+            ? existing.updatedAt.toISOString()
+            : String(existing.updatedAt);
+        if (existingUpdatedAt !== baseUpdatedAt) {
+          return res.status(409).json({
+            error: 'Document was modified in another session',
+            code: CONFLICT_CODE,
+            document: serializeOfficeDocument(existing),
+          });
+        }
+      }
       const updated = await deps.updateOfficeDocument(userId, documentId, validated.value);
       if (!updated) {
         return res.status(404).json({ error: 'Document not found' });
@@ -232,13 +260,29 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
         typeof query.format === 'string' && query.format.trim() !== ''
           ? query.format.trim().toLowerCase()
           : expectedFormat;
-      if (!isOfficeExportFormat(requested) || requested !== expectedFormat) {
+      const printable = requested === 'html' || requested === 'pdf';
+      if (!printable && (!isOfficeExportFormat(requested) || requested !== expectedFormat)) {
         return res.status(400).json({
           error: `Format "${String(requested)}" is not valid for ${kind} documents`,
           allowedFormat: expectedFormat,
+          printableFormats: ['html', 'pdf'],
         });
       }
       const content = normalizeContentForKind(kind, record.content);
+      if (printable) {
+        const html = renderOfficeHtml(kind, record.title, content);
+        const filename = sanitizeExportFilename(record.title, 'html');
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          `inline; filename="${filename.replace(/[^\x20-\x7e]|["\\]/g, '_')}"`,
+        );
+        res.setHeader('Content-Length', String(Buffer.byteLength(html, 'utf8')));
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Office-Export-Format', 'html');
+        res.setHeader('X-Office-Print-Instructions', OFFICE_PRINT_INSTRUCTIONS);
+        return res.status(200).send(html);
+      }
       const buffer = await buildExportBuffer(kind, record.title, content);
       const filename = sanitizeExportFilename(record.title, expectedFormat);
       res.setHeader('Content-Type', OFFICE_MIME_TYPES[expectedFormat]);
@@ -255,6 +299,40 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
     } catch (error) {
       logger.error('[office] Failed to export document:', error);
       return res.status(500).json({ error: 'Failed to export document' });
+    }
+  }
+
+  async function importDocument(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = requireUserId(req, res);
+    if (!userId) {
+      return res;
+    }
+    const parsed = importSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const path = issue?.path.join('.') ?? '';
+      return res.status(400).json({
+        error: issue
+          ? `${path ? `${path}: ` : ''}${issue.message}`
+          : 'filename and data are required',
+        code: 'INVALID_OFFICE_IMPORT',
+      });
+    }
+    try {
+      const imported = await importOfficeFile(parsed.data);
+      const record = await deps.createOfficeDocument({
+        user: userId,
+        kind: imported.kind,
+        title: imported.title,
+        content: imported.content,
+      });
+      return res.status(201).json({ document: serializeOfficeDocument(record) });
+    } catch (error) {
+      if (error instanceof OfficeImportError) {
+        return res.status(400).json({ error: error.message, code: error.code });
+      }
+      logger.error('[office] Failed to import document:', error);
+      return res.status(500).json({ error: 'Failed to import document' });
     }
   }
 
@@ -300,6 +378,7 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
     deleteDocument,
     duplicateDocument,
     exportDocument,
+    importDocument,
     assist,
   };
 }

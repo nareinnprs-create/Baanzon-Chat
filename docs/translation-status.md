@@ -1,47 +1,68 @@
-# Translation & fallback status (D12 audit, 2026-12-26)
+# Translation & fallback status (D12 audit + promotion, 2026-12-26)
 
 Snapshot of the 22-language/58-locale bundle and the Chat-First / Offline
-fallback strings. **No locale files were edited in this slice.**
+fallback strings. The 44 audit keys and 5 digest keys were promoted to every
+locale with **English fallback values**; non-English translations still need
+human review.
 
 ## Locale inventory
 
 - Locale bundles: **58** (`client/src/locales/<lang>/translation.json`).
-- Keys per bundle: **5,230** — every locale has the same key count as
-  `client/src/locales/en/translation.json` (5,230); no locale is missing keys
-  relative to `en` at this snapshot.
+- Keys per bundle: **5,289** — every locale now has the same key set and count
+  as `client/src/locales/en/translation.json` (5,289).
 - Existing locale keys are flat `com_ui_*` strings in each
-  `translation.json`.
+  `translation.json`; existing translations and key order were preserved.
 
-Verify the counts:
+Verify parity and referenced keys:
 
 ```bash
-node -e "const fs=require('fs'),p=require('path');const d='client/src/locales';const l=fs.readdirSync(d).filter(x=>fs.existsSync(p.join(d,x,'translation.json')));const c=l.map(x=>[x,Object.keys(JSON.parse(fs.readFileSync(p.join(d,x,'translation.json'),'utf8'))).length]);console.log('locales',l.length,'min',Math.min(...c.map(x=>x[1])),'max',Math.max(...c.map(x=>x[1])));"
+node scripts/promote-missing-i18n-keys.mjs --check
 ```
 
-## Fallback key audit (ChatFirst + Offline)
+## Promotion (D12)
+
+Script: `scripts/promote-missing-i18n-keys.mjs`.
+
+- Default mode reads `en/translation.json` (after ensuring the 44 `PROMOTED_KEYS`
+  from the audit are present with their exact English fallback text), then
+  appends any key present in `en` but missing from each locale bundle using the
+  English value as fallback. Existing keys are never overwritten and file line
+  endings are preserved.
+- 44 audit keys were added to `en` and appended to all 57 non-English locales.
+- 5 keys that were already in `en` but missing from all 57 non-English locales
+  (`com_ui_notification_digest_preview`, `com_ui_notification_digest_preview_loading`,
+  `com_ui_notification_digest_preview_error`, `com_ui_notification_digest_preview_empty`,
+  `com_ui_notification_digest_due`) were also propagated.
+- 10 keys added to `en` by concurrent Data Lab work after the initial promotion
+  (`com_ui_data_lab_*` export/share strings) were propagated on a second run, so
+  each non-English locale gained **59 keys** in total (5,230 -> 5,289).
+- **Translation status:** all 59 propagated values in non-English locales are
+  English fallback strings. They are present (so `localize` no longer returns
+  the raw key) but are **not translated**; human/LLM translation review is
+  pending. `--check` verifies key parity and that all literal `com_ui_*` keys
+  referenced by ChatFirst/Offline exist in `en`, not translation quality.
+
+### Fallback key audit (ChatFirst + Offline)
 
 Components call `localizeOrFallback(localize, key, fallback)` from
 `client/src/components/ChatFirst/utils.tsx`. When `key` is absent from the
 locale bundle, `localize(key)` returns the key itself and the component renders
-the hard-coded English `fallback`. That keeps English working, but all other
-locales silently fall back to English.
+the hard-coded English `fallback`.
 
 Scope scanned: non-test `.ts`/`.tsx` files under
-`client/src/components/ChatFirst/**` and `client/src/components/Offline/**`
-(including the new `Offline/offlineCache.ts` utility, which has no UI strings).
+`client/src/components/ChatFirst/**` and `client/src/components/Offline/**`.
 
-| Area | Unique `com_ui_*` keys referenced | Missing from `en` (and all 58 locales) |
+| Area | Unique `com_ui_*` keys referenced | Missing from `en` before promotion |
 | --- | ---: | ---: |
 | `client/src/components/ChatFirst/**` | 57 | 15 |
 | `client/src/components/Offline/**` | 32 | 29 |
 | Combined (deduplicated) | **89** | **44** |
 
-The 76/44 split differs from the earlier estimate because the audit counts only
-literal `com_ui_*` references in non-test component source; keys built at
-runtime (e.g. `com_ui_tools_hub_category_${category}`) are covered by the
-literal `com_ui_tools_hub_category_*` entries where present.
+The audit counts only literal `com_ui_*` references in non-test component
+source; keys built at runtime (e.g. `com_ui_tools_hub_category_${category}`) are
+covered by the literal `com_ui_tools_hub_category_*` entries where present.
 
-### Missing keys (44) — present only as English fallbacks
+### Promoted audit keys (44) — now present everywhere with English fallback
 
 **ChatFirst (15):**
 
@@ -102,9 +123,6 @@ Offline keys already present in `en` (3): `com_ui_dismiss`, `com_ui_offline`,
 `com_ui_approve`, `com_ui_reject`, `com_ui_tools`, `com_ui_tools_hub_*`
 category/status keys, `com_ui_turn_into*` except `_template`).
 
-This slice adds no new UI copy keys: `clearOfflineData()` is a utility, and the
-new `/clear-cache` result reuses existing server-side strings.
-
 ## Extract new keys command (run before release)
 
 Run from the repo root; prints referenced keys missing from `en` and exits
@@ -128,23 +146,22 @@ if(missing.length){console.log(missing.join('\n'));process.exit(1);}
 "
 ```
 
-Checklist to close the gap:
+Remaining checklist:
 
-1. Add the 44 keys to `client/src/locales/en/translation.json` with the exact
-   English fallback text from the components (parent/translation owner).
-2. Run the existing translation pipeline for all 58 locales; do not hand-edit
-   58 JSON files. Re-run the locale inventory command and require every locale
-   to stay at the same key count as `en`.
-3. Re-run the extraction command; expect `missing 0` (exit code 0).
-4. Spot-check the Offline banner/settings and ChatFirst role onboarding,
-   activity, and template-result cards in a non-English locale.
-5. Optional follow-up: add a static test under `client/src/components/ChatFirst/__tests__`
-   that runs the same scan and asserts `missing.length === 0`. It was not added
-   in this slice because the parent may batch-promote keys separately and the
-   test would fail until `en` is updated.
+1. Send the 59 promoted keys (44 audit + 5 digest + 10 data-lab) through the
+   translation pipeline (`scripts/i18n-fill.mjs`) and replace the English
+   fallback values in the 57 non-English locales with reviewed translations.
+2. Re-run `node scripts/promote-missing-i18n-keys.mjs --check` after any locale
+   edit; every locale must stay at the same key set as `en`.
+3. Spot-check the Offline banner/settings and ChatFirst role onboarding,
+   activity, and template-result cards in a non-English locale once translated.
 
 ## Notes / limitations
 
+- Promoted non-English values are English strings, so non-English UI still
+  shows English for these 59 keys until translated.
+- Re-run `node scripts/promote-missing-i18n-keys.mjs` after any new `en` key is
+  added; it is idempotent and never overwrites existing translations.
 - `localizeOrFallback` treats a value equal to the key as missing; a locale
   that intentionally translates a string to its key name would fall back.
 - Server-side `ChatFirstActionResult` summaries/titles (in

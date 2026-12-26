@@ -6,5 +6,7 @@ export * from './images';
 export * from './docx';
 export * from './pptx';
 export * from './xlsx';
+export * from './html';
+export * from './import';
 export * from './ai';
 export * from './handlers';

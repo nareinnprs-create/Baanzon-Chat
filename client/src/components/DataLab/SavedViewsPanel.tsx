@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { Share2, Trash2 } from 'lucide-react';
 import { Alert, Button, Spinner } from '@librechat/client';
 import type { DataLabDashboardSummary } from 'librechat-data-provider';
 import { DATA_LAB_LABELS } from './labels';
@@ -13,6 +13,7 @@ export interface SavedViewsPanelProps {
   showHeading?: boolean;
   onOpen: (id: string) => void | Promise<void>;
   onDelete: (id: string) => void | Promise<void>;
+  onShare?: (id: string) => void | Promise<void>;
   onRetry: () => void;
   className?: string;
 }
@@ -26,6 +27,7 @@ export default function SavedViewsPanel({
   showHeading = true,
   onOpen,
   onDelete,
+  onShare,
   onRetry,
   className,
 }: SavedViewsPanelProps) {
@@ -81,6 +83,17 @@ export default function SavedViewsPanel({
                 1: item.columnCount,
               })}
             </span>
+            {onShare ? (
+              <button
+                type="button"
+                onClick={() => void onShare(item.id)}
+                aria-label={`${localize(DATA_LAB_LABELS.shareView)}: ${item.name}`}
+                title={localize(DATA_LAB_LABELS.shareView)}
+                className="shrink-0 rounded p-1 text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              >
+                <Share2 className="size-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void onDelete(item.id)}

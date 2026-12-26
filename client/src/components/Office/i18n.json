@@ -113,5 +113,9 @@
   "com_ui_office_sheet_untitled": "Untitled spreadsheet",
   "com_ui_office_print_title": "Print preview",
   "com_ui_office_print_page": "Slide {{0}}",
-  "com_ui_office_block_preview_alt": "Image preview"
+  "com_ui_office_block_preview_alt": "Image preview",
+  "com_ui_office_import_file": "Import",
+  "com_ui_office_importing": "Importing...",
+  "com_ui_office_import_failed": "Could not import the file. Use a DOCX, PPTX or XLSX file.",
+  "com_ui_office_save_conflict": "This document was changed in another session. Reload or duplicate it before saving."
 }

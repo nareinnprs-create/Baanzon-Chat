@@ -633,6 +633,7 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         researchB,
         reminders,
         notifications,
+        schedules,
       ] = await Promise.all([
         typeof db.listTasks === 'function'
           ? safe(() => db.listTasks!(userId), [] as Array<Record<string, unknown>>)
@@ -674,11 +675,35 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         ),
         typeof db.listNotifications === 'function'
           ? safe(
-              () => db.listNotifications!(userId, { limit: 10 }),
+              () => db.listNotifications!(userId, { limit: 100 }),
               [] as Array<Record<string, unknown>>,
             )
           : Promise.resolve([] as Array<Record<string, unknown>>),
+        typeof db.getSchedulesByUser === 'function'
+          ? safe(() => db.getSchedulesByUser!(userId), [] as Array<Record<string, unknown>>)
+          : Promise.resolve([] as Array<Record<string, unknown>>),
       ]);
+      const proactiveSchedules = schedules.flatMap((schedule) => {
+        const name = nonEmptyString(schedule.name);
+        if (!name) {
+          return [];
+        }
+        const rawId = schedule.id ?? schedule._id;
+        const id = rawId != null ? String(rawId) : null;
+        const rawNext = schedule.nextRunAt;
+        const nextDate =
+          rawNext instanceof Date ? rawNext : rawNext != null ? new Date(String(rawNext)) : null;
+        const nextRunAt =
+          nextDate != null && !Number.isNaN(nextDate.getTime()) ? nextDate.toISOString() : null;
+        return [
+          {
+            ...(id ? { id } : {}),
+            name,
+            ...(nextRunAt != null ? { nextRunAt } : {}),
+            ...(typeof schedule.enabled === 'boolean' ? { enabled: schedule.enabled } : {}),
+          },
+        ];
+      });
       const dashboard = buildTodayDashboard({
         date: now(),
         timezone,
@@ -692,6 +717,7 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         research: [...researchA, ...researchB],
         reminders,
         notifications,
+        schedules: proactiveSchedules,
       });
       res.json(dashboard);
     }),

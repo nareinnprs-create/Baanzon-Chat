@@ -68,12 +68,32 @@ export interface TodaySections {
   [key: string]: unknown;
 }
 
+export interface ProactiveNextAction {
+  kind: string;
+  title: string;
+  detail?: string;
+  link?: string;
+}
+
+export interface ProactiveBrief {
+  dateKey: string;
+  timezone: string;
+  generatedAt: string;
+  greeting: string;
+  summary: string;
+  todaySummary?: string;
+  counts: Record<string, number>;
+  nextActions: ProactiveNextAction[];
+  text: string;
+}
+
 export interface TodayResponse {
   dateKey?: string;
   timezone?: string;
   greeting?: string;
   sections?: TodaySections;
   summary?: unknown;
+  proactive?: ProactiveBrief;
 }
 
 export interface Habit {

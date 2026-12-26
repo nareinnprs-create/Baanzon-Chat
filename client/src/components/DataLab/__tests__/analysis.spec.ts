@@ -8,6 +8,9 @@ import {
   getNumericColumns,
   pickXColumn,
   sortRows,
+  buildAnalysisRows,
+  buildAnalysisReport,
+  ANALYSIS_CSV_HEADER,
 } from '../analysis';
 
 const table: DataTable = {
@@ -42,6 +45,19 @@ describe('describeTable', () => {
 
     const stats = describeTable(withGaps);
     expect(stats[0]).toMatchObject({ count: 3, missing: 1 });
+  });
+
+  it('builds csv rows and a json report from column statistics', () => {
+    const stats = describeTable(table);
+    const rows = buildAnalysisRows(stats);
+    expect(ANALYSIS_CSV_HEADER).toHaveLength(rows[0].length);
+    const scoreIndex = stats.findIndex((stat) => stat.key === 'score');
+    expect(rows[scoreIndex]).toEqual(['Score', 'number', 3, 0, 3, 1, 10, 13 / 3, 13]);
+    expect(rows[0]).toEqual(['Name', 'string', 3, 0, 3, '', '', '', '']);
+
+    const report = JSON.parse(buildAnalysisReport(stats));
+    expect(report.columns).toHaveLength(3);
+    expect(report.columns[scoreIndex]).toMatchObject({ key: 'score', sum: 13, min: 1, max: 10 });
   });
 });
 

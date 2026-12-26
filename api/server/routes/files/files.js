@@ -21,7 +21,9 @@ const {
   checkToolResourceUploadPermission,
   resolveAssistantToolPermissions,
   resolveDownloadPath,
+  handleAnalyzeMediaFileRequest,
 } = require('@librechat/api');
+const { resolveModelChain } = require('~/server/services/billing/modelRouter');
 const { validateMagicBytes } = require('~/server/utils/magicBytes');
 const {
   Time,
@@ -511,6 +513,48 @@ router.get('/:file_id/preview', fileAccess, async (req, res) => {
     return res
       .status(500)
       .json({ error: 'Internal Server Error', message: 'Failed to fetch preview status' });
+  }
+});
+
+/**
+ * POST /files/:file_id/analyze
+ * Deterministic media understanding for an authorized uploaded image/audio/video
+ * file. Validation, model chains and response shaping live in `@librechat/api`
+ * (`files/media` + `files/mediaHandler`); this module supplies storage reads and
+ * the tier vision chain.
+ */
+router.post('/:file_id/analyze', fileAccess, async (req, res) => {
+  try {
+    return await handleAnalyzeMediaFileRequest(req, res, {
+      readFile: async (file) => {
+        if (file.path && (!file.source || file.source === FileSources.local)) {
+          try {
+            return await fs.readFile(file.path);
+          } catch {
+            return null;
+          }
+        }
+        const { getDownloadStream } = getStrategyFunctions(file.source);
+        if (!getDownloadStream) {
+          return null;
+        }
+        const stream = await getDownloadStream(req, resolveDownloadPath(file));
+        const chunks = [];
+        for await (const chunk of stream) {
+          chunks.push(Buffer.from(chunk));
+        }
+        return Buffer.concat(chunks);
+      },
+      resolveVisionModels: (tier, text) => resolveModelChain(tier, 'baanzon-vision', text),
+    });
+  } catch (error) {
+    logger.error('[/files/:file_id/analyze] Failed to analyze media file', error);
+    if (!res.headersSent) {
+      return res.status(500).json({
+        error: 'ANALYZE_FAILED',
+        message: 'Failed to analyze the file.',
+      });
+    }
   }
 });
 

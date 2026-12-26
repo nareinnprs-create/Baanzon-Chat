@@ -46,5 +46,6 @@ router.post('/plan', handlers.createPlan);
 router.get('/run', handlers.runStep);
 router.post('/report', handlers.buildReport);
 router.post('/report/ask', handlers.askReport);
+router.post('/report/export', handlers.exportReport);
 
 module.exports = router;

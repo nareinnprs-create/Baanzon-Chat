@@ -5,6 +5,7 @@ const {
   createOcrAdapter,
 } = require('@librechat/api');
 const db = require('~/models');
+const configMiddleware = require('~/server/middleware/config/app');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 
 const router = express.Router();
@@ -42,9 +43,30 @@ const handlers = createBusinessHandlers({
   ocr,
   upiVpa: process.env.UPI_VPA,
   businessName: process.env.BUSINESS_NAME,
+  enforcement: {
+    env: process.env,
+    resolvePlan: async (userId) => {
+      const user = await db.getUserById?.(userId, 'subscriptionTier subscriptionStatus');
+      const tier = String(user?.subscriptionTier || 'free').toLowerCase();
+      if (user?.subscriptionStatus === 'canceled' || user?.subscriptionStatus === 'expired') {
+        return 'free';
+      }
+      return tier;
+    },
+    recordUsage: async ({ userId, action, credits, metadata }) => {
+      await db.createUsageRecord?.({
+        scope: 'user',
+        userId,
+        key: `india.${action}`,
+        value: credits,
+        unit: 'credit',
+        metadata,
+      });
+    },
+  },
 });
 
-router.use(requireJwtAuth);
+router.use(requireJwtAuth, configMiddleware);
 
 router.post('/whatsapp-copilot', handlers.whatsappCopilot);
 router.get('/invoices', handlers.listInvoices);

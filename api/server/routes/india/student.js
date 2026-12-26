@@ -5,6 +5,7 @@ const {
   buildExamAnalytics,
   buildMockInterview,
   buildSemesterSummary,
+  convertUnits,
   createDeepResearchLlm,
   generateCodingPractice,
   generateExamSet,
@@ -15,6 +16,8 @@ const {
   getSeededMedicalCase,
   gradeExamAttempt,
   gradeMedicalAttempt,
+  judgeCodingAnswer,
+  listLabReportTemplates,
   listMedicalCases,
   normalizeMedicalCaseInput,
   normalizePlacementJob,
@@ -307,10 +310,27 @@ router.get(
 );
 
 // ---------------- D1: Engineering Lab & Viva Studio ----------------
+router.get(
+  '/student/engineering/lab-templates',
+  route(async (req, res) => {
+    res.json({ templates: listLabReportTemplates(req.query.branch) });
+  }),
+);
+
 router.post(
   '/student/engineering/lab-report',
   route(async (req, res) => {
     res.json({ report: generateLabReport(req.body || {}) });
+  }),
+);
+
+router.post(
+  '/student/engineering/convert',
+  route(async (req, res) => {
+    const body = req.body || {};
+    res.json({
+      conversion: convertUnits(body.value, body.fromUnit ?? body.from, body.toUnit ?? body.to),
+    });
   }),
 );
 
@@ -344,6 +364,13 @@ router.post(
     const practice = generateCodingPractice(req.body || {});
     const record = await db.createIndiaRecord(req.indiaUserId, KINDS.coding, practice);
     res.status(201).json({ practice: withId(record) });
+  }),
+);
+
+router.post(
+  '/student/engineering/coding-practice/judge',
+  route(async (req, res) => {
+    res.json({ result: judgeCodingAnswer(req.body || {}) });
   }),
 );
 

@@ -186,6 +186,7 @@ export interface OfficeHandlers {
   deleteDocument: (req: ServerRequest, res: Response) => Promise<Response>;
   duplicateDocument: (req: ServerRequest, res: Response) => Promise<Response>;
   exportDocument: (req: ServerRequest, res: Response) => Promise<Response>;
+  importDocument: (req: ServerRequest, res: Response) => Promise<Response>;
   assist: (req: ServerRequest, res: Response) => Promise<Response>;
 }
 

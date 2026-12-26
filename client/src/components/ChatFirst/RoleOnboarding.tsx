@@ -1,6 +1,10 @@
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import { CHAT_FIRST_ROLE_PRESETS, type ChatFirstRoleId } from 'librechat-data-provider';
-import { chatFirstRoleAtom, roleOnboardingDismissedAtom } from './state';
+import {
+  chatFirstRoleAtom,
+  completeRoleOnboardingAtom,
+  roleOnboardingDismissedAtom,
+} from './state';
 import { getChatFirstIcon, localizeOrFallback } from './utils';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -12,7 +16,8 @@ import { cn } from '~/utils';
 export default function RoleOnboarding() {
   const localize = useLocalize();
   const [role, setRole] = useAtom(chatFirstRoleAtom);
-  const [dismissed, setDismissed] = useAtom(roleOnboardingDismissedAtom);
+  const [dismissed] = useAtom(roleOnboardingDismissedAtom);
+  const completeOnboarding = useSetAtom(completeRoleOnboardingAtom);
 
   if (role != null || dismissed) {
     return null;
@@ -20,7 +25,7 @@ export default function RoleOnboarding() {
 
   const selectRole = (id: ChatFirstRoleId) => {
     setRole(id);
-    setDismissed(true);
+    completeOnboarding({ role: id });
   };
 
   return (
@@ -45,7 +50,7 @@ export default function RoleOnboarding() {
         <button
           type="button"
           data-testid="role-onboarding-dismiss"
-          onClick={() => setDismissed(true)}
+          onClick={() => completeOnboarding({ skipped: true })}
           className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
         >
           {localizeOrFallback(localize, 'com_ui_skip', 'Skip')}

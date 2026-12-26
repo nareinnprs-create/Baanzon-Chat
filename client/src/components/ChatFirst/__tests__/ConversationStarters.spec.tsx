@@ -50,6 +50,22 @@ describe('ConversationStarters role awareness', () => {
     });
   });
 
+  it('shows a role-specific home header and workspace link', () => {
+    const store = createStore();
+    store.set(chatFirstRoleAtom, 'engineering');
+    render(
+      <Provider store={store}>
+        <ConversationStarters />
+      </Provider>,
+    );
+    const home = screen.getByTestId('conversation-starters-role-home');
+    expect(home).toHaveTextContent('Engineering');
+    expect(home).toHaveTextContent('Lab reports, formulas, code and placements.');
+    const link = screen.getByRole('link', { name: 'Open Engineering' });
+    expect(link).toHaveAttribute('href', '/office');
+    expect(screen.getByText('Write a lab report for this experiment')).toBeInTheDocument();
+  });
+
   it('falls back to default starters when no role is selected', () => {
     const store = createStore();
     render(
@@ -59,5 +75,6 @@ describe('ConversationStarters role awareness', () => {
     );
     expect(screen.getByTestId('conversation-starters')).toHaveAttribute('data-role', 'default');
     expect(screen.getByTestId('conversation-starter-0')).toBeInTheDocument();
+    expect(screen.queryByTestId('conversation-starters-role-home')).not.toBeInTheDocument();
   });
 });

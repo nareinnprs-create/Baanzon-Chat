@@ -25,7 +25,7 @@ export interface OfficeApi {
   }): Promise<OfficeDocument>;
   updateDocument(
     id: string,
-    patch: { title?: string; content?: OfficeContent },
+    patch: { title?: string; content?: OfficeContent; baseUpdatedAt?: string },
   ): Promise<OfficeDocument>;
   deleteDocument(id: string): Promise<boolean>;
   duplicateDocument(id: string, title?: string): Promise<OfficeDocument>;
@@ -33,7 +33,27 @@ export interface OfficeApi {
     document: Pick<OfficeDocument, 'id' | 'title'>,
     format: OfficeExportFormat,
   ): Promise<void>;
+  importDocument(input: { filename: string; data: string }): Promise<OfficeDocument>;
   assist(input: OfficeAssistRequest): Promise<OfficeAssistResponse>;
+}
+
+/** Error message thrown by updateDocument when the server reports a 409 conflict. */
+export const OFFICE_CONFLICT_ERROR = 'OFFICE_DOCUMENT_CONFLICT';
+
+/** Reads a browser File as a base64 data URL for the import endpoint. */
+export function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Could not read file'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function officeBase(): string {
@@ -102,11 +122,25 @@ export function createOfficeApi(): OfficeApi {
       return normalizeOfficeDocument((response as { document?: unknown })?.document);
     },
     updateDocument: async (id, patch) => {
-      const response = await request.patch(`${officeBase()}/documents/${encodeURIComponent(id)}`, {
-        ...(patch.title !== undefined ? { title: patch.title } : {}),
-        ...(patch.content !== undefined ? { content: toRecord(patch.content) } : {}),
-      });
-      return normalizeOfficeDocument((response as { document?: unknown })?.document);
+      try {
+        const response = await request.patch(
+          `${officeBase()}/documents/${encodeURIComponent(id)}`,
+          {
+            ...(patch.title !== undefined ? { title: patch.title } : {}),
+            ...(patch.content !== undefined ? { content: toRecord(patch.content) } : {}),
+            ...(patch.baseUpdatedAt ? { baseUpdatedAt: patch.baseUpdatedAt } : {}),
+          },
+        );
+        return normalizeOfficeDocument((response as { document?: unknown })?.document);
+      } catch (error) {
+        const response = (
+          error as { response?: { status?: number; data?: { code?: string } } } | undefined
+        )?.response;
+        if (response?.status === 409 || response?.data?.code === OFFICE_CONFLICT_ERROR) {
+          throw new Error(OFFICE_CONFLICT_ERROR);
+        }
+        throw error;
+      }
     },
     deleteDocument: async (id) => {
       const response = await request.delete<{ deleted?: boolean }>(
@@ -135,6 +169,13 @@ export function createOfficeApi(): OfficeApi {
         fallback,
       );
       downloadBlob(blob, filename);
+    },
+    importDocument: async (input) => {
+      const response = await request.post(`${officeBase()}/documents/import`, {
+        filename: input.filename,
+        data: input.data,
+      });
+      return normalizeOfficeDocument((response as { document?: unknown })?.document);
     },
     assist: async (input) => {
       const response = (await request.post(`${officeBase()}/assist`, {

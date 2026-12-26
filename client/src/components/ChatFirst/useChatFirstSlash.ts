@@ -18,7 +18,7 @@ import {
   getLowDataPreference,
   setLowDataPreference,
 } from '~/components/Offline/lowData';
-import { chatFirstRoleAtom, chatFirstSlashStateAtom, roleOnboardingDismissedAtom } from './state';
+import { chatFirstRoleAtom, chatFirstSlashStateAtom, completeRoleOnboardingAtom } from './state';
 import { isApprovalPendingResult, printMarkdownDocument } from './utils';
 import { clearOfflineData } from '~/components/Offline/offlineCache';
 import { voiceRealtimeOpenAtom } from '~/components/Voice/atoms';
@@ -160,7 +160,7 @@ export default function useChatFirstSlash(
   const navigate = useNavigate();
   const network = useNetworkStatus();
   const [role, setRole] = useAtom(chatFirstRoleAtom);
-  const setRoleOnboardingDismissed = useSetAtom(roleOnboardingDismissedAtom);
+  const completeRoleOnboarding = useSetAtom(completeRoleOnboardingAtom);
   const setVoiceRealtimeOpen = useSetAtom(voiceRealtimeOpenAtom);
   const [states, setStates] = useAtom(chatFirstSlashStateAtom);
   const [pending, setPending] = useState(false);
@@ -240,7 +240,7 @@ export default function useChatFirstSlash(
           };
         }
         setRole(requested);
-        setRoleOnboardingDismissed(true);
+        completeRoleOnboarding({ role: requested });
         return {
           ok: true,
           toolId: 'role',
@@ -321,7 +321,7 @@ export default function useChatFirstSlash(
         url: '/offline',
       };
     },
-    [network.effectiveType, network.online, network.saveData, setRole, setRoleOnboardingDismissed],
+    [network.effectiveType, network.online, network.saveData, setRole, completeRoleOnboarding],
   );
 
   const applyClientAction = useCallback(
@@ -342,7 +342,7 @@ export default function useChatFirstSlash(
         case 'setRole': {
           if (isChatFirstRoleId(action.role)) {
             setRole(action.role);
-            setRoleOnboardingDismissed(true);
+            completeRoleOnboarding({ role: action.role });
           }
           break;
         }
@@ -391,7 +391,7 @@ export default function useChatFirstSlash(
           break;
       }
     },
-    [navigate, setRole, setRoleOnboardingDismissed, setVoiceRealtimeOpen],
+    [navigate, setRole, completeRoleOnboarding, setVoiceRealtimeOpen],
   );
 
   const execute = useCallback(

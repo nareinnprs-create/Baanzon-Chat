@@ -68,6 +68,8 @@ export type CanvasWorkspaceProps = {
   editSelection: EditSelectionFn;
   initialVersions?: CanvasVersion[];
   initialComments?: CanvasComment[];
+  /** Called after a local version snapshot is created; lets a host persist it. */
+  onCreateVersion?: (input: { label: string; document: CanvasDocument }) => void | Promise<void>;
   title?: string;
   className?: string;
   /** Conversation the canvas belongs to, attached to content reports when known. */
@@ -99,6 +101,7 @@ export default function CanvasWorkspace({
   editSelection,
   initialVersions,
   initialComments,
+  onCreateVersion,
   title,
   className,
   conversationId,
@@ -254,15 +257,24 @@ export default function CanvasWorkspace({
   );
 
   const handleCreateVersion = useCallback(() => {
+    if (!document) {
+      return;
+    }
+    // Numbered so snapshots are distinguishable at a glance; every version
+    // used to be labelled "Save version".
+    const label = localize(L.versionLabel, { number: versions.length + 1 });
     dispatch({
       type: 'create_version',
-      // Numbered so snapshots are distinguishable at a glance; every version
-      // used to be labelled "Save version".
-      label: localize(L.versionLabel, { number: versions.length + 1 }),
+      label,
       at: new Date().toISOString(),
     });
     setAnnouncement(localize(L.versionCreated));
-  }, [dispatch, localize, versions.length]);
+    if (onCreateVersion) {
+      void Promise.resolve(onCreateVersion({ label, document })).catch(() => {
+        /* The local snapshot still exists; persistence can be retried on the next save. */
+      });
+    }
+  }, [dispatch, document, localize, onCreateVersion, versions.length]);
 
   const handleRestoreVersion = useCallback(
     (versionId: string) => {

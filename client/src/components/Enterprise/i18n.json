@@ -6,6 +6,7 @@
   "com_ui_enterprise_tab_retention": "Retention",
   "com_ui_enterprise_tab_domains": "Domains",
   "com_ui_enterprise_tab_compliance": "Compliance",
+  "com_ui_enterprise_tab_usage": "Usage analytics",
   "com_ui_enterprise_refresh": "Refresh",
   "com_ui_enterprise_error": "Something went wrong. Please try again.",
   "com_ui_enterprise_actions": "Actions",
@@ -112,5 +113,19 @@
   "com_ui_enterprise_compliance_download_failed": "Download failed.",
   "com_ui_enterprise_compliance_size": "Size",
   "com_ui_enterprise_compliance_expires": "Expires",
-  "com_ui_enterprise_compliance_error": "Error"
+  "com_ui_enterprise_compliance_error": "Error",
+  "com_ui_enterprise_usage_title": "Usage analytics",
+  "com_ui_enterprise_usage_description": "Metered usage totals for your tenant, grouped by key, scope and unit.",
+  "com_ui_enterprise_usage_key": "Key",
+  "com_ui_enterprise_usage_scope": "Scope",
+  "com_ui_enterprise_usage_unit": "Unit",
+  "com_ui_enterprise_usage_no_unit": "—",
+  "com_ui_enterprise_usage_total": "Total",
+  "com_ui_enterprise_usage_records": "Records",
+  "com_ui_enterprise_usage_last_recorded": "Last recorded",
+  "com_ui_enterprise_usage_from": "From",
+  "com_ui_enterprise_usage_to": "To",
+  "com_ui_enterprise_usage_all_scopes": "All scopes",
+  "com_ui_enterprise_usage_total_records": "Total records",
+  "com_ui_enterprise_usage_empty": "No metered usage in this window."
 }

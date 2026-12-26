@@ -1,5 +1,5 @@
 const { logger } = require('@librechat/data-schemas');
-const { toPublicModelId, routeModel } = require('~/server/services/billing/modelRouter');
+const { toPublicModelId, routeModelForTask } = require('~/server/services/billing/modelRouter');
 const {
   ADDED_AGENT_ID,
   initializeAgent,
@@ -115,10 +115,13 @@ const processAddedConvo = async ({
     const skillDbMethods = getSkillDbMethods();
     // The stored lane model is a public key (masked rows/reads); the added run
     // needs the concrete id, resolved with the same routing the primary lane uses.
-    if (typeof addedConvo.model === 'string' && addedConvo.model !== '') {
+    if (typeof addedConvo.model === 'string' && addedConvo.model.trim() !== '') {
       addedConvo.model =
-        routeModel(String(req.user?.subscriptionTier || 'free'), addedConvo.model)?.model ??
-        addedConvo.model;
+        routeModelForTask(
+          String(req.user?.subscriptionTier || 'free'),
+          addedConvo.model,
+          typeof addedConvo.text === 'string' ? addedConvo.text : '',
+        )?.model ?? addedConvo.model;
     }
     const addedAgent = await loadAddedAgent({ req, conversation: addedConvo, primaryAgent });
     if (!addedAgent) {
