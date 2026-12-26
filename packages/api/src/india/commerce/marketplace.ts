@@ -14,6 +14,16 @@ export type IndiaExpertPaymentStatus = (typeof INDIA_EXPERT_PAYMENT_STATUSES)[nu
 export const INDIA_EXPERT_LEAD_STATUSES = ['new', 'contacted', 'converted', 'lost'] as const;
 export type IndiaExpertLeadStatus = (typeof INDIA_EXPERT_LEAD_STATUSES)[number];
 
+export const INDIA_EXPERT_PAYOUT_STATUSES = [
+  'not_configured',
+  'pending',
+  'paid',
+  'cancelled',
+] as const;
+export type IndiaExpertPayoutStatus = (typeof INDIA_EXPERT_PAYOUT_STATUSES)[number];
+
+export const INDIA_EXPERT_PLATFORM_FEE_PCT = 15;
+
 /** Allowed booking status transitions; same-status updates are idempotent. */
 export const INDIA_EXPERT_BOOKING_TRANSITIONS: Record<
   IndiaExpertBookingStatus,
@@ -36,6 +46,16 @@ export interface IndiaExpertBooking {
   leadStatus: IndiaExpertLeadStatus;
   priceInr: number;
   currency: 'INR';
+  paymentProvider: string;
+  paymentRef?: string;
+  paidAt?: string;
+  platformFeePct: number;
+  platformFeeInr: number;
+  payoutAmountInr: number;
+  payoutStatus: IndiaExpertPayoutStatus;
+  payoutRequestedAt?: string;
+  payoutPaidAt?: string;
+  payoutRef?: string;
   notes?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -67,6 +87,20 @@ export function parseIndiaExpertLeadStatus(value: unknown): IndiaExpertLeadStatu
   return parseEnum(value, INDIA_EXPERT_LEAD_STATUSES, 'leadStatus');
 }
 
+export function parseIndiaExpertPayoutStatus(value: unknown): IndiaExpertPayoutStatus {
+  return parseEnum(value, INDIA_EXPERT_PAYOUT_STATUSES, 'payoutStatus');
+}
+
+function payoutSplit(priceInr: number, feePct = INDIA_EXPERT_PLATFORM_FEE_PCT) {
+  const safePrice = Number.isFinite(priceInr) && priceInr > 0 ? priceInr : 0;
+  const platformFeeInr = Math.round((safePrice * feePct) / 100);
+  return {
+    platformFeePct: feePct,
+    platformFeeInr,
+    payoutAmountInr: Math.max(0, safePrice - platformFeeInr),
+  };
+}
+
 export function canTransitionExpertBooking(
   from: IndiaExpertBookingStatus,
   to: IndiaExpertBookingStatus,
@@ -88,6 +122,28 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
   const createdAt = typeof data.createdAt === 'string' ? data.createdAt : record.createdAt;
   const updatedAt =
     typeof data.updatedAt === 'string' ? data.updatedAt : (record.updatedAt ?? record.createdAt);
+  const paymentStatus = enumOrDefault(data.paymentStatus, INDIA_EXPERT_PAYMENT_STATUSES, 'unpaid');
+  const priceInr = Number(data.priceInr ?? 0);
+  const platformFeePct =
+    typeof data.platformFeePct === 'number' && Number.isFinite(data.platformFeePct)
+      ? data.platformFeePct
+      : INDIA_EXPERT_PLATFORM_FEE_PCT;
+  const split = payoutSplit(priceInr, platformFeePct);
+  const payoutStatusRaw = enumOrDefault(
+    data.payoutStatus,
+    INDIA_EXPERT_PAYOUT_STATUSES,
+    paymentStatus === 'paid' ? 'pending' : 'not_configured',
+  );
+  const paymentProvider =
+    typeof data.paymentProvider === 'string' && data.paymentProvider !== ''
+      ? data.paymentProvider
+      : 'not_configured';
+  const paidAt = typeof data.paidAt === 'string' ? data.paidAt : undefined;
+  const paymentRef = typeof data.paymentRef === 'string' ? data.paymentRef : undefined;
+  const payoutRequestedAt =
+    typeof data.payoutRequestedAt === 'string' ? data.payoutRequestedAt : undefined;
+  const payoutPaidAt = typeof data.payoutPaidAt === 'string' ? data.payoutPaidAt : undefined;
+  const payoutRef = typeof data.payoutRef === 'string' ? data.payoutRef : undefined;
   return {
     id: record.id,
     expertId: typeof data.expertId === 'string' ? data.expertId : '',
@@ -95,10 +151,22 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
     topic: typeof data.topic === 'string' ? data.topic : '',
     slot: typeof data.slot === 'string' && data.slot !== '' ? data.slot : null,
     status: enumOrDefault(data.status, INDIA_EXPERT_BOOKING_STATUSES, 'requested'),
-    paymentStatus: enumOrDefault(data.paymentStatus, INDIA_EXPERT_PAYMENT_STATUSES, 'unpaid'),
+    paymentStatus,
     leadStatus: enumOrDefault(data.leadStatus, INDIA_EXPERT_LEAD_STATUSES, 'new'),
-    priceInr: Number(data.priceInr ?? 0),
+    priceInr,
     currency: 'INR',
+    paymentProvider,
+    ...(paymentRef !== undefined ? { paymentRef } : {}),
+    ...(paidAt !== undefined ? { paidAt } : {}),
+    platformFeePct: split.platformFeePct,
+    platformFeeInr:
+      typeof data.platformFeeInr === 'number' ? data.platformFeeInr : split.platformFeeInr,
+    payoutAmountInr:
+      typeof data.payoutAmountInr === 'number' ? data.payoutAmountInr : split.payoutAmountInr,
+    payoutStatus: payoutStatusRaw,
+    ...(payoutRequestedAt !== undefined ? { payoutRequestedAt } : {}),
+    ...(payoutPaidAt !== undefined ? { payoutPaidAt } : {}),
+    ...(payoutRef !== undefined ? { payoutRef } : {}),
     ...(notes !== undefined ? { notes } : {}),
     ...(createdAt !== undefined ? { createdAt } : {}),
     ...(updatedAt !== undefined ? { updatedAt } : {}),
@@ -616,6 +684,7 @@ export async function bookIndiaExpert(params: {
   if (body.notes !== undefined && body.notes !== null && body.notes !== '') {
     notes = requireString(body.notes, 'notes', { maxLength: 1000 });
   }
+  const split = payoutSplit(seed.priceInr);
   const record = await db.createIndiaRecord(userId, 'india_expert_booking', {
     expertId: seed.id,
     expertName: seed.name,
@@ -623,9 +692,12 @@ export async function bookIndiaExpert(params: {
     slot,
     status: 'requested',
     paymentStatus: 'unpaid',
+    paymentProvider: 'not_configured',
     leadStatus: 'new',
     priceInr: seed.priceInr,
     currency: 'INR',
+    ...split,
+    payoutStatus: 'not_configured',
     ...(notes !== undefined ? { notes } : {}),
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
@@ -657,6 +729,28 @@ export async function listIndiaExpertBookings(params: {
     bookings = bookings.filter((booking) => booking.status === status);
   }
   return { bookings };
+}
+
+function payoutFieldsForPaymentChange(
+  booking: IndiaExpertBooking,
+  paymentStatus: IndiaExpertPaymentStatus,
+  timestamp: string,
+): Partial<IndiaExpertBooking> {
+  if (paymentStatus === booking.paymentStatus) {
+    return {};
+  }
+  if (paymentStatus === 'paid') {
+    return {
+      paidAt: booking.paidAt ?? timestamp,
+      payoutStatus: booking.payoutStatus === 'paid' ? 'paid' : 'pending',
+    };
+  }
+  if (paymentStatus === 'refunded') {
+    return { payoutStatus: booking.payoutStatus === 'paid' ? 'paid' : 'cancelled' };
+  }
+  return {
+    payoutStatus: booking.payoutStatus === 'pending' ? 'not_configured' : booking.payoutStatus,
+  };
 }
 
 export async function updateIndiaExpertBookingStatus(params: {
@@ -698,6 +792,7 @@ export async function updateIndiaExpertBookingStatus(params: {
     status: target,
     paymentStatus,
     leadStatus,
+    ...payoutFieldsForPaymentChange(booking, paymentStatus, timestamp),
     updatedAt: timestamp,
     ...(target === 'completed' && !booking.completedAt ? { completedAt: timestamp } : {}),
     ...(target === 'cancelled' && !booking.cancelledAt ? { cancelledAt: timestamp } : {}),
@@ -737,6 +832,7 @@ export async function cancelIndiaExpertBooking(params: {
     ...record.data,
     status: 'cancelled',
     paymentStatus,
+    ...payoutFieldsForPaymentChange(booking, paymentStatus, timestamp),
     cancelledAt: timestamp,
     ...(reason !== undefined ? { cancelReason: reason } : {}),
     updatedAt: timestamp,
@@ -770,4 +866,203 @@ export async function rescheduleIndiaExpertBooking(params: {
     throw new CommerceError(404, `Unknown booking: ${booking.id}`);
   }
   return { ok: true, booking: bookingFromRecord(updated) };
+}
+
+export interface IndiaExpertPaymentInitiation {
+  ok: true;
+  status: 'not_configured';
+  provider: 'not_configured';
+  configured: false;
+  paymentStatus: 'pending';
+  booking: IndiaExpertBooking;
+  message: string;
+}
+
+/**
+ * Marks a booking payment as pending without calling any payment gateway.
+ * No live provider is integrated; the response is always explicit
+ * `not_configured` so callers never assume money was collected.
+ */
+export async function initiateIndiaExpertPayment(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  now?: Date;
+}): Promise<IndiaExpertPaymentInitiation> {
+  const { db, userId } = params;
+  const now = params.now ?? new Date();
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  if (booking.status === 'cancelled' || booking.status === 'completed') {
+    throw new CommerceError(409, `Cannot start payment for a ${booking.status} booking`);
+  }
+  if (booking.paymentStatus === 'paid') {
+    throw new CommerceError(409, 'Booking is already paid');
+  }
+  const timestamp = now.toISOString();
+  const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+    ...record.data,
+    paymentStatus: 'pending',
+    paymentProvider: 'not_configured',
+    payoutStatus: booking.payoutStatus === 'paid' ? 'paid' : 'not_configured',
+    updatedAt: timestamp,
+  });
+  if (!updated) {
+    throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+  }
+  return {
+    ok: true,
+    status: 'not_configured',
+    provider: 'not_configured',
+    configured: false,
+    paymentStatus: 'pending',
+    booking: bookingFromRecord(updated),
+    message:
+      'No live marketplace payment provider is configured; booking marked pending for manual/offline collection.',
+  };
+}
+
+export interface IndiaExpertPayoutLedgerEntry {
+  bookingId: string;
+  expertId: string;
+  expertName: string;
+  topic: string;
+  status: IndiaExpertBookingStatus;
+  paymentStatus: IndiaExpertPaymentStatus;
+  payoutStatus: IndiaExpertPayoutStatus;
+  currency: 'INR';
+  grossInr: number;
+  platformFeePct: number;
+  platformFeeInr: number;
+  payoutInr: number;
+  paidAt?: string;
+  payoutRequestedAt?: string;
+  payoutPaidAt?: string;
+  payoutRef?: string;
+  updatedAt?: string;
+}
+
+export interface IndiaExpertPayoutLedger {
+  provider: 'not_configured';
+  configured: false;
+  entries: IndiaExpertPayoutLedgerEntry[];
+  summary: {
+    pendingCount: number;
+    pendingInr: number;
+    paidCount: number;
+    paidInr: number;
+    cancelledCount: number;
+    notConfiguredCount: number;
+    totalGrossInr: number;
+  };
+  disclaimer: string;
+}
+
+export async function getIndiaExpertPayoutLedger(params: {
+  db: IndiaStore;
+  userId: string;
+}): Promise<IndiaExpertPayoutLedger> {
+  const records = await params.db.listIndiaRecords(params.userId, 'india_expert_booking', {
+    limit: 200,
+  });
+  const bookings = records.map(bookingFromRecord);
+  const entries: IndiaExpertPayoutLedgerEntry[] = bookings
+    .filter(
+      (booking) => booking.payoutStatus !== 'not_configured' || booking.paymentStatus === 'paid',
+    )
+    .map((booking) => ({
+      bookingId: booking.id,
+      expertId: booking.expertId,
+      expertName: booking.expertName,
+      topic: booking.topic,
+      status: booking.status,
+      paymentStatus: booking.paymentStatus,
+      payoutStatus: booking.payoutStatus,
+      currency: 'INR',
+      grossInr: booking.priceInr,
+      platformFeePct: booking.platformFeePct,
+      platformFeeInr: booking.platformFeeInr,
+      payoutInr: booking.payoutAmountInr,
+      ...(booking.paidAt ? { paidAt: booking.paidAt } : {}),
+      ...(booking.payoutRequestedAt ? { payoutRequestedAt: booking.payoutRequestedAt } : {}),
+      ...(booking.payoutPaidAt ? { payoutPaidAt: booking.payoutPaidAt } : {}),
+      ...(booking.payoutRef ? { payoutRef: booking.payoutRef } : {}),
+      ...(booking.updatedAt ? { updatedAt: booking.updatedAt } : {}),
+    }));
+  const pending = entries.filter((entry) => entry.payoutStatus === 'pending');
+  const paid = entries.filter((entry) => entry.payoutStatus === 'paid');
+  return {
+    provider: 'not_configured',
+    configured: false,
+    entries,
+    summary: {
+      pendingCount: pending.length,
+      pendingInr: pending.reduce((sum, entry) => sum + entry.payoutInr, 0),
+      paidCount: paid.length,
+      paidInr: paid.reduce((sum, entry) => sum + entry.payoutInr, 0),
+      cancelledCount: entries.filter((entry) => entry.payoutStatus === 'cancelled').length,
+      notConfiguredCount: bookings.filter((booking) => booking.payoutStatus === 'not_configured')
+        .length,
+      totalGrossInr: entries.reduce((sum, entry) => sum + entry.grossInr, 0),
+    },
+    disclaimer:
+      'Payout ledger is derived from booking payment state. No live payout provider is configured; paid bookings remain pending until settled outside the system.',
+  };
+}
+
+export interface IndiaExpertPayoutRequestResult {
+  ok: true;
+  status: 'not_configured' | 'paid';
+  provider: 'not_configured';
+  configured: false;
+  payoutStatus: IndiaExpertPayoutStatus;
+  booking: IndiaExpertBooking;
+  message: string;
+}
+
+export async function requestIndiaExpertPayout(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  now?: Date;
+}): Promise<IndiaExpertPayoutRequestResult> {
+  const { db, userId } = params;
+  const now = params.now ?? new Date();
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  if (booking.payoutStatus === 'paid') {
+    return {
+      ok: true,
+      status: 'paid',
+      provider: 'not_configured',
+      configured: false,
+      payoutStatus: 'paid',
+      booking,
+      message: 'Payout for this booking is already recorded as paid.',
+    };
+  }
+  if (booking.paymentStatus !== 'paid') {
+    throw new CommerceError(409, 'Payout can only be requested for a paid booking');
+  }
+  if (booking.payoutStatus === 'cancelled') {
+    throw new CommerceError(409, 'Payout for this booking was cancelled');
+  }
+  const timestamp = now.toISOString();
+  const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+    ...record.data,
+    payoutStatus: 'pending',
+    payoutRequestedAt: booking.payoutRequestedAt ?? timestamp,
+    updatedAt: timestamp,
+  });
+  if (!updated) {
+    throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+  }
+  return {
+    ok: true,
+    status: 'not_configured',
+    provider: 'not_configured',
+    configured: false,
+    payoutStatus: 'pending',
+    booking: bookingFromRecord(updated),
+    message:
+      'No live marketplace payout provider is configured; payout request recorded as pending for manual settlement.',
+  };
 }

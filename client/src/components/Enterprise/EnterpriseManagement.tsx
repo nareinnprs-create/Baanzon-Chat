@@ -1,6 +1,7 @@
 import { useAtom } from 'jotai';
 import { Button } from '@librechat/client';
 import {
+  Activity,
   Archive,
   BarChart3,
   Building2,
@@ -16,6 +17,7 @@ import RetentionPoliciesPanel from './RetentionPoliciesPanel';
 import ComplianceExportPanel from './ComplianceExportPanel';
 import UsageAnalyticsPanel from './UsageAnalyticsPanel';
 import { AdminHeader, localizeKey } from '../Admin';
+import SystemStatusPanel from './SystemStatusPanel';
 import ScimTokensPanel from './ScimTokensPanel';
 import AuditLogPanel from './AuditLogPanel';
 import { enterpriseTabAtom } from './store';
@@ -28,6 +30,7 @@ const TABS: Array<{ id: EnterpriseTab; labelKey: string; icon: LucideIcon }> = [
   { id: 'domains', labelKey: 'com_ui_enterprise_tab_domains', icon: Globe },
   { id: 'compliance', labelKey: 'com_ui_enterprise_tab_compliance', icon: FileArchive },
   { id: 'usage', labelKey: 'com_ui_enterprise_tab_usage', icon: BarChart3 },
+  { id: 'status', labelKey: 'com_ui_enterprise_tab_status', icon: Activity },
 ];
 
 export default function EnterpriseManagement() {
@@ -69,6 +72,7 @@ export default function EnterpriseManagement() {
       {tab === 'domains' && <DomainVerificationPanel />}
       {tab === 'compliance' && <ComplianceExportPanel />}
       {tab === 'usage' && <UsageAnalyticsPanel />}
+      {tab === 'status' && <SystemStatusPanel />}
     </div>
   );
 }

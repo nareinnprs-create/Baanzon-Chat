@@ -169,3 +169,25 @@ Remaining checklist:
   the locale JSON audit.
 - Dynamic keys such as `com_ui_tools_hub_category_${category}` rely on every
   category having a literal entry; verify when adding new categories.
+
+## Deterministic translation workflow (D12 follow-up, 2026-12-26)
+
+Script: `scripts/translate-promoted-keys.mjs` (default key list
+`scripts/i18n-promoted-keys.json`, 1,503 promoted keys).
+
+- `plan` / `--check`: offline, deterministic list/count of keys whose value is
+  missing, empty or still equal to the English value in each locale bundle.
+  `--check` fails if any key in the keys file is absent from `en`.
+- `translate --out <file> [--locales de,fr] [--model ...] [--apply]`: requires
+  `OPRAIZ_BASEURL` and `OPRAIZ_API_KEY` (fails fast with `NOT_CONFIGURED`
+  otherwise). Calls the gateway chat completions endpoint with `temperature: 0`
+  and sorted keys, validates every key and `{{placeholder}}`/`%s`/`%d` token,
+  and writes resumable JSON to `--out`. Not run live in this wave.
+- `apply --fill <file> [--dry-run]`: merges a translate result into locale
+  bundles preserving key order/EOL. Only missing/empty/English-fallback values
+  are replaced; existing translations are never overwritten and `en` is not
+  modified.
+- `scripts/i18n-fill.mjs` and `scripts/promote-missing-i18n-keys.mjs` remain
+  unchanged; non-English values are still English fallbacks until the gateway
+  run + `apply` + external human review happen.
+- Tests: `node --test scripts/translate-promoted-keys.test.mjs` (offline mocks).

@@ -183,6 +183,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     value,
     tokenCount = 0,
     agentId,
+    expiresAt,
     source,
     confidence,
     metadata,
@@ -220,13 +221,14 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
             ...(key != null ? { key } : {}),
             value,
             tokenCount,
+            ...(expiresAt instanceof Date ? { expiresAt } : {}),
             ...(source !== undefined ? { source } : {}),
             ...(confidence !== undefined ? { confidence } : {}),
             ...(metadata !== undefined ? { metadata } : {}),
             updated_at: new Date(),
           },
-          /** A changed value invalidates the stored vector. */
-          $unset: { embedding: '' },
+          /** A changed value invalidates the stored vector; null clears an expiry. */
+          $unset: { embedding: '', ...(expiresAt === null ? { expiresAt: '' } : {}) },
         },
         { new: true, runValidators: true },
       ).lean()) as t.IMemoryEntryLean | null;

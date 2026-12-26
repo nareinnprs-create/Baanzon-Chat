@@ -56,4 +56,47 @@ describe('opaque memory management', () => {
       { headers: { 'Content-Type': 'application/json' } },
     );
   });
+
+  it('forwards metadata, confidence and expiry patches on update', async () => {
+    mockedAxios.patch.mockResolvedValueOnce({ data: { updated: true } });
+
+    await _dataService.updateMemory('preference', 'tea', undefined, undefined, {
+      source: 'agent',
+      confidence: 0.6,
+      metadata: { tags: ['drink'] },
+      expiresInDays: 7,
+    });
+
+    expect(mockedAxios.patch).toHaveBeenCalledWith(
+      '/api/memories/preference',
+      JSON.stringify({
+        key: 'preference',
+        value: 'tea',
+        source: 'agent',
+        confidence: 0.6,
+        metadata: { tags: ['drink'] },
+        expiresInDays: 7,
+      }),
+      { headers: { 'Content-Type': 'application/json' } },
+    );
+  });
+
+  it('forwards metadata patches on opaque id updates', async () => {
+    mockedAxios.patch.mockResolvedValueOnce({ data: { updated: true } });
+
+    await _dataService.updateMemoryById('memory-id', 'replacement value', undefined, 'agent-id', {
+      expiresInDays: null,
+      metadata: { note: 'cleared expiry' },
+    });
+
+    expect(mockedAxios.patch).toHaveBeenCalledWith(
+      '/api/memories/id/memory-id?agentId=agent-id',
+      JSON.stringify({
+        value: 'replacement value',
+        expiresInDays: null,
+        metadata: { note: 'cleared expiry' },
+      }),
+      { headers: { 'Content-Type': 'application/json' } },
+    );
+  });
 });

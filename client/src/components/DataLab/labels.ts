@@ -111,6 +111,22 @@ export const DATA_LAB_LABELS = {
   shareView: pendingLabel('com_ui_data_lab_share_view'),
   shareViewFailed: pendingLabel('com_ui_data_lab_share_view_failed'),
   shareLinkCopied: pendingLabel('com_ui_data_lab_share_link_copied'),
+  pythonSectionTitle: pendingLabel('com_ui_data_lab_python_section_title'),
+  pythonCodeLabel: pendingLabel('com_ui_data_lab_python_code_label'),
+  pythonCodePlaceholder: pendingLabel('com_ui_data_lab_python_code_placeholder'),
+  pythonRun: pendingLabel('com_ui_data_lab_python_run'),
+  pythonRunning: pendingLabel('com_ui_data_lab_python_running'),
+  pythonOutput: pendingLabel('com_ui_data_lab_python_output'),
+  pythonStderr: pendingLabel('com_ui_data_lab_python_stderr'),
+  pythonEmptyOutput: pendingLabel('com_ui_data_lab_python_empty_output'),
+  pythonNotConfigured: pendingLabel('com_ui_data_lab_python_not_configured'),
+  pythonFailed: pendingLabel('com_ui_data_lab_python_failed'),
+  pythonExitCode: pendingLabel('com_ui_data_lab_python_exit_code'),
+  pythonTimedOut: pendingLabel('com_ui_data_lab_python_timed_out'),
+  pythonTruncated: pendingLabel('com_ui_data_lab_python_truncated'),
+  sharedViewReadOnly: pendingLabel('com_ui_data_lab_shared_view_read_only'),
+  importSharedView: pendingLabel('com_ui_data_lab_import_shared_view'),
+  sharedViewImported: pendingLabel('com_ui_data_lab_shared_view_imported'),
 } as const;
 
 export type DataLabLabelKey = keyof typeof DATA_LAB_LABELS;

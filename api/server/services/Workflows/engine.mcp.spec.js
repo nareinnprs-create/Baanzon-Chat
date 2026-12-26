@@ -2,11 +2,25 @@ const mockCreateWorkflowEngine = jest.fn((deps) => ({ deps }));
 const mockCreateLocalWorkflowExecutor = jest.fn((options) => ({ options }));
 const mockCreateWorkflowMcpToolHandler = jest.fn((runtime) => ({ runtime }));
 const mockCreateWorkflowMcpRuntime = jest.fn(() => ({ runtime: 'workflow-mcp' }));
+const mockCreateWorkflowControllerStore = jest.fn(() => ({
+  register: jest.fn(),
+  release: jest.fn(),
+  pause: jest.fn(),
+  resume: jest.fn(),
+  cancel: jest.fn(),
+  approve: jest.fn(),
+  reject: jest.fn(),
+}));
 
 jest.mock('@librechat/api', () => ({
   createWorkflowEngine: (...args) => mockCreateWorkflowEngine(...args),
   createLocalWorkflowExecutor: (...args) => mockCreateLocalWorkflowExecutor(...args),
   createWorkflowMcpToolHandler: (...args) => mockCreateWorkflowMcpToolHandler(...args),
+  createWorkflowControllerStore: (...args) => mockCreateWorkflowControllerStore(...args),
+  cacheConfig: { USE_REDIS: false, REDIS_KEY_PREFIX: '' },
+  ioredisClient: null,
+  duplicateIoRedisClient: jest.fn(),
+  createIoRedisSubscriber: jest.fn(),
 }));
 
 jest.mock('./mcpRuntime', () => ({

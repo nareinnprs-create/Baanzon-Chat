@@ -114,6 +114,27 @@ export type {
 } from './codingPractice';
 
 export {
+  UNIVERSITY_PRESETS,
+  computePresetCgpa,
+  evaluatePresetAttendance,
+  getUniversityPreset,
+  gradeForPreset,
+  listUniversityPresets,
+  parseAttendanceImport,
+  parseStudentImport,
+  parseTimetableImport,
+} from './importPresets';
+export type {
+  AttendanceEntry,
+  GradeBand,
+  PresetAttendanceResult,
+  PresetCgpaResult,
+  StudentImportResult,
+  TimetableEntry,
+  UniversityPreset,
+} from './importPresets';
+
+export {
   ExpressionError,
   evaluateExpression,
   formatStudentNumber,

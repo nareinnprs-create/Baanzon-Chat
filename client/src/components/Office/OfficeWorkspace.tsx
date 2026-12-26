@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
-import { Alert, Button, Input } from '@librechat/client';
+import { Alert, Button, Input, Textarea } from '@librechat/client';
 import {
   Copy,
   Download,
@@ -130,6 +130,9 @@ export default function OfficeWorkspace({
   const [printing, setPrinting] = useAtom(officePrintingAtom);
   const [actionError, setActionError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [commentError, setCommentError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const activeDocRef = useRef<OfficeDocument | null>(activeDocument);
@@ -264,6 +267,11 @@ export default function OfficeWorkspace({
       }
     }
   }, [setActiveDocument, setDocuments, setSaveState]);
+
+  useEffect(() => {
+    setCommentText('');
+    setCommentError(null);
+  }, [activeDocument?.id]);
 
   useEffect(() => {
     if (!activeDocument || saveState !== 'dirty') {
@@ -506,6 +514,34 @@ export default function OfficeWorkspace({
     },
     [editActiveDocument],
   );
+
+  const handleAddComment = useCallback(async () => {
+    const doc = activeDocRef.current;
+    const text = commentText.trim();
+    if (!doc || !text || commentBusy) {
+      return;
+    }
+    setCommentBusy(true);
+    setCommentError(null);
+    try {
+      const saved = await apiRef.current.addComment(doc.id, text);
+      if (activeDocRef.current?.id === doc.id) {
+        setActiveDocument((prev) =>
+          prev && prev.id === doc.id
+            ? { ...prev, comments: saved.comments, updatedAt: saved.updatedAt }
+            : prev,
+        );
+      }
+      setDocuments((prev) =>
+        prev.map((item) => (item.id === doc.id ? { ...item, updatedAt: saved.updatedAt } : item)),
+      );
+      setCommentText('');
+    } catch {
+      setCommentError(localizeRef.current(L.commentFailed));
+    } finally {
+      setCommentBusy(false);
+    }
+  }, [commentBusy, commentText, setActiveDocument, setDocuments]);
 
   const handleAssist = useCallback(
     async (action: OfficeAssistAction, prompt: string) => {
@@ -840,6 +876,59 @@ export default function OfficeWorkspace({
         ) : null}
 
         {editorNode}
+
+        <section
+          aria-label={t(L.comments)}
+          data-testid="office-comments"
+          className="flex flex-col gap-3 rounded-lg border border-border-light bg-surface-primary p-4"
+        >
+          <h3 className="text-sm font-semibold text-text-primary">{t(L.comments)}</h3>
+          {activeDocument.comments.length === 0 ? (
+            <p className="text-xs text-text-secondary">{t(L.commentsEmpty)}</p>
+          ) : (
+            <ul className="flex list-none flex-col gap-2 p-0">
+              {activeDocument.comments.map((comment) => (
+                <li
+                  key={comment.id}
+                  className="rounded-md border border-border-light bg-surface-secondary p-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+                    <span className="font-medium text-text-primary">
+                      {comment.authorName || comment.authorId}
+                    </span>
+                    {comment.createdAt ? <span>{comment.createdAt.slice(0, 10)}</span> : null}
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-primary">
+                    {comment.text}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <label className="flex flex-col gap-1 text-xs text-text-secondary">
+            {t(L.commentInputLabel)}
+            <Textarea
+              aria-label={t(L.commentInputLabel)}
+              value={commentText}
+              rows={2}
+              maxLength={2000}
+              placeholder={t(L.commentPlaceholder)}
+              onChange={(event) => setCommentText(event.target.value)}
+            />
+          </label>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={commentText.trim() === '' || commentBusy}
+              onClick={() => void handleAddComment()}
+            >
+              {commentBusy ? t(L.commentSubmitting) : t(L.commentSubmit)}
+            </Button>
+          </div>
+          {commentError ? <Alert variant="error">{commentError}</Alert> : null}
+        </section>
       </div>
     );
   } else if (status === 'ready' && documents.length > 0) {

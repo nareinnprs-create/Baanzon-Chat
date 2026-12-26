@@ -140,6 +140,26 @@ describe('listArtifactVersions / deleteArtifactVersionsForArtifact', () => {
   });
 });
 
+describe('deleteArtifactVersion', () => {
+  it('deletes one revision and recalculates currentVersion', async () => {
+    const artifact = await seedArtifact();
+    const artifactId = artifact._id!.toString();
+    await methods.createArtifactVersion({ artifactId, createdBy: user, content: 'one' });
+    await methods.createArtifactVersion({ artifactId, createdBy: user, content: 'two' });
+    await methods.createArtifactVersion({ artifactId, createdBy: user, content: 'three' });
+
+    expect(await methods.deleteArtifactVersion(artifactId, 2)).toBe(true);
+    expect(await methods.getArtifactVersion(artifactId, 2)).toBeNull();
+    expect((await Artifact.findById(artifactId).lean<IArtifact>())?.currentVersion).toBe(3);
+
+    expect(await methods.deleteArtifactVersion(artifactId, 3)).toBe(true);
+    expect((await Artifact.findById(artifactId).lean<IArtifact>())?.currentVersion).toBe(1);
+    expect(await methods.deleteArtifactVersion(artifactId, 3)).toBe(false);
+    expect(await methods.deleteArtifactVersion('bad', 1)).toBe(false);
+    expect(await methods.deleteArtifactVersion(artifactId, 0)).toBe(false);
+  });
+});
+
 describe('tenant isolation', () => {
   it('keeps revisions invisible across tenants', async () => {
     const artifact = await seedArtifact();

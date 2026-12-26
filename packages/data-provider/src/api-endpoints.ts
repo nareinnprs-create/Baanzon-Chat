@@ -433,6 +433,8 @@ export const fileDownload = (userId: string, fileId: string) =>
  * poll while background HTML extraction is in flight. See PR #12957. */
 export const filePreview = (fileId: string) =>
   `${BASE_URL}/api/files/${encodeURIComponent(fileId)}/preview`;
+export const fileAnalyze = (fileId: string) =>
+  `${BASE_URL}/api/files/${encodeURIComponent(fileId)}/analyze`;
 export const fileConfig = () => `${BASE_URL}/api/files/config`;
 /** Owner-scoped usage touch so queued attachments outlive the upload-window TTL. */
 export const fileUsage = () => `${BASE_URL}/api/files/usage`;
@@ -709,6 +711,7 @@ const deepResearchRoot = `${BASE_URL}/api/deep-research`;
 export const deepResearchPlan = () => `${deepResearchRoot}/plan`;
 export const deepResearchReport = () => `${deepResearchRoot}/report`;
 export const deepResearchAsk = () => `${deepResearchRoot}/report/ask`;
+export const deepResearchExport = () => `${deepResearchRoot}/report/export`;
 /** The step run is an SSE stream consumed through `EventSource`, so it is a GET. */
 export const deepResearchStepRun = (params: dr.TDeepResearchStepRunParams) =>
   `${deepResearchRoot}/run${buildQuery(params)}`;

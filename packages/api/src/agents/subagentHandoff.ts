@@ -1,3 +1,6 @@
+import { Constants } from '@librechat/agents';
+import type { HookCallback, PreToolUseHookOutput } from '@librechat/agents';
+
 export const SUBAGENT_HANDOFF_LIMITS = {
   maxTaskChars: 4000,
   maxContextChars: 12000,
@@ -186,5 +189,108 @@ export function buildSubagentHandoff(input: SubagentHandoffInput): SubagentHando
       expectedOutput.truncated ||
       constraints.truncated ||
       attachments.truncated,
+  };
+}
+
+export interface SubagentHandoffDescriptor {
+  id: string;
+  name?: string | null;
+  description?: string | null;
+}
+
+export interface SubagentCatalogEntry {
+  type: string;
+  name?: string;
+  description?: string;
+  subagentConfigs?: readonly SubagentCatalogEntry[];
+}
+
+/** Flattens a run's subagent catalog into target descriptors keyed by type. */
+export function collectSubagentHandoffTargets(
+  configs: readonly SubagentCatalogEntry[] | undefined,
+  into: Map<string, SubagentHandoffDescriptor> = new Map(),
+): Map<string, SubagentHandoffDescriptor> {
+  for (const config of configs ?? []) {
+    if (!config?.type) {
+      continue;
+    }
+    into.set(config.type, {
+      id: config.type,
+      name: config.name,
+      description: config.description,
+    });
+    collectSubagentHandoffTargets(config.subagentConfigs, into);
+  }
+  return into;
+}
+
+export interface SubagentHandoffHookOptions {
+  /** Source agent descriptor, or a resolver keyed by the executing agent id. */
+  from?: SubagentHandoffDescriptor | ((agentId: string | undefined) => SubagentHandoffDescriptor);
+}
+
+const HANDOFF_PROMPT_PREFIX = 'You are receiving a delegated task from ';
+
+/**
+ * PreToolUse hook that rewrites the `subagent` tool's free-form `description`
+ * into the bounded, structured handoff prompt built by
+ * {@link buildSubagentHandoff}. The target descriptor is resolved from the
+ * run's actual subagent catalog, so unknown targets and empty tasks are left
+ * untouched for the SDK's own validation/default handling.
+ */
+export function createSubagentHandoffHook(
+  targets:
+    | ReadonlyMap<string, SubagentHandoffDescriptor>
+    | Record<string, SubagentHandoffDescriptor>,
+  options: SubagentHandoffHookOptions = {},
+): HookCallback<'PreToolUse'> {
+  const lookup = (type: string): SubagentHandoffDescriptor | undefined => {
+    if (targets instanceof Map) {
+      return targets.get(type);
+    }
+    return (targets as Record<string, SubagentHandoffDescriptor>)[type];
+  };
+
+  return async (input): Promise<PreToolUseHookOutput> => {
+    if (input.toolName !== String(Constants.SUBAGENT)) {
+      return {};
+    }
+    const targetType =
+      typeof input.toolInput?.subagent_type === 'string'
+        ? input.toolInput.subagent_type.trim()
+        : '';
+    const description =
+      typeof input.toolInput?.description === 'string' ? input.toolInput.description : '';
+    if (!targetType || description.trim() === '') {
+      return {};
+    }
+    if (description.startsWith(HANDOFF_PROMPT_PREFIX)) {
+      return {};
+    }
+    const target = lookup(targetType);
+    if (target == null) {
+      return {};
+    }
+    const from =
+      typeof options.from === 'function'
+        ? options.from(input.executingAgentId)
+        : (options.from ?? { id: input.executingAgentId ?? 'parent-agent' });
+    try {
+      const handoff = buildSubagentHandoff({
+        from,
+        to: target,
+        task: description,
+        conversationId: input.threadId,
+        parentMessageId: input.toolUseId,
+      });
+      return {
+        updatedInput: {
+          ...input.toolInput,
+          description: handoff.prompt,
+        },
+      };
+    } catch {
+      return {};
+    }
   };
 }

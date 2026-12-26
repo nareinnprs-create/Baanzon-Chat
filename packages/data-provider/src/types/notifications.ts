@@ -91,6 +91,8 @@ export type TNotificationDigest = {
   items: TNotificationDigestItem[];
   title: string;
   body: string;
+  /** Locale the digest copy was rendered in (falls back to English). */
+  locale?: string;
 };
 
 export type TNotificationDigestResponse = {

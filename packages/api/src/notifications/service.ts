@@ -179,7 +179,9 @@ export function createNotificationsService(
       unreadOnly: true,
       limit: 100,
     });
-    const built = buildNotificationDigest(rows.map(serializeNotification));
+    const built = buildNotificationDigest(rows.map(serializeNotification), {
+      locale: prefs?.locale ?? undefined,
+    });
     return {
       due: isDigestDue(prefs, now),
       digest: built,

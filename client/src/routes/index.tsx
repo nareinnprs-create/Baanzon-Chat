@@ -61,6 +61,11 @@ const loadCanvasRoute = () =>
     Component: m.default,
   }));
 
+const loadArtifactsRoute = () =>
+  import('./ArtifactsRoute').then((m) => ({
+    Component: m.default,
+  }));
+
 const loadVoiceRoute = () =>
   import('./VoiceRoute').then((m) => ({
     Component: m.default,
@@ -85,6 +90,7 @@ const loadPublicDrawRules = () =>
 const loadUiKit = () => import('~/components/UiKit').then((m) => ({ Component: m.default }));
 
 const loadLibraryRoute = () => import('./LibraryRoute').then((m) => ({ Component: m.default }));
+const loadFilesRoute = () => import('./FilesRoute').then((m) => ({ Component: m.default }));
 const loadToolsHubRoute = () =>
   import('~/components/ChatFirst/ToolsHub').then((m) => ({ Component: m.default }));
 const loadChatFirstAuditRoute = () =>
@@ -300,6 +306,10 @@ export const router = createBrowserRouter(
               lazy: loadCanvasRoute,
             },
             {
+              path: 'artifacts',
+              lazy: loadArtifactsRoute,
+            },
+            {
               path: 'voice',
               lazy: loadVoiceRoute,
             },
@@ -346,6 +356,10 @@ export const router = createBrowserRouter(
             {
               path: 'library',
               lazy: loadLibraryRoute,
+            },
+            {
+              path: 'files',
+              lazy: loadFilesRoute,
             },
             {
               path: 'tools',

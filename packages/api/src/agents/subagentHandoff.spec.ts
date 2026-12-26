@@ -1,5 +1,7 @@
 import {
   buildSubagentHandoff,
+  collectSubagentHandoffTargets,
+  createSubagentHandoffHook,
   SubagentHandoffError,
   SUBAGENT_HANDOFF_LIMITS,
 } from './subagentHandoff';
@@ -131,5 +133,122 @@ describe('buildSubagentHandoff', () => {
     } catch (error) {
       expect(error).toMatchObject({ code: 'INVALID_HANDOFF' });
     }
+  });
+});
+
+describe('createSubagentHandoffHook', () => {
+  const signal = new AbortController().signal;
+  const targets = collectSubagentHandoffTargets([
+    { type: 'researcher', name: 'Researcher', description: 'Finds sources' },
+    {
+      type: 'analyst',
+      name: 'Analyst',
+      description: 'Analyzes data',
+      subagentConfigs: [{ type: 'nested-child', name: 'Nested', description: 'Nested work' }],
+    },
+  ]);
+
+  it('collects nested subagent descriptors keyed by type', () => {
+    expect(targets.get('researcher')).toEqual({
+      id: 'researcher',
+      name: 'Researcher',
+      description: 'Finds sources',
+    });
+    expect(targets.get('nested-child')?.name).toBe('Nested');
+  });
+
+  it('rewrites the subagent description into a structured handoff prompt', async () => {
+    const hook = createSubagentHandoffHook(targets, {
+      from: { id: 'planner', name: 'Planner' },
+    });
+    const result = await hook(
+      {
+        hook_event_name: 'PreToolUse',
+        runId: 'run-1',
+        threadId: 'conv-1',
+        executingAgentId: 'planner',
+        toolName: 'subagent',
+        toolInput: {
+          subagent_type: 'researcher',
+          description: 'Find three sources on topic X.',
+        },
+        toolUseId: 'call-1',
+      },
+      signal,
+    );
+    expect(result.updatedInput).toMatchObject({
+      subagent_type: 'researcher',
+      description: buildSubagentHandoff({
+        from: { id: 'planner', name: 'Planner' },
+        to: { id: 'researcher', name: 'Researcher', description: 'Finds sources' },
+        task: 'Find three sources on topic X.',
+        conversationId: 'conv-1',
+        parentMessageId: 'call-1',
+      }).prompt,
+    });
+  });
+
+  it('ignores other tools, unknown targets, empty tasks and already-wrapped prompts', async () => {
+    const hook = createSubagentHandoffHook(targets, {
+      from: (agentId) => ({ id: agentId ?? 'parent', name: 'Lead' }),
+    });
+    const base = {
+      hook_event_name: 'PreToolUse' as const,
+      runId: 'run-1',
+      executingAgentId: 'lead',
+      toolUseId: 'call-1',
+    };
+    expect(await hook({ ...base, toolName: 'bash', toolInput: {} }, signal)).toEqual({});
+    expect(
+      await hook(
+        {
+          ...base,
+          toolName: 'subagent',
+          toolInput: { subagent_type: 'missing', description: 'x' },
+        },
+        signal,
+      ),
+    ).toEqual({});
+    expect(
+      await hook(
+        {
+          ...base,
+          toolName: 'subagent',
+          toolInput: { subagent_type: 'researcher', description: '   ' },
+        },
+        signal,
+      ),
+    ).toEqual({});
+    expect(
+      await hook(
+        {
+          ...base,
+          toolName: 'subagent',
+          toolInput: {
+            subagent_type: 'researcher',
+            description: 'You are receiving a delegated task from Lead.\n\nTask:\nx',
+          },
+        },
+        signal,
+      ),
+    ).toEqual({});
+  });
+
+  it('accepts a plain record of descriptors and resolves source by executing agent id', async () => {
+    const hook = createSubagentHandoffHook({
+      researcher: { id: 'researcher', name: 'Researcher' },
+    });
+    const result = await hook(
+      {
+        hook_event_name: 'PreToolUse',
+        runId: 'run-1',
+        executingAgentId: 'agent-parent',
+        toolName: 'subagent',
+        toolInput: { subagent_type: 'researcher', description: 'Do the thing' },
+        toolUseId: 'call-2',
+      },
+      signal,
+    );
+    expect(result.updatedInput?.description).toContain('delegated task from agent-parent.');
   });
 });

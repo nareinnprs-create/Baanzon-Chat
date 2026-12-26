@@ -6,6 +6,8 @@
  */
 const emailConfig = { configured: false, preview: false };
 
+const redisWiring = { client: null };
+
 jest.mock('@librechat/api', () => ({
   createNotificationsService: jest.fn(() => ({ create: jest.fn() })),
   createNotificationStreamHub: jest.fn(() => ({
@@ -17,6 +19,16 @@ jest.mock('@librechat/api', () => ({
     deliverDueDigest: jest.fn(),
     runDueDigests: jest.fn(),
   })),
+  getDigestLocaleStrings: jest.fn((locale) => ({
+    locale: locale || 'en',
+    greeting: 'Hi',
+    open: 'Open Baanzon Chat',
+    settingsHint: 'Settings',
+    footer: '- Baanzon Chat',
+  })),
+  get ioredisClient() {
+    return redisWiring.client;
+  },
   checkEmailConfig: jest.fn(() => emailConfig.configured),
   isPreviewMode: jest.fn(() => emailConfig.preview),
 }));
@@ -69,6 +81,7 @@ describe('Notifications handlers push seam', () => {
     process.env.VAPID_PRIVATE_KEY = 'priv-key';
     emailConfig.configured = false;
     emailConfig.preview = false;
+    redisWiring.client = null;
   });
 
   afterEach(() => {
@@ -118,6 +131,47 @@ describe('Notifications handlers push seam', () => {
     expect(api.createNotificationsService).toHaveBeenCalledWith(
       expect.objectContaining({ onCreated: undefined }),
     );
+  });
+
+  it('wires a Redis SET NX PX digest lock when ioredisClient is available', async () => {
+    redisWiring.client = {
+      set: jest.fn().mockResolvedValue('OK'),
+      eval: jest.fn().mockResolvedValue(1),
+    };
+
+    const { api } = loadWired();
+    const call = api.createDigestDelivery.mock.calls.at(-1)[0];
+    expect(call.lock).toEqual(
+      expect.objectContaining({ acquire: expect.any(Function), release: expect.any(Function) }),
+    );
+    expect(call.lockKey).toBe('notifications:digest:lock');
+
+    const token = await call.lock.acquire('notifications:digest:lock', 60000);
+    expect(token).toEqual(expect.any(String));
+    expect(redisWiring.client.set).toHaveBeenCalledWith(
+      'notifications:digest:lock',
+      token,
+      'PX',
+      60000,
+      'NX',
+    );
+    await call.lock.release('notifications:digest:lock', token);
+    expect(redisWiring.client.eval).toHaveBeenCalledWith(
+      expect.stringContaining("redis.call('GET', KEYS[1]) == ARGV[1]"),
+      1,
+      'notifications:digest:lock',
+      token,
+    );
+
+    redisWiring.client.set.mockResolvedValueOnce(null);
+    expect(await call.lock.acquire('notifications:digest:lock', 60000)).toBeNull();
+  });
+
+  it('passes a null lock so the in-process fallback runs when Redis is absent', () => {
+    redisWiring.client = null;
+    const { api } = loadWired();
+    const call = api.createDigestDelivery.mock.calls.at(-1)[0];
+    expect(call.lock).toBeNull();
   });
 
   it('wires a digest sender only when email or push is configured and not preview', () => {

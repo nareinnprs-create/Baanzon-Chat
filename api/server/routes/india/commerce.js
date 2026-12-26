@@ -1,5 +1,6 @@
 const express = require('express');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const configMiddleware = require('~/server/middleware/config/app');
 const db = require('~/models');
 const {
   listIndiaPaymentPlans,
@@ -21,10 +22,12 @@ const {
   getIndiaExpert,
   rateIndiaExpert,
   bookIndiaExpert,
+  createIndiaCreditEnforcement,
+  runIndiaCreditedAction,
 } = require('@librechat/api');
 
 const router = express.Router();
-router.use(requireJwtAuth);
+router.use(requireJwtAuth, configMiddleware);
 
 const route = (handler) => async (req, res) => {
   try {
@@ -41,6 +44,22 @@ const route = (handler) => async (req, res) => {
 };
 
 const env = () => process.env;
+
+const requestIndiaConfig = (req) => req.config?.india ?? req.config?.config?.india;
+
+const enforcement = (req) =>
+  createIndiaCreditEnforcement({ db, env: env(), config: requestIndiaConfig(req) });
+
+const credited = (req, action, metadata, execute) =>
+  runIndiaCreditedAction({
+    db,
+    userId: req.user.id,
+    action,
+    metadata,
+    config: requestIndiaConfig(req),
+    enforcement: enforcement(req),
+    execute,
+  });
 
 /* Payments */
 router.get(
@@ -130,13 +149,19 @@ router.post(
 router.post(
   '/india-connectors/:provider/execute',
   route(async (req) =>
-    executeIndiaConnector({
-      db,
-      userId: req.user.id,
-      providerId: req.params.provider,
-      body: req.body || {},
-      env: env(),
-    }),
+    credited(
+      req,
+      'connector.execute',
+      { providerId: req.params.provider, operation: req.body?.operation },
+      () =>
+        executeIndiaConnector({
+          db,
+          userId: req.user.id,
+          providerId: req.params.provider,
+          body: req.body || {},
+          env: env(),
+        }),
+    ),
   ),
 );
 
@@ -160,12 +185,14 @@ router.get(
 router.post(
   '/templates/:id/apply',
   route(async (req) =>
-    applyIndiaTemplate({
-      db,
-      userId: req.user.id,
-      templateId: req.params.id,
-      body: req.body || {},
-    }),
+    credited(req, 'template.apply', { templateId: req.params.id }, () =>
+      applyIndiaTemplate({
+        db,
+        userId: req.user.id,
+        templateId: req.params.id,
+        body: req.body || {},
+      }),
+    ),
   ),
 );
 
@@ -202,12 +229,14 @@ router.post(
 router.post(
   '/marketplace/experts/:id/book',
   route(async (req) =>
-    bookIndiaExpert({
-      db,
-      userId: req.user.id,
-      expertId: req.params.id,
-      body: req.body || {},
-    }),
+    credited(req, 'marketplace.booking', { expertId: req.params.id }, () =>
+      bookIndiaExpert({
+        db,
+        userId: req.user.id,
+        expertId: req.params.id,
+        body: req.body || {},
+      }),
+    ),
   ),
 );
 

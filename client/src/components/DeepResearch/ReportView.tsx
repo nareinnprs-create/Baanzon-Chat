@@ -1,4 +1,13 @@
-import { forwardRef, useCallback, useId, useImperativeHandle, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { dataService } from 'librechat-data-provider';
 import { Alert, Button, Input, Spinner } from '@librechat/client';
 import { Check, Copy, Download, ExternalLink, List, Printer, RotateCcw, X } from 'lucide-react';
 import type { ExportDocument } from '~/components/ExportPdf/types';
@@ -8,6 +17,7 @@ import {
   reportToExportDocument,
   reportToJson,
   reportToMarkdown,
+  validateReportCitations,
 } from './exportDocument';
 import { DEEP_RESEARCH_LABELS, localizeDeepResearch } from './labels';
 import PrintDocument from '~/components/ExportPdf/PrintDocument';
@@ -24,6 +34,13 @@ export type ReportViewHandle = {
   focusAsk: () => void;
 };
 
+export type ReportExportFormat = 'markdown' | 'json';
+
+export type ReportServerExport = (payload: {
+  report: ResearchReport;
+  format: ReportExportFormat;
+}) => Promise<{ content: string; format: ReportExportFormat; citationIssues: number }>;
+
 export type ReportViewProps = {
   report: ResearchReport;
   /** Called after the report text is copied. */
@@ -32,7 +49,12 @@ export type ReportViewProps = {
   onRetry?: () => void;
   /** Answers a follow-up question from the report; absent hides the ask box. */
   onAsk?: (question: string) => Promise<string>;
+  /** Server export transport; defaults to the data-provider endpoint. */
+  exportReport?: ReportServerExport;
 };
+
+const defaultServerExport: ReportServerExport = (payload) =>
+  dataService.exportDeepResearchReport(payload);
 
 /** Flattens a report into the plain text the copy action writes. */
 export function reportToPlainText(report: ResearchReport, localize: Localize): string {
@@ -107,11 +129,13 @@ function CitationCard({ citation, index }: { citation: ResearchCitation; index: 
  * fill.
  */
 const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function ReportView(
-  { report, onCopy, onRetry, onAsk },
+  { report, onCopy, onRetry, onAsk, exportReport },
   ref,
 ) {
   const [copied, setCopied] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [exporting, setExporting] = useState<ReportExportFormat | null>(null);
+  const [serverCitationIssues, setServerCitationIssues] = useState(0);
   const [printTarget, setPrintTarget] = useState<ExportDocument | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [question, setQuestion] = useState('');
@@ -123,6 +147,8 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
   const askInputRef = useRef<HTMLInputElement>(null);
   const summaryId = `${baseId}-summary`;
   const sourcesPanelId = `${baseId}-sources-panel`;
+  const citationIssues = useMemo(() => validateReportCitations(report), [report]);
+  const citationIssueCount = Math.max(citationIssues.length, serverCitationIssues);
 
   const handleCopy = () => {
     const text = reportToPlainText(report, localize);
@@ -131,21 +157,39 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
     void writeToClipboard(text);
   };
 
-  const handleExportMarkdown = () => {
-    downloadReportFile(
-      'research-report.md',
-      reportToMarkdown(report),
-      'text/markdown;charset=utf-8',
-    );
-  };
-
-  const handleExportJson = () => {
-    downloadReportFile(
-      'research-report.json',
-      reportToJson(report),
-      'application/json;charset=utf-8',
-    );
-  };
+  const handleExport = useCallback(
+    async (format: ReportExportFormat) => {
+      if (exporting) {
+        return;
+      }
+      setExporting(format);
+      let content: string | null = null;
+      try {
+        const result = await (exportReport ?? defaultServerExport)({ report, format });
+        content = result.content;
+        setServerCitationIssues(
+          typeof result.citationIssues === 'number' && Number.isFinite(result.citationIssues)
+            ? Math.max(0, result.citationIssues)
+            : 0,
+        );
+      } catch {
+        // The server route may be unavailable; fall back to the local renderer.
+        content = null;
+      }
+      try {
+        const body =
+          content ?? (format === 'json' ? reportToJson(report) : reportToMarkdown(report));
+        downloadReportFile(
+          format === 'json' ? 'research-report.json' : 'research-report.md',
+          body,
+          format === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8',
+        );
+      } finally {
+        setExporting(null);
+      }
+    },
+    [exporting, exportReport, report],
+  );
 
   /** Print through the same white-label document conversations export with, so
    *  the report carries the brand kit, the Indic fallbacks and the citation
@@ -251,7 +295,8 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
             type="button"
             variant="outline"
             size="sm"
-            onClick={handleExportMarkdown}
+            onClick={() => void handleExport('markdown')}
+            disabled={exporting != null}
             data-testid="deep-research-export-markdown"
           >
             <Download className="size-4" aria-hidden="true" />
@@ -261,7 +306,8 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
             type="button"
             variant="outline"
             size="sm"
-            onClick={handleExportJson}
+            onClick={() => void handleExport('json')}
+            disabled={exporting != null}
             data-testid="deep-research-export-json"
           >
             <Download className="size-4" aria-hidden="true" />
@@ -288,6 +334,25 @@ const ReportView = forwardRef<ReportViewHandle, ReportViewProps>(function Report
           ) : null}
         </div>
       </header>
+
+      {citationIssueCount > 0 ? (
+        <Alert variant="warning" data-testid="deep-research-citation-issues">
+          <div className="flex flex-col gap-1 text-xs">
+            <span>
+              {localizeDeepResearch(localize, 'citationIssues', { count: citationIssueCount })}
+            </span>
+            {citationIssues.length > 0 ? (
+              <ul className="flex list-disc flex-col gap-0.5 pl-4">
+                {citationIssues.map((issue, index) => (
+                  <li key={`${issue.code}-${issue.citationId}-${issue.sectionId ?? ''}-${index}`}>
+                    {issue.message}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        </Alert>
+      ) : null}
 
       {sourcesOpen ? (
         <button

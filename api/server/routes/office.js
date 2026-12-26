@@ -10,6 +10,7 @@ const {
   getOfficeDocument,
   listOfficeDocuments,
   updateOfficeDocument,
+  addOfficeComment,
   deleteOfficeDocument,
   duplicateOfficeDocument,
   recordOfficeExport,
@@ -39,6 +40,7 @@ const handlers = createOfficeHandlers({
   getOfficeDocument,
   listOfficeDocuments,
   updateOfficeDocument,
+  addOfficeComment,
   deleteOfficeDocument,
   duplicateOfficeDocument,
   recordOfficeExport,
@@ -53,6 +55,7 @@ router.get('/documents/:documentId', handlers.getDocument);
 router.patch('/documents/:documentId', handlers.updateDocument);
 router.delete('/documents/:documentId', handlers.deleteDocument);
 router.post('/documents/:documentId/duplicate', handlers.duplicateDocument);
+router.post('/documents/:documentId/comments', handlers.addComment);
 router.get('/documents/:documentId/export', handlers.exportDocument);
 router.post('/documents/import', handlers.importDocument);
 router.post('/assist', handlers.assist);

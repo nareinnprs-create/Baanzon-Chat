@@ -42,6 +42,10 @@ const importSchema = z.object({
   data: z.string().trim().min(1).max(MAX_IMPORT_BASE64_LENGTH),
 });
 
+const commentSchema = z.object({
+  text: z.string().trim().min(1).max(2000),
+});
+
 const CONFLICT_CODE = 'OFFICE_DOCUMENT_CONFLICT';
 
 function documentIdFrom(req: ServerRequest): string {
@@ -196,8 +200,21 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
           });
         }
       }
-      const updated = await deps.updateOfficeDocument(userId, documentId, validated.value);
+      const updated = await deps.updateOfficeDocument(userId, documentId, {
+        ...validated.value,
+        ...(baseUpdatedAt ? { baseUpdatedAt } : {}),
+      });
       if (!updated) {
+        if (baseUpdatedAt) {
+          const current = await deps.getOfficeDocument(userId, documentId);
+          if (current) {
+            return res.status(409).json({
+              error: 'Document was modified in another session',
+              code: CONFLICT_CODE,
+              document: serializeOfficeDocument(current),
+            });
+          }
+        }
         return res.status(404).json({ error: 'Document not found' });
       }
       return res.status(200).json({ document: serializeOfficeDocument(updated) });
@@ -336,6 +353,38 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
     }
   }
 
+  async function addComment(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = requireUserId(req, res);
+    if (!userId) {
+      return res;
+    }
+    const parsed = commentSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Comment text is required',
+        code: 'INVALID_OFFICE_COMMENT',
+      });
+    }
+    const user = req.user as
+      | { id?: string; name?: string; username?: string; email?: string }
+      | undefined;
+    const authorName = user?.name || user?.username || user?.email || '';
+    try {
+      const updated = await deps.addOfficeComment(userId, documentIdFrom(req), {
+        authorId: userId,
+        authorName,
+        text: parsed.data.text,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Document not found' });
+      }
+      return res.status(201).json({ document: serializeOfficeDocument(updated) });
+    } catch (error) {
+      logger.error('[office] Failed to add comment:', error);
+      return res.status(500).json({ error: 'Failed to add comment' });
+    }
+  }
+
   async function assist(req: ServerRequest, res: Response): Promise<Response> {
     const userId = requireUserId(req, res);
     if (!userId) {
@@ -379,6 +428,7 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
     duplicateDocument,
     exportDocument,
     importDocument,
+    addComment,
     assist,
   };
 }

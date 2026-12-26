@@ -55,6 +55,8 @@ export interface DigestDeliveryResult {
 
 export interface DigestPassResult {
   dryRun: boolean;
+  /** True when another replica or concurrent pass already held the scheduler lock. */
+  locked: boolean;
   candidates: number;
   sent: number;
   wouldSend: number;
@@ -70,6 +72,16 @@ export interface DigestDeliveryLogger {
   warn?: (...args: unknown[]) => void;
 }
 
+/**
+ * Cross-replica scheduler lock. `acquire` returns a non-empty token when this
+ * replica won the pass and null when another replica holds it; `release` is
+ * called with the same token after the pass finishes.
+ */
+export interface DigestLock {
+  acquire: (key: string, ttlMs: number) => Promise<string | null>;
+  release: (key: string, token: string) => Promise<unknown>;
+}
+
 export interface CreateDigestDeliveryDeps {
   notifications: NotificationDataSource;
   getPreferences: (userId: string) => Promise<NotificationPrefs | null>;
@@ -78,6 +90,10 @@ export interface CreateDigestDeliveryDeps {
   sender?: DigestSender | null;
   /** Candidate users with `digest: 'daily'`; needed only by `runDueDigests`. */
   listCandidates?: (limit?: number) => Promise<DigestCandidate[]>;
+  /** Optional shared lock (Redis); without it an in-process guard still dedupes passes. */
+  lock?: DigestLock | null;
+  lockKey?: string;
+  lockTtlMs?: number;
   now?: () => Date;
   logger?: DigestDeliveryLogger;
   maxUnread?: number;
@@ -106,6 +122,8 @@ export interface DigestDeliveryService {
 
 const DEFAULT_MAX_UNREAD = 100;
 const DEFAULT_CANDIDATE_LIMIT = 500;
+const DEFAULT_LOCK_KEY = 'notifications:digest:lock';
+const DEFAULT_LOCK_TTL_MS = 300_000;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -123,9 +141,69 @@ export function createDigestDelivery(deps: CreateDigestDeliveryDeps): DigestDeli
     deps.maxUnread != null && Number.isFinite(deps.maxUnread) && deps.maxUnread > 0
       ? Math.floor(deps.maxUnread)
       : DEFAULT_MAX_UNREAD;
+  const lockKey = deps.lockKey || DEFAULT_LOCK_KEY;
+  const lockTtlMs =
+    deps.lockTtlMs != null && Number.isFinite(deps.lockTtlMs) && deps.lockTtlMs > 0
+      ? Math.floor(deps.lockTtlMs)
+      : DEFAULT_LOCK_TTL_MS;
+  /** Fail-safe single-process guard: always active, even with no shared lock. */
+  let inProcessBusy = false;
 
   function isConfigured(): boolean {
     return deps.sender != null;
+  }
+
+  function emptySummary(dryRun: boolean, locked: boolean): DigestPassResult {
+    return {
+      dryRun,
+      locked,
+      candidates: 0,
+      sent: 0,
+      wouldSend: 0,
+      notConfigured: 0,
+      notDue: 0,
+      empty: 0,
+      failed: 0,
+      results: [],
+    };
+  }
+
+  async function withDigestLock(
+    dryRun: boolean,
+    run: () => Promise<DigestPassResult>,
+  ): Promise<DigestPassResult> {
+    if (inProcessBusy) {
+      return emptySummary(dryRun, true);
+    }
+    inProcessBusy = true;
+    let token: string | null = null;
+    let external = false;
+    try {
+      if (deps.lock != null) {
+        try {
+          token = await deps.lock.acquire(lockKey, lockTtlMs);
+          if (token == null || token === '') {
+            return emptySummary(dryRun, true);
+          }
+          external = true;
+        } catch (error) {
+          log.warn?.(
+            '[notifications] digest lock acquire failed; using in-process fallback:',
+            error,
+          );
+        }
+      }
+      return await run();
+    } finally {
+      if (external && token != null && deps.lock != null) {
+        try {
+          await deps.lock.release(lockKey, token);
+        } catch (error) {
+          log.warn?.('[notifications] digest lock release failed:', error);
+        }
+      }
+      inProcessBusy = false;
+    }
   }
 
   async function deliverDueDigest(
@@ -169,7 +247,9 @@ export function createDigestDelivery(deps: CreateDigestDeliveryDeps): DigestDeli
         unreadOnly: true,
         limit: maxUnread,
       });
-      digest = buildNotificationDigest(rows.map(serializeNotification));
+      digest = buildNotificationDigest(rows.map(serializeNotification), {
+        locale: prefs?.locale ?? undefined,
+      });
     } catch (error) {
       log.error('[notifications] digest build failed:', error);
       return {
@@ -275,72 +355,64 @@ export function createDigestDelivery(deps: CreateDigestDeliveryDeps): DigestDeli
   async function runDueDigests(options: RunDueDigestsOptions = {}): Promise<DigestPassResult> {
     const now = options.now ?? deps.now?.() ?? new Date();
     const dryRun = options.dryRun === true;
-    const summary: DigestPassResult = {
-      dryRun,
-      candidates: 0,
-      sent: 0,
-      wouldSend: 0,
-      notConfigured: 0,
-      notDue: 0,
-      empty: 0,
-      failed: 0,
-      results: [],
-    };
     if (deps.listCandidates == null) {
+      return emptySummary(dryRun, false);
+    }
+    return withDigestLock(dryRun, async () => {
+      const summary = emptySummary(dryRun, false);
+      const limit =
+        options.limit != null && Number.isFinite(options.limit) && options.limit > 0
+          ? Math.floor(options.limit)
+          : DEFAULT_CANDIDATE_LIMIT;
+      const candidates = await deps.listCandidates!(limit);
+      summary.candidates = candidates.length;
+      for (const candidate of candidates) {
+        let result: DigestDeliveryResult;
+        try {
+          result = await deliverDueDigest(candidate.id, {
+            now,
+            dryRun,
+            recipient: {
+              id: candidate.id,
+              ...(candidate.name != null ? { name: candidate.name } : {}),
+              ...(candidate.email != null ? { email: candidate.email } : {}),
+            },
+          });
+        } catch (error) {
+          log.error('[notifications] digest pass failed for user', candidate.id, error);
+          result = {
+            userId: candidate.id,
+            delivery: 'failed',
+            due: false,
+            digest: null,
+            markedSent: false,
+            error: errorMessage(error),
+          };
+        }
+        summary.results.push(result);
+        switch (result.delivery) {
+          case 'sent':
+            summary.sent += 1;
+            break;
+          case 'dry_run':
+            summary.wouldSend += 1;
+            break;
+          case 'not_configured':
+            summary.notConfigured += 1;
+            break;
+          case 'not_due':
+            summary.notDue += 1;
+            break;
+          case 'empty':
+            summary.empty += 1;
+            break;
+          case 'failed':
+            summary.failed += 1;
+            break;
+        }
+      }
       return summary;
-    }
-    const limit =
-      options.limit != null && Number.isFinite(options.limit) && options.limit > 0
-        ? Math.floor(options.limit)
-        : DEFAULT_CANDIDATE_LIMIT;
-    const candidates = await deps.listCandidates(limit);
-    summary.candidates = candidates.length;
-    for (const candidate of candidates) {
-      let result: DigestDeliveryResult;
-      try {
-        result = await deliverDueDigest(candidate.id, {
-          now,
-          dryRun,
-          recipient: {
-            id: candidate.id,
-            ...(candidate.name != null ? { name: candidate.name } : {}),
-            ...(candidate.email != null ? { email: candidate.email } : {}),
-          },
-        });
-      } catch (error) {
-        log.error('[notifications] digest pass failed for user', candidate.id, error);
-        result = {
-          userId: candidate.id,
-          delivery: 'failed',
-          due: false,
-          digest: null,
-          markedSent: false,
-          error: errorMessage(error),
-        };
-      }
-      summary.results.push(result);
-      switch (result.delivery) {
-        case 'sent':
-          summary.sent += 1;
-          break;
-        case 'dry_run':
-          summary.wouldSend += 1;
-          break;
-        case 'not_configured':
-          summary.notConfigured += 1;
-          break;
-        case 'not_due':
-          summary.notDue += 1;
-          break;
-        case 'empty':
-          summary.empty += 1;
-          break;
-        case 'failed':
-          summary.failed += 1;
-          break;
-      }
-    }
-    return summary;
+    });
   }
 
   return { deliverDueDigest, runDueDigests, isConfigured };

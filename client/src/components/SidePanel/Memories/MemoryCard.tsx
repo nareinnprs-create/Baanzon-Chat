@@ -1,4 +1,5 @@
 import type { TUserMemory } from 'librechat-data-provider';
+import { getMemoryMetadataEntries } from '~/utils/memory';
 import MemoryCardActions from './MemoryCardActions';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -16,9 +17,20 @@ const formatDate = (dateString: string): string => {
   });
 };
 
+function formatMoreMetadata(count: number): string {
+  return `+${count} metadata`;
+}
+
 export default function MemoryCard({ memory, hasUpdateAccess }: MemoryCardProps) {
   const localize = useLocalize();
   const displayKey = memory.key || localize('com_ui_memory');
+  const metadataEntries = getMemoryMetadataEntries(memory.metadata);
+  const hasConfidence = typeof memory.confidence === 'number' && Number.isFinite(memory.confidence);
+  const hasDetails =
+    memory.source != null ||
+    hasConfidence ||
+    memory.expiresAt != null ||
+    metadataEntries.length > 0;
 
   return (
     <div
@@ -61,6 +73,53 @@ export default function MemoryCard({ memory, hasUpdateAccess }: MemoryCardProps)
           {formatDate(memory.updated_at)}
         </span>
       </div>
+
+      {/* Row 3: Source / confidence / expiry / metadata */}
+      {hasDetails && (
+        <div
+          className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-text-secondary"
+          data-testid="memory-metadata"
+        >
+          {memory.source != null && (
+            <span
+              className="rounded-full border border-border-light px-2 py-0.5"
+              title={localize('com_citation_source')}
+            >
+              {memory.source}
+            </span>
+          )}
+          {hasConfidence && (
+            <span
+              className="rounded-full border border-border-light px-2 py-0.5"
+              title="Confidence"
+            >
+              {Math.round((memory.confidence as number) * 100)}%
+            </span>
+          )}
+          {memory.expiresAt != null && (
+            <span
+              className="rounded-full border border-border-light px-2 py-0.5"
+              title={localize('com_files_expires')}
+            >
+              {localize('com_files_expires')} {formatDate(memory.expiresAt)}
+            </span>
+          )}
+          {metadataEntries.slice(0, 3).map(([key, value]) => (
+            <span
+              key={key}
+              className="max-w-full truncate rounded-full border border-border-light px-2 py-0.5"
+              title={`${key}: ${value}`}
+            >
+              {key}: {value}
+            </span>
+          ))}
+          {metadataEntries.length > 3 && (
+            <span title={JSON.stringify(memory.metadata)}>
+              {formatMoreMetadata(metadataEntries.length - 3)}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

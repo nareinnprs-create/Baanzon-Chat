@@ -46,6 +46,23 @@ export type CanvasVersion = {
   label: string;
   createdAt: string;
   document: CanvasDocument;
+  /** Backend artifact revision number when this snapshot is persisted remotely. */
+  remoteVersion?: number;
+};
+
+/** Backend comparison shape, kept local so the feature stays backend-agnostic. */
+export type CanvasCompareResult = {
+  format: 'canvas' | 'text';
+  summary: { added: number; removed: number; changed: number; unchanged: number };
+  changes: Array<{
+    kind: 'added' | 'removed' | 'changed';
+    blockId?: string;
+    text: string;
+    previousText?: string;
+  }>;
+  titleChanged?: boolean;
+  titleFrom?: string;
+  titleTo?: string;
 };
 
 /** A review note, anchored to a selection or left at document level. */

@@ -398,6 +398,40 @@ describe('DataLabView', () => {
       screen.getByRole('img', { name: fmt('chartAria', { 0: L.chartBar }) }),
     ).toBeInTheDocument();
     expect(screen.queryByText(L.emptyTitle)).not.toBeInTheDocument();
+    expect(screen.getByTestId('datalab-python-panel')).toBeInTheDocument();
+  });
+
+  it('imports a read-only shared view as an editable saved view', async () => {
+    const saveDashboard = jest
+      .spyOn(dataService, 'saveDataLabDashboard')
+      .mockResolvedValue({ dashboard: savedViewSummary });
+
+    renderView(
+      <DataLabView
+        initialView={{
+          name: 'Shared sales',
+          table: dataset,
+          filters: [],
+          derived: [],
+          chartKind: 'line',
+        }}
+      />,
+    );
+
+    expect(screen.getByText(L.sharedViewReadOnly)).toBeInTheDocument();
+    expect(screen.queryByTestId('datalab-save-view')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('datalab-import-shared-view'));
+    expect(screen.getByRole('textbox', { name: L.saveViewName })).toHaveValue('Shared sales');
+    fireEvent.click(screen.getByTestId('datalab-save-view-confirm'));
+
+    await waitFor(() => expect(saveDashboard).toHaveBeenCalledTimes(1));
+    expect(saveDashboard).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Shared sales', table: expect.anything() }),
+    );
+    expect(await screen.findByText(L.sharedViewImported)).toBeInTheDocument();
+    expect(screen.queryByTestId('datalab-import-shared-view')).not.toBeInTheDocument();
+    expect(screen.getByTestId('datalab-save-view')).toBeInTheDocument();
   });
 
   it('shows chart axis and series controls when there are multiple numeric columns', () => {

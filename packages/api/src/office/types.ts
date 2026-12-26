@@ -77,6 +77,22 @@ export interface SheetContent {
 
 /* ------------------------------------------------------------- Persistence */
 
+export interface OfficeDocumentCommentRecord {
+  id?: string;
+  authorId?: string;
+  authorName?: string;
+  text?: string;
+  createdAt?: Date | string;
+}
+
+export interface OfficeDocumentCommentDTO {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdAt: string | null;
+}
+
 export interface OfficeDocumentRecord {
   _id?: unknown;
   id?: string;
@@ -84,6 +100,7 @@ export interface OfficeDocumentRecord {
   kind: OfficeDocumentKind;
   title: string;
   content?: Record<string, unknown>;
+  comments?: OfficeDocumentCommentRecord[];
   lastExportedAt?: Date | string | null;
   lastExportFormat?: OfficeExportFormat | null;
   exportCount?: number;
@@ -96,6 +113,7 @@ export interface OfficeDocumentDTO {
   kind: OfficeDocumentKind;
   title: string;
   content: Record<string, unknown>;
+  comments: OfficeDocumentCommentDTO[];
   lastExportedAt: string | null;
   lastExportFormat: OfficeExportFormat | null;
   exportCount: number;
@@ -130,7 +148,12 @@ export interface OfficeDocumentDataSource {
   updateOfficeDocument(
     userId: string,
     documentId: string,
-    patch: { title?: string; content?: Record<string, unknown> },
+    patch: { title?: string; content?: Record<string, unknown>; baseUpdatedAt?: string },
+  ): Promise<OfficeDocumentRecord | null>;
+  addOfficeComment(
+    userId: string,
+    documentId: string,
+    input: { authorId: string; authorName?: string; text: string },
   ): Promise<OfficeDocumentRecord | null>;
   deleteOfficeDocument(userId: string, documentId: string): Promise<boolean>;
   duplicateOfficeDocument(
@@ -187,6 +210,7 @@ export interface OfficeHandlers {
   duplicateDocument: (req: ServerRequest, res: Response) => Promise<Response>;
   exportDocument: (req: ServerRequest, res: Response) => Promise<Response>;
   importDocument: (req: ServerRequest, res: Response) => Promise<Response>;
+  addComment: (req: ServerRequest, res: Response) => Promise<Response>;
   assist: (req: ServerRequest, res: Response) => Promise<Response>;
 }
 

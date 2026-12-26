@@ -15,5 +15,7 @@ router.post('/:id/runs', handlers.startRun);
 router.post('/runs/:runId/pause', handlers.pauseRun);
 router.post('/runs/:runId/resume', handlers.resumeRun);
 router.post('/runs/:runId/cancel', handlers.cancelRun);
+router.post('/runs/:runId/approve', handlers.approveRun);
+router.post('/runs/:runId/reject', handlers.rejectRun);
 
 module.exports = router;

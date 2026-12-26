@@ -31,6 +31,7 @@ const Image = ({
   args,
   width,
   height,
+  fileId,
 }: {
   imagePath: string;
   altText: string;
@@ -44,6 +45,7 @@ const Image = ({
   };
   width?: number;
   height?: number;
+  fileId?: string;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -128,6 +130,8 @@ const Image = ({
         downloadImage={downloadImage}
         args={args}
         triggerRef={triggerRef}
+        fileId={fileId}
+        fileName={altText}
       />
     </div>
   );

@@ -92,11 +92,44 @@ function createFakeRepo() {
       if (!existing) {
         return null;
       }
+      if (patch.baseUpdatedAt) {
+        const expected = new Date(patch.baseUpdatedAt).getTime();
+        const current = new Date(String(existing.updatedAt)).getTime();
+        if (Number.isNaN(expected) || expected !== current) {
+          return null;
+        }
+      }
       const updated = {
         ...existing,
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.content !== undefined ? { content: patch.content } : {}),
         updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+      };
+      docs.set(documentId, updated);
+      return updated;
+    }),
+    addOfficeComment: jest.fn(async (_userId, documentId, input) => {
+      const existing = docs.get(documentId);
+      if (!existing) {
+        return null;
+      }
+      const text = input.text.trim();
+      if (!text) {
+        return null;
+      }
+      const comments = existing.comments ?? [];
+      const updated = {
+        ...existing,
+        comments: [
+          ...comments,
+          {
+            id: `comment-${comments.length + 1}`,
+            authorId: input.authorId,
+            authorName: input.authorName ?? '',
+            text,
+            createdAt: new Date('2026-01-03T00:00:00.000Z'),
+          },
+        ],
       };
       docs.set(documentId, updated);
       return updated;
@@ -569,6 +602,108 @@ describe('office handlers', () => {
         legacy,
       );
       expect(legacy.statusCode).toBe(200);
+    });
+
+    it('returns 409 when the atomic conditional update loses a race', async () => {
+      const { handlers, repo, docs } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+
+      jest.mocked(repo.updateOfficeDocument).mockImplementationOnce(async () => {
+        const current = docs.get('doc-1')!;
+        docs.set('doc-1', {
+          ...current,
+          title: 'Other session edit',
+          updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+        });
+        return null;
+      });
+
+      const res = mockRes();
+      await handlers.updateDocument(
+        mockReq({
+          params: { documentId: 'doc-1' },
+          body: {
+            title: 'My edit',
+            content: { blocks: [] },
+            baseUpdatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        }),
+        res,
+      );
+
+      expect(res.statusCode).toBe(409);
+      expect(res.body).toMatchObject({
+        code: 'OFFICE_DOCUMENT_CONFLICT',
+        document: expect.objectContaining({ title: 'Other session edit' }),
+      });
+      expect(repo.updateOfficeDocument).toHaveBeenCalledWith(
+        'user-1',
+        'doc-1',
+        expect.objectContaining({ baseUpdatedAt: '2026-01-01T00:00:00.000Z' }),
+      );
+    });
+  });
+
+  describe('comments', () => {
+    it('adds a comment and serializes it on the document', async () => {
+      const { handlers, repo } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+
+      const res = mockRes();
+      await handlers.addComment(
+        mockReq({
+          user: { id: 'user-1', name: 'Ada Lovelace' } as never,
+          params: { documentId: 'doc-1' },
+          body: { text: '  Looks good  ' },
+        }),
+        res,
+      );
+
+      expect(res.statusCode).toBe(201);
+      expect(repo.addOfficeComment).toHaveBeenCalledWith('user-1', 'doc-1', {
+        authorId: 'user-1',
+        authorName: 'Ada Lovelace',
+        text: 'Looks good',
+      });
+      expect(res.body).toMatchObject({
+        document: {
+          id: 'doc-1',
+          comments: [
+            expect.objectContaining({
+              authorId: 'user-1',
+              authorName: 'Ada Lovelace',
+              text: 'Looks good',
+              createdAt: '2026-01-03T00:00:00.000Z',
+            }),
+          ],
+        },
+      });
+    });
+
+    it('rejects empty comments and missing documents', async () => {
+      const { handlers } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+
+      const empty = mockRes();
+      await handlers.addComment(
+        mockReq({ params: { documentId: 'doc-1' }, body: { text: '   ' } }),
+        empty,
+      );
+      expect(empty.statusCode).toBe(400);
+
+      const missing = mockRes();
+      await handlers.addComment(
+        mockReq({ params: { documentId: 'missing' }, body: { text: 'Hello' } }),
+        missing,
+      );
+      expect(missing.statusCode).toBe(404);
+
+      const unauth = mockRes();
+      await handlers.addComment(
+        mockReq({ user: undefined, params: { documentId: 'doc-1' }, body: { text: 'Hello' } }),
+        unauth,
+      );
+      expect(unauth.statusCode).toBe(401);
     });
   });
 

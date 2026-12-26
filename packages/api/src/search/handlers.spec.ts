@@ -289,7 +289,7 @@ describe('search handlers — GET /api/search/all', () => {
       id: 'file-2',
       title: 'budget-notes.txt',
       updatedAt: '2026-10-04T10:00:00.000Z',
-      href: '/library',
+      href: '/files?fileId=file-2',
     });
     expect(deps.store.searchFilesByFilename).toHaveBeenCalledWith(USER_ID, 'budget', 10);
     expect(deps.store.searchArtifactsByTitle).toHaveBeenCalledWith(USER_ID, 'budget', 10);
@@ -334,5 +334,74 @@ describe('search handlers — GET /api/search/all', () => {
 
     expect(state.statusCode).toBe(401);
     expect(deps.store.searchConversationsByTitle).not.toHaveBeenCalled();
+  });
+
+  it('uses the optional full-text conversation path when it returns hits', async () => {
+    const searchConversationsFullText = jest.fn().mockResolvedValue([
+      {
+        conversationId: 'convo-ft',
+        title: 'Full-text match',
+        updatedAt: '2026-10-10T10:00:00.000Z',
+      },
+    ]);
+    const baseStore = store();
+    const handlers = createSearchHandlers({ store: baseStore, searchConversationsFullText });
+    const state = mockResponse();
+
+    await handlers.searchAll(serverRequest({ query: { q: 'match' } }), state.res);
+
+    expect(state.statusCode).toBe(200);
+    expect(searchConversationsFullText).toHaveBeenCalledWith(USER_ID, 'match', 10);
+    expect(baseStore.searchConversationsByTitle).not.toHaveBeenCalled();
+    expect((state.body as { results: Array<Record<string, unknown>> }).results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'conversation',
+          id: 'convo-ft',
+          title: 'Full-text match',
+          href: '/c/convo-ft',
+        }),
+      ]),
+    );
+  });
+
+  it('falls back to the bounded regex store when full-text returns null or throws', async () => {
+    const nullFullText = jest.fn().mockResolvedValue(null);
+    const nullBase = store();
+    const nullHandlers = createSearchHandlers({
+      store: nullBase,
+      searchConversationsFullText: nullFullText,
+    });
+    const nullState = mockResponse();
+
+    await nullHandlers.searchAll(serverRequest({ query: { q: 'kickoff' } }), nullState.res);
+    expect(nullFullText).toHaveBeenCalledWith(USER_ID, 'kickoff', 10);
+    expect(nullBase.searchConversationsByTitle).toHaveBeenCalledWith(USER_ID, 'kickoff', 10);
+    expect((nullState.body as { results: unknown[] }).results).toHaveLength(2);
+
+    const failingFullText = jest.fn().mockRejectedValue(new Error('meili down'));
+    const failBase = store();
+    const failHandlers = createSearchHandlers({
+      store: failBase,
+      searchConversationsFullText: failingFullText,
+    });
+    const failState = mockResponse();
+
+    await failHandlers.searchAll(serverRequest({ query: { q: 'kickoff' } }), failState.res);
+    expect(failState.statusCode).toBe(200);
+    expect(failBase.searchConversationsByTitle).toHaveBeenCalledWith(USER_ID, 'kickoff', 10);
+    expect((failState.body as { results: unknown[] }).results).toHaveLength(2);
+  });
+
+  it('treats an empty full-text result as authoritative (no regex fallback)', async () => {
+    const searchConversationsFullText = jest.fn().mockResolvedValue([]);
+    const baseStore = store();
+    const handlers = createSearchHandlers({ store: baseStore, searchConversationsFullText });
+    const state = mockResponse();
+
+    await handlers.searchAll(serverRequest({ query: { q: 'zzzz' } }), state.res);
+
+    expect(searchConversationsFullText).toHaveBeenCalledWith(USER_ID, 'zzzz', 10);
+    expect(baseStore.searchConversationsByTitle).not.toHaveBeenCalled();
   });
 });

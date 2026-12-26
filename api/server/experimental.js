@@ -665,6 +665,7 @@ if (cluster.isMaster) {
     app.use('/api/india', routes.indiaStudent);
     app.use('/api/india', routes.indiaResearch);
     app.use('/api/india', routes.indiaBusiness);
+    app.use('/api/india', routes.indiaMarketplace);
     app.use('/api/balance', routes.balance);
     app.use('/api/models', routes.models);
     app.use('/api/config', preAuthTenantMiddleware, optionalJwtAuth, routes.config);

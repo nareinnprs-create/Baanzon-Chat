@@ -1,10 +1,12 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Provider } from 'jotai';
 import { dataService } from 'librechat-data-provider';
+import type { CanvasDocument, CanvasVersion } from '~/components/Canvas';
 import {
   CanvasWorkspace,
   createInMemoryEditSelection,
   createSampleDocument,
+  documentExportFilename,
   parseCanvasDocument,
   serializeCanvasDocument,
 } from '~/components/Canvas';
@@ -41,8 +43,11 @@ function StoredCanvas({ storageKey }: { storageKey: string }) {
  */
 function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageKey: string }) {
   const [snapshot] = useState(() => loadCanvasSnapshot(storageKey));
+  const remoteVersionRef = useRef<number | null>(null);
   const loadDocument = useCallback(async () => {
     const result = await dataService.getArtifact(artifactId);
+    const current = result.latestVersion?.version ?? result.artifact.currentVersion ?? null;
+    remoteVersionRef.current = current != null && current > 0 ? current : null;
     const content = result.latestVersion?.content;
     const parsed = content ? parseCanvasDocument(content) : null;
     if (parsed) {
@@ -51,16 +56,46 @@ function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageK
     return snapshot?.document ?? sampleDocument;
   }, [artifactId, snapshot]);
   const handleCreateVersion = useCallback(
-    async ({
-      document,
-    }: {
-      label: string;
-      document: Parameters<typeof serializeCanvasDocument>[0];
-    }) => {
-      await dataService.createArtifactVersion(artifactId, {
+    async ({ document }: { label: string; document: CanvasDocument }) => {
+      const result = await dataService.createArtifactVersion(artifactId, {
         content: serializeCanvasDocument(document),
         language: 'canvas',
+        ...(remoteVersionRef.current != null ? { expectedVersion: remoteVersionRef.current } : {}),
       });
+      remoteVersionRef.current = result.version.version;
+      return result.version.version;
+    },
+    [artifactId],
+  );
+  const handleRestoreVersion = useCallback(
+    async (version: CanvasVersion) => {
+      if (version.remoteVersion == null) {
+        return;
+      }
+      const result = await dataService.restoreArtifactVersion(artifactId, version.remoteVersion);
+      remoteVersionRef.current = result.version.version;
+    },
+    [artifactId],
+  );
+  const handleCompareVersion = useCallback(
+    async (version: CanvasVersion) => {
+      if (version.remoteVersion == null) {
+        return null;
+      }
+      return dataService.compareArtifactVersions(artifactId, {
+        from: version.remoteVersion,
+        ...(remoteVersionRef.current != null ? { to: remoteVersionRef.current } : {}),
+      });
+    },
+    [artifactId],
+  );
+  const handleExportDocument = useCallback(
+    async (document: CanvasDocument) => {
+      const content = await dataService.exportArtifact(artifactId, {
+        format: 'md',
+        ...(remoteVersionRef.current != null ? { version: remoteVersionRef.current } : {}),
+      });
+      return { content, filename: documentExportFilename(document.title) };
     },
     [artifactId],
   );
@@ -72,6 +107,9 @@ function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageK
       editSelection={editSelection}
       persistKey={storageKey}
       onCreateVersion={handleCreateVersion}
+      onRestoreVersion={handleRestoreVersion}
+      compareVersion={handleCompareVersion}
+      onExportDocument={handleExportDocument}
     />
   );
 }

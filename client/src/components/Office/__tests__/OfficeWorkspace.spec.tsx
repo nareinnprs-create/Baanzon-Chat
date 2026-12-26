@@ -132,6 +132,28 @@ function createFakeApi() {
       return clone(copy);
     }),
     exportDocument: jest.fn(async () => undefined),
+    addComment: jest.fn(async (id, text) => {
+      const existing = docs.get(id);
+      if (!existing) {
+        throw new Error('not found');
+      }
+      const updated: OfficeDocument = {
+        ...existing,
+        comments: [
+          ...existing.comments,
+          {
+            id: `comment-${existing.comments.length + 1}`,
+            authorId: 'user-1',
+            authorName: 'Ada',
+            text,
+            createdAt: '2026-01-04T00:00:00.000Z',
+          },
+        ],
+        updatedAt: '2026-01-04T00:00:00.000Z',
+      };
+      docs.set(id, updated);
+      return clone(updated);
+    }),
     importDocument: jest.fn(async (input) => {
       sequence += 1;
       const lower = input.filename.toLowerCase();
@@ -522,5 +544,43 @@ describe('OfficeWorkspace', () => {
     fireEvent.change(titleInput, { target: { value: 'Local edit' } });
 
     expect(await screen.findByText(msg(L.saveConflict))).toBeInTheDocument();
+  });
+
+  it('shows and posts document comments', async () => {
+    const { api, seed } = createFakeApi();
+    seed('doc', 'Review', { blocks: [{ id: 'block-1', type: 'paragraph', text: 'Draft' }] });
+    renderWorkspace(api);
+
+    await screen.findByLabelText(msg(L.titleLabel));
+    const section = screen.getByTestId('office-comments');
+    expect(within(section).getByText(msg(L.commentsEmpty))).toBeInTheDocument();
+
+    fireEvent.change(within(section).getByLabelText(msg(L.commentInputLabel)), {
+      target: { value: 'Please tighten the intro' },
+    });
+    fireEvent.click(within(section).getByRole('button', { name: msg(L.commentSubmit) }));
+
+    await waitFor(() => {
+      expect(api.addComment).toHaveBeenCalledWith('doc-1', 'Please tighten the intro');
+    });
+    expect(await within(section).findByText('Please tighten the intro')).toBeInTheDocument();
+    expect(within(section).getByText('Ada')).toBeInTheDocument();
+    expect(within(section).getByLabelText(msg(L.commentInputLabel))).toHaveValue('');
+  });
+
+  it('shows an error when posting a comment fails', async () => {
+    const { api, seed } = createFakeApi();
+    seed('doc', 'Review', { blocks: [] });
+    jest.mocked(api.addComment).mockRejectedValueOnce(new Error('offline'));
+    renderWorkspace(api);
+
+    await screen.findByLabelText(msg(L.titleLabel));
+    const section = screen.getByTestId('office-comments');
+    fireEvent.change(within(section).getByLabelText(msg(L.commentInputLabel)), {
+      target: { value: 'Hello' },
+    });
+    fireEvent.click(within(section).getByRole('button', { name: msg(L.commentSubmit) }));
+
+    expect(await within(section).findByText(msg(L.commentFailed))).toBeInTheDocument();
   });
 });

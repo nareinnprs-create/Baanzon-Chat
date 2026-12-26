@@ -35,6 +35,13 @@ jest.mock('~/components/India/shared/api', () => ({
     getExpert: jest.fn(),
     rateExpert: jest.fn(),
     bookExpert: jest.fn(),
+    getBookings: jest.fn(),
+    updateBookingStatus: jest.fn(),
+    rescheduleBooking: jest.fn(),
+    cancelBooking: jest.fn(),
+    initiateBookingPayment: jest.fn(),
+    requestBookingPayout: jest.fn(),
+    getPayoutLedger: jest.fn(),
   },
   errorMessage: (error: unknown, fallback: string) =>
     error instanceof Error && error.message ? error.message : fallback,
@@ -272,10 +279,42 @@ describe('ExpertsWorkspace', () => {
       ok: true,
       booking: { id: 'b1', topic: 'GST filing', status: 'confirmed' },
     });
+    api.getBookings.mockResolvedValue({
+      bookings: [
+        {
+          id: 'b1',
+          expertId: 'e1',
+          expertName: 'CA Meera',
+          topic: 'GST filing',
+          slot: 'Tomorrow 5 PM',
+          status: 'confirmed',
+          paymentStatus: 'unpaid',
+          priceInr: 499,
+        },
+        {
+          id: 'b2',
+          expertId: 'e1',
+          expertName: 'CA Meera',
+          topic: 'ITR review',
+          slot: null,
+          status: 'requested',
+          paymentStatus: 'pending',
+          priceInr: 499,
+        },
+      ],
+    });
+    api.updateBookingStatus.mockResolvedValue({ ok: true, booking: { id: 'b2' } });
+    api.rescheduleBooking.mockResolvedValue({ ok: true, booking: { id: 'b2' } });
+    api.cancelBooking.mockResolvedValue({ ok: true, booking: { id: 'b2' } });
+    api.initiateBookingPayment.mockResolvedValue({
+      ok: true,
+      status: 'not_configured',
+      paymentStatus: 'pending',
+    });
 
     renderWithQuery(<ExpertsWorkspace />);
 
-    expect(await screen.findByText('CA Meera')).toBeInTheDocument();
+    expect((await screen.findAllByText('CA Meera')).length).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByLabelText('Search experts'), { target: { value: 'GST' } });
     await waitFor(() => expect(api.getExperts).toHaveBeenCalledWith({ q: 'GST', role: '' }));
@@ -306,7 +345,35 @@ describe('ExpertsWorkspace', () => {
       }),
     );
     expect(await screen.findByText('Booking confirmation')).toBeInTheDocument();
-    expect(screen.getByText('confirmed')).toBeInTheDocument();
+    expect(screen.getAllByText('confirmed').length).toBeGreaterThan(0);
+
+    expect(await screen.findByText('My bookings')).toBeInTheDocument();
+    const requestedCard = screen.getByRole('listitem', { name: 'ITR review booking' });
+    expect(within(requestedCard).getByText('requested')).toBeInTheDocument();
+    expect(within(requestedCard).getByText('pending')).toBeInTheDocument();
+
+    fireEvent.click(within(requestedCard).getByRole('button', { name: 'Confirm booking' }));
+    await waitFor(() =>
+      expect(api.updateBookingStatus).toHaveBeenCalledWith('b2', { status: 'confirmed' }),
+    );
+
+    fireEvent.change(within(requestedCard).getByLabelText('New slot'), {
+      target: { value: 'Wed 6 PM' },
+    });
+    fireEvent.click(within(requestedCard).getByRole('button', { name: 'Reschedule' }));
+    await waitFor(() => expect(api.rescheduleBooking).toHaveBeenCalledWith('b2', 'Wed 6 PM'));
+
+    fireEvent.click(within(requestedCard).getByRole('button', { name: 'Start payment' }));
+    await waitFor(() => expect(api.initiateBookingPayment).toHaveBeenCalledWith('b2'));
+
+    fireEvent.click(within(requestedCard).getByRole('button', { name: 'Cancel booking' }));
+    await waitFor(() => expect(api.cancelBooking).toHaveBeenCalledWith('b2'));
+
+    const confirmedCard = screen.getByRole('listitem', { name: 'GST filing booking' });
+    fireEvent.click(within(confirmedCard).getByRole('button', { name: 'Mark completed' }));
+    await waitFor(() =>
+      expect(api.updateBookingStatus).toHaveBeenCalledWith('b1', { status: 'completed' }),
+    );
   });
 });
 

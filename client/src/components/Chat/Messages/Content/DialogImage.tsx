@@ -3,6 +3,7 @@ import { PanelLeftOpen, PanelLeftClose } from 'lucide';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X, ArrowDownToLine, RotateCcw } from 'lucide-react';
 import { Button, MorphIcon, TooltipAnchor } from '@librechat/client';
+import MediaAnalysisPanel from './MediaAnalysisPanel';
 import { useLocalize } from '~/hooks';
 
 const imageSizeCache = new Map<string, string>();
@@ -24,6 +25,8 @@ export default function DialogImage({
   downloadImage,
   args,
   triggerRef,
+  fileId,
+  fileName: _fileName,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -36,9 +39,11 @@ export default function DialogImage({
     [key: string]: unknown;
   };
   triggerRef?: React.RefObject<HTMLButtonElement>;
+  fileId?: string;
+  fileName?: string;
 }) {
   const localize = useLocalize();
-  const [isPromptOpen, setIsPromptOpen] = useState(false);
+  const [isPromptOpen, setIsPromptOpen] = useState(Boolean(fileId));
   const [imageSize, setImageSize] = useState<string | null>(null);
 
   // Zoom and pan state
@@ -444,6 +449,10 @@ export default function DialogImage({
                     </div>
                   </div>
                 </div>
+
+                {fileId ? (
+                  <MediaAnalysisPanel fileId={fileId} className="flex flex-col gap-3" />
+                ) : null}
               </div>
             </div>
           </div>

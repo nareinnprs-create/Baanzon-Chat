@@ -1,5 +1,5 @@
 import { FileSources } from 'librechat-data-provider';
-import { getPreviewKind, shouldUseSharedFileDownload } from '../preview';
+import { getPreviewKind, isMediaFile, shouldUseSharedFileDownload } from '../preview';
 import { getDownloadFilename } from '~/utils/downloadFile';
 
 describe('FilePreviewDialog text-source behavior', () => {
@@ -21,5 +21,13 @@ describe('FilePreviewDialog text-source behavior', () => {
     expect(shouldUseSharedFileDownload('share-1', 'file-1')).toBe(true);
     expect(shouldUseSharedFileDownload('share-1', undefined)).toBe(false);
     expect(shouldUseSharedFileDownload(undefined, 'file-1')).toBe(false);
+  });
+
+  it('detects media files by MIME type or extension for the analyze action', () => {
+    expect(isMediaFile('clip.mp4', 'video/mp4')).toBe(true);
+    expect(isMediaFile('call.wav', '')).toBe(true);
+    expect(isMediaFile('scan.png')).toBe(true);
+    expect(isMediaFile('notes.pdf', 'application/pdf')).toBe(false);
+    expect(isMediaFile('report.pdf', 'text/plain')).toBe(false);
   });
 });

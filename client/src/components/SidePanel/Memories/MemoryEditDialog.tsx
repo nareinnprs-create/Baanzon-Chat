@@ -12,7 +12,13 @@ import {
   useToastContext,
 } from '@librechat/client';
 import type { TUserMemory } from 'librechat-data-provider';
-import { getMemoryKeyError, getMemoryValueError, getMemoryApiErrorMessage } from '~/utils/memory';
+import {
+  MEMORY_SOURCES,
+  parseMemoryMetadataDraft,
+  getMemoryKeyError,
+  getMemoryValueError,
+  getMemoryApiErrorMessage,
+} from '~/utils/memory';
 import { useUpdateMemoryMutation, useMemoriesQuery } from '~/data-provider';
 import { getMemoryAddress, getMemoryUpdateAddress } from './address';
 import { useLocalize, useHasAccess, useClockFormat } from '~/hooks';
@@ -78,6 +84,11 @@ export default function MemoryEditDialog({
   const [originalKey, setOriginalKey] = useState('');
   const [touched, setTouched] = useState({ key: false, value: false });
   const [prevMemory, setPrevMemory] = useState<TUserMemory | null>(null);
+  const [source, setSource] = useState('');
+  const [confidence, setConfidence] = useState('');
+  const [expiresInDays, setExpiresInDays] = useState('');
+  const [clearExpiry, setClearExpiry] = useState(false);
+  const [metadataText, setMetadataText] = useState('');
   const memoryAddress = memory ? getMemoryAddress(memory) : null;
   const requiresKey =
     memoryAddress == null || !('id' in memoryAddress) || memory?.key.trim() !== '';
@@ -89,6 +100,19 @@ export default function MemoryEditDialog({
       setValue(memory.value);
       setOriginalKey(memory.key);
       setTouched({ key: false, value: false });
+      setSource(memory.source ?? '');
+      setConfidence(
+        typeof memory.confidence === 'number' && Number.isFinite(memory.confidence)
+          ? String(memory.confidence)
+          : '',
+      );
+      setExpiresInDays('');
+      setClearExpiry(false);
+      setMetadataText(
+        memory.metadata != null && Object.keys(memory.metadata).length > 0
+          ? JSON.stringify(memory.metadata, null, 2)
+          : '',
+      );
     }
   }
 
@@ -123,10 +147,23 @@ export default function MemoryEditDialog({
       return;
     }
 
+    const metadataResult = parseMemoryMetadataDraft({
+      source,
+      confidence,
+      expiresInDays,
+      clearExpiry,
+      metadataText,
+    });
+    if (!metadataResult.valid) {
+      showToast({ message: metadataResult.error, status: 'error' });
+      return;
+    }
+
     updateMemory({
       ...updateAddress,
       value: value.trim(),
       agentId: memory.agentId,
+      ...metadataResult.patch,
     });
   };
 
@@ -234,6 +271,110 @@ export default function MemoryEditDialog({
                 id="memory-value-message"
                 message={showValueError && valueError ? localize(valueError) : null}
               />
+            </div>
+
+            {/* Optional metadata: source, confidence, expiry, structured metadata */}
+            <div className="space-y-3 rounded-lg border border-border-light p-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="memory-source" className="text-sm font-medium text-text-primary">
+                    {localize('com_citation_source')}
+                  </Label>
+                  <select
+                    id="memory-source"
+                    value={source}
+                    onChange={(e) => setSource(e.target.value)}
+                    disabled={!hasUpdateAccess}
+                    className="w-full rounded-md border border-border-light bg-surface-primary px-2 py-1.5 text-sm text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="">—</option>
+                    {MEMORY_SOURCES.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label
+                    htmlFor="memory-confidence"
+                    className="text-sm font-medium text-text-primary"
+                  >
+                    {localize('com_ui_confidence')}
+                  </Label>
+                  <Input
+                    id="memory-confidence"
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={confidence}
+                    onChange={(e) => setConfidence(e.target.value)}
+                    placeholder="0 – 1"
+                    disabled={!hasUpdateAccess}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="memory-expiry" className="text-sm font-medium text-text-primary">
+                  {localize('com_files_expires')}
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="memory-expiry"
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={expiresInDays}
+                    onChange={(e) => {
+                      setExpiresInDays(e.target.value);
+                      if (e.target.value.trim() !== '') {
+                        setClearExpiry(false);
+                      }
+                    }}
+                    placeholder="Days from now"
+                    disabled={!hasUpdateAccess || clearExpiry}
+                    className="flex-1"
+                  />
+                  {memory?.expiresAt != null && hasUpdateAccess && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setClearExpiry(true);
+                        setExpiresInDays('');
+                      }}
+                      aria-pressed={clearExpiry}
+                    >
+                      {localize('com_ui_clear')}
+                    </Button>
+                  )}
+                </div>
+                {memory?.expiresAt != null && (
+                  <p className="text-xs text-text-secondary">
+                    {formatDateTime(memory.expiresAt, hour12)}
+                    {clearExpiry ? ' → —' : ''}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="memory-metadata" className="text-sm font-medium text-text-primary">
+                  {localize('com_ui_metadata')}
+                </Label>
+                <Textarea
+                  id="memory-metadata"
+                  value={metadataText}
+                  onChange={(e) => setMetadataText(e.target.value)}
+                  placeholder='{"tags": ["work"]}'
+                  className="min-h-[70px] w-full resize-none rounded-lg border border-border-light bg-transparent px-3 py-2 font-mono text-xs text-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-heavy disabled:cursor-not-allowed disabled:opacity-50"
+                  rows={3}
+                  disabled={!hasUpdateAccess}
+                />
+              </div>
             </div>
           </div>
         }

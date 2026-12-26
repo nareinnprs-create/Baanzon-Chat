@@ -263,3 +263,23 @@ export interface Expert {
   verified?: boolean;
   [key: string]: unknown;
 }
+
+export interface ExpertBooking {
+  id: string;
+  expertId: string;
+  expertName: string;
+  topic: string;
+  slot: string | null;
+  status: 'requested' | 'confirmed' | 'completed' | 'cancelled' | string;
+  paymentStatus: 'unpaid' | 'pending' | 'paid' | 'refunded' | string;
+  leadStatus?: string;
+  priceInr: number;
+  currency?: string;
+  paymentProvider?: string;
+  payoutStatus?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  cancelReason?: string;
+  [key: string]: unknown;
+}

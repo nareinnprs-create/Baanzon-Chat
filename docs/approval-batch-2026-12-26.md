@@ -141,7 +141,18 @@ Goal: complete code-side remaining items from the approved backlog. Pod/deploy (
   - E5 engineering depth + E8 role onboarding depth + D12 translation key promotion (English fallback pending human review) + D15 marketplace booking/payment states.
   - N2-N8 enterprise admin surfaces/tests + G1/G2 credit/entitlement enforcement on India routes.
 
-## Batch 5 — Deeper AI parity work (next wave after batches 1-4)
+## Wave 5 - Complete code-side remaining depth (started 2026-12-26 20:15 +08:00, base head `4587473cf`)
+
+Goal: close section-2 code-side remaining items; hold all section-3 external/operator items (pod/R4/R16/credentials/certs/store/device QA/human review).
+
+- C6/C20/C19: Memory panel metadata/expiring-soon + deterministic recall endpoint; digest scheduler cross-replica lock + localized body; Meili/full-text search fallback when enabled + search link fixes.
+- C8/C9/C10: media analysis client UI; research server export wiring + citation validation UI; Office atomic conflict check/comments where safe + binary PDF gap documented.
+- C11/C12: Data Lab Python client UI + shared snapshot import; Canvas client restore/compare/export via backend + artifact list/delete + revision concurrency lock.
+- C13/C14/C15: workflow shared controller store/HITL gate; subagent handoff runtime consumption; collab Redis soak/reconnect test + presence replay.
+- E1/E6/E7 + D15: student timetable/attendance import/university presets; research citation DB/plagiarism adapter; founder bank DPR templates/financial export; marketplace booking HTTP/UI + payment status/payout ledger.
+- G1/G2 + N + G4-G6: extend opt-in credit guard to remaining India routes + renewal/grants + atomicity; deeper admin surfaces; GTM/SDK/payout code-side docs.
+
+## Batch 5 - Deeper AI parity work (next wave after batches 1-4)
 
 C5 proactive assistant, C6 memory depth, C7 model routing/evals, C8 multimodal depth,
 C9 research depth, C10 Office depth, C11 Data Lab depth, C12 Canvas/Artifacts depth,

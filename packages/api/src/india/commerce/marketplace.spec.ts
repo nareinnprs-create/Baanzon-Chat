@@ -6,10 +6,14 @@ import {
   canTransitionExpertBooking,
   cancelIndiaExpertBooking,
   getIndiaExpert,
+  getIndiaExpertPayoutLedger,
+  initiateIndiaExpertPayment,
   listIndiaExpertBookings,
   listIndiaExperts,
   parseIndiaExpertBookingStatus,
+  parseIndiaExpertPayoutStatus,
   rateIndiaExpert,
+  requestIndiaExpertPayout,
   rescheduleIndiaExpertBooking,
   updateIndiaExpertBookingStatus,
 } from './marketplace';
@@ -459,5 +463,169 @@ describe('Indian expert agents marketplace (H4)', () => {
       leadStatus: 'new',
       slot: null,
     });
+  });
+});
+
+describe('marketplace payment status + payout ledger (D15)', () => {
+  it('initializes payment/payout fields on booking and parses payout statuses', async () => {
+    const { store } = makeStore();
+    const { booking } = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST notice' },
+      now: new Date('2026-12-26T10:00:00.000Z'),
+    });
+    expect(booking).toMatchObject({
+      paymentStatus: 'unpaid',
+      paymentProvider: 'not_configured',
+      payoutStatus: 'not_configured',
+      priceInr: 499,
+      platformFeePct: 15,
+      platformFeeInr: 75,
+      payoutAmountInr: 424,
+    });
+    expect(parseIndiaExpertPayoutStatus('pending')).toBe('pending');
+    expect(() => parseIndiaExpertPayoutStatus('bogus')).toThrow('payoutStatus must be one of');
+  });
+
+  it('initiates payment as explicit pending/not_configured and guards statuses', async () => {
+    const { store } = makeStore();
+    const { booking } = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'Mock interview' },
+    });
+    const initiated = await initiateIndiaExpertPayment({
+      db: store,
+      userId: 'u1',
+      bookingId: booking.id,
+      now: new Date('2026-12-26T11:00:00.000Z'),
+    });
+    expect(initiated).toMatchObject({
+      ok: true,
+      status: 'not_configured',
+      provider: 'not_configured',
+      configured: false,
+      paymentStatus: 'pending',
+    });
+    expect(initiated.booking.paymentStatus).toBe('pending');
+    expect(initiated.booking.paymentProvider).toBe('not_configured');
+    expect(initiated.booking.payoutStatus).toBe('not_configured');
+    expect(initiated.message).toContain('No live marketplace payment provider');
+
+    await updateIndiaExpertBookingStatus({
+      db: store,
+      userId: 'u1',
+      bookingId: booking.id,
+      body: { paymentStatus: 'paid', status: 'confirmed' },
+      now: new Date('2026-12-26T12:00:00.000Z'),
+    });
+    await expect(
+      initiateIndiaExpertPayment({ db: store, userId: 'u1', bookingId: booking.id }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const other = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'Second' },
+    });
+    await cancelIndiaExpertBooking({
+      db: store,
+      userId: 'u1',
+      bookingId: other.booking.id,
+    });
+    await expect(
+      initiateIndiaExpertPayment({ db: store, userId: 'u1', bookingId: other.booking.id }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('moves payout to pending on paid, cancels on refund, and builds ledger summary', async () => {
+    const { store } = makeStore();
+    const first = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST' },
+    });
+    const second = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'DSA' },
+    });
+    const third = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'upsc-mentor',
+      body: { topic: 'UPSC' },
+    });
+
+    const paid = await updateIndiaExpertBookingStatus({
+      db: store,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      body: { paymentStatus: 'paid' },
+      now: new Date('2026-12-26T12:00:00.000Z'),
+    });
+    expect(paid.booking).toMatchObject({
+      paymentStatus: 'paid',
+      payoutStatus: 'pending',
+      paidAt: '2026-12-26T12:00:00.000Z',
+      payoutAmountInr: 424,
+    });
+
+    const refunded = await updateIndiaExpertBookingStatus({
+      db: store,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { paymentStatus: 'paid' },
+    });
+    expect(refunded.booking.payoutStatus).toBe('pending');
+    const cancelled = await cancelIndiaExpertBooking({
+      db: store,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { paymentStatus: 'refunded' },
+    });
+    expect(cancelled.booking.payoutStatus).toBe('cancelled');
+
+    const payout = await requestIndiaExpertPayout({
+      db: store,
+      userId: 'u1',
+      bookingId: first.booking.id,
+      now: new Date('2026-12-26T13:00:00.000Z'),
+    });
+    expect(payout).toMatchObject({
+      ok: true,
+      status: 'not_configured',
+      provider: 'not_configured',
+      configured: false,
+      payoutStatus: 'pending',
+    });
+    expect(payout.booking.payoutRequestedAt).toBe('2026-12-26T13:00:00.000Z');
+
+    await expect(
+      requestIndiaExpertPayout({ db: store, userId: 'u1', bookingId: third.booking.id }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      requestIndiaExpertPayout({ db: store, userId: 'u1', bookingId: second.booking.id }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const ledger = await getIndiaExpertPayoutLedger({ db: store, userId: 'u1' });
+    expect(ledger.provider).toBe('not_configured');
+    expect(ledger.configured).toBe(false);
+    expect(ledger.entries.map((entry) => entry.bookingId).sort()).toEqual(
+      [first.booking.id, second.booking.id].sort(),
+    );
+    expect(ledger.summary).toMatchObject({
+      pendingCount: 1,
+      pendingInr: 424,
+      cancelledCount: 1,
+      notConfiguredCount: 1,
+    });
+    expect(ledger.disclaimer).toContain('No live payout provider');
   });
 });

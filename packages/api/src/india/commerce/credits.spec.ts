@@ -2,15 +2,25 @@ import type { Response } from 'express';
 import type { BusinessStore, IndiaRecordLike, OcrAdapter } from '../business/types';
 import type { ServerRequest } from '~/types/http';
 import {
+  DEFAULT_INDIA_ACTION_COSTS,
   INDIA_CREDIT_USAGE_KIND,
   computeIndiaCreditBalance,
+  createIndiaCreditEnforcement,
   createIndiaCreditGuard,
+  listIndiaCreditGrants,
   listIndiaCreditUsage,
   resolveIndiaEnforcementConfig,
+  runIndiaCreditedAction,
 } from './credits';
+import {
+  createIndiaUpiPayment,
+  getIndiaPaymentCredits,
+  grantIndiaPlanCredits,
+  renewIndiaPlan,
+  verifyIndiaUpiPayment,
+} from './payments';
 import { CommerceError, type IndiaStore, type IndiaStoreRecord } from './errors';
 import { createBusinessHandlers } from '../business/handlers';
-import { getIndiaPaymentCredits } from './payments';
 
 const USER_ID = '507f1f77bcf86cd799439011';
 const NOW = new Date('2026-12-26T10:00:00.000Z');
@@ -57,6 +67,16 @@ function makeStore() {
       row.updatedAt = NOW.toISOString();
       return clone(row);
     },
+    async updateIndiaRecordIf(userId, kind, id, expected, patch) {
+      const row = rows.get(id);
+      if (!row || row.user !== userId || row.kind !== kind) return null;
+      for (const [key, value] of Object.entries(expected)) {
+        if (row.data[key] !== value) return null;
+      }
+      row.data = { ...row.data, ...patch };
+      row.updatedAt = NOW.toISOString();
+      return clone(row);
+    },
     async deleteIndiaRecord(userId, kind, id) {
       const row = rows.get(id);
       if (!row || row.user !== userId || row.kind !== kind) return false;
@@ -92,6 +112,18 @@ describe('resolveIndiaEnforcementConfig', () => {
     expect(config.enabled).toBe(false);
     expect(config.costs['invoice.create']).toBe(5);
     expect(config.allowedPlans).toBeUndefined();
+    for (const action of [
+      'connector.execute',
+      'template.apply',
+      'student.exam.generate',
+      'student.exam.attempt',
+      'research.paper.create',
+      'research.business_plan',
+      'marketplace.booking',
+    ] as const) {
+      expect(DEFAULT_INDIA_ACTION_COSTS[action]).toBeGreaterThan(0);
+      expect(config.costs[action]).toBe(DEFAULT_INDIA_ACTION_COSTS[action]);
+    }
   });
 
   it('reads config levers and env overrides', () => {
@@ -247,6 +279,153 @@ describe('India credit guard', () => {
       status: 'refunded',
       refundReason: 'provider_down',
     });
+  });
+
+  it('uses conditional updates for idempotent refunds when the store supports it', async () => {
+    const { store } = makeStore();
+    await seedPaidCredits(store, 10);
+    const updateIf = jest.fn(store.updateIndiaRecordIf!.bind(store));
+    const conditionalStore: IndiaStore = { ...store, updateIndiaRecordIf: updateIf };
+    const guard = createIndiaCreditGuard({
+      db: conditionalStore,
+      env: { INDIA_ENFORCEMENT_ENABLED: 'true' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const charge = await guard.charge({ userId: USER_ID, action: 'template.apply' });
+    expect(charge).toMatchObject({ action: 'template.apply', credits: 1, balanceAfter: 9 });
+
+    await guard.refund({ userId: USER_ID, charge, reason: 'first' });
+    await guard.refund({ userId: USER_ID, charge, reason: 'second' });
+    expect(updateIf).toHaveBeenCalledTimes(2);
+    expect(updateIf).toHaveBeenNthCalledWith(
+      1,
+      USER_ID,
+      INDIA_CREDIT_USAGE_KIND,
+      charge!.id,
+      { status: 'committed' },
+      expect.objectContaining({ status: 'refunded', refundReason: 'first' }),
+    );
+    expect(updateIf).toHaveBeenNthCalledWith(
+      2,
+      USER_ID,
+      INDIA_CREDIT_USAGE_KIND,
+      charge!.id,
+      { status: 'committed' },
+      expect.objectContaining({ status: 'refunded', refundReason: 'second' }),
+    );
+    expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(10);
+  });
+
+  it('runs guarded route actions with opt-in enforcement, 402/403 errors and refunds', async () => {
+    const { store } = makeStore();
+    const enforcement = {
+      env: { INDIA_ENFORCEMENT_ENABLED: 'true' } as NodeJS.ProcessEnv,
+      recordUsage: jest.fn(),
+    };
+    const execute = jest.fn().mockResolvedValue({ ok: true });
+
+    const freeResult = await runIndiaCreditedAction({
+      db: store,
+      userId: USER_ID,
+      action: 'connector.execute',
+      enforcement: { env: {} as NodeJS.ProcessEnv },
+      execute,
+    });
+    expect(freeResult).toEqual({ ok: true });
+    expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(0);
+
+    await expect(
+      runIndiaCreditedAction({
+        db: store,
+        userId: USER_ID,
+        action: 'connector.execute',
+        enforcement,
+        execute,
+      }),
+    ).rejects.toMatchObject({
+      status: 402,
+      details: { code: 'insufficient_credits', action: 'connector.execute' },
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+
+    await seedPaidCredits(store, 20);
+    const ok = await runIndiaCreditedAction({
+      db: store,
+      userId: USER_ID,
+      action: 'marketplace.booking',
+      enforcement,
+      metadata: { expertId: 'ca-gst-advisor' },
+      execute: async () => ({ booking: { id: 'b1' } }),
+    });
+    expect(ok).toEqual({ booking: { id: 'b1' } });
+    expect(enforcement.recordUsage).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'marketplace.booking', credits: 5 }),
+    );
+    expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(15);
+
+    await expect(
+      runIndiaCreditedAction({
+        db: store,
+        userId: USER_ID,
+        action: 'template.apply',
+        enforcement,
+        execute: async () => {
+          throw new Error('template failed');
+        },
+      }),
+    ).rejects.toThrow('template failed');
+    expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(15);
+
+    await expect(
+      runIndiaCreditedAction({
+        db: store,
+        userId: USER_ID,
+        action: 'student.exam.generate',
+        enforcement: {
+          ...enforcement,
+          resolvePlan: async () => 'free',
+          env: {
+            INDIA_ENFORCEMENT_ENABLED: 'true',
+            INDIA_ENFORCEMENT_ALLOWED_PLANS: 'pro',
+          } as NodeJS.ProcessEnv,
+        },
+        execute,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      details: { code: 'plan_not_eligible', action: 'student.exam.generate', plan: 'free' },
+    });
+  });
+
+  it('builds route enforcement deps from user and usage store methods', async () => {
+    const { store } = makeStore();
+    const createUsageRecord = jest.fn().mockResolvedValue({});
+    const getUserById = jest.fn().mockResolvedValue({
+      subscriptionTier: 'Pro',
+      subscriptionStatus: 'active',
+    });
+    const enforcement = createIndiaCreditEnforcement({
+      db: { ...store, createUsageRecord, getUserById },
+      env: { INDIA_ENFORCEMENT_ENABLED: 'true' } as NodeJS.ProcessEnv,
+    });
+    expect(await enforcement.resolvePlan?.(USER_ID)).toBe('pro');
+    await enforcement.recordUsage?.({
+      userId: USER_ID,
+      action: 'template.apply',
+      credits: 1,
+      chargeId: 'c1',
+      metadata: { templateId: 'sme-gst-invoice' },
+    });
+    expect(createUsageRecord).toHaveBeenCalledWith({
+      scope: 'user',
+      userId: USER_ID,
+      key: 'india.template.apply',
+      value: 1,
+      unit: 'credit',
+      metadata: { templateId: 'sme-gst-invoice' },
+    });
+    getUserById.mockResolvedValueOnce({ subscriptionTier: 'pro', subscriptionStatus: 'canceled' });
+    expect(await enforcement.resolvePlan?.(USER_ID)).toBe('free');
   });
 });
 
@@ -487,6 +666,111 @@ describe('India credit ledger via payments', () => {
     expect(credits.balance).toBe(7);
     expect(credits.usedCredits).toBe(0);
     expect(credits.usage).toEqual([]);
+    expect(credits.grants).toEqual([]);
     expect(new CommerceError(402, 'x').status).toBe(402);
+  });
+
+  it('grants plan credits idempotently and computes renewal expiry windows', async () => {
+    const { store } = makeStore();
+    const first = await grantIndiaPlanCredits({
+      db: store,
+      userId: USER_ID,
+      planId: 'student-weekly',
+      source: 'plan',
+      referenceId: 'order-1',
+      now: NOW,
+    });
+    expect(first).toMatchObject({
+      ok: true,
+      created: true,
+      balance: 200,
+      grant: {
+        planId: 'student-weekly',
+        credits: 200,
+        amountInr: 49,
+        source: 'plan',
+        status: 'granted',
+        referenceId: 'order-1',
+      },
+    });
+    expect(first.grant.expiresAt).toBe('2027-01-02T10:00:00.000Z');
+
+    const duplicate = await grantIndiaPlanCredits({
+      db: store,
+      userId: USER_ID,
+      planId: 'student-weekly',
+      source: 'plan',
+      referenceId: 'order-1',
+    });
+    expect(duplicate.created).toBe(false);
+    expect(duplicate.grant.id).toBe(first.grant.id);
+    expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(200);
+
+    const renewal = await renewIndiaPlan({
+      db: store,
+      userId: USER_ID,
+      planId: 'student-weekly',
+      referenceId: 'renew-1',
+      now: NOW,
+    });
+    expect(renewal).toMatchObject({ created: true, balance: 400 });
+    expect(renewal.grant).toMatchObject({ source: 'renewal', credits: 200 });
+    expect(renewal.grant.expiresAt).toBe('2027-01-02T10:00:00.000Z');
+
+    const pack = await renewIndiaPlan({
+      db: store,
+      userId: USER_ID,
+      planId: 'student-credit-pack',
+      now: NOW,
+    });
+    expect(pack.grant.expiresAt).toBeNull();
+    expect(pack.balance).toBe(500);
+
+    const grants = await listIndiaCreditGrants({ db: store, userId: USER_ID });
+    expect(grants).toHaveLength(3);
+    await expect(
+      grantIndiaPlanCredits({ db: store, userId: USER_ID, planId: 'missing-plan' }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      grantIndiaPlanCredits({ db: store, userId: USER_ID, credits: 0 }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('records a plan grant on verified payment without double counting credits', async () => {
+    const { store } = makeStore();
+    const created = await createIndiaUpiPayment({
+      db: store,
+      userId: USER_ID,
+      body: { planId: 'sme-credit-pack' },
+      env: { NODE_ENV: 'test' } as NodeJS.ProcessEnv,
+      now: NOW,
+    });
+    const verified = await verifyIndiaUpiPayment({
+      db: store,
+      userId: USER_ID,
+      body: { paymentId: created.payment.id },
+      env: { NODE_ENV: 'test' } as NodeJS.ProcessEnv,
+      now: NOW,
+    });
+    expect(verified.payment.status).toBe('paid');
+    const credits = await getIndiaPaymentCredits({ db: store, userId: USER_ID });
+    expect(credits.balance).toBe(600);
+    expect(credits.grants).toHaveLength(1);
+    expect(credits.grants[0]).toMatchObject({
+      planId: 'sme-credit-pack',
+      credits: 600,
+      source: 'payment',
+      referenceId: created.payment.id,
+    });
+
+    await verifyIndiaUpiPayment({
+      db: store,
+      userId: USER_ID,
+      body: { paymentId: created.payment.id },
+      env: { NODE_ENV: 'test' } as NodeJS.ProcessEnv,
+      now: NOW,
+    });
+    expect(await listIndiaCreditGrants({ db: store, userId: USER_ID })).toHaveLength(1);
+    expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(600);
   });
 });

@@ -21,6 +21,18 @@ jest.mock('~/hooks', () => ({
 jest.mock('~/store', () => ({ chatDirectionAtom: {}, fontSizeAtom: {}, toastState: {} }));
 jest.mock('~/common', () => ({ ESide: {}, NotificationSeverity: {} }));
 
+const mockExportDeepResearchReport = jest.fn();
+jest.mock('librechat-data-provider', () => {
+  const actual = jest.requireActual('librechat-data-provider');
+  return {
+    ...actual,
+    dataService: {
+      ...actual.dataService,
+      exportDeepResearchReport: (...args: unknown[]) => mockExportDeepResearchReport(...args),
+    },
+  };
+});
+
 jest.mock('~/components/ExportPdf/print', () => ({
   printDocument: jest.fn(() => Promise.resolve()),
 }));
@@ -88,6 +100,11 @@ function deferred<T>() {
 }
 
 describe('ReportView', () => {
+  beforeEach(() => {
+    mockExportDeepResearchReport.mockReset();
+    mockExportDeepResearchReport.mockRejectedValue(new Error('offline'));
+  });
+
   it('renders the outline, sections, citation cards and sources panel', () => {
     render(<ReportView report={makeReport()} />);
 
@@ -174,7 +191,7 @@ describe('ReportView', () => {
     expect(screen.queryByTestId('deep-research-answer')).not.toBeInTheDocument();
   });
 
-  it('downloads the report as Markdown and JSON', () => {
+  it('downloads the report as Markdown and JSON, falling back locally when server export fails', async () => {
     const createObjectURL = jest.fn(() => 'blob:report');
     const revokeObjectURL = jest.fn();
     const originalCreate = URL.createObjectURL;
@@ -190,9 +207,17 @@ describe('ReportView', () => {
     try {
       render(<ReportView report={makeReport()} />);
       fireEvent.click(screen.getByTestId('deep-research-export-markdown'));
+      await waitFor(() => expect(downloads).toEqual(['research-report.md']));
       fireEvent.click(screen.getByTestId('deep-research-export-json'));
+      await waitFor(() =>
+        expect(downloads).toEqual(['research-report.md', 'research-report.json']),
+      );
 
-      expect(downloads).toEqual(['research-report.md', 'research-report.json']);
+      expect(mockExportDeepResearchReport).toHaveBeenCalledTimes(2);
+      expect(mockExportDeepResearchReport).toHaveBeenNthCalledWith(1, {
+        report: expect.objectContaining({ title: 'Quantum computing market scan' }),
+        format: 'markdown',
+      });
       expect(clickSpy).toHaveBeenCalledTimes(2);
       expect(createObjectURL).toHaveBeenCalledTimes(2);
     } finally {
@@ -200,5 +225,61 @@ describe('ReportView', () => {
       URL.createObjectURL = originalCreate;
       URL.revokeObjectURL = originalRevoke;
     }
+  });
+
+  it('uses the server export content and surfaces server citation issue counts', async () => {
+    mockExportDeepResearchReport.mockResolvedValueOnce({
+      content: '# Server rendered report\n',
+      format: 'markdown',
+      citationIssues: 2,
+    });
+    const createObjectURL = jest.fn(() => 'blob:server');
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    Object.assign(URL, { createObjectURL, revokeObjectURL: jest.fn() });
+    const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    try {
+      render(<ReportView report={makeReport()} />);
+      fireEvent.click(screen.getByTestId('deep-research-export-markdown'));
+
+      expect(await screen.findByTestId('deep-research-citation-issues')).toHaveTextContent(
+        '2 citation issue(s)',
+      );
+      expect(createObjectURL).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'text/markdown;charset=utf-8' }),
+      );
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      clickSpy.mockRestore();
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it('surfaces citation validation issues in the report UI', () => {
+    const report = makeReport();
+    report.citations = [
+      { id: 'citation-1', title: '', url: 'javascript:alert(1)' },
+      { id: 'citation-1', title: 'EV report', url: 'https://ev.test' },
+    ];
+    report.sections = [
+      {
+        id: 'section-1',
+        heading: 'Demand',
+        body: 'Enterprise buyers are piloting quantum systems.',
+        citations: [{ id: 'unlisted', title: 'Unlisted source', url: 'https://unlisted.test' }],
+      },
+    ];
+
+    render(<ReportView report={report} />);
+
+    const alert = screen.getByTestId('deep-research-citation-issues');
+    expect(alert).toHaveTextContent('Citation is missing a title');
+    expect(alert).toHaveTextContent('Citation URL must use http or https');
+    expect(alert).toHaveTextContent('Citation id is duplicated in the report source list');
+    expect(alert).toHaveTextContent(
+      'Section cites a source that is missing from the report source list',
+    );
   });
 });

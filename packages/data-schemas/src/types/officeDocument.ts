@@ -11,12 +11,21 @@ export type OfficeExportFormat = 'docx' | 'pptx' | 'xlsx';
  * document model lives in `content`; storage treats it as opaque JSON and the
  * API layer validates it per kind before every write.
  */
+export interface IOfficeDocumentComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdAt?: Date | string;
+}
+
 export interface IOfficeDocument {
   _id?: Types.ObjectId;
   user: Types.ObjectId;
   kind: OfficeDocumentKind;
   title: string;
   content: Record<string, unknown>;
+  comments?: IOfficeDocumentComment[];
   lastExportedAt?: Date | null;
   lastExportFormat?: OfficeExportFormat | null;
   exportCount: number;
@@ -37,6 +46,14 @@ export interface CreateOfficeDocumentInput {
 export interface UpdateOfficeDocumentInput {
   title?: string;
   content?: Record<string, unknown>;
+  /** When set, the update only applies if the stored updatedAt still matches. */
+  baseUpdatedAt?: string | Date;
+}
+
+export interface AddOfficeCommentInput {
+  authorId: string;
+  authorName?: string;
+  text: string;
 }
 
 export interface ListOfficeDocumentsOptions {

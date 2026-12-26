@@ -178,6 +178,52 @@ describe('createMemoryManagementHandlers', () => {
     });
   });
 
+  it('forwards expiry updates and clears expiry when expiresInDays is null', async () => {
+    const before = Date.now();
+    const response = createResponse();
+    const request = createRequest({
+      params: { id: storedId.toString() },
+      query: {},
+      body: { value: 'safe replacement', expiresInDays: 7 },
+      user: { id: userId.toString() },
+      config: { filters },
+    });
+
+    await handlers.updateById(request, response);
+
+    const expiresAt = setMemoryById.mock.calls[0][0].expiresAt as Date;
+    expect(expiresAt).toBeInstanceOf(Date);
+    expect(expiresAt.getTime()).toBeGreaterThanOrEqual(before + 7 * 86400000 - 1000);
+    expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 7 * 86400000 + 1000);
+
+    setMemoryById.mockClear();
+    const clearResponse = createResponse();
+    const clearRequest = createRequest({
+      params: { id: storedId.toString() },
+      query: {},
+      body: { value: 'safe replacement', expiresInDays: null },
+      user: { id: userId.toString() },
+      config: { filters },
+    });
+
+    await handlers.updateById(clearRequest, clearResponse);
+    expect(setMemoryById).toHaveBeenCalledWith(expect.objectContaining({ expiresAt: null }));
+
+    setMemoryById.mockClear();
+    const badResponse = createResponse();
+    const badRequest = createRequest({
+      params: { id: storedId.toString() },
+      query: {},
+      body: { value: 'safe replacement', expiresInDays: -1 },
+      user: { id: userId.toString() },
+      config: { filters },
+    });
+
+    await handlers.updateById(badRequest, badResponse);
+    expect(setMemoryById).not.toHaveBeenCalled();
+    expect(badResponse.status).toHaveBeenCalledWith(400);
+  });
+
   it('deletes through the opaque id with owner and partition inputs', async () => {
     const response = createResponse();
     const request = createRequest({

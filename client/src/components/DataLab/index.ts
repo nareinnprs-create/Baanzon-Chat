@@ -45,6 +45,7 @@ export { default as DataLabTable } from './DataLabTable';
 export { default as DataImportZone } from './DataImportZone';
 export { default as SavedViewsPanel } from './SavedViewsPanel';
 export { default as SaveViewDialog } from './SaveViewDialog';
+export { default as PythonPanel } from './PythonPanel';
 export { default as AnalysisActions } from './AnalysisActions';
 export { default as LineChart } from './charts/LineChart';
 export { default as BarChart } from './charts/BarChart';
@@ -82,6 +83,7 @@ export type { DataLabLabelKey } from './labels';
 export type { DataImportZoneProps } from './DataImportZone';
 export type { SavedViewsPanelProps } from './SavedViewsPanel';
 export type { SaveViewDialogProps } from './SaveViewDialog';
+export type { PythonPanelProps } from './PythonPanel';
 export type {
   BarChartProps,
   ChartKind,

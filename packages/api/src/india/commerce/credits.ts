@@ -2,6 +2,7 @@ import { logger } from '@librechat/data-schemas';
 import { CommerceError, hydrateRecord, type IndiaStore } from './errors';
 
 export const INDIA_CREDIT_USAGE_KIND = 'india_credit_usage';
+export const INDIA_CREDIT_GRANT_KIND = 'india_credit_grant';
 export const INDIA_PAYMENT_KIND = 'india_payment';
 export const INDIA_REFERRAL_KIND = 'india_referral';
 
@@ -9,7 +10,14 @@ export type IndiaUsageAction =
   | 'invoice.create'
   | 'expense.from_bill'
   | 'whatsapp.copilot'
-  | 'udhaar.reminder';
+  | 'udhaar.reminder'
+  | 'connector.execute'
+  | 'template.apply'
+  | 'student.exam.generate'
+  | 'student.exam.attempt'
+  | 'research.paper.create'
+  | 'research.business_plan'
+  | 'marketplace.booking';
 
 /**
  * Default per-action credit costs. Enforcement is opt-in, so these only apply
@@ -20,6 +28,13 @@ export const DEFAULT_INDIA_ACTION_COSTS: Record<IndiaUsageAction, number> = {
   'expense.from_bill': 5,
   'whatsapp.copilot': 2,
   'udhaar.reminder': 1,
+  'connector.execute': 2,
+  'template.apply': 1,
+  'student.exam.generate': 3,
+  'student.exam.attempt': 1,
+  'research.paper.create': 2,
+  'research.business_plan': 5,
+  'marketplace.booking': 5,
 };
 
 export interface IndiaEnforcementConfig {
@@ -130,6 +145,49 @@ export interface IndiaCreditUsageRecordInput {
   metadata?: Record<string, unknown>;
 }
 
+export type IndiaCreditGrantSource = 'payment' | 'plan' | 'renewal' | 'manual';
+
+export interface IndiaCreditGrantEntry {
+  id: string;
+  planId: string | null;
+  planName: string | null;
+  credits: number;
+  amountInr: number | null;
+  source: IndiaCreditGrantSource;
+  status: 'granted' | 'revoked';
+  referenceId: string | null;
+  expiresAt: string | null;
+  metadata?: Record<string, unknown>;
+  createdAt?: string;
+  revokedAt?: string | null;
+}
+
+export interface IndiaCreditBalanceBreakdown {
+  balance: number;
+  paidCredits: number;
+  grantedCredits: number;
+  referralCredits: number;
+  referralCount: number;
+  usedCredits: number;
+  grants: IndiaCreditGrantEntry[];
+  paymentLinkedGrantIds: string[];
+}
+
+export interface IndiaCreditEnforcementDeps {
+  env?: NodeJS.ProcessEnv;
+  config?: unknown;
+  resolvePlan?: (userId: string) => Promise<string | null | undefined>;
+  recordUsage?: (input: IndiaCreditUsageRecordInput) => Promise<void> | void;
+}
+
+export interface IndiaCreditRouteStore extends IndiaStore {
+  getUserById?: (
+    userId: string,
+    fields?: string | string[] | null,
+  ) => Promise<Record<string, unknown> | null>;
+  createUsageRecord?: (input: Record<string, unknown>) => Promise<unknown>;
+}
+
 export interface IndiaCreditGuardDeps {
   db: IndiaStore;
   env?: NodeJS.ProcessEnv;
@@ -202,31 +260,102 @@ export async function sumIndiaCommittedCreditUsage(params: {
     .reduce((sum, entry) => sum + entry.credits, 0);
 }
 
-/**
- * Net credit balance: paid payments + rewarded referrals - committed usage.
- * Uses the same user-scoped record store as the rest of the India module.
- */
-export async function computeIndiaCreditBalance(params: {
+function toGrantEntry(record: {
+  id: string;
+  data: Record<string, unknown>;
+  createdAt?: string;
+}): IndiaCreditGrantEntry {
+  const data = record.data ?? {};
+  const sourceRaw = String(data.source ?? 'manual');
+  const source: IndiaCreditGrantSource =
+    sourceRaw === 'payment' || sourceRaw === 'plan' || sourceRaw === 'renewal'
+      ? sourceRaw
+      : 'manual';
+  return {
+    id: record.id,
+    planId: typeof data.planId === 'string' && data.planId ? data.planId : null,
+    planName: typeof data.planName === 'string' && data.planName ? data.planName : null,
+    credits: Number(data.credits) || 0,
+    amountInr: typeof data.amountInr === 'number' ? data.amountInr : null,
+    source,
+    status: data.status === 'revoked' ? 'revoked' : 'granted',
+    referenceId: typeof data.referenceId === 'string' && data.referenceId ? data.referenceId : null,
+    expiresAt: typeof data.expiresAt === 'string' && data.expiresAt ? data.expiresAt : null,
+    ...(isRecord(data.metadata) ? { metadata: data.metadata } : {}),
+    createdAt: record.createdAt,
+    revokedAt: typeof data.revokedAt === 'string' ? data.revokedAt : null,
+  };
+}
+
+export async function listIndiaCreditGrants(params: {
   db: IndiaStore;
   userId: string;
-}): Promise<number> {
-  const [payments, referrals, usage] = await Promise.all([
+}): Promise<IndiaCreditGrantEntry[]> {
+  const records = await params.db.listIndiaRecords(params.userId, INDIA_CREDIT_GRANT_KIND, {
+    limit: 200,
+  });
+  return records.map(toGrantEntry);
+}
+
+/**
+ * Credit balance breakdown: paid payments not covered by a plan grant + active
+ * grants + rewarded referrals - committed usage. Payment-linked grants replace
+ * the matching paid-payment credit so a verified payment is never double
+ * counted, while legacy paid payments without a grant still count.
+ */
+export async function computeIndiaCreditBalanceBreakdown(params: {
+  db: IndiaStore;
+  userId: string;
+}): Promise<IndiaCreditBalanceBreakdown> {
+  const [payments, referrals, usage, grants] = await Promise.all([
     params.db.listIndiaRecords(params.userId, INDIA_PAYMENT_KIND, { limit: 200 }),
     params.db.listIndiaRecords(params.userId, INDIA_REFERRAL_KIND, { limit: 200 }),
     listIndiaCreditUsage(params),
+    listIndiaCreditGrants(params),
   ]);
+  const activeGrants = grants.filter((grant) => grant.status === 'granted');
+  const paymentLinkedGrantIds = activeGrants
+    .filter((grant) => grant.source === 'payment' && grant.referenceId)
+    .map((grant) => grant.referenceId as string);
+  const linkedPayments = new Set(paymentLinkedGrantIds);
   const paidCredits = payments
-    .filter((record) => record.data.status === 'paid')
+    .filter((record) => record.data.status === 'paid' && !linkedPayments.has(record.id))
     .reduce((sum, record) => sum + (Number(record.data.credits) || 0), 0);
-  const referralCredits = referrals
-    .filter((record) => record.data.role === 'applied' && record.data.status === 'rewarded')
-    .reduce((sum, record) => sum + (Number(record.data.rewardCredits) || 0), 0);
+  const grantedCredits = activeGrants.reduce((sum, grant) => sum + grant.credits, 0);
+  const rewardedReferrals = referrals.filter(
+    (record) => record.data.role === 'applied' && record.data.status === 'rewarded',
+  );
+  const referralCredits = rewardedReferrals.reduce(
+    (sum, record) => sum + (Number(record.data.rewardCredits) || 0),
+    0,
+  );
   // shortcut: the store caps listings at 200 rows, so very heavy ledgers can
   // undercount; move to an aggregate/sum method before large-scale paid usage.
   const usedCredits = usage
     .filter((entry) => entry.status === 'committed')
     .reduce((sum, entry) => sum + entry.credits, 0);
-  return paidCredits + referralCredits - usedCredits;
+  return {
+    balance: paidCredits + grantedCredits + referralCredits - usedCredits,
+    paidCredits,
+    grantedCredits,
+    referralCredits,
+    referralCount: rewardedReferrals.length,
+    usedCredits,
+    grants,
+    paymentLinkedGrantIds,
+  };
+}
+
+/**
+ * Net credit balance: paid payments (or payment-linked plan grants) + active
+ * plan/renewal grants + rewarded referrals - committed usage.
+ */
+export async function computeIndiaCreditBalance(params: {
+  db: IndiaStore;
+  userId: string;
+}): Promise<number> {
+  const breakdown = await computeIndiaCreditBalanceBreakdown(params);
+  return breakdown.balance;
 }
 
 export function createIndiaCreditGuard(deps: IndiaCreditGuardDeps): IndiaCreditGuard {
@@ -289,11 +418,27 @@ export function createIndiaCreditGuard(deps: IndiaCreditGuardDeps): IndiaCreditG
     });
     const balanceAfter = await computeIndiaCreditBalance({ db: deps.db, userId: input.userId });
     if (balanceAfter < 0) {
-      await deps.db.updateIndiaRecord(input.userId, INDIA_CREDIT_USAGE_KIND, record.id, {
+      const refundPatch = {
         status: 'refunded',
         refundedAt: now().toISOString(),
         refundReason: 'insufficient_credits',
-      });
+      };
+      if (deps.db.updateIndiaRecordIf) {
+        await deps.db.updateIndiaRecordIf(
+          input.userId,
+          INDIA_CREDIT_USAGE_KIND,
+          record.id,
+          { status: 'committed' },
+          refundPatch,
+        );
+      } else {
+        await deps.db.updateIndiaRecord(
+          input.userId,
+          INDIA_CREDIT_USAGE_KIND,
+          record.id,
+          refundPatch,
+        );
+      }
       throw new CommerceError(402, 'Not enough credits for this action', {
         code: 'insufficient_credits',
         action: input.action,
@@ -314,15 +459,28 @@ export function createIndiaCreditGuard(deps: IndiaCreditGuardDeps): IndiaCreditG
       return;
     }
     try {
+      const patch = {
+        status: 'refunded',
+        refundedAt: now().toISOString(),
+        refundReason: params.reason?.slice(0, 200) || 'action_failed',
+      };
+      if (deps.db.updateIndiaRecordIf) {
+        await deps.db.updateIndiaRecordIf(
+          userId,
+          INDIA_CREDIT_USAGE_KIND,
+          charge.id,
+          {
+            status: 'committed',
+          },
+          patch,
+        );
+        return;
+      }
       const existing = await deps.db.getIndiaRecord(userId, INDIA_CREDIT_USAGE_KIND, charge.id);
       if (!existing || existing.data.status === 'refunded') {
         return;
       }
-      await deps.db.updateIndiaRecord(userId, INDIA_CREDIT_USAGE_KIND, charge.id, {
-        status: 'refunded',
-        refundedAt: now().toISOString(),
-        refundReason: params.reason?.slice(0, 200) || 'action_failed',
-      });
+      await deps.db.updateIndiaRecord(userId, INDIA_CREDIT_USAGE_KIND, charge.id, patch);
     } catch (error) {
       logger.warn(
         `[india] Failed to refund credit charge ${charge.id}: ${
@@ -348,4 +506,87 @@ export function createIndiaCreditGuard(deps: IndiaCreditGuardDeps): IndiaCreditG
   }
 
   return { charge, refund, recordUsage };
+}
+
+/**
+ * Builds the plan-resolution and usage-record hooks for an India route from the
+ * app's user/usage store methods. Missing optional methods degrade safely:
+ * plan resolution falls back to `free`, usage emission is a no-op.
+ */
+export function createIndiaCreditEnforcement(params: {
+  db: IndiaCreditRouteStore;
+  env?: NodeJS.ProcessEnv;
+  config?: unknown;
+}): IndiaCreditEnforcementDeps {
+  return {
+    env: params.env,
+    config: params.config,
+    resolvePlan: async (userId) => {
+      const user = await params.db.getUserById?.(userId, 'subscriptionTier subscriptionStatus');
+      const tier = String(user?.subscriptionTier || 'free').toLowerCase();
+      if (user?.subscriptionStatus === 'canceled' || user?.subscriptionStatus === 'expired') {
+        return 'free';
+      }
+      return tier;
+    },
+    recordUsage: async ({ userId, action, credits, metadata }) => {
+      await params.db.createUsageRecord?.({
+        scope: 'user',
+        userId,
+        key: `india.${action}`,
+        value: credits,
+        unit: 'credit',
+        metadata,
+      });
+    },
+  };
+}
+
+/**
+ * Runs a route action behind the opt-in India credit guard: charges before the
+ * action, emits usage after success, and refunds the debit when the action
+ * throws. When enforcement is disabled the action runs unchanged.
+ */
+export async function runIndiaCreditedAction<T>(params: {
+  db: IndiaStore;
+  userId: string;
+  action: IndiaUsageAction;
+  enforcement?: IndiaCreditEnforcementDeps;
+  metadata?: Record<string, unknown>;
+  config?: unknown;
+  execute: () => Promise<T>;
+}): Promise<T> {
+  const guard = createIndiaCreditGuard({
+    db: params.db,
+    env: params.enforcement?.env,
+    config: params.config ?? params.enforcement?.config,
+    resolvePlan: params.enforcement?.resolvePlan,
+    recordUsage: params.enforcement?.recordUsage,
+  });
+  const charge = await guard.charge({
+    userId: params.userId,
+    action: params.action,
+    metadata: params.metadata,
+    config: params.config ?? params.enforcement?.config,
+  });
+  try {
+    const result = await params.execute();
+    if (charge) {
+      await guard.recordUsage({
+        userId: params.userId,
+        action: params.action,
+        credits: charge.credits,
+        chargeId: charge.id,
+        metadata: params.metadata,
+      });
+    }
+    return result;
+  } catch (error) {
+    await guard.refund({
+      userId: params.userId,
+      charge,
+      reason: error instanceof Error ? error.message : 'action_failed',
+    });
+    throw error;
+  }
 }

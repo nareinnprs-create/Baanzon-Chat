@@ -1,4 +1,4 @@
-import { buildNotificationDigest } from './digest';
+import { buildNotificationDigest, getDigestLocaleStrings, normalizeDigestLocale } from './digest';
 
 describe('buildNotificationDigest', () => {
   it('returns null when there is nothing unread', () => {
@@ -71,5 +71,53 @@ describe('buildNotificationDigest', () => {
     const truncated = buildNotificationDigest(rows, { maxItems: 5, maxBodyLength: 40 });
     expect(truncated?.body.length).toBeLessThanOrEqual(40);
     expect(truncated?.body.endsWith('…')).toBe(true);
+  });
+});
+
+describe('digest localization', () => {
+  it('localizes title and overflow copy by locale with English fallback', () => {
+    const one = buildNotificationDigest([{ id: 'n-1', type: 'system', title: 'Reminder' }], {
+      locale: 'hi',
+    });
+    expect(one?.locale).toBe('hi');
+    expect(one?.title).toBe('आपकी 1 अपठित सूचना है');
+    expect(one?.body).toContain('Reminder');
+
+    const many = buildNotificationDigest(
+      Array.from({ length: 3 }, (_, index) => ({
+        id: `n-${index}`,
+        type: 'system',
+        title: `Item ${index}`,
+      })),
+      { locale: 'hi-IN', maxItems: 1 },
+    );
+    expect(many?.locale).toBe('hi');
+    expect(many?.title).toBe('आपके पास 3 अपठित सूचनाएँ हैं');
+    expect(many?.body).toContain('... और 2 अन्य');
+
+    const pt = buildNotificationDigest([{ id: 'n-1', type: 'share', title: 'Shared' }], {
+      locale: 'pt-BR',
+    });
+    expect(pt?.locale).toBe('pt');
+    expect(pt?.title).toBe('Você tem 1 notificação não lida');
+
+    const fallback = buildNotificationDigest([{ id: 'n-1', type: 'share', title: 'Shared' }], {
+      locale: 'xx-unknown',
+    });
+    expect(fallback?.locale).toBe('en');
+    expect(fallback?.title).toBe('You have 1 unread notification');
+  });
+
+  it('normalizes locale aliases and exposes email template strings', () => {
+    expect(normalizeDigestLocale('zh-Hans')).toBe('zh-hans');
+    expect(normalizeDigestLocale('zh-CN')).toBe('zh-hans');
+    expect(normalizeDigestLocale('pt_BR')).toBe('pt');
+    expect(normalizeDigestLocale(null)).toBe('en');
+    expect(getDigestLocaleStrings('hi')).toMatchObject({
+      locale: 'hi',
+      greeting: 'नमस्ते',
+      footer: '- Baanzon Chat',
+    });
+    expect(getDigestLocaleStrings('nope').locale).toBe('en');
   });
 });

@@ -218,6 +218,31 @@ export type TFilePreview = {
   previewError?: string;
 };
 
+/** One timed transcript/description segment returned by media analysis. */
+export type TMediaAnalysisSegment = {
+  text: string;
+  startMs?: number;
+  endMs?: number;
+};
+
+export type TMediaAnalysisKind = 'image' | 'audio' | 'video';
+
+/** `POST /api/files/:file_id/analyze` response body. */
+export type TMediaAnalysis = {
+  kind: TMediaAnalysisKind;
+  mimeType: string;
+  transcript: string;
+  summary: string;
+  segments: TMediaAnalysisSegment[];
+};
+
+export type TMediaAnalysisErrorCode =
+  | 'NOT_CONFIGURED'
+  | 'UNSUPPORTED_MEDIA_TYPE'
+  | 'MEDIA_EMPTY'
+  | 'MEDIA_TOO_LARGE'
+  | 'UPSTREAM_ERROR';
+
 export type AvatarUploadResponse = {
   url: string;
 };

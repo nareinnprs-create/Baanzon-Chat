@@ -6,6 +6,8 @@ const {
   pauseDetachedRun,
   resumeDetachedRun,
   cancelDetachedRun,
+  approveDetachedRun,
+  rejectDetachedRun,
   newRunId,
 } = require('./engine');
 
@@ -89,7 +91,7 @@ async function startRun(req, res) {
       ? req.body.variables
       : undefined;
   try {
-    startDetachedRun({
+    await startDetachedRun({
       runId,
       workflowId,
       userId,
@@ -120,7 +122,7 @@ async function pauseRun(req, res) {
   if (!userId) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  const paused = pauseDetachedRun(userId, req.params.runId);
+  const paused = await pauseDetachedRun(userId, req.params.runId);
   if (!paused) {
     return res.status(404).json({ error: 'No active run to pause' });
   }
@@ -133,7 +135,7 @@ async function resumeRun(req, res) {
   if (!userId) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  const resumed = resumeDetachedRun(userId, req.params.runId);
+  const resumed = await resumeDetachedRun(userId, req.params.runId);
   if (!resumed) {
     return res.status(404).json({ error: 'No active run to resume' });
   }
@@ -146,13 +148,49 @@ async function cancelRun(req, res) {
   if (!userId) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  const cancelled = cancelDetachedRun(userId, req.params.runId, req.body?.reason);
+  const cancelled = await cancelDetachedRun(userId, req.params.runId, req.body?.reason);
   if (!cancelled) {
     return res.status(404).json({ error: 'No active run to cancel' });
   }
   return res.status(200).json({ cancelled: true });
 }
 
+/** Approves a run paused at an approval gate. */
+async function approveRun(req, res) {
+  const userId = resolveUserId(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  const approved = await approveDetachedRun(userId, req.params.runId);
+  if (!approved) {
+    return res.status(404).json({ error: 'No run awaiting approval' });
+  }
+  return res.status(200).json({ approved: true });
+}
+
+/** Rejects a run paused at an approval gate. */
+async function rejectRun(req, res) {
+  const userId = resolveUserId(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  const rejected = await rejectDetachedRun(userId, req.params.runId, req.body?.reason);
+  if (!rejected) {
+    return res.status(404).json({ error: 'No run awaiting approval' });
+  }
+  return res.status(200).json({ rejected: true });
+}
+
 module.exports = {
-  handlers: { list, create, getRun, startRun, pauseRun, resumeRun, cancelRun },
+  handlers: {
+    list,
+    create,
+    getRun,
+    startRun,
+    pauseRun,
+    resumeRun,
+    cancelRun,
+    approveRun,
+    rejectRun,
+  },
 };

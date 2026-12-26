@@ -176,6 +176,8 @@ export type GetToolCallParams = { conversationId: string };
 export type ToolCallResults = a.ToolCallResult[];
 
 /* Memories */
+export type TMemorySource = 'user' | 'agent' | 'import' | 'system';
+
 export type TUserMemory = {
   /** Stable stored record identifier retained when content fields are redacted. */
   _id?: string;
@@ -191,13 +193,34 @@ export type TUserMemory = {
   agentName?: string;
   /** Current policy removed one or more memory content fields from this response. */
   contentFilterBlocked?: boolean;
+  /** Optional future expiry; absent/null means the memory never expires. */
+  expiresAt?: string | null;
+  source?: TMemorySource;
+  confidence?: number;
+  metadata?: Record<string, unknown>;
+};
+
+export type TMemoryExpiringSoon = {
+  id?: string;
+  key: string;
+  agentId?: string;
+  expiresAt: string;
+};
+
+export type TMemoryMetadataInput = {
+  source?: TMemorySource;
+  confidence?: number;
+  metadata?: Record<string, unknown>;
+  expiresInDays?: number | null;
 };
 
 export type MemoriesResponse = {
   memories: TUserMemory[];
   totalTokens: number;
   tokenLimit: number | null;
+  charLimit?: number;
   usagePercentage: number | null;
+  expiringSoon?: TMemoryExpiringSoon[];
 };
 
 export type UpdateMemoryResponse = {

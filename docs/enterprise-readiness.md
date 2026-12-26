@@ -12,7 +12,7 @@ third-party access; **gap** = not present in this repo.
 
 | ID  | Area                 | Status             | Primary evidence                                                                                                                                                           |
 | --- | -------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| N1  | Admin console        | done               | `client/src/components/Admin/*`, `client/src/components/Enterprise/*`, `api/server/routes/admin/*`                                                                         |
+| N1  | Admin console        | done               | `client/src/components/Admin/*`, `client/src/components/Enterprise/*` (incl. `SystemStatusPanel`), `api/server/routes/admin/*` (incl. `/api/admin/status`)                 |
 | N2  | RBAC / capabilities  | done               | `packages/api/src/acl/*`, `packages/api/src/admin/{roles,groups,grants}.ts`, `requireCapability` middleware                                                                |
 | N3  | Retention / purge    | partial            | `packages/api/src/enterprise/retention.ts`, `api/server/routes/admin/enterprise.js`, `baanzon.example.yaml` chat retention                                                 |
 | N4  | Compliance export    | partial            | `packages/api/src/enterprise/{audit,compliance}.ts`, `/api/admin/enterprise/compliance-exports`, `/api/admin/audit-log/export.{csv,json}`                                  |
@@ -25,17 +25,34 @@ third-party access; **gap** = not present in this repo.
 
 **Exists**
 
-- Client: `AdminLayout`, `UsersManagement`, `ProvidersManagement`,
-  `BillingPaymentsManagement`, `FeedbackManagement`, `StudentVerifications`,
-  and the Enterprise panels (`AuditLogPanel`, `ComplianceExportPanel`,
-  `DomainVerificationPanel`, `RetentionPoliciesPanel`, `ScimTokensPanel`,
-  `EnterpriseManagement`, `EnterpriseRoute`) under `client/src/components/`.
+- Client: `AdminLayout`, `UsersManagement` (offset-paged list + server-side
+  search/lookup), `ProvidersManagement`, `BillingPaymentsManagement`,
+  `FeedbackManagement`, `StudentVerifications`, and the Enterprise panels
+  (`AuditLogPanel`, `ComplianceExportPanel`, `DomainVerificationPanel`,
+  `RetentionPoliciesPanel`, `ScimTokensPanel`, `UsageAnalyticsPanel`,
+  `SystemStatusPanel`, `EnterpriseManagement`, `EnterpriseRoute`) under
+  `client/src/components/`.
 - API routes mounted in `api/server/index.js`: `/api/admin/auth`, `config`,
   `code-environments`, `langfuse`, `grants`, `groups`, `roles`, `skills`,
-  `users`, `providers`, `audit-log`, `telemetry`, `enterprise`; plus
-  `/api/admin/ops-summary` and `/api/admin/ops-action` behind key auth.
+  `users`, `providers`, `audit-log`, `usage`, `status`, `telemetry`,
+  `enterprise`; plus `/api/admin/ops-summary` and `/api/admin/ops-action` behind
+  key auth.
 - Handlers live in `packages/api/src/admin/*` with specs next to each file
-  (`users.spec.ts`, `roles.spec.ts`, `auditLog.spec.ts`, `config.spec.ts`, ...).
+  (`users.spec.ts`, `roles.spec.ts`, `auditLog.spec.ts`, `config.spec.ts`,
+  `usage.spec.ts`, `status.spec.ts`, ...).
+- **System status surface (wave 5)**: `GET /api/admin/status`
+  (`api/server/routes/admin/status.js`, `packages/api/src/admin/status.ts`)
+  gated by `ACCESS_ADMIN` + `READ_CONFIGS` returns overall `ok|degraded`
+  status, database ping result, environment/version/uptime and a whitelisted,
+  secret-free config summary (`registrationEnabled`, `emailLoginEnabled`,
+  `upiConfigured`, `indiaEnforcementEnabled`, `enterpriseScimEnabled`,
+  `enterpriseRetentionConfigured`, `langfuseConfigured`, `searchConfigured`).
+  Enterprise → **System status** (`SystemStatusPanel.tsx`) renders it with
+  refresh, loading and error states. Tests:
+  `packages/api/src/admin/status.spec.ts`,
+  `api/server/routes/admin/status.test.js` (including 403 denials for missing
+  `ACCESS_ADMIN` and missing `READ_CONFIGS`),
+  `client/src/components/Enterprise/__tests__/EnterprisePanels.spec.tsx`.
 
 **Gaps / limits**
 
@@ -172,7 +189,9 @@ third-party access; **gap** = not present in this repo.
   `useAdminUsageQuery` to `GET /api/admin/usage` with `from`, `to`, `key` and
   `scope` filters, renders rollup rows (key, scope, unit, total, records, last
   recorded) and total record count, and handles loading/empty/error/refresh.
-  Covered by `EnterprisePanels.spec.tsx`.
+  Covered by `EnterprisePanels.spec.tsx`. Audit log panel likewise exposes
+  actor/action/resource-type/resource/from/to filters, CSV/JSON export and
+  retention metadata; users lookup is available in `UsersManagement`.
 - India credit charges from `packages/api/src/india/commerce/credits.ts` emit
   usage records under keys `india.<action>` (e.g. `india.invoice.create`), so
   they appear in the same rollup when enforcement is enabled.
@@ -322,3 +341,10 @@ Focused checks run on branch `b1` (no deploy/Runpod changes):
 - Rebuilt `packages/data-schemas` and `packages/api` (`npm run build`) so the new exports are present in `dist` (earlier wave; not rerun here).
 - `packages/data-provider`: `npx tsc --noEmit` passed after adding `indiaConfigSchema`.
 - `packages/api`: `npx tsc --noEmit` had no diagnostics in the India files changed here; the workspace run reported pre-existing missing-file errors from concurrent unrelated worktree changes.
+
+## Local verification (2026-12-26, wave 5)
+
+- `packages/api`: `npx jest src/india/commerce/credits.spec.ts src/india/commerce/payments.spec.ts src/india/business/business.spec.ts --runInBand --coverage=false` and `src/admin/status.spec.ts` — see `docs/wave5-credits-admin-gtm.md` for counts.
+- `api`: `npx jest server/routes/admin/status.test.js server/routes/admin/usage.test.js server/routes/admin/audit.test.js server/routes/india/commerce.test.js --runInBand --coverage=false`.
+- `client`: `npx jest src/components/Enterprise/__tests__/EnterprisePanels.spec.tsx --runInBand --coverage=false`.
+- `sdk/baanzon-chat`: `npm test` and `npm run pack:check` (packaging check only; no publish).

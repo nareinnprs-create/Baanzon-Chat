@@ -203,7 +203,8 @@ describe('createNotificationsService', () => {
     expect(result?.digest).toMatchObject({
       total: 2,
       countsByType: { agent_run: 1, system: 1 },
-      title: 'You have 2 unread notifications',
+      title: 'आपके पास 2 अपठित सूचनाएँ हैं',
+      locale: 'hi',
     });
     expect(result?.digest?.items.map((item) => item.id)).toEqual(['n-2', 'n-1']);
 

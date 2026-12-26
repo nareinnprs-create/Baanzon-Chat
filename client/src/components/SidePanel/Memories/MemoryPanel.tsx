@@ -91,6 +91,7 @@ export default function MemoryPanel() {
   });
 
   const memories: TUserMemory[] = useMemo(() => memData?.memories ?? [], [memData]);
+  const expiringSoon = useMemo(() => memData?.expiringSoon ?? [], [memData]);
 
   /** Data portability: the same JSON `POST /memories` accepts, one click. */
   const handleExport = useCallback(async () => {
@@ -237,6 +238,35 @@ export default function MemoryPanel() {
             ariaLabel={localize('com_ui_memories_partition_filter')}
             testId="memory-partition-filter"
           />
+        )}
+
+        {expiringSoon.length > 0 && (
+          <section
+            aria-label="Expiring soon"
+            data-testid="memory-expiring-soon"
+            className="rounded-lg border border-border-light bg-surface-secondary px-3 py-2"
+          >
+            <p className="text-xs font-medium text-text-primary">
+              {localize('com_ui_memory_expiring_soon')}
+            </p>
+            <ul className="mt-1 space-y-0.5 text-xs text-text-secondary">
+              {expiringSoon.map((item) => (
+                <li
+                  key={`${item.id ?? item.agentId ?? ''}:${item.key}:${item.expiresAt}`}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">{item.key || localize('com_ui_memory')}</span>
+                  <span className="shrink-0">
+                    {new Date(item.expiresAt).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {/* Controls: Usage Badge + Memory Toggle */}

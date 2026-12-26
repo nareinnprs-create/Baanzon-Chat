@@ -2,11 +2,16 @@
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { QueryKeys, MutationKeys, dataService } from 'librechat-data-provider';
 import type {
+  TUserMemory,
+  MemoriesResponse,
+  UpdateMemoryResponse,
+  TMemoryMetadataInput,
+} from 'librechat-data-provider';
+import type {
   UseQueryOptions,
   UseMutationOptions,
   QueryObserverResult,
 } from '@tanstack/react-query';
-import type { TUserMemory, MemoriesResponse, UpdateMemoryResponse } from 'librechat-data-provider';
 
 export const useMemoriesQuery = (
   config?: UseQueryOptions<MemoriesResponse>,
@@ -40,7 +45,7 @@ export const useDeleteMemoryMutation = () => {
   );
 };
 
-export type UpdateMemoryParams = {
+export type UpdateMemoryParams = TMemoryMetadataInput & {
   key?: string;
   id?: string;
   value: string;
@@ -52,12 +57,19 @@ export const useUpdateMemoryMutation = (
 ) => {
   const queryClient = useQueryClient();
   return useMutation(
-    ({ key, id, value, originalKey, agentId }: UpdateMemoryParams) => {
+    ({ key, id, value, originalKey, agentId, ...metadata }: UpdateMemoryParams) => {
+      const extra: TMemoryMetadataInput = {
+        ...(metadata.source !== undefined ? { source: metadata.source } : {}),
+        ...(metadata.confidence !== undefined ? { confidence: metadata.confidence } : {}),
+        ...(metadata.metadata !== undefined ? { metadata: metadata.metadata } : {}),
+        ...(metadata.expiresInDays !== undefined ? { expiresInDays: metadata.expiresInDays } : {}),
+      };
+      const patch = Object.keys(extra).length > 0 ? extra : undefined;
       if (id) {
-        return dataService.updateMemoryById(id, value, key, agentId);
+        return dataService.updateMemoryById(id, value, key, agentId, patch);
       }
       if (key) {
-        return dataService.updateMemory(key, value, originalKey, agentId);
+        return dataService.updateMemory(key, value, originalKey, agentId, patch);
       }
       throw new Error('Memory address is required.');
     },
@@ -99,7 +111,11 @@ export const useUpdateMemoryPreferencesMutation = (
   );
 };
 
-export type CreateMemoryParams = { key: string; value: string; agentId?: string };
+export type CreateMemoryParams = TMemoryMetadataInput & {
+  key: string;
+  value: string;
+  agentId?: string;
+};
 export type CreateMemoryResponse = { created: boolean; memory: TUserMemory };
 
 export const useCreateMemoryMutation = (
@@ -107,8 +123,8 @@ export const useCreateMemoryMutation = (
 ) => {
   const queryClient = useQueryClient();
   return useMutation<CreateMemoryResponse, Error, CreateMemoryParams>(
-    ({ key, value, agentId }: CreateMemoryParams) =>
-      dataService.createMemory({ key, value, agentId }),
+    ({ key, value, agentId, ...metadata }: CreateMemoryParams) =>
+      dataService.createMemory({ key, value, agentId, ...metadata }),
     {
       ...options,
       onSuccess: (data, variables, context) => {

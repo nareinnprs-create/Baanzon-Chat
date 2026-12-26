@@ -488,3 +488,37 @@ export function useAdminUsageQuery(filters: AdminUsageFilters = {}, enabled = tr
     refetchOnWindowFocus: false,
   });
 }
+
+/* System status */
+export interface AdminStatusConfig {
+  registrationEnabled: boolean | null;
+  emailLoginEnabled: boolean | null;
+  upiConfigured: boolean;
+  indiaEnforcementEnabled: boolean;
+  enterpriseScimEnabled: boolean;
+  enterpriseRetentionConfigured: boolean;
+  langfuseConfigured: boolean;
+  searchConfigured: boolean;
+}
+
+export interface AdminStatusResponse {
+  status: 'ok' | 'degraded';
+  time: string;
+  uptimeSeconds: number;
+  version: string | null;
+  environment: string;
+  dependencies: { database: 'ok' | 'down' };
+  config: AdminStatusConfig;
+}
+
+export function getAdminStatus(): Promise<AdminStatusResponse> {
+  return request.get(`${apiBaseUrl()}/api/admin/status`);
+}
+
+export function useAdminStatusQuery(enabled = true) {
+  return useQuery<AdminStatusResponse>(['admin', 'status'], () => getAdminStatus(), {
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}

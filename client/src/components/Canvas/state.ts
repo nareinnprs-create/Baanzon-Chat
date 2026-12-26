@@ -46,7 +46,8 @@ export type CanvasAction =
   | { type: 'apply_operations'; operations: CanvasEditOperation[] }
   | { type: 'undo' }
   | { type: 'redo' }
-  | { type: 'create_version'; label: string; at: string }
+  | { type: 'create_version'; label: string; at: string; versionId?: string }
+  | { type: 'link_version'; versionId: string; remoteVersion: number }
   | { type: 'restore_version'; versionId: string }
   | { type: 'delete_version'; versionId: string }
   | {
@@ -465,7 +466,7 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
         return state;
       }
       const version: CanvasVersion = {
-        id: `version-${state.nextVersionNumber + 1}`,
+        id: action.versionId ?? `version-${state.nextVersionNumber + 1}`,
         label: action.label,
         createdAt: action.at,
         document: state.document,
@@ -475,6 +476,21 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
         versions: [...state.versions, version],
         nextVersionNumber: state.nextVersionNumber + 1,
         dirty: false,
+      };
+    }
+
+    case 'link_version': {
+      const target = state.versions.find((version) => version.id === action.versionId);
+      if (!target || target.remoteVersion === action.remoteVersion) {
+        return state;
+      }
+      return {
+        ...state,
+        versions: state.versions.map((version) =>
+          version.id === action.versionId
+            ? { ...version, remoteVersion: action.remoteVersion }
+            : version,
+        ),
       };
     }
 

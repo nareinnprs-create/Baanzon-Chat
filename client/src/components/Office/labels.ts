@@ -126,6 +126,13 @@ export const OFFICE_LABELS = {
   importing: 'com_ui_office_importing',
   importFailed: 'com_ui_office_import_failed',
   saveConflict: 'com_ui_office_save_conflict',
+  comments: 'com_ui_office_comments',
+  commentsEmpty: 'com_ui_office_comments_empty',
+  commentInputLabel: 'com_ui_office_comment_input_label',
+  commentPlaceholder: 'com_ui_office_comment_placeholder',
+  commentSubmit: 'com_ui_office_comment_submit',
+  commentSubmitting: 'com_ui_office_comment_submitting',
+  commentFailed: 'com_ui_office_comment_failed',
 } as const;
 
 export type OfficeLabelKey = (typeof OFFICE_LABELS)[keyof typeof OFFICE_LABELS];

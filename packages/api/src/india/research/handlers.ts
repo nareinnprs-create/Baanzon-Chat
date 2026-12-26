@@ -8,6 +8,7 @@ import {
   matchSchemes,
   validateIdea,
   type BusinessPlanInput,
+  type FinancialResult,
   type IdeaValidationInput,
   type SchemeMatchResult,
 } from './founder';
@@ -31,6 +32,18 @@ import {
   type PaperInput,
   type StoredPaper,
 } from './papers';
+import {
+  createCitationLookupAdapter,
+  createOriginalityProviderAdapter,
+  type CitationLookupAdapter,
+  type OriginalityProviderAdapter,
+} from './adapters';
+import {
+  exportFinancialModel,
+  generateBankDpr,
+  listBankDprTemplates,
+  type BankDprInput,
+} from './founderDpr';
 
 export const INDIA_RESEARCH_KINDS = {
   paper: 'india_research_paper',
@@ -39,6 +52,7 @@ export const INDIA_RESEARCH_KINDS = {
   validation: 'india_founder_validation',
   businessPlan: 'india_business_plan',
   schemeMatch: 'india_scheme_match',
+  bankDpr: 'india_bank_dpr',
 } as const;
 
 export interface IndiaRecordLike {
@@ -76,6 +90,8 @@ export interface ResearchLlm {
 export interface IndiaResearchHandlerDeps {
   db: IndiaRecordStore;
   llm?: ResearchLlm;
+  citationAdapter?: CitationLookupAdapter;
+  originalityAdapter?: OriginalityProviderAdapter;
 }
 
 export interface IndiaResearchHandlers {
@@ -97,6 +113,11 @@ export interface IndiaResearchHandlers {
   createBusinessPlan: (req: ServerRequest, res: Response) => Promise<Response | void>;
   matchSchemes: (req: ServerRequest, res: Response) => Promise<Response | void>;
   listSchemes: (req: ServerRequest, res: Response) => Promise<Response | void>;
+  lookupCitation: (req: ServerRequest, res: Response) => Promise<Response | void>;
+  checkOriginalityExternal: (req: ServerRequest, res: Response) => Promise<Response | void>;
+  listBankDprTemplates: (req: ServerRequest, res: Response) => Promise<Response | void>;
+  generateBankDpr: (req: ServerRequest, res: Response) => Promise<Response | void>;
+  exportFinancialModel: (req: ServerRequest, res: Response) => Promise<Response | void>;
 }
 
 function userIdOf(req: ServerRequest): string | null {
@@ -196,6 +217,9 @@ export function createIndiaResearchHandlers(deps: IndiaResearchHandlerDeps): Ind
   if (!deps?.db) {
     throw new Error('India research handlers require a db store');
   }
+  const citationAdapter = deps.citationAdapter ?? createCitationLookupAdapter({ env: process.env });
+  const originalityAdapter =
+    deps.originalityAdapter ?? createOriginalityProviderAdapter({ env: process.env });
 
   async function listPapers(req: ServerRequest, res: Response): Promise<Response | void> {
     const userId = userIdOf(req);
@@ -602,6 +626,96 @@ export function createIndiaResearchHandlers(deps: IndiaResearchHandlerDeps): Ind
     return res.status(200).json({ schemes, count: schemes.length });
   }
 
+  async function lookupCitationHandler(
+    req: ServerRequest,
+    res: Response,
+  ): Promise<Response | void> {
+    const userId = userIdOf(req);
+    if (!userId) {
+      return unauthorized(res);
+    }
+    const body = bodyOf(req);
+    if (typeof body.doi !== 'string' || !body.doi.trim()) {
+      return res.status(400).json({ message: 'doi is required' });
+    }
+    const result = await citationAdapter.lookup(body.doi);
+    return res.status(200).json(result);
+  }
+
+  async function checkOriginalityExternalHandler(
+    req: ServerRequest,
+    res: Response,
+  ): Promise<Response | void> {
+    const userId = userIdOf(req);
+    if (!userId) {
+      return unauthorized(res);
+    }
+    const body = bodyOf(req);
+    if (typeof body.text !== 'string' || !body.text.trim()) {
+      return res.status(400).json({ message: 'text is required' });
+    }
+    const heuristic = checkOriginality(body.text);
+    const external = await originalityAdapter.check(body.text);
+    return res.status(200).json({ heuristic, external });
+  }
+
+  async function listBankDprTemplatesHandler(
+    req: ServerRequest,
+    res: Response,
+  ): Promise<Response | void> {
+    const userId = userIdOf(req);
+    if (!userId) {
+      return unauthorized(res);
+    }
+    const templates = listBankDprTemplates();
+    return res.status(200).json({ templates, count: templates.length });
+  }
+
+  async function generateBankDprHandler(
+    req: ServerRequest,
+    res: Response,
+  ): Promise<Response | void> {
+    const userId = userIdOf(req);
+    if (!userId) {
+      return unauthorized(res);
+    }
+    const body = bodyOf(req);
+    const idea = ideaFromBody(body);
+    if (!idea) {
+      return res.status(400).json({ message: 'idea is required' });
+    }
+    const result = generateBankDpr({ ...(body as BankDprInput), idea });
+    const recordId = await bestEffortPersist(deps, userId, INDIA_RESEARCH_KINDS.bankDpr, {
+      title: result.title,
+      bank: result.bank,
+      templateId: result.templateId,
+      idea,
+      result,
+    });
+    return res.status(200).json({ ...result, ...(recordId ? { recordId } : {}) });
+  }
+
+  async function exportFinancialModelHandler(
+    req: ServerRequest,
+    res: Response,
+  ): Promise<Response | void> {
+    const userId = userIdOf(req);
+    if (!userId) {
+      return unauthorized(res);
+    }
+    const body = bodyOf(req);
+    try {
+      const financials =
+        body.financials && typeof body.financials === 'object'
+          ? (body.financials as FinancialResult)
+          : computeFinancials(body);
+      const exported = exportFinancialModel({ financials, format: body.format });
+      return res.status(200).json(exported);
+    } catch (error) {
+      return res.status(400).json({ message: (error as Error).message });
+    }
+  }
+
   return {
     listPapers,
     createPaper,
@@ -621,6 +735,11 @@ export function createIndiaResearchHandlers(deps: IndiaResearchHandlerDeps): Ind
     createBusinessPlan: createBusinessPlanHandler,
     matchSchemes: matchSchemesHandler,
     listSchemes,
+    lookupCitation: lookupCitationHandler,
+    checkOriginalityExternal: checkOriginalityExternalHandler,
+    listBankDprTemplates: listBankDprTemplatesHandler,
+    generateBankDpr: generateBankDprHandler,
+    exportFinancialModel: exportFinancialModelHandler,
   };
 }
 

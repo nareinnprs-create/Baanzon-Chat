@@ -75,12 +75,14 @@ Existing MCP runtime errors that already carry one of these codes are preserved.
 - Multi-tenant note: `resolveUser` loads the user by `userId` without a request
   tenant context; tenant-scoped operator MCP configs are resolved with the
   default/absent tenant context. User-scoped DB servers are unaffected.
-- Approval: the workflow engine has no per-step HITL approval gate. Starting a
-  workflow run is already gated by JWT auth + `workflowExecutions` entitlement;
+- Approval: the workflow engine now supports an optional `approval` HITL gate
+  step resolved through the run controller (`approve`/`reject` routes). Starting
+  a workflow run is still gated by JWT auth + `workflowExecutions` entitlement;
   MCP tool execution adds the `MCP_SERVERS` permission and stored-auth checks.
-- Detached run pause/resume/cancel controllers remain an in-process `Map` in
-  `engine.js`; multi-replica deployments still need sticky routing or a shared
-  controller store for those endpoints.
+- Detached run pause/resume/cancel/approve control now goes through the shared
+  controller store (`packages/api/src/workflows/controllerStore.ts`): Redis
+  pub/sub when `USE_REDIS` is enabled, in-memory fallback otherwise. See
+  `docs/wave5-workflow-collab-agent.md`.
 
 ### Tests
 

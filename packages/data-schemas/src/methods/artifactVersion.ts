@@ -29,6 +29,8 @@ export interface ArtifactVersionMethods {
   ): Promise<IArtifactVersion[]>;
   /** Removes every revision of an artifact; returns how many were dropped. */
   deleteArtifactVersionsForArtifact(artifactId: string): Promise<number>;
+  /** Removes one revision and recalculates the artifact's `currentVersion`. */
+  deleteArtifactVersion(artifactId: string, version: number): Promise<boolean>;
 }
 
 export function createArtifactVersionMethods(
@@ -114,11 +116,34 @@ export function createArtifactVersionMethods(
     return result.deletedCount ?? 0;
   }
 
+  async function deleteArtifactVersion(artifactId: string, version: number): Promise<boolean> {
+    if (!isValidObjectIdString(artifactId) || !Number.isInteger(version) || version < 1) {
+      return false;
+    }
+    const deleted = await ArtifactVersion().findOneAndDelete({ artifactId, version });
+    if (!deleted) {
+      return false;
+    }
+    if (mongoose.models.Artifact) {
+      const latest = await ArtifactVersion()
+        .findOne({ artifactId })
+        .sort({ version: -1 })
+        .select('version')
+        .lean<Pick<IArtifactVersion, 'version'>>();
+      await mongoose.models.Artifact.updateOne(
+        { _id: artifactId },
+        { $set: { currentVersion: latest?.version ?? 0 } },
+      );
+    }
+    return true;
+  }
+
   return {
     createArtifactVersion,
     getArtifactVersion,
     getLatestArtifactVersion,
     listArtifactVersions,
     deleteArtifactVersionsForArtifact,
+    deleteArtifactVersion,
   };
 }

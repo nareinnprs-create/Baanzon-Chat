@@ -93,6 +93,8 @@ export interface SetMemoryByIdParams extends MemoryByIdParams {
   key?: string;
   value: string;
   tokenCount?: number;
+  /** Future date = expires then; null = clear an existing expiry; absent = unchanged. */
+  expiresAt?: Date | null;
   source?: MemorySource;
   confidence?: number;
   metadata?: Record<string, unknown>;

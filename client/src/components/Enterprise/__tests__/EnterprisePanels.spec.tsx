@@ -6,6 +6,7 @@ import DomainVerificationPanel from '../DomainVerificationPanel';
 import RetentionPoliciesPanel from '../RetentionPoliciesPanel';
 import ComplianceExportPanel from '../ComplianceExportPanel';
 import UsageAnalyticsPanel from '../UsageAnalyticsPanel';
+import SystemStatusPanel from '../SystemStatusPanel';
 import { AuthContext } from '~/hooks/AuthContext';
 import EnterpriseRoute from '../EnterpriseRoute';
 import ScimTokensPanel from '../ScimTokensPanel';
@@ -33,6 +34,7 @@ const mockComplianceQuery = jest.fn();
 const mockCreateCompliance = jest.fn();
 const mockDownloadCompliance = jest.fn();
 const mockUsageQuery = jest.fn();
+const mockStatusQuery = jest.fn();
 
 jest.mock('~/data-provider/Enterprise', () => ({
   useScimStatusQuery: (...args: unknown[]) => mockScimStatusQuery(...args),
@@ -54,6 +56,7 @@ jest.mock('~/data-provider/Enterprise', () => ({
   useCreateComplianceExportMutation: () => ({ mutate: mockCreateCompliance, isPending: false }),
   downloadComplianceExport: (...args: unknown[]) => mockDownloadCompliance(...args),
   useAdminUsageQuery: (...args: unknown[]) => mockUsageQuery(...args),
+  useAdminStatusQuery: (...args: unknown[]) => mockStatusQuery(...args),
 }));
 
 jest.mock('~/hooks', () => ({
@@ -187,6 +190,29 @@ beforeEach(() => {
     error: null,
     refetch: mockRefetch,
   });
+  mockStatusQuery.mockReturnValue({
+    data: {
+      status: 'ok',
+      time: '2025-01-15T10:00:00.000Z',
+      uptimeSeconds: 3660,
+      version: '1.2.3',
+      environment: 'production',
+      dependencies: { database: 'ok' },
+      config: {
+        registrationEnabled: true,
+        emailLoginEnabled: false,
+        upiConfigured: true,
+        indiaEnforcementEnabled: false,
+        enterpriseScimEnabled: true,
+        enterpriseRetentionConfigured: false,
+        langfuseConfigured: true,
+        searchConfigured: false,
+      },
+    },
+    isLoading: false,
+    error: null,
+    refetch: mockRefetch,
+  });
 });
 
 describe('EnterpriseRoute', () => {
@@ -216,6 +242,10 @@ describe('EnterpriseRoute', () => {
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_tab_usage' }));
     expect(
       screen.getByRole('heading', { name: 'com_ui_enterprise_usage_title' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_tab_status' }));
+    expect(
+      screen.getByRole('heading', { name: 'com_ui_enterprise_status_title' }),
     ).toBeInTheDocument();
   });
 });
@@ -382,6 +412,47 @@ describe('RetentionPoliciesPanel', () => {
         message: 'com_ui_enterprise_retention_dry_run_result',
       }),
     );
+  });
+});
+
+describe('SystemStatusPanel', () => {
+  it('renders dependency and config status rows and refreshes', () => {
+    renderWithStore(<SystemStatusPanel />);
+    expect(screen.getByText('com_ui_enterprise_status_database')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_enterprise_status_overall')).toBeInTheDocument();
+    expect(screen.getByText('1.2.3')).toBeInTheDocument();
+    expect(screen.getByText('1h 1m')).toBeInTheDocument();
+    expect(screen.getAllByText('ok').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('com_ui_enterprise_status_upi')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_enterprise_refresh/ }));
+    expect(mockRefetch).toHaveBeenCalled();
+  });
+
+  it('renders loading and error states', () => {
+    mockStatusQuery.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      error: null,
+      refetch: mockRefetch,
+    });
+    const { rerender } = renderWithStore(<SystemStatusPanel />);
+    expect(screen.getByRole('status')).toHaveAttribute(
+      'aria-label',
+      'com_ui_enterprise_status_title',
+    );
+
+    mockStatusQuery.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: new Error('boom'),
+      refetch: mockRefetch,
+    });
+    rerender(
+      <Provider store={createStore()}>
+        <SystemStatusPanel />
+      </Provider>,
+    );
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent('com_ui_enterprise_error');
   });
 });
 

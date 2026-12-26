@@ -113,6 +113,10 @@ export const CANVAS_LABELS = {
   commentsFilterResolved: pendingLabel('com_ui_canvas_comments_filter_resolved'),
   commentsFilterEmpty: pendingLabel('com_ui_canvas_comments_filter_empty'),
   commentShortcutHint: pendingLabel('com_ui_canvas_comment_shortcut_hint'),
+  versionSaveFailed: pendingLabel('com_ui_canvas_version_save_failed'),
+  versionRestoreFailed: pendingLabel('com_ui_canvas_version_restore_failed'),
+  comparingVersion: pendingLabel('com_ui_canvas_comparing_version'),
+  compareFailed: pendingLabel('com_ui_canvas_compare_failed'),
 } as const;
 
 /** The `com_ui_canvas_*` key strings themselves: what `useLocalize()` takes. */

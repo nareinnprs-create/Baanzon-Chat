@@ -489,6 +489,7 @@ const startServer = async () => {
   app.use('/api/admin/providers', routes.adminProviders);
   app.use('/api/admin/audit-log', routes.adminAuditLog);
   app.use('/api/admin/usage', routes.adminUsage);
+  app.use('/api/admin/status', routes.adminStatus);
   app.use('/api/admin/telemetry', routes.adminTelemetry);
   app.use('/api/admin/enterprise', routes.adminEnterprise);
   app.use('/api/enterprise', routes.enterprise);
@@ -507,6 +508,7 @@ const startServer = async () => {
   app.use('/api/india', routes.indiaStudent);
   app.use('/api/india', routes.indiaResearch);
   app.use('/api/india', routes.indiaBusiness);
+  app.use('/api/india', routes.indiaMarketplace);
   app.use('/api/v1', routes.publicApi);
   app.use('/api/developer', routes.publicApi.developer);
   app.use('/api/brand-kit', routes.brandKit);

@@ -3,10 +3,16 @@ import copy from 'copy-to-clipboard';
 import { Download } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import { OGDialog, OGDialogContent, OGDialogTitle, OGDialogDescription } from '@librechat/client';
+import {
+  getFileExtension,
+  getPreviewKind,
+  isMediaFile,
+  shouldUseSharedFileDownload,
+} from './preview';
 import { getDownloadFilename, logger, sortPagesByRelevance, triggerDownload } from '~/utils';
 import { revokeDownloadURL, useFileDownload, useSharedFileDownload } from '~/data-provider';
-import { getFileExtension, getPreviewKind, shouldUseSharedFileDownload } from './preview';
 import CopyButton from '~/components/Messages/Content/CopyButton';
+import MediaAnalysisPanel from './MediaAnalysisPanel';
 import { useShareContext } from '~/Providers';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
@@ -254,6 +260,12 @@ export default function FilePreviewDialog({
         </div>
 
         <div className="relative min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
+          {fileId && isMediaFile(fileName, fileType) ? (
+            <MediaAnalysisPanel
+              fileId={fileId}
+              className="mb-4 flex flex-col gap-3 rounded-lg border border-border-light bg-surface-secondary p-3"
+            />
+          ) : null}
           {loading && (
             <div className="flex h-60 items-center justify-center rounded-lg bg-surface-secondary">
               <span className="shimmer text-sm text-text-secondary">

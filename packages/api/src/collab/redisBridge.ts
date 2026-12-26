@@ -8,8 +8,20 @@ export interface CollabRedisClient {
   subscribe(channel: string): Promise<unknown> | unknown;
   unsubscribe?(channel: string): Promise<unknown> | unknown;
   on?(event: 'message', listener: (channel: string, message: string) => void): unknown;
+  on?(
+    event: 'ready' | 'reconnect' | 'error' | 'close' | 'end',
+    listener: (...args: unknown[]) => void,
+  ): unknown;
   off?(event: 'message', listener: (channel: string, message: string) => void): unknown;
+  off?(
+    event: 'ready' | 'reconnect' | 'error' | 'close' | 'end',
+    listener: (...args: unknown[]) => void,
+  ): unknown;
   removeListener?(event: 'message', listener: (channel: string, message: string) => void): unknown;
+  removeListener?(
+    event: 'ready' | 'reconnect' | 'error' | 'close' | 'end',
+    listener: (...args: unknown[]) => void,
+  ): unknown;
   disconnect?(): void;
 }
 
@@ -24,6 +36,10 @@ export interface CollabRedisBridgeOptions {
   instanceId?: string;
   /** Disconnect both clients on `close()`; enable when the bridge owns duplicates. */
   disconnectOnClose?: boolean;
+  /** Re-subscribe automatically after the subscriber reconnects; defaults to true. */
+  resubscribeOnReconnect?: boolean;
+  /** Delay before retrying a failed publish once; defaults to 100ms. */
+  publishRetryDelayMs?: number;
 }
 
 interface CollabBridgeEnvelope {
@@ -60,14 +76,25 @@ function isCollabStreamEvent(value: unknown): value is CollabStreamEvent {
  * Activity replay from the database on subscribe still covers missed messages
  * across reconnects or a bridge that was briefly unavailable.
  */
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
+}
+
 export function createCollabRedisBridge(options: CollabRedisBridgeOptions): CollabStreamBridge {
   const { publisher, subscriber } = options;
   const channel = options.channel?.trim() || COLLAB_REDIS_CHANNEL;
   const instanceId = options.instanceId?.trim() || randomUUID();
   const disconnectOnClose = options.disconnectOnClose === true;
+  const resubscribeOnReconnect = options.resubscribeOnReconnect !== false;
+  const publishRetryDelayMs = options.publishRetryDelayMs ?? 100;
 
   let listener: ((roomId: string, event: CollabStreamEvent) => void) | null = null;
   let closed = false;
+  let subscribed = false;
+  let listenersAttached = false;
 
   function onMessage(receivedChannel: string, message: string): void {
     if (closed || receivedChannel !== channel) {
@@ -92,15 +119,88 @@ export function createCollabRedisBridge(options: CollabRedisBridgeOptions): Coll
     listener?.(envelope.roomId, envelope.event);
   }
 
+  async function subscribeChannel(): Promise<void> {
+    try {
+      await subscriber.subscribe(channel);
+      subscribed = true;
+    } catch (error) {
+      subscribed = false;
+      logger.warn('[collab] Failed to subscribe collab stream bridge', error);
+    }
+  }
+
+  function onReconnect(): void {
+    subscribed = false;
+  }
+
+  function onReady(): void {
+    if (closed || !resubscribeOnReconnect || subscribed) {
+      return;
+    }
+    void subscribeChannel();
+  }
+
+  function onError(error: unknown): void {
+    logger.warn('[collab] Collab stream bridge subscriber error', error);
+  }
+
+  function attachListeners(): void {
+    if (listenersAttached) {
+      return;
+    }
+    listenersAttached = true;
+    subscriber.on?.('message', onMessage);
+    subscriber.on?.('ready', onReady);
+    subscriber.on?.('reconnect', onReconnect);
+    subscriber.on?.('close', onReconnect);
+    subscriber.on?.('end', onReconnect);
+    subscriber.on?.('error', onError);
+  }
+
+  function detachListeners(): void {
+    if (!listenersAttached) {
+      return;
+    }
+    listenersAttached = false;
+    if (typeof subscriber.off === 'function') {
+      subscriber.off('message', onMessage);
+      subscriber.off('ready', onReady);
+      subscriber.off('reconnect', onReconnect);
+      subscriber.off('close', onReconnect);
+      subscriber.off('end', onReconnect);
+      subscriber.off('error', onError);
+    } else {
+      subscriber.removeListener?.('message', onMessage);
+      subscriber.removeListener?.('ready', onReady);
+      subscriber.removeListener?.('reconnect', onReconnect);
+      subscriber.removeListener?.('close', onReconnect);
+      subscriber.removeListener?.('end', onReconnect);
+      subscriber.removeListener?.('error', onError);
+    }
+  }
+
+  async function publishWithRetry(payload: string): Promise<void> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await publisher.publish(channel, payload);
+        return;
+      } catch (error) {
+        if (attempt === 0) {
+          await delay(publishRetryDelayMs);
+          continue;
+        }
+        logger.warn('[collab] Failed to publish stream event to Redis bridge', error);
+      }
+    }
+  }
+
   return {
     publish(roomId: string, event: CollabStreamEvent): Promise<void> {
       if (closed) {
         return Promise.resolve();
       }
       const envelope: CollabBridgeEnvelope = { origin: instanceId, roomId, event };
-      return Promise.resolve(publisher.publish(channel, JSON.stringify(envelope))).then(
-        () => undefined,
-      );
+      return publishWithRetry(JSON.stringify(envelope));
     },
 
     async subscribe(onEvent): Promise<void> {
@@ -108,8 +208,8 @@ export function createCollabRedisBridge(options: CollabRedisBridgeOptions): Coll
         return;
       }
       listener = onEvent;
-      subscriber.on?.('message', onMessage);
-      await subscriber.subscribe(channel);
+      attachListeners();
+      await subscribeChannel();
     },
 
     async close(): Promise<void> {
@@ -118,11 +218,7 @@ export function createCollabRedisBridge(options: CollabRedisBridgeOptions): Coll
       }
       closed = true;
       listener = null;
-      if (typeof subscriber.off === 'function') {
-        subscriber.off('message', onMessage);
-      } else {
-        subscriber.removeListener?.('message', onMessage);
-      }
+      detachListeners();
       try {
         await subscriber.unsubscribe?.(channel);
       } catch (error) {

@@ -136,4 +136,54 @@ describe('VersionHistory', () => {
     fireEvent.click(screen.getByRole('button', { name: L.hideComparison }));
     expect(screen.queryByRole('region', { name: L.versionCompareHeading })).not.toBeInTheDocument();
   });
+
+  it('uses the backend comparison when a revision has a remote version', async () => {
+    const version: CanvasVersion = {
+      ...makeVersion('version-1', 'First', 'a'),
+      remoteVersion: 2,
+    };
+    const compareVersion = jest.fn().mockResolvedValue({
+      format: 'canvas',
+      summary: { added: 0, removed: 0, changed: 1, unchanged: 0 },
+      changes: [
+        { kind: 'changed', blockId: 'block-1', text: 'server text', previousText: 'old text' },
+      ],
+      titleChanged: false,
+    });
+    render(
+      <VersionHistory
+        versions={[version]}
+        currentDocument={makeDocument('local text')}
+        onRestore={jest.fn()}
+        compareVersion={compareVersion}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.compareVersion }));
+
+    expect(await screen.findByText('server text')).toBeInTheDocument();
+    expect(compareVersion).toHaveBeenCalledWith(version);
+    expect(screen.getByTestId('canvas-version-change')).toHaveTextContent('old text');
+  });
+
+  it('falls back to the local comparison and shows an error when backend compare fails', async () => {
+    const version: CanvasVersion = {
+      ...makeVersion('version-1', 'First', 'a'),
+      remoteVersion: 2,
+    };
+    const compareVersion = jest.fn().mockRejectedValue(new Error('offline'));
+    render(
+      <VersionHistory
+        versions={[version]}
+        currentDocument={makeDocument('b')}
+        onRestore={jest.fn()}
+        compareVersion={compareVersion}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.compareVersion }));
+
+    expect(await screen.findByText(L.compareFailed)).toBeInTheDocument();
+    expect(screen.getByTestId('canvas-version-change')).toHaveTextContent('b');
+  });
 });

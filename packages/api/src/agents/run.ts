@@ -95,6 +95,7 @@ import {
   resolveSubagentMaxTurns,
   resolveRecursionLimit,
 } from '~/agents/config';
+import { collectSubagentHandoffTargets, createSubagentHandoffHook } from '~/agents/subagentHandoff';
 import { applyCustomHandoffPromptKeyCompatibility } from '~/agents/handoffPromptKeyCompatibility';
 import { stripIntentFromToolRegistry, stripIntentFromToolDefinitions } from '~/agents/intent';
 import { extractDefaultParams, resolveReasoningParams } from '~/endpoints/openai/llm';
@@ -2058,6 +2059,28 @@ export async function createRun({
     agentInputs.push(agentInput);
   }
 
+  const handoffTargets = collectSubagentHandoffTargets(
+    agentInputs.flatMap((agentInput) => agentInput.subagentConfigs ?? []),
+  );
+  const handoffSources = new Map<
+    string,
+    { id: string; name?: string | null; description?: string | null }
+  >();
+  for (const agent of agents) {
+    if (agent?.id) {
+      handoffSources.set(agent.id, {
+        id: agent.id,
+        name: agent.name,
+        description: agent.description,
+      });
+    }
+  }
+  for (const target of handoffTargets.values()) {
+    if (!handoffSources.has(target.id)) {
+      handoffSources.set(target.id, target);
+    }
+  }
+
   const graphConfig: RunConfig['graphConfig'] = {
     signal,
     agents: agentInputs,
@@ -2214,6 +2237,21 @@ export async function createRun({
    * this guard is defense in depth).
    */
   let hooks = hitl?.hooks;
+  if (handoffTargets.size > 0) {
+    hooks = hooks ?? new HookRegistry();
+    hooks.register('PreToolUse', {
+      pattern: String(Constants.SUBAGENT),
+      hooks: [
+        createSubagentHandoffHook(handoffTargets, {
+          from: (agentId) =>
+            (agentId != null ? handoffSources.get(agentId) : undefined) ?? {
+              id: agentId ?? 'parent-agent',
+            },
+        }),
+      ],
+      internal: true,
+    });
+  }
   if (usesSubagentCompletionWakeups(subagentTasks)) {
     hooks = hooks ?? new HookRegistry();
     hooks.register('PostToolUse', {

@@ -4,6 +4,17 @@ import type { IOfficeDocumentDocument } from '~/types/officeDocument';
 export const OFFICE_DOCUMENT_KINDS = ['doc', 'slides', 'sheet'] as const;
 export const OFFICE_EXPORT_FORMATS = ['docx', 'pptx', 'xlsx'] as const;
 
+const officeCommentSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    authorId: { type: String, required: true },
+    authorName: { type: String, default: '' },
+    text: { type: String, required: true, maxlength: 2000 },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false },
+);
+
 const officeDocumentSchema: Schema<IOfficeDocumentDocument> = new Schema<IOfficeDocumentDocument>(
   {
     user: {
@@ -27,6 +38,10 @@ const officeDocumentSchema: Schema<IOfficeDocumentDocument> = new Schema<IOffice
     content: {
       type: Schema.Types.Mixed,
       default: () => ({}),
+    },
+    comments: {
+      type: [officeCommentSchema],
+      default: () => [],
     },
     lastExportedAt: {
       type: Date,

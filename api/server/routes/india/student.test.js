@@ -308,3 +308,60 @@ describe('india student/medical/engineering route wiring', () => {
     expect(invalid.status).toBe(400);
   });
 });
+
+describe('india student import + university preset route wiring', () => {
+  it('parses timetable/attendance imports and evaluates presets', async () => {
+    const app = buildApp();
+    const imported = await request(app).post('/api/india/student/import').send({
+      format: 'csv',
+      kind: 'attendance',
+      content: 'Course Code,Attended,Total\nCS101,34,40\nCS102,10,20\n',
+    });
+    expect(imported.status).toBe(200);
+    expect(imported.body.result.kind).toBe('attendance');
+    expect(imported.body.result.attendance).toHaveLength(2);
+
+    const timetable = await request(app)
+      .post('/api/india/student/import')
+      .send({
+        format: 'json',
+        content: JSON.stringify([
+          { day: 'Mon', startTime: '09:00', endTime: '10:00', courseCode: 'CS101' },
+        ]),
+      });
+    expect(timetable.status).toBe(200);
+    expect(timetable.body.result.timetable[0]).toMatchObject({
+      day: 'Monday',
+      courseName: 'CS101',
+    });
+
+    const presets = await request(app).get('/api/india/student/presets');
+    expect(presets.status).toBe(200);
+    expect(presets.body.presets.length).toBeGreaterThanOrEqual(5);
+
+    const cgpa = await request(app)
+      .post('/api/india/student/presets/cgpa')
+      .send({
+        presetId: 'anna-university',
+        courses: [{ code: 'CS101', name: 'DS', credits: 4, marks: 92, internalMarks: 92 }],
+      });
+    expect(cgpa.status).toBe(200);
+    expect(cgpa.body.result).toMatchObject({ presetId: 'anna-university', cgpa: 10 });
+
+    const attendance = await request(app)
+      .post('/api/india/student/presets/attendance')
+      .send({
+        preset: 'vtu',
+        entries: [{ courseCode: 'CS101', present: 30, total: 40 }],
+      });
+    expect(attendance.status).toBe(200);
+    expect(attendance.body.result).toMatchObject({
+      presetId: 'vtu',
+      eligible: true,
+      minimumPercent: 75,
+    });
+
+    const invalid = await request(app).post('/api/india/student/import').send({ content: '' });
+    expect(invalid.status).toBe(400);
+  });
+});

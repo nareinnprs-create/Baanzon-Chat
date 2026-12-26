@@ -71,8 +71,19 @@ export interface SearchStore {
   ): Promise<SearchArtifactRow[]>;
 }
 
+/**
+ * Optional Meilisearch-backed conversation search. Returning `null` (or
+ * throwing) tells the handler to fall back to the store's bounded regex path.
+ */
+export type SearchConversationsFullTextFn = (
+  user: string,
+  query: string,
+  limit: number,
+) => Promise<SearchConversationRow[] | null>;
+
 export interface SearchHandlersDeps {
   store: SearchStore;
+  searchConversationsFullText?: SearchConversationsFullTextFn | null;
 }
 
 export interface SearchHandlers {

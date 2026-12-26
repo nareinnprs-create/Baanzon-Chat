@@ -82,6 +82,7 @@ export type {
   CanvasBlock,
   CanvasBlockKind,
   CanvasComment,
+  CanvasCompareResult,
   CanvasDocument,
   CanvasEditOperation,
   CanvasSelection,

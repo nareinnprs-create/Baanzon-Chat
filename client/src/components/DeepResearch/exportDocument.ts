@@ -1,6 +1,87 @@
 import type { ExportCitation, ExportDocument, ExportMessage } from '~/components/ExportPdf/types';
 import type { ResearchCitation, ResearchReport } from './types';
 
+export type ReportCitationIssueCode =
+  | 'missing_title'
+  | 'invalid_url'
+  | 'duplicate_id'
+  | 'unlisted_citation';
+
+export type ReportCitationIssue = {
+  code: ReportCitationIssueCode;
+  citationId: string;
+  sectionId?: string;
+  message: string;
+};
+
+const ALLOWED_CITATION_URL = /^https?:\/\/[^\s]+$/i;
+
+function citationIssues(citation: ResearchCitation): ReportCitationIssue[] {
+  const issues: ReportCitationIssue[] = [];
+  const id = typeof citation.id === 'string' ? citation.id : '';
+  if (typeof citation.title !== 'string' || citation.title.trim() === '') {
+    issues.push({
+      code: 'missing_title',
+      citationId: id,
+      message: 'Citation is missing a title',
+    });
+  }
+  if (
+    citation.url != null &&
+    citation.url.trim() !== '' &&
+    !ALLOWED_CITATION_URL.test(citation.url.trim())
+  ) {
+    issues.push({
+      code: 'invalid_url',
+      citationId: id,
+      message: 'Citation URL must use http or https',
+    });
+  }
+  return issues;
+}
+
+/**
+ * Client mirror of the server citation validation: missing titles, non-http(s)
+ * URLs, duplicate ids and section citations missing from the report source list.
+ */
+export function validateReportCitations(
+  report: Pick<ResearchReport, 'citations' | 'sections'>,
+): ReportCitationIssue[] {
+  const issues: ReportCitationIssue[] = [];
+  const listedIds = new Set<string>();
+  for (const citation of report.citations ?? []) {
+    issues.push(...citationIssues(citation));
+    const id = typeof citation.id === 'string' ? citation.id : '';
+    if (id && listedIds.has(id)) {
+      issues.push({
+        code: 'duplicate_id',
+        citationId: id,
+        message: 'Citation id is duplicated in the report source list',
+      });
+    }
+    if (id) {
+      listedIds.add(id);
+    }
+  }
+  for (const section of report.sections ?? []) {
+    for (const citation of section.citations ?? []) {
+      issues.push(
+        ...citationIssues(citation).map((issue) => ({ ...issue, sectionId: section.id })),
+      );
+      const id = typeof citation.id === 'string' ? citation.id : '';
+      if (id && !listedIds.has(id)) {
+        issues.push({
+          code: 'unlisted_citation',
+          citationId: id,
+          sectionId: section.id,
+          message: 'Section cites a source that is missing from the report source list',
+        });
+      }
+    }
+  }
+  return issues;
+}
+
 /** Renders a finished report as a standalone Markdown document. */
 export function reportToMarkdown(report: ResearchReport): string {
   const lines: string[] = [`# ${report.title}`, ''];

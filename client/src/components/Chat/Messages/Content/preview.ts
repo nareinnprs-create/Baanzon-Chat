@@ -77,3 +77,32 @@ export function getPreviewKind(
   }
   return getPreviewKindByMime(fileType) || getPreviewKindByExtension(fileName);
 }
+
+const MEDIA_EXTENSIONS = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'webp',
+  'gif',
+  'mp3',
+  'wav',
+  'm4a',
+  'ogg',
+  'flac',
+  'webm',
+  'mp4',
+  'mov',
+  'mkv',
+]);
+
+/** True when the file is a media kind the analyze endpoint understands. */
+export function isMediaFile(fileName: string, fileType?: string): boolean {
+  if (
+    fileType?.startsWith('image/') ||
+    fileType?.startsWith('audio/') ||
+    fileType?.startsWith('video/')
+  ) {
+    return true;
+  }
+  return MEDIA_EXTENSIONS.has(getFileExtension(fileName));
+}

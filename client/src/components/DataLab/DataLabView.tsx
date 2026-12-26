@@ -40,6 +40,7 @@ import { downloadCsv } from './exportCsv';
 import DataLabTable from './DataLabTable';
 import BarChart from './charts/BarChart';
 import PieChart from './charts/PieChart';
+import PythonPanel from './PythonPanel';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -50,6 +51,7 @@ type RemoteState =
   | { status: 'error'; error?: string };
 
 export interface DataLabInitialView {
+  name?: string;
   table: DataTable;
   filters: DataLabDashboardPayload['filters'];
   derived: DerivedSeries[];
@@ -146,6 +148,7 @@ export default function DataLabView({
   const [derived, setDerived] = useAtom(dataLabDerivedSeriesAtom);
   const [describeActive, setDescribeActive] = useState(false);
   const [savedTable, setSavedTable] = useState<DataTable | null>(null);
+  const [sharedViewName, setSharedViewName] = useState<string | null>(null);
   const [savedView, setSavedView] = useState<{
     filters: DataLabDashboardPayload['filters'];
     derived: DerivedSeries[];
@@ -215,6 +218,7 @@ export default function DataLabView({
       setSavedTable(null);
       setSavedView(null);
       setActiveDashboardId(null);
+      setSharedViewName(null);
     }
   }, [dataset]);
 
@@ -251,6 +255,7 @@ export default function DataLabView({
       derived: initialView.derived ?? [],
       chartKind: initialView.chartKind ?? 'line',
     });
+    setSharedViewName(initialView.name ?? null);
     setActiveDashboardId(null);
   }, [initialView]);
 
@@ -282,6 +287,7 @@ export default function DataLabView({
           chartKind: (dashboard.chartKind as ChartKind) ?? 'line',
         });
         setActiveDashboardId(id);
+        setSharedViewName(null);
         setShowDashboards(false);
       } catch {
         setSaveError(localize(DATA_LAB_LABELS.failureDescription));
@@ -346,13 +352,18 @@ export default function DataLabView({
     setSaving(true);
     setSaveError('');
     try {
-      await dataService.saveDataLabDashboard({
+      const result = await dataService.saveDataLabDashboard({
         name,
         table: table as unknown as { columns: unknown[]; rows: unknown[] },
         filters: filters as unknown[],
         derived: derived as unknown[],
         chartKind,
       });
+      setActiveDashboardId(result?.dashboard?.id ?? null);
+      if (sharedViewName != null) {
+        setSharedViewName(null);
+        setShareNotice(localize(DATA_LAB_LABELS.sharedViewImported));
+      }
       setSaveName('');
       setSaveNameTouched(false);
       setShowSave(false);
@@ -362,7 +373,7 @@ export default function DataLabView({
     } finally {
       setSaving(false);
     }
-  }, [chartKind, derived, filters, loadDashboards, localize, saveName, table]);
+  }, [chartKind, derived, filters, loadDashboards, localize, saveName, sharedViewName, table]);
 
   /** Natural-language view change: validated spec comes back from the server. */
   const askData = useCallback(async () => {
@@ -877,6 +888,8 @@ export default function DataLabView({
             onClearFilters={() => setFilters([])}
           />
         </section>
+
+        <PythonPanel table={table} />
       </div>
     );
   }
@@ -891,7 +904,7 @@ export default function DataLabView({
           busy={loading}
         />
       ) : null}
-      {hasTable ? (
+      {hasTable && sharedViewName == null ? (
         <Button
           type="button"
           variant="outline"
@@ -907,6 +920,28 @@ export default function DataLabView({
           <Save className="size-4" aria-hidden="true" />
           {localize(DATA_LAB_LABELS.saveView)}
         </Button>
+      ) : null}
+      {hasTable && sharedViewName != null ? (
+        <>
+          <span className="text-xs text-text-secondary">
+            {localize(DATA_LAB_LABELS.sharedViewReadOnly)}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setShowSave(true);
+              setSaveError('');
+              setSaveName(sharedViewName.trim() || localize(DATA_LAB_LABELS.importSharedView));
+              setSaveNameTouched(false);
+            }}
+            data-testid="datalab-import-shared-view"
+          >
+            <Save className="size-4" aria-hidden="true" />
+            {localize(DATA_LAB_LABELS.importSharedView)}
+          </Button>
+        </>
       ) : null}
       <Button
         type="button"

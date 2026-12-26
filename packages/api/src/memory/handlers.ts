@@ -13,9 +13,32 @@ import { inspectContent } from '../protection/runtime';
 interface MemoryUpdateBody {
   key?: string;
   value?: string;
+  expiresInDays?: unknown;
   source?: unknown;
   confidence?: unknown;
   metadata?: unknown;
+}
+
+const MAX_MEMORY_EXPIRY_DAYS = 3650;
+
+function parseMemoryExpiry(
+  value: unknown,
+): { valid: true; expiresAt?: Date | null } | { valid: false } {
+  if (value === undefined) {
+    return { valid: true };
+  }
+  if (value === null) {
+    return { valid: true, expiresAt: null };
+  }
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value <= 0 ||
+    value > MAX_MEMORY_EXPIRY_DAYS
+  ) {
+    return { valid: false };
+  }
+  return { valid: true, expiresAt: new Date(Date.now() + value * 86400000) };
 }
 
 interface MemoryQuery {
@@ -114,6 +137,10 @@ export function createMemoryManagementHandlers(deps: MemoryManagementHandlersDep
     if (!metadata.valid) {
       return res.status(400).json({ error: metadata.error });
     }
+    const expiry = parseMemoryExpiry(req.body?.expiresInDays);
+    if (!expiry.valid) {
+      return res.status(400).json({ error: 'expiresInDays must be a positive number of days.' });
+    }
 
     try {
       const result = await deps.setMemoryById({
@@ -123,6 +150,7 @@ export function createMemoryManagementHandlers(deps: MemoryManagementHandlersDep
         value,
         tokenCount: deps.countTokens(value),
         agentId: getAgentId(req.query.agentId),
+        ...(expiry.expiresAt !== undefined ? { expiresAt: expiry.expiresAt } : {}),
         ...metadata.patch,
       });
       if (result.conflict) {

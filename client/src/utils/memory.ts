@@ -1,5 +1,110 @@
-import type { MemoriesResponse, TUserMemory, MemoryArtifact } from 'librechat-data-provider';
+import type {
+  MemoriesResponse,
+  TUserMemory,
+  MemoryArtifact,
+  TMemoryMetadataInput,
+  TMemorySource,
+} from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks/useLocalize';
+
+export const MEMORY_SOURCES: readonly TMemorySource[] = ['user', 'agent', 'import', 'system'];
+const MAX_MEMORY_EXPIRY_DAYS = 3650;
+
+export type MemoryMetadataDraft = {
+  source?: string;
+  confidence?: string;
+  expiresInDays?: string;
+  clearExpiry?: boolean;
+  metadataText?: string;
+};
+
+export type MemoryMetadataDraftResult =
+  | { valid: true; patch: TMemoryMetadataInput }
+  | { valid: false; error: string };
+
+/** Formats one metadata value for compact display on a memory card. */
+export function formatMemoryMetadataValue(value: unknown): string {
+  if (value == null) {
+    return '';
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+export function getMemoryMetadataEntries(
+  metadata?: Record<string, unknown> | null,
+): Array<[string, string]> {
+  if (metadata == null || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return [];
+  }
+  return Object.entries(metadata).map(([key, value]) => [key, formatMemoryMetadataValue(value)]);
+}
+
+/**
+ * Turns the optional edit-dialog fields into the API's metadata patch. Blank
+ * fields are omitted so an edit never clears stored metadata accidentally.
+ */
+export function parseMemoryMetadataDraft(draft: MemoryMetadataDraft): MemoryMetadataDraftResult {
+  const patch: TMemoryMetadataInput = {};
+
+  const source = draft.source?.trim() ?? '';
+  if (source !== '') {
+    if (!MEMORY_SOURCES.includes(source as TMemorySource)) {
+      return { valid: false, error: `Source must be one of ${MEMORY_SOURCES.join(', ')}.` };
+    }
+    patch.source = source as TMemorySource;
+  }
+
+  const confidence = draft.confidence?.trim() ?? '';
+  if (confidence !== '') {
+    const parsed = Number(confidence);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+      return { valid: false, error: 'Confidence must be a number between 0 and 1.' };
+    }
+    patch.confidence = parsed;
+  }
+
+  if (draft.clearExpiry === true) {
+    patch.expiresInDays = null;
+  } else {
+    const expiry = draft.expiresInDays?.trim() ?? '';
+    if (expiry !== '') {
+      const parsed = Number(expiry);
+      if (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_MEMORY_EXPIRY_DAYS) {
+        return {
+          valid: false,
+          error: `Expiry must be a positive number of days (max ${MAX_MEMORY_EXPIRY_DAYS}).`,
+        };
+      }
+      patch.expiresInDays = parsed;
+    }
+  }
+
+  const metadataText = draft.metadataText?.trim() ?? '';
+  if (metadataText !== '') {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(metadataText);
+    } catch {
+      return { valid: false, error: 'Metadata must be valid JSON object text.' };
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { valid: false, error: 'Metadata must be a JSON object.' };
+    }
+    patch.metadata = parsed as Record<string, unknown>;
+  }
+
+  return { valid: true, patch };
+}
 
 type HandleMemoryArtifactParams = {
   memoryArtifact: MemoryArtifact;

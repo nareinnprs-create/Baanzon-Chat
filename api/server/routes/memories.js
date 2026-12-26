@@ -11,6 +11,7 @@ const {
   normalizeMemoryMetadataInput,
   rankMemoriesForQuery,
   findExpiringMemories,
+  recallMemories,
 } = require('@librechat/api');
 const {
   PermissionTypes,
@@ -177,6 +178,8 @@ router.get('/', checkMemoryRead, configMiddleware, async (req, res) => {
     const expiringSoon = findExpiringMemories(projectedMemories, 7).map((memory) => ({
       key: memory.key,
       expiresAt: new Date(memory.expiresAt).toISOString(),
+      ...(memory._id ? { id: String(memory._id) } : {}),
+      ...(memory.agentId ? { agentId: memory.agentId } : {}),
     }));
 
     /** Usage totals reflect the shared personal pool only — `tokenLimit`
@@ -205,6 +208,31 @@ router.get('/', checkMemoryRead, configMiddleware, async (req, res) => {
     });
   } catch (_error) {
     res.status(500).json({ error: 'Failed to retrieve memories.' });
+  }
+});
+
+/**
+ * GET /memories/recall
+ * Deterministic relevance recall with an explicit fallback when no vector
+ * provider is wired (the default). `mode`/`fallback`/`fallbackReason` tell the
+ * caller which path ran instead of pretending semantic recall happened.
+ */
+router.get('/recall', checkMemoryRead, configMiddleware, async (req, res) => {
+  try {
+    const memories = await getAllUserMemories(req.user.id);
+    const projected = projectStoredMemories(memories, req.config?.filters);
+    const named = await withAgentNames(projected, req.user);
+    const rawQuery = typeof req.query?.q === 'string' ? req.query.q : '';
+    const rawLimit = parseInt(String(req.query?.limit ?? ''), 10);
+    const result = await recallMemories({
+      memories: named,
+      query: rawQuery,
+      ...(Number.isFinite(rawLimit) ? { limit: rawLimit } : {}),
+      vectorSearch: null,
+    });
+    res.json(result);
+  } catch (_error) {
+    res.status(500).json({ error: 'Failed to recall memories.' });
   }
 });
 
@@ -461,6 +489,7 @@ router.patch('/:key', updateMemoryMiddleware, async (req, res) => {
         value,
         tokenCount,
         agentId,
+        ...(expiry.expiresAt instanceof Date ? { expiresAt: expiry.expiresAt } : {}),
         ...metadata.patch,
       });
 

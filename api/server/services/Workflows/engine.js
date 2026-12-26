@@ -3,6 +3,11 @@ const {
   createWorkflowEngine,
   createLocalWorkflowExecutor,
   createWorkflowMcpToolHandler,
+  createWorkflowControllerStore,
+  cacheConfig,
+  ioredisClient,
+  duplicateIoRedisClient,
+  createIoRedisSubscriber,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { createWorkflowMcpRuntime } = require('./mcpRuntime');
@@ -137,15 +142,32 @@ function getEngine() {
   return engineInstance;
 }
 
-const controllers = new Map();
-
-function controllerKey(userId, runId) {
-  return `${userId}:${runId}`;
+function buildControllerStore() {
+  if (
+    cacheConfig?.USE_REDIS &&
+    ioredisClient != null &&
+    typeof ioredisClient.duplicate === 'function' &&
+    typeof duplicateIoRedisClient === 'function' &&
+    typeof createIoRedisSubscriber === 'function' &&
+    typeof createWorkflowControllerStore === 'function'
+  ) {
+    const prefix = cacheConfig.REDIS_KEY_PREFIX ? `${cacheConfig.REDIS_KEY_PREFIX}:` : '';
+    const publisher = duplicateIoRedisClient(ioredisClient, { enableOfflineQueue: false });
+    const subscriber = createIoRedisSubscriber(ioredisClient, '[WorkflowControl] subscriber');
+    return createWorkflowControllerStore({
+      publisher,
+      subscriber,
+      channel: `${prefix}workflow:control`,
+      disconnectOnClose: true,
+    });
+  }
+  return createWorkflowControllerStore();
 }
 
+const controllerStore = buildControllerStore();
+
 /** Starts a detached run and returns its handle for cancellation. */
-function startDetachedRun({ runId, workflowId, userId, variables, metadata }) {
-  const key = controllerKey(userId, runId);
+async function startDetachedRun({ runId, workflowId, userId, variables, metadata }) {
   const handle = getEngine().start({
     runId,
     workflowId,
@@ -153,43 +175,32 @@ function startDetachedRun({ runId, workflowId, userId, variables, metadata }) {
     variables,
     metadata,
   });
-  controllers.set(key, handle.controller);
+  await controllerStore.register(userId, runId, handle.controller);
   const release = () => {
-    if (controllers.get(key) === handle.controller) {
-      controllers.delete(key);
-    }
+    void controllerStore.release(userId, runId);
   };
   handle.completion.then(release, release);
   return handle;
 }
 
 function pauseDetachedRun(userId, runId) {
-  const controller = controllers.get(controllerKey(userId, runId));
-  if (controller == null || controller.isCancelled()) {
-    return false;
-  }
-  controller.pause();
-  return true;
+  return controllerStore.pause(userId, runId);
 }
 
 function resumeDetachedRun(userId, runId) {
-  const controller = controllers.get(controllerKey(userId, runId));
-  if (controller == null || controller.isCancelled()) {
-    return false;
-  }
-  controller.resume();
-  return true;
+  return controllerStore.resume(userId, runId);
 }
 
 function cancelDetachedRun(userId, runId, reason) {
-  const key = controllerKey(userId, runId);
-  const controller = controllers.get(key);
-  if (controller == null) {
-    return false;
-  }
-  controllers.delete(key);
-  controller.cancel(reason);
-  return true;
+  return controllerStore.cancel(userId, runId, reason);
+}
+
+function approveDetachedRun(userId, runId) {
+  return controllerStore.approve(userId, runId);
+}
+
+function rejectDetachedRun(userId, runId, reason) {
+  return controllerStore.reject(userId, runId, reason);
 }
 
 function newRunId(workflowId) {
@@ -202,6 +213,8 @@ module.exports = {
   pauseDetachedRun,
   resumeDetachedRun,
   cancelDetachedRun,
+  approveDetachedRun,
+  rejectDetachedRun,
   newRunId,
-  controllers,
+  controllerStore,
 };

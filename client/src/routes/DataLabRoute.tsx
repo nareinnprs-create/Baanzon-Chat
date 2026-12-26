@@ -60,6 +60,7 @@ export default function DataLabRoute() {
           return;
         }
         setInitialView({
+          name: view.name,
           table: view.table as unknown as DataTable,
           filters: view.filters ?? [],
           derived: (view.derived ?? []) as DataLabInitialView['derived'],

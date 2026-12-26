@@ -226,6 +226,88 @@ describe('CanvasWorkspace', () => {
     });
   });
 
+  it('links the saved version to the remote revision returned by the host', async () => {
+    const onCreateVersion = jest.fn().mockResolvedValue(4);
+    const document = makeDocument([makeBlock('block-1', 'Hello')]);
+    renderWorkspace({ document, onCreateVersion });
+
+    fireEvent.click(screen.getByRole('button', { name: L.createVersion }));
+    await waitFor(() => expect(onCreateVersion).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+    expect(screen.getByText(t(CANVAS_LABELS.versionLabel, { number: 1 }))).toBeInTheDocument();
+  });
+
+  it('restores through the backend hook when a version has a remote revision', async () => {
+    const onRestoreVersion = jest.fn().mockResolvedValue(undefined);
+    const version = {
+      id: 'version-1',
+      label: 'First',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      document: makeDocument([makeBlock('block-1', 'Old')]),
+      remoteVersion: 1,
+    };
+    renderWorkspace({
+      document: makeDocument([makeBlock('block-1', 'Current')]),
+      initialVersions: [version],
+      onRestoreVersion,
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+    fireEvent.click(screen.getByRole('button', { name: L.restoreVersion }));
+
+    await waitFor(() => expect(onRestoreVersion).toHaveBeenCalledWith(version));
+    expect(await screen.findByDisplayValue('Old')).toBeInTheDocument();
+  });
+
+  it('uses the backend export hook and falls back to local markdown when it fails', async () => {
+    const createObjectURL = jest.fn(() => 'blob:canvas');
+    const revokeObjectURL = jest.fn();
+    const originalCreate = Object.getOwnPropertyDescriptor(window.URL, 'createObjectURL');
+    const originalRevoke = Object.getOwnPropertyDescriptor(window.URL, 'revokeObjectURL');
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(window.URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    });
+    const anchorClick = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    const onExportDocument = jest
+      .fn()
+      .mockResolvedValueOnce({ content: '# Server export', filename: 'server.md' })
+      .mockRejectedValueOnce(new Error('offline'));
+
+    try {
+      renderWorkspace({
+        document: makeDocument([makeBlock('block-1', 'Hello')]),
+        onExportDocument,
+      });
+      fireEvent.click(screen.getByRole('button', { name: L.exportDocument }));
+      await waitFor(() => expect(onExportDocument).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
+
+      fireEvent.click(screen.getByRole('button', { name: L.exportDocument }));
+      await waitFor(() => expect(onExportDocument).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(2));
+    } finally {
+      anchorClick.mockRestore();
+      if (originalCreate) {
+        Object.defineProperty(window.URL, 'createObjectURL', originalCreate);
+      } else {
+        Reflect.deleteProperty(window.URL, 'createObjectURL');
+      }
+      if (originalRevoke) {
+        Object.defineProperty(window.URL, 'revokeObjectURL', originalRevoke);
+      } else {
+        Reflect.deleteProperty(window.URL, 'revokeObjectURL');
+      }
+    }
+  });
+
   it('switches the side panel from the toolbar and hides it in focus mode', () => {
     renderWorkspace({ document: makeDocument([makeBlock('block-1', 'Hello')]) });
 

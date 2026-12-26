@@ -15,6 +15,7 @@ const handlers = createArtifactHandlers({
   getArtifactVersion: db.getArtifactVersion,
   getLatestArtifactVersion: db.getLatestArtifactVersion,
   listArtifactVersions: db.listArtifactVersions,
+  deleteArtifactVersion: db.deleteArtifactVersion,
 });
 
 router.use(requireJwtAuth);
@@ -29,6 +30,7 @@ router.get('/:id/versions', handlers.listVersions);
 router.post('/:id/versions', handlers.createVersion);
 router.get('/:id/versions/:version', handlers.getVersion);
 router.post('/:id/versions/:version/restore', handlers.restoreVersion);
+router.delete('/:id/versions/:version', handlers.deleteVersion);
 router.get('/:id/compare', handlers.compareVersions);
 router.get('/:id/export', handlers.exportArtifact);
 

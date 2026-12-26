@@ -26,7 +26,41 @@ const SEARCH_FAILED = 'Error searching';
  * palette (cross-member geography lives in the workspace and project browsers).
  */
 export function createSearchHandlers(deps: SearchHandlersDeps): SearchHandlers {
-  const { store } = deps;
+  const { store, searchConversationsFullText } = deps;
+
+  async function findConversations(
+    user: string,
+    query: string,
+    limit: number,
+  ): Promise<SearchRecord[]> {
+    if (searchConversationsFullText != null) {
+      try {
+        const hits = await searchConversationsFullText(user, query, limit);
+        if (hits != null) {
+          return hits.map<TSearchAllRecord>((hit) => ({
+            type: 'conversation',
+            id: hit.conversationId,
+            title: hit.title,
+            updatedAt: hit.updatedAt ? new Date(hit.updatedAt).toISOString() : null,
+            href: `/c/${encodeURIComponent(hit.conversationId)}`,
+          }));
+        }
+      } catch (error) {
+        logger.warn(
+          '[searchAll] Full-text conversation search failed, falling back to bounded regex',
+          error,
+        );
+      }
+    }
+    const hits = await store.searchConversationsByTitle(user, query, limit);
+    return hits.map<TSearchAllRecord>((hit) => ({
+      type: 'conversation',
+      id: hit.conversationId,
+      title: hit.title,
+      updatedAt: hit.updatedAt ? new Date(hit.updatedAt).toISOString() : null,
+      href: `/c/${encodeURIComponent(hit.conversationId)}`,
+    }));
+  }
 
   async function searchAll(req: ServerRequest, res: Response): Promise<Response> {
     const user = req.user?._id?.toString() ?? req.user?.id;
@@ -67,7 +101,7 @@ export function createSearchHandlers(deps: SearchHandlersDeps): SearchHandlers {
        * hits without either entity starving the other.
        */
       const [conversations, projects, memories, files, artifacts] = await Promise.all([
-        store.searchConversationsByTitle(user, query, limit),
+        findConversations(user, query, limit),
         store.searchChatProjectsByTitle(user, query, limit),
         store.searchMemoriesByKeyOrValue
           ? store.searchMemoriesByKeyOrValue(user, query, limit)
@@ -80,13 +114,7 @@ export function createSearchHandlers(deps: SearchHandlersDeps): SearchHandlers {
           : Promise.resolve([]),
       ]);
       const rows: SearchRecord[] = [
-        ...conversations.map<TSearchAllRecord>((hit) => ({
-          type: 'conversation',
-          id: hit.conversationId,
-          title: hit.title,
-          updatedAt: hit.updatedAt ? new Date(hit.updatedAt).toISOString() : null,
-          href: `/c/${hit.conversationId}`,
-        })),
+        ...conversations,
         ...projects.map<TSearchAllRecord>((hit) => ({
           type: 'project',
           id: hit.id,
@@ -106,7 +134,9 @@ export function createSearchHandlers(deps: SearchHandlersDeps): SearchHandlers {
           id: hit.id,
           title: hit.filename,
           updatedAt: hit.updatedAt ? new Date(hit.updatedAt).toISOString() : null,
-          href: hit.conversationId ? `/c/${hit.conversationId}` : '/library',
+          href: hit.conversationId
+            ? `/c/${encodeURIComponent(hit.conversationId)}`
+            : `/files?fileId=${encodeURIComponent(hit.id)}`,
         })),
         ...artifacts.map<TSearchAllRecord>((hit) => ({
           type: 'artifact',

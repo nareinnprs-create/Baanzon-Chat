@@ -94,6 +94,7 @@ export type {
   OfficeAssistResponse,
   OfficeContent,
   OfficeDocument,
+  OfficeDocumentComment,
   OfficeDocumentKind,
   OfficeDocumentSummary,
   OfficeExportFormat,

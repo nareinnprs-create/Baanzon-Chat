@@ -10,14 +10,41 @@
       "types": "./src/index.d.ts",
       "import": "./src/index.js",
       "default": "./src/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "src",
-    "README.md"
+    "README.md",
+    "scripts/pack-check.mjs"
   ],
+  "sideEffects": false,
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "pack:check": "node scripts/pack-check.mjs"
+  },
+  "keywords": [
+    "baanzon",
+    "baanzon-chat",
+    "sdk",
+    "api",
+    "openai-compatible",
+    "india",
+    "hindi",
+    "streaming",
+    "webhooks"
+  ],
+  "homepage": "https://github.com/nareinnprs-create/Baanzon-Chat/tree/b1/sdk/baanzon-chat",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nareinnprs-create/Baanzon-Chat.git",
+    "directory": "sdk/baanzon-chat"
+  },
+  "bugs": {
+    "url": "https://github.com/nareinnprs-create/Baanzon-Chat/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "engines": {
     "node": ">=18"

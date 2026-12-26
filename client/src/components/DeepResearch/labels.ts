@@ -86,6 +86,7 @@ export const DEEP_RESEARCH_LABELS = {
   reportOutline: 'com_ui_deep_research_report_outline',
   exportMarkdown: 'com_ui_deep_research_export_markdown',
   exportJson: 'com_ui_deep_research_export_json',
+  citationIssues: 'com_ui_deep_research_citation_issues',
 } as const;
 
 export type DeepResearchLabelKey = keyof typeof DEEP_RESEARCH_LABELS;
@@ -105,6 +106,7 @@ export const DEEP_RESEARCH_FALLBACKS: Partial<Record<DeepResearchLabelKey, strin
   reportOutline: 'Outline',
   exportMarkdown: 'Export Markdown',
   exportJson: 'Export JSON',
+  citationIssues: '{{count}} citation issue(s) detected. Review sources before sharing.',
 };
 
 type Localize = (key: TranslationKeys, options?: TOptions) => string;

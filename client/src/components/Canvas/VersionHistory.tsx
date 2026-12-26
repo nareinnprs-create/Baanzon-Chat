@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Button, EmptyState } from '@librechat/client';
+import { Button, EmptyState, Spinner } from '@librechat/client';
 import { GitCompare, History, RotateCcw, Save, Trash2 } from 'lucide-react';
-import type { CanvasDocument, CanvasVersion } from './types';
+import type { CanvasCompareResult, CanvasDocument, CanvasVersion } from './types';
 import { describeVersionChanges, describeVersionDiff } from './state';
 import { formatTimestamp } from '~/utils/canvas';
 import { CANVAS_LABELS as L } from './labels';
@@ -17,6 +17,8 @@ export type VersionHistoryProps = {
   onCreate?: () => void;
   onRestore: (versionId: string) => void;
   onDelete?: (versionId: string) => void;
+  /** Optional backend comparison for revisions persisted as artifacts. */
+  compareVersion?: (version: CanvasVersion) => Promise<CanvasCompareResult | null>;
 };
 
 /**
@@ -32,10 +34,43 @@ export default function VersionHistory({
   onCreate,
   onRestore,
   onDelete,
+  compareVersion,
 }: VersionHistoryProps) {
   const localize = useLocalize();
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [compareState, setCompareState] = useState<{
+    versionId: string;
+    loading: boolean;
+    result: CanvasCompareResult | null;
+    error: boolean;
+  } | null>(null);
   const ordered = [...versions].reverse();
+
+  const toggleCompare = (version: CanvasVersion) => {
+    const isComparing = expandedId === version.id;
+    if (isComparing) {
+      setExpandedId(null);
+      setCompareState(null);
+      return;
+    }
+    setExpandedId(version.id);
+    setCompareState(null);
+    if (!compareVersion || version.remoteVersion == null) {
+      return;
+    }
+    setCompareState({ versionId: version.id, loading: true, result: null, error: false });
+    void compareVersion(version)
+      .then((result) => {
+        if (result == null) {
+          setCompareState(null);
+          return;
+        }
+        setCompareState({ versionId: version.id, loading: false, result, error: false });
+      })
+      .catch(() => {
+        setCompareState({ versionId: version.id, loading: false, result: null, error: true });
+      });
+  };
   const versionChangeLabel = (kind: 'added' | 'removed' | 'changed') => {
     if (kind === 'added') {
       return localize(L.versionBlockAdded);
@@ -67,13 +102,18 @@ export default function VersionHistory({
       ) : (
         <ul aria-label={localize(L.versionsHeading)} className="flex list-none flex-col gap-2 p-0">
           {ordered.map((version) => {
-            const diff = describeVersionDiff(version.document, currentDocument);
+            const activeCompare = compareState?.versionId === version.id ? compareState : null;
+            const remoteResult = activeCompare?.result ?? null;
+            const localDiff = describeVersionDiff(version.document, currentDocument);
+            const diff = remoteResult ? remoteResult.summary : localDiff;
             const changed = diff.added + diff.removed + diff.changed > 0;
-            const titleChanged = version.document.title !== currentDocument?.title;
+            const titleChanged = remoteResult
+              ? Boolean(remoteResult.titleChanged)
+              : version.document.title !== currentDocument?.title;
             const isCurrent = !changed && !titleChanged;
             const isComparing = expandedId === version.id;
             const changes = isComparing
-              ? describeVersionChanges(version.document, currentDocument)
+              ? (remoteResult?.changes ?? describeVersionChanges(version.document, currentDocument))
               : [];
             return (
               <li
@@ -111,7 +151,7 @@ export default function VersionHistory({
                     variant="ghost"
                     size="sm"
                     aria-expanded={isComparing}
-                    onClick={() => setExpandedId(isComparing ? null : version.id)}
+                    onClick={() => toggleCompare(version)}
                   >
                     <GitCompare className="size-4" aria-hidden="true" />
                     {localize(isComparing ? L.hideComparison : L.compareVersion)}
@@ -149,23 +189,38 @@ export default function VersionHistory({
                     <p className="text-xs font-medium text-text-primary">
                       {localize(L.versionCompareHeading)}
                     </p>
+                    {activeCompare?.loading ? (
+                      <p
+                        role="status"
+                        className="flex items-center gap-2 text-xs text-text-secondary"
+                      >
+                        <Spinner className="size-3.5" aria-hidden="true" />
+                        {localize(L.comparingVersion)}
+                      </p>
+                    ) : null}
+                    {activeCompare?.error ? (
+                      <p role="alert" className="text-xs text-text-destructive">
+                        {localize(L.compareFailed)}
+                      </p>
+                    ) : null}
                     {titleChanged ? (
                       <p className="break-words text-xs text-status-warning">
                         {localize(L.versionTitleChanged, {
-                          from: version.document.title,
-                          to: currentDocument?.title ?? '',
+                          from: remoteResult?.titleFrom ?? version.document.title,
+                          to: remoteResult?.titleTo ?? currentDocument?.title ?? '',
                         })}
                       </p>
                     ) : null}
-                    {changes.length === 0 && !titleChanged ? (
+                    {!activeCompare?.loading && changes.length === 0 && !titleChanged ? (
                       <p className="text-xs text-text-secondary">
                         {localize(L.versionCompareEmpty)}
                       </p>
-                    ) : (
+                    ) : null}
+                    {!activeCompare?.loading && (changes.length > 0 || titleChanged) ? (
                       <ul className="flex list-none flex-col gap-1.5 p-0">
-                        {changes.map((change) => (
+                        {changes.map((change, index) => (
                           <li
-                            key={`${change.kind}-${change.blockId}`}
+                            key={`${change.kind}-${change.blockId ?? index}`}
                             data-testid="canvas-version-change"
                             className="flex flex-col gap-1 rounded-md border border-border-light bg-surface-primary p-2 text-xs"
                           >
@@ -195,7 +250,7 @@ export default function VersionHistory({
                           </li>
                         ))}
                       </ul>
-                    )}
+                    ) : null}
                   </div>
                 ) : null}
               </li>

@@ -5,7 +5,10 @@ const {
   buildExamAnalytics,
   buildMockInterview,
   buildSemesterSummary,
+  computePresetCgpa,
   convertUnits,
+  createIndiaCreditEnforcement,
+  evaluatePresetAttendance,
   createDeepResearchLlm,
   generateCodingPractice,
   generateExamSet,
@@ -19,12 +22,16 @@ const {
   judgeCodingAnswer,
   listLabReportTemplates,
   listMedicalCases,
+  listUniversityPresets,
   normalizeMedicalCaseInput,
   normalizePlacementJob,
   normalizeSemesterCourse,
+  parseStudentImport,
+  runIndiaCreditedAction,
   solveStemProblem,
 } = require('@librechat/api');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const configMiddleware = require('~/server/middleware/config/app');
 const { resolveModelChain } = require('~/server/services/billing/modelRouter');
 const db = require('~/models');
 
@@ -80,7 +87,24 @@ const route = (handler) => async (req, res) => {
   }
 };
 
-router.use(requireJwtAuth);
+const requestIndiaConfig = (req) => req.config?.india ?? req.config?.config?.india;
+
+const credited = (req, action, metadata, execute) =>
+  runIndiaCreditedAction({
+    db,
+    userId: req.indiaUserId,
+    action,
+    metadata,
+    config: requestIndiaConfig(req),
+    enforcement: createIndiaCreditEnforcement({
+      db,
+      env: process.env,
+      config: requestIndiaConfig(req),
+    }),
+    execute,
+  });
+
+router.use(requireJwtAuth, configMiddleware);
 router.use((req, res, next) => {
   const userId = resolveUserId(req);
   if (!userId) {
@@ -148,9 +172,17 @@ router.get(
 router.post(
   '/student/exam-prep/generate',
   route(async (req, res) => {
-    const set = generateExamSet(req.body || {});
-    const record = await db.createIndiaRecord(req.indiaUserId, KINDS.examSet, set);
-    res.status(201).json({ set: withId(record) });
+    const payload = await credited(
+      req,
+      'student.exam.generate',
+      { exam: req.body?.exam, subject: req.body?.subject },
+      async () => {
+        const set = generateExamSet(req.body || {});
+        const record = await db.createIndiaRecord(req.indiaUserId, KINDS.examSet, set);
+        return { set: withId(record) };
+      },
+    );
+    res.status(201).json(payload);
   }),
 );
 
@@ -182,17 +214,25 @@ router.post(
     if (!setRecord) {
       return res.status(404).json({ error: 'Exam set not found' });
     }
-    const result = gradeExamAttempt(setRecord.data, (req.body || {}).answers);
-    const attemptRecord = await db.createIndiaRecord(req.indiaUserId, KINDS.examAttempt, {
-      setId: setRecord.id,
-      exam: setRecord.data.exam,
-      subject: setRecord.data.subject,
-      result,
-    });
-    return res.status(201).json({
-      attempt: withId(attemptRecord),
-      result,
-    });
+    const payload = await credited(
+      req,
+      'student.exam.attempt',
+      { setId: setRecord.id },
+      async () => {
+        const result = gradeExamAttempt(setRecord.data, (req.body || {}).answers);
+        const attemptRecord = await db.createIndiaRecord(req.indiaUserId, KINDS.examAttempt, {
+          setId: setRecord.id,
+          exam: setRecord.data.exam,
+          subject: setRecord.data.subject,
+          result,
+        });
+        return {
+          attempt: withId(attemptRecord),
+          result,
+        };
+      },
+    );
+    return res.status(201).json(payload);
   }),
 );
 
@@ -371,6 +411,40 @@ router.post(
   '/student/engineering/coding-practice/judge',
   route(async (req, res) => {
     res.json({ result: judgeCodingAnswer(req.body || {}) });
+  }),
+);
+
+// ---------------- Timetable/attendance import + university presets ----------------
+router.post(
+  '/student/import',
+  route(async (req, res) => {
+    const body = req.body || {};
+    res.json({ result: parseStudentImport(body) });
+  }),
+);
+
+router.get(
+  '/student/presets',
+  route(async (req, res) => {
+    res.json({ presets: listUniversityPresets() });
+  }),
+);
+
+router.post(
+  '/student/presets/cgpa',
+  route(async (req, res) => {
+    const body = req.body || {};
+    res.json({ result: computePresetCgpa(body.courses, body.presetId ?? body.preset) });
+  }),
+);
+
+router.post(
+  '/student/presets/attendance',
+  route(async (req, res) => {
+    const body = req.body || {};
+    res.json({
+      result: evaluatePresetAttendance(body.entries ?? body.courses, body.presetId ?? body.preset),
+    });
   }),
 );
 

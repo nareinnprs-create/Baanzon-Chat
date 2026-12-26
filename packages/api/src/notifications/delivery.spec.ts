@@ -39,10 +39,13 @@ function makeDelivery(overrides: Partial<Parameters<typeof createDigestDelivery>
   const delivery = createDigestDelivery({
     notifications,
     getPreferences:
-      overrides.getPreferences ?? jest.fn().mockResolvedValue({ digest: 'daily', locale: 'hi' }),
+      overrides.getPreferences ?? jest.fn().mockResolvedValue({ digest: 'daily', locale: 'en' }),
     markDigestSent,
     sender,
     listCandidates: overrides.listCandidates,
+    lock: overrides.lock,
+    lockKey: overrides.lockKey,
+    lockTtlMs: overrides.lockTtlMs,
     now: overrides.now ?? (() => NOW),
     logger,
   });
@@ -212,6 +215,108 @@ describe('createDigestDelivery', () => {
 
     const result = await delivery.runDueDigests();
 
-    expect(result).toMatchObject({ candidates: 1, notConfigured: 1, sent: 0 });
+    expect(result).toMatchObject({ candidates: 1, notConfigured: 1, sent: 0, locked: false });
+  });
+
+  it('localizes the delivered digest body and subject from user preferences', async () => {
+    const { delivery, sender } = makeDelivery({
+      getPreferences: jest.fn().mockResolvedValue({ digest: 'daily', locale: 'hi' }),
+    });
+
+    const result = await delivery.deliverDueDigest('user-1');
+
+    expect(result.digest?.locale).toBe('hi');
+    expect(result.digest?.title).toBe('आपकी 1 अपठित सूचना है');
+    expect(sender?.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: 'आपकी 1 अपठित सूचना है',
+        digest: expect.objectContaining({ locale: 'hi' }),
+      }),
+    );
+  });
+
+  it('skips the pass when another replica holds the shared lock', async () => {
+    const lock = {
+      acquire: jest.fn().mockResolvedValue(null),
+      release: jest.fn(),
+    };
+    const listCandidates = jest.fn().mockResolvedValue([{ id: 'u-1' }]);
+    const { delivery, sender, markDigestSent } = makeDelivery({
+      lock,
+      lockKey: 'digest:test',
+      lockTtlMs: 120000,
+      listCandidates,
+    });
+
+    const result = await delivery.runDueDigests();
+
+    expect(lock.acquire).toHaveBeenCalledWith('digest:test', 120000);
+    expect(lock.release).not.toHaveBeenCalled();
+    expect(listCandidates).not.toHaveBeenCalled();
+    expect(sender?.send).not.toHaveBeenCalled();
+    expect(markDigestSent).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ locked: true, candidates: 0, sent: 0 });
+  });
+
+  it('acquires and releases the shared lock around a pass', async () => {
+    const lock = {
+      acquire: jest.fn().mockResolvedValue('token-1'),
+      release: jest.fn().mockResolvedValue(undefined),
+    };
+    const { delivery } = makeDelivery({
+      lock,
+      lockKey: 'digest:test',
+      listCandidates: jest.fn().mockResolvedValue([{ id: 'u-1' }]),
+    });
+
+    const result = await delivery.runDueDigests();
+
+    expect(lock.acquire).toHaveBeenCalledWith('digest:test', 300000);
+    expect(lock.release).toHaveBeenCalledWith('digest:test', 'token-1');
+    expect(result).toMatchObject({ locked: false, sent: 1 });
+  });
+
+  it('releases the shared lock when the candidate pass throws', async () => {
+    const lock = {
+      acquire: jest.fn().mockResolvedValue('token-2'),
+      release: jest.fn().mockResolvedValue(undefined),
+    };
+    const { delivery } = makeDelivery({
+      lock,
+      listCandidates: jest.fn().mockRejectedValue(new Error('db down')),
+    });
+
+    await expect(delivery.runDueDigests()).rejects.toThrow('db down');
+    expect(lock.release).toHaveBeenCalledWith('notifications:digest:lock', 'token-2');
+  });
+
+  it('falls back to the in-process guard when the shared lock throws or is absent', async () => {
+    const failingLock = {
+      acquire: jest.fn().mockRejectedValue(new Error('redis down')),
+      release: jest.fn(),
+    };
+    const { delivery } = makeDelivery({
+      lock: failingLock,
+      listCandidates: jest.fn().mockResolvedValue([{ id: 'u-1' }]),
+    });
+
+    const result = await delivery.runDueDigests();
+    expect(result).toMatchObject({ locked: false, sent: 1 });
+    expect(failingLock.release).not.toHaveBeenCalled();
+
+    let releaseCandidate: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      releaseCandidate = resolve;
+    });
+    const listCandidates = jest.fn(async () => {
+      await waiting;
+      return [];
+    });
+    const inProcess = makeDelivery({ lock: null, listCandidates });
+    const first = inProcess.delivery.runDueDigests();
+    const second = await inProcess.delivery.runDueDigests();
+    expect(second).toMatchObject({ locked: true, candidates: 0 });
+    releaseCandidate?.();
+    await expect(first).resolves.toMatchObject({ locked: false });
   });
 });

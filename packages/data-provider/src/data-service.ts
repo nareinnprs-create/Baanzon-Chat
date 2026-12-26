@@ -610,6 +610,11 @@ export const getAgentFiles = (agentId: string): Promise<f.TFile[]> => {
   return request.get(endpoints.agentFiles(agentId));
 };
 
+/** `POST /api/files/:file_id/analyze` - summarize/transcribe an uploaded media file. */
+export const analyzeFile = (fileId: string): Promise<f.TMediaAnalysis> => {
+  return request.post(endpoints.fileAnalyze(fileId), {});
+};
+
 export const getFileConfig = (): Promise<TFileConfig> => {
   return request.get(`${endpoints.files()}/config`);
 };
@@ -1233,9 +1238,33 @@ export function listArtifactVersions(id: string): Promise<{ versions: ArtifactVe
 
 export function createArtifactVersion(
   id: string,
-  payload: { content: string; language?: string },
+  payload: { content: string; language?: string; expectedVersion?: number },
 ): Promise<{ version: ArtifactVersionDetail }> {
   return request.post(artifactsUrl(`/${id}/versions`), payload);
+}
+
+export function deleteArtifactVersion(
+  id: string,
+  version: number,
+): Promise<{ deleted: boolean; version: number }> {
+  return request.delete(artifactsUrl(`/${id}/versions/${version}`));
+}
+
+export function exportArtifact(
+  id: string,
+  params?: { format?: 'md' | 'json' | 'txt' | 'html'; version?: number },
+): Promise<string> {
+  const query = new URLSearchParams();
+  if (params?.format != null) {
+    query.set('format', params.format);
+  }
+  if (params?.version != null) {
+    query.set('version', String(params.version));
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return request.get<string>(`${artifactsUrl(`/${id}/export`)}${suffix}`, {
+    responseType: 'text',
+  });
 }
 
 export function getArtifactVersion(
@@ -2099,10 +2128,12 @@ export const updateMemory = (
   value: string,
   originalKey?: string,
   agentId?: string,
+  extra?: q.TMemoryMetadataInput,
 ): Promise<q.UpdateMemoryResponse> => {
   return request.patch(endpoints.memory(originalKey || key, agentId), {
     key,
     value,
+    ...extra,
   });
 };
 
@@ -2111,10 +2142,12 @@ export const updateMemoryById = (
   value: string,
   key?: string,
   agentId?: string,
+  extra?: q.TMemoryMetadataInput,
 ): Promise<q.UpdateMemoryResponse> => {
   return request.patch(endpoints.memoryById(id, agentId), {
     value,
     ...(key ? { key } : {}),
+    ...extra,
   });
 };
 
@@ -2128,6 +2161,10 @@ export const createMemory = (data: {
   key: string;
   value: string;
   agentId?: string;
+  source?: q.TMemorySource;
+  confidence?: number;
+  metadata?: Record<string, unknown>;
+  expiresInDays?: number | null;
 }): Promise<{ created: boolean; memory: q.TUserMemory }> => {
   return request.post(endpoints.memories(), data);
 };
@@ -2323,4 +2360,28 @@ export function askDeepResearchReport(payload: {
   question: string;
 }): Promise<{ answer: string }> {
   return request.post(endpoints.deepResearchAsk(), payload);
+}
+
+/**
+ * `POST /api/deep-research/report/export` - server-rendered Markdown/JSON plus
+ * the citation validation issue count from the `X-Research-Citation-Issues` header.
+ */
+export async function exportDeepResearchReport(
+  payload: dr.TDeepResearchExportRequest,
+): Promise<dr.TDeepResearchExportResponse> {
+  const response = await request.authenticatedFetch(endpoints.deepResearchExport(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw new Error(`Deep research export failed (${response.status})`);
+  }
+  const content = await response.text();
+  const parsedIssues = Number(response.headers.get('x-research-citation-issues') ?? '0');
+  return {
+    content,
+    format: payload.format,
+    citationIssues: Number.isFinite(parsedIssues) ? parsedIssues : 0,
+  };
 }

@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from 'crypto';
 import {
+  INDIA_CREDIT_GRANT_KIND,
+  computeIndiaCreditBalance,
+  computeIndiaCreditBalanceBreakdown,
+  listIndiaCreditGrants,
   listIndiaCreditUsage,
-  sumIndiaCommittedCreditUsage,
+  type IndiaCreditGrantEntry,
+  type IndiaCreditGrantSource,
   type IndiaCreditUsageEntry,
 } from './credits';
 import { CommerceError, hydrateRecord, requireString, type IndiaStore } from './errors';
@@ -452,18 +457,49 @@ export async function verifyIndiaUpiPayment(params: {
     }
   }
 
-  const updated = await db.updateIndiaRecord(userId, 'india_payment', payment.id, {
+  const paidPatch = {
     status: 'paid',
     providerTxnId,
     paidAt: now.toISOString(),
-  });
+  };
+  const updated = db.updateIndiaRecordIf
+    ? await db.updateIndiaRecordIf(
+        userId,
+        'india_payment',
+        payment.id,
+        { status: 'pending' },
+        paidPatch,
+      )
+    : await db.updateIndiaRecord(userId, 'india_payment', payment.id, paidPatch);
   if (!updated) {
+    const latest = await db.getIndiaRecord(userId, 'india_payment', payment.id);
+    if (!latest) {
+      throw new CommerceError(404, 'Payment not found');
+    }
+    const latestPayment = hydrateRecord<IndiaPayment>(latest);
+    if (latestPayment.status === 'paid') {
+      return { ok: true, payment: latestPayment, mode: config.mode };
+    }
     throw new CommerceError(404, 'Payment not found');
+  }
+  const paidPayment = hydrateRecord<IndiaPayment>(updated);
+  if (paidPayment.planId) {
+    await grantIndiaPlanCredits({
+      db,
+      userId,
+      planId: paidPayment.planId,
+      credits: paidPayment.credits,
+      amountInr: paidPayment.amountInr,
+      source: 'payment',
+      referenceId: paidPayment.id,
+      metadata: { tr: paidPayment.tr, providerTxnId },
+      now,
+    });
   }
   const rewardCredits = await rewardPendingReferral(db, userId, payment.id, now);
   return {
     ok: true,
-    payment: hydrateRecord<IndiaPayment>(updated),
+    payment: paidPayment,
     mode: config.mode,
     ...(rewardCredits > 0 ? { referralRewardCredits: rewardCredits } : {}),
   };
@@ -665,6 +701,133 @@ export interface IndiaCreditEntry {
   createdAt?: string;
 }
 
+function planExpiry(period: PaymentPeriod, now: Date): string | null {
+  const days: Record<PaymentPeriod, number | null> = {
+    daily: 1,
+    weekly: 7,
+    monthly: 30,
+    annual: 365,
+    pack: null,
+  };
+  const windowDays = days[period];
+  if (windowDays == null) {
+    return null;
+  }
+  return new Date(now.getTime() + windowDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/**
+ * Grants plan credits from a verified payment, an operator/plan activation or a
+ * renewal. Idempotent when `referenceId` is supplied: a repeat call with the
+ * same source + reference returns the existing grant instead of double
+ * crediting. Payment-linked grants replace the matching paid-payment credit in
+ * the balance calculation (see `computeIndiaCreditBalanceBreakdown`).
+ */
+export async function grantIndiaPlanCredits(params: {
+  db: IndiaStore;
+  userId: string;
+  planId?: string | null;
+  credits?: number;
+  amountInr?: number | null;
+  source?: IndiaCreditGrantSource;
+  referenceId?: string | null;
+  metadata?: Record<string, unknown>;
+  now?: Date;
+}): Promise<{
+  ok: true;
+  grant: IndiaCreditGrantEntry;
+  created: boolean;
+  balance: number;
+}> {
+  const { db, userId } = params;
+  const now = params.now ?? new Date();
+  const source: IndiaCreditGrantSource = params.source ?? 'plan';
+  const plan =
+    params.planId != null && params.planId !== ''
+      ? findPlan(requireString(params.planId, 'planId', { maxLength: 80 }))
+      : null;
+  const credits = params.credits ?? plan?.credits;
+  if (typeof credits !== 'number' || !Number.isFinite(credits) || credits <= 0) {
+    throw new CommerceError(400, 'credits must be a positive number');
+  }
+  const referenceId =
+    typeof params.referenceId === 'string' && params.referenceId.trim()
+      ? params.referenceId.trim().slice(0, 120)
+      : null;
+  if (referenceId) {
+    const existing = await listIndiaCreditGrants({ db, userId });
+    const match = existing.find(
+      (grant) =>
+        grant.status === 'granted' && grant.source === source && grant.referenceId === referenceId,
+    );
+    if (match) {
+      return {
+        ok: true,
+        grant: match,
+        created: false,
+        balance: await computeIndiaCreditBalance({ db, userId }),
+      };
+    }
+  }
+  const amountInr =
+    typeof params.amountInr === 'number' && Number.isFinite(params.amountInr)
+      ? params.amountInr
+      : (plan?.priceInr ?? null);
+  const record = await db.createIndiaRecord(userId, INDIA_CREDIT_GRANT_KIND, {
+    planId: plan?.id ?? null,
+    planName: plan?.name ?? null,
+    credits: Math.floor(credits),
+    amountInr,
+    source,
+    status: 'granted',
+    referenceId,
+    expiresAt: plan ? planExpiry(plan.period, now) : null,
+    metadata: params.metadata ?? {},
+    createdAt: now.toISOString(),
+    revokedAt: null,
+  });
+  const grant = hydrateRecord<IndiaCreditGrantEntry>(record);
+  return {
+    ok: true,
+    grant,
+    created: true,
+    balance: await computeIndiaCreditBalance({ db, userId }),
+  };
+}
+
+/**
+ * Renews a catalogue plan for a user, granting its credits and expiry window.
+ * Internal/operator helper: not exposed as a public route because it does not
+ * collect payment itself; call it only after verified payment or approval.
+ */
+export async function renewIndiaPlan(params: {
+  db: IndiaStore;
+  userId: string;
+  planId: string;
+  source?: Extract<IndiaCreditGrantSource, 'plan' | 'renewal'>;
+  referenceId?: string | null;
+  metadata?: Record<string, unknown>;
+  now?: Date;
+}): Promise<{
+  ok: true;
+  grant: IndiaCreditGrantEntry;
+  created: boolean;
+  balance: number;
+}> {
+  const plan = findPlan(requireString(params.planId, 'planId', { maxLength: 80 }));
+  return grantIndiaPlanCredits({
+    db: params.db,
+    userId: params.userId,
+    planId: plan.id,
+    credits: plan.credits,
+    amountInr: plan.priceInr,
+    source: params.source ?? 'renewal',
+    referenceId: params.referenceId ?? null,
+    metadata: params.metadata,
+    now: params.now,
+  });
+}
+
 export async function getIndiaPaymentCredits(params: { db: IndiaStore; userId: string }): Promise<{
   balance: number;
   currency: 'INR';
@@ -673,6 +836,7 @@ export async function getIndiaPaymentCredits(params: { db: IndiaStore; userId: s
   credits: IndiaCreditEntry[];
   usage: IndiaCreditUsageEntry[];
   referralRewards: { total: number; count: number };
+  grants: IndiaCreditGrantEntry[];
 }> {
   const { transactions } = await listIndiaPaymentTransactions(params);
   const paid = transactions.filter((txn) => txn.status === 'paid');
@@ -686,20 +850,18 @@ export async function getIndiaPaymentCredits(params: { db: IndiaStore; userId: s
     paidAt: txn.paidAt,
     createdAt: txn.createdAt,
   }));
-  const { applied } = await loadReferralRecords(params.db, params.userId);
-  const rewarded = applied.filter((item) => item.status === 'rewarded');
-  const referralTotal = rewarded.reduce((sum, item) => sum + (Number(item.rewardCredits) || 0), 0);
-  const [usedCredits, usage] = await Promise.all([
-    sumIndiaCommittedCreditUsage(params),
+  const [usage, breakdown] = await Promise.all([
     listIndiaCreditUsage(params),
+    computeIndiaCreditBalanceBreakdown(params),
   ]);
   return {
-    balance: credits.reduce((sum, entry) => sum + entry.credits, 0) + referralTotal - usedCredits,
+    balance: breakdown.balance,
     currency: 'INR',
     totalSpentInr: paid.reduce((sum, txn) => sum + txn.amountInr, 0),
-    usedCredits,
+    usedCredits: breakdown.usedCredits,
     credits,
     usage,
-    referralRewards: { total: referralTotal, count: rewarded.length },
+    referralRewards: { total: breakdown.referralCredits, count: breakdown.referralCount },
+    grants: breakdown.grants,
   };
 }

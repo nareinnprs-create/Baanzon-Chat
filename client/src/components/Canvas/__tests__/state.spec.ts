@@ -200,6 +200,30 @@ describe('canvasReducer versions', () => {
     expect(state.document?.blocks[0].text).toBe('v2');
   });
 
+  it('links a local snapshot to its backend artifact revision', () => {
+    let state = run([
+      { type: 'load_success', document: makeDocument([makeBlock('block-1')]) },
+      {
+        type: 'create_version',
+        label: 'First',
+        at: '2026-01-01T00:00:00.000Z',
+        versionId: 'local-7',
+      },
+    ]);
+    expect(selectVersion(state, 'local-7')).toMatchObject({ id: 'local-7' });
+    expect(selectVersion(state, 'local-7')?.remoteVersion).toBeUndefined();
+
+    state = canvasReducer(state, {
+      type: 'link_version',
+      versionId: 'local-7',
+      remoteVersion: 3,
+    });
+    expect(selectVersion(state, 'local-7')?.remoteVersion).toBe(3);
+    expect(
+      canvasReducer(state, { type: 'link_version', versionId: 'missing', remoteVersion: 1 }),
+    ).toBe(state);
+  });
+
   it('ignores restoring an unknown version and deletes a known one', () => {
     let state = run([
       { type: 'load_success', document: makeDocument([makeBlock('block-1')]) },

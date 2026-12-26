@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type {
   DocBlock,
   DocContent,
+  OfficeDocumentCommentDTO,
+  OfficeDocumentCommentRecord,
   OfficeDocumentDTO,
   OfficeDocumentKind,
   OfficeDocumentRecord,
@@ -28,6 +30,7 @@ export const OFFICE_MAX_SHEET_ROWS = 2000;
 export const OFFICE_MAX_URL_LENGTH = 1_500_000;
 export const OFFICE_MAX_CONTENT_JSON_LENGTH = 2_000_000;
 export const OFFICE_MAX_ID_LENGTH = 100;
+export const OFFICE_COMMENT_TEXT_MAX_LENGTH = 2000;
 
 export const DOC_BLOCK_TYPES = [
   'heading',
@@ -427,6 +430,30 @@ function toId(record: OfficeDocumentRecord): string {
   return '';
 }
 
+function normalizeComments(comments: unknown): OfficeDocumentCommentDTO[] {
+  if (!Array.isArray(comments)) {
+    return [];
+  }
+  const normalized: OfficeDocumentCommentDTO[] = [];
+  for (const entry of comments) {
+    if (entry == null || typeof entry !== 'object') {
+      continue;
+    }
+    const comment = entry as OfficeDocumentCommentRecord;
+    if (typeof comment.text !== 'string' || comment.text.trim() === '') {
+      continue;
+    }
+    normalized.push({
+      id: typeof comment.id === 'string' ? comment.id : '',
+      authorId: typeof comment.authorId === 'string' ? comment.authorId : '',
+      authorName: typeof comment.authorName === 'string' ? comment.authorName : '',
+      text: comment.text.slice(0, OFFICE_COMMENT_TEXT_MAX_LENGTH),
+      createdAt: toIso(comment.createdAt),
+    });
+  }
+  return normalized;
+}
+
 export function serializeOfficeDocument(record: OfficeDocumentRecord): OfficeDocumentDTO {
   const kind = isOfficeDocumentKind(record.kind) ? record.kind : 'doc';
   return {
@@ -434,6 +461,7 @@ export function serializeOfficeDocument(record: OfficeDocumentRecord): OfficeDoc
     kind,
     title: record.title,
     content: normalizeContentForKind(kind, record.content),
+    comments: normalizeComments(record.comments),
     lastExportedAt: toIso(record.lastExportedAt),
     lastExportFormat: isOfficeExportFormat(record.lastExportFormat)
       ? record.lastExportFormat

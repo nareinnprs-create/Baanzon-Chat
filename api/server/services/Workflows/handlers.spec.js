@@ -10,6 +10,8 @@ jest.mock('./engine', () => ({
   pauseDetachedRun: jest.fn(),
   resumeDetachedRun: jest.fn(),
   cancelDetachedRun: jest.fn(),
+  approveDetachedRun: jest.fn(),
+  rejectDetachedRun: jest.fn(),
   newRunId: jest.fn(),
 }));
 
@@ -20,7 +22,14 @@ jest.mock('~/server/services/billing/entitlements', () => ({
 
 const { getWorkflow } = require('~/models');
 const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
-const { startDetachedRun, pauseDetachedRun, resumeDetachedRun, newRunId } = require('./engine');
+const {
+  startDetachedRun,
+  pauseDetachedRun,
+  resumeDetachedRun,
+  approveDetachedRun,
+  rejectDetachedRun,
+  newRunId,
+} = require('./engine');
 const { handlers } = require('./handlers');
 
 function mockRes() {
@@ -145,5 +154,32 @@ describe('workflow pause/resume handlers', () => {
     const missing = mockRes();
     await handlers.resumeRun({ user: { _id: userId }, params: { runId: 'run-2' } }, missing);
     expect(missing.status).toHaveBeenCalledWith(404);
+  });
+
+  it('approves or rejects a run awaiting an approval gate', async () => {
+    approveDetachedRun.mockResolvedValueOnce(true);
+    const approved = mockRes();
+    await handlers.approveRun({ user: { _id: userId }, params: { runId: 'run-1' } }, approved);
+    expect(approveDetachedRun).toHaveBeenCalledWith(userId, 'run-1');
+    expect(approved.status).toHaveBeenCalledWith(200);
+    expect(approved.json).toHaveBeenCalledWith({ approved: true });
+
+    approveDetachedRun.mockResolvedValueOnce(false);
+    const missingApproval = mockRes();
+    await handlers.approveRun(
+      { user: { _id: userId }, params: { runId: 'run-2' } },
+      missingApproval,
+    );
+    expect(missingApproval.status).toHaveBeenCalledWith(404);
+
+    rejectDetachedRun.mockResolvedValueOnce(true);
+    const rejected = mockRes();
+    await handlers.rejectRun(
+      { user: { _id: userId }, params: { runId: 'run-1' }, body: { reason: 'no' } },
+      rejected,
+    );
+    expect(rejectDetachedRun).toHaveBeenCalledWith(userId, 'run-1', 'no');
+    expect(rejected.status).toHaveBeenCalledWith(200);
+    expect(rejected.json).toHaveBeenCalledWith({ rejected: true });
   });
 });

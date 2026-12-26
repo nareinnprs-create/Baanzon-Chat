@@ -1,10 +1,13 @@
+const { randomUUID } = require('crypto');
 const {
   checkEmailConfig,
   createDigestDelivery,
   createNotificationsService,
   createNotificationStreamHub,
   createNotificationsHandlers,
+  getDigestLocaleStrings,
   isPreviewMode,
+  ioredisClient,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const {
@@ -74,14 +77,17 @@ const emailDigestSender =
           if (!user || !user.email) {
             return false;
           }
+          const strings = getDigestLocaleStrings(digest.locale);
           await sendEmail({
             email: user.email,
             subject: digest.title,
             template: 'notificationDigest.hbs',
             payload: {
               name: user.name || 'there',
+              title: digest.title,
               count: digest.total,
               plural: digest.total === 1 ? '' : 's',
+              strings,
               appTitle: process.env.APP_TITLE || 'Baanzon Chat',
               items: digest.items.map((item) => ({ title: item.title })),
               baseUrl: (process.env.DOMAIN_CLIENT || 'https://chat.opraiz.com').replace(/\/$/, ''),
@@ -130,11 +136,40 @@ if (digestSenders.length === 1) {
   };
 }
 
+const DIGEST_LOCK_KEY = 'notifications:digest:lock';
+const DIGEST_LOCK_TTL_MS =
+  Number.isFinite(Number(process.env.NOTIFICATION_DIGEST_LOCK_TTL_MS)) &&
+  Number(process.env.NOTIFICATION_DIGEST_LOCK_TTL_MS) > 0
+    ? Number(process.env.NOTIFICATION_DIGEST_LOCK_TTL_MS)
+    : 300000;
+const digestLockReleaseScript =
+  "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+
+/**
+ * Cross-replica scheduler lock: Redis SET NX PX when Redis is configured,
+ * otherwise null so the delivery helper's in-process guard is the fallback.
+ */
+const digestLock = ioredisClient
+  ? {
+      acquire: async (key, ttlMs) => {
+        const token = randomUUID();
+        const result = await ioredisClient.set(key, token, 'PX', ttlMs, 'NX');
+        return result === 'OK' ? token : null;
+      },
+      release: async (key, token) => {
+        await ioredisClient.eval(digestLockReleaseScript, 1, key, token);
+      },
+    }
+  : null;
+
 const digestDelivery = createDigestDelivery({
   notifications: notificationDataSource,
   getPreferences: getUserNotificationPrefs,
   markDigestSent: markNotificationDigestSent,
   sender: digestSender,
+  lock: digestLock,
+  lockKey: DIGEST_LOCK_KEY,
+  lockTtlMs: DIGEST_LOCK_TTL_MS,
   listCandidates: async (limit) => {
     const users = await findUsers(
       { 'notificationPrefs.digest': 'daily' },

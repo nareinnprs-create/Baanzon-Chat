@@ -6,7 +6,14 @@
  * implementation is a new argument rather than a new branch.
  */
 
-export type WorkflowStepType = 'transform' | 'http' | 'tool' | 'branch' | 'delay' | 'custom';
+export type WorkflowStepType =
+  | 'transform'
+  | 'http'
+  | 'tool'
+  | 'branch'
+  | 'delay'
+  | 'approval'
+  | 'custom';
 
 export interface StepRetryPolicy {
   /** Total attempts including the first. */
@@ -109,6 +116,8 @@ export type WorkflowEventType =
   | 'run.completed'
   | 'run.failed'
   | 'run.cancelled'
+  | 'run.approval_requested'
+  | 'run.approval_resolved'
   | 'step.started'
   | 'step.retrying'
   | 'step.succeeded'
@@ -271,6 +280,12 @@ export interface RunWorkflowOptions {
   resume?: WorkflowResumeState;
 }
 
+export interface WorkflowApprovalDecision {
+  approved: boolean;
+  reason?: string;
+  timedOut?: boolean;
+}
+
 export interface WorkflowRunController {
   readonly runId: string;
   /** Requests a cooperative pause; effective at the next step boundary. */
@@ -281,6 +296,12 @@ export interface WorkflowRunController {
   cancel(reason?: string): void;
   isPaused(): boolean;
   isCancelled(): boolean;
+  /** Waits for a human approval decision at an `approval` step. */
+  requestApproval?(stepId: string, timeoutMs?: number): Promise<WorkflowApprovalDecision>;
+  /** Approves a pending approval gate; returns false when none is pending. */
+  approve?(): boolean;
+  /** Rejects a pending approval gate; returns false when none is pending. */
+  reject?(reason?: string): boolean;
   /** Aborted when cancellation is requested. */
   readonly signal: AbortSignal;
 }

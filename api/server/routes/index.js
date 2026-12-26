@@ -14,6 +14,7 @@ const adminUsers = require('./admin/users');
 const adminProviders = require('./admin/providers');
 const adminAuditLog = require('./admin/audit');
 const adminUsage = require('./admin/usage');
+const adminStatus = require('./admin/status');
 const adminTelemetry = require('./admin/telemetry');
 const images = require('./images');
 const brandKit = require('./brandKit');
@@ -97,6 +98,7 @@ const indiaCommerce = require('./india/commerce');
 const indiaStudent = require('./india/student');
 const indiaResearch = require('./india/research');
 const indiaBusiness = require('./india/business');
+const indiaMarketplace = require('./india/marketplace');
 
 module.exports = {
   insights,
@@ -118,6 +120,7 @@ module.exports = {
   adminProviders,
   adminAuditLog,
   adminUsage,
+  adminStatus,
   adminTelemetry,
   keys,
   apiKeys,
@@ -198,4 +201,5 @@ module.exports = {
   indiaStudent,
   indiaResearch,
   indiaBusiness,
+  indiaMarketplace,
 };

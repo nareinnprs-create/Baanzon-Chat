@@ -120,6 +120,23 @@ function createFakeDeps() {
         .sort((a, b) => b.version - a.version)
         .slice(0, options?.limit ?? 100) as unknown as IArtifactVersion[];
     },
+    async deleteArtifactVersion(artifactId, version) {
+      const index = versions.findIndex(
+        (entry) => entry.artifactId === artifactId && entry.version === version,
+      );
+      if (index === -1) {
+        return false;
+      }
+      versions.splice(index, 1);
+      const artifact = artifacts.find((entry) => String(entry._id) === artifactId);
+      if (artifact) {
+        const latest = versions
+          .filter((entry) => entry.artifactId === artifactId)
+          .reduce((max, entry) => Math.max(max, entry.version), 0);
+        artifact.currentVersion = latest;
+      }
+      return true;
+    },
   };
 
   return { deps, artifacts, versions };
@@ -143,6 +160,7 @@ function buildApp(deps: ArtifactHandlerDeps, userId = 'user-1') {
   app.post('/api/artifacts/:id/versions', routes.createVersion);
   app.get('/api/artifacts/:id/versions/:version', routes.getVersion);
   app.post('/api/artifacts/:id/versions/:version/restore', routes.restoreVersion);
+  app.delete('/api/artifacts/:id/versions/:version', routes.deleteVersion);
   app.get('/api/artifacts/:id/compare', routes.compareVersions);
   app.get('/api/artifacts/:id/export', routes.exportArtifact);
   return app;
@@ -264,6 +282,14 @@ describe('artifact library and revision handlers', () => {
     expect(restored.body.version).toMatchObject({ version: 3, content: 'first line' });
     expect((await request(app).post(`/api/artifacts/${id}/versions/9/restore`)).status).toBe(404);
     expect((await request(app).get(`/api/artifacts/${id}`)).body.artifact.currentVersion).toBe(3);
+
+    const removed = await request(app).delete(`/api/artifacts/${id}/versions/2`);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toEqual({ deleted: true, version: 2 });
+    expect((await request(app).get(`/api/artifacts/${id}/versions/2`)).status).toBe(404);
+    expect((await request(app).delete(`/api/artifacts/${id}/versions/2`)).status).toBe(404);
+    expect((await request(app).delete(`/api/artifacts/${id}/versions/abc`)).status).toBe(400);
+    expect((await request(app).get(`/api/artifacts/${id}`)).body.artifact.currentVersion).toBe(3);
   });
 
   it('scopes every revision operation to the artifact owner', async () => {
@@ -281,6 +307,7 @@ describe('artifact library and revision handlers', () => {
     expect((await request(otherApp).post(`/api/artifacts/${id}/versions/1/restore`)).status).toBe(
       404,
     );
+    expect((await request(otherApp).delete(`/api/artifacts/${id}/versions/1`)).status).toBe(404);
     expect((await request(otherApp).get(`/api/artifacts/${id}/compare`)).status).toBe(404);
     expect((await request(otherApp).get(`/api/artifacts/${id}/export`)).status).toBe(404);
     expect(
@@ -288,6 +315,70 @@ describe('artifact library and revision handlers', () => {
     ).toBe(404);
     expect((await request(otherApp).delete(`/api/artifacts/${id}`)).status).toBe(404);
     expect((await request(otherApp).get('/api/artifacts')).body.artifacts).toEqual([]);
+  });
+
+  it('rejects stale expectedVersion writes and serializes concurrent revisions', async () => {
+    const { deps, versions } = createFakeDeps();
+    const slowDeps: ArtifactHandlerDeps = {
+      ...deps,
+      async createArtifactVersion(input) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return deps.createArtifactVersion(input);
+      },
+    };
+    const app = buildApp(slowDeps);
+    const created = await request(app)
+      .post('/api/artifacts')
+      .send({ title: 'Concurrent', content: 'v1' });
+    const id = created.body.artifact.id;
+
+    expect(
+      (
+        await request(app)
+          .post(`/api/artifacts/${id}/versions`)
+          .send({ content: 'stale', expectedVersion: 0 })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await request(app)
+          .post(`/api/artifacts/${id}/versions`)
+          .send({ content: 'bad', expectedVersion: -1 })
+      ).status,
+    ).toBe(400);
+
+    const [first, second] = await Promise.all([
+      request(app).post(`/api/artifacts/${id}/versions`).send({ content: 'v2' }),
+      request(app).post(`/api/artifacts/${id}/versions`).send({ content: 'v3' }),
+    ]);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect([first.body.version.version, second.body.version.version].sort()).toEqual([2, 3]);
+    expect(versions.filter((entry) => entry.artifactId === id)).toHaveLength(3);
+
+    const staleRestore = await request(app)
+      .post(`/api/artifacts/${id}/versions/1/restore`)
+      .send({ expectedVersion: 1 });
+    expect(staleRestore.status).toBe(409);
+    expect(staleRestore.body).toMatchObject({ code: 'VERSION_CONFLICT', currentVersion: 3 });
+
+    const freshRestore = await request(app)
+      .post(`/api/artifacts/${id}/versions/1/restore`)
+      .send({ expectedVersion: 3 });
+    expect(freshRestore.status).toBe(201);
+    expect(freshRestore.body.version.version).toBe(4);
+
+    const conflictDeps: ArtifactHandlerDeps = {
+      ...deps,
+      async createArtifactVersion() {
+        throw Object.assign(new Error('duplicate'), { code: 11000 });
+      },
+    };
+    const conflict = await request(buildApp(conflictDeps))
+      .post(`/api/artifacts/${id}/versions`)
+      .send({ content: 'dup' });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.code).toBe('VERSION_CONFLICT');
   });
 
   it('compares canvas revisions block by block and text revisions line by line', async () => {

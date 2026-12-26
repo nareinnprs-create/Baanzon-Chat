@@ -167,6 +167,126 @@ describe('CanvasRoute artifact wiring', () => {
     expect(getArtifact).toHaveBeenCalledTimes(2);
   });
 
+  it('wires restore, compare and export to artifact endpoints for remote revisions', async () => {
+    window.history.replaceState({}, '', '/canvas?artifactId=art-1');
+    const localVersionDocument = {
+      id: 'doc-remote',
+      title: 'Old title',
+      blocks: [{ id: 'block-1', kind: 'paragraph', text: 'Old text' }],
+    };
+    localStorage.setItem(
+      'baanzon-canvas-document-v1:user-1',
+      JSON.stringify({
+        version: 1,
+        document: localVersionDocument,
+        comments: [],
+        versions: [
+          {
+            id: 'version-1',
+            label: 'Version 1',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            document: localVersionDocument,
+            remoteVersion: 1,
+          },
+        ],
+      }),
+    );
+    jest.spyOn(dataService, 'getArtifact').mockResolvedValue({
+      artifact: {
+        id: 'art-1',
+        title: 'Remote title',
+        type: 'document',
+        conversationId: null,
+        currentVersion: 2,
+        metadata: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+      latestVersion: {
+        id: 'version-2',
+        artifactId: 'art-1',
+        version: 2,
+        content: JSON.stringify({ version: 1, ...remoteDocument }),
+        language: 'canvas',
+        createdBy: 'user-1',
+        createdAt: null,
+      },
+    });
+    const restore = jest.spyOn(dataService, 'restoreArtifactVersion').mockResolvedValue({
+      version: {
+        id: 'version-3',
+        artifactId: 'art-1',
+        version: 3,
+        content: JSON.stringify({ version: 1, ...localVersionDocument }),
+        language: 'canvas',
+        createdBy: 'user-1',
+        createdAt: null,
+      },
+      restoredFrom: 1,
+    });
+    const compare = jest.spyOn(dataService, 'compareArtifactVersions').mockResolvedValue({
+      from: { version: 1, language: 'canvas', createdAt: null },
+      to: { version: 2, language: 'canvas', createdAt: null },
+      format: 'canvas',
+      summary: { added: 0, removed: 0, changed: 1, unchanged: 0 },
+      changes: [
+        { kind: 'changed', blockId: 'block-1', text: 'Server text', previousText: 'Old text' },
+      ],
+      titleChanged: true,
+      titleFrom: 'Old title',
+      titleTo: 'Remote title',
+    });
+    const exportArtifact = jest
+      .spyOn(dataService, 'exportArtifact')
+      .mockResolvedValue('# Server export');
+    const createObjectURL = jest.fn(() => 'blob:canvas');
+    const revokeObjectURL = jest.fn();
+    const originalCreate = Object.getOwnPropertyDescriptor(window.URL, 'createObjectURL');
+    const originalRevoke = Object.getOwnPropertyDescriptor(window.URL, 'revokeObjectURL');
+    Object.defineProperty(window.URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(window.URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    });
+    const anchorClick = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    try {
+      render(<CanvasRoute />);
+      await screen.findByDisplayValue('Remote title');
+
+      fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+      fireEvent.click(screen.getByRole('button', { name: L.compareVersion }));
+      expect(await screen.findByText('Server text')).toBeInTheDocument();
+      expect(compare).toHaveBeenCalledWith('art-1', { from: 1, to: 2 });
+
+      fireEvent.click(screen.getByRole('button', { name: L.restoreVersion }));
+      await waitFor(() => expect(restore).toHaveBeenCalledWith('art-1', 1));
+      expect(await screen.findByDisplayValue('Old title')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: L.exportDocument }));
+      await waitFor(() => expect(exportArtifact).toHaveBeenCalledTimes(1));
+      expect(exportArtifact).toHaveBeenCalledWith('art-1', { format: 'md', version: 3 });
+      await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
+    } finally {
+      anchorClick.mockRestore();
+      if (originalCreate) {
+        Object.defineProperty(window.URL, 'createObjectURL', originalCreate);
+      } else {
+        Reflect.deleteProperty(window.URL, 'createObjectURL');
+      }
+      if (originalRevoke) {
+        Object.defineProperty(window.URL, 'revokeObjectURL', originalRevoke);
+      } else {
+        Reflect.deleteProperty(window.URL, 'revokeObjectURL');
+      }
+    }
+  });
+
   it('keeps the local sample when no artifactId is present or the user is signed out', () => {
     const getArtifact = jest.spyOn(dataService, 'getArtifact');
     mockUserId = null;

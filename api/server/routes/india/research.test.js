@@ -27,6 +27,11 @@ const handlerNames = [
   'createBusinessPlan',
   'matchSchemes',
   'listSchemes',
+  'lookupCitation',
+  'checkOriginalityExternal',
+  'listBankDprTemplates',
+  'generateBankDpr',
+  'exportFinancialModel',
 ];
 
 const mockHandlers = {};
@@ -108,6 +113,11 @@ describe('india research route wiring', () => {
       ['post', '/api/india/founder/business-plan', 'createBusinessPlan'],
       ['post', '/api/india/founder/schemes/match', 'matchSchemes'],
       ['get', '/api/india/founder/schemes', 'listSchemes'],
+      ['post', '/api/india/research/citations/lookup', 'lookupCitation'],
+      ['post', '/api/india/research/thesis/originality/provider', 'checkOriginalityExternal'],
+      ['get', '/api/india/founder/dpr/templates', 'listBankDprTemplates'],
+      ['post', '/api/india/founder/dpr', 'generateBankDpr'],
+      ['post', '/api/india/founder/financials/export', 'exportFinancialModel'],
     ];
 
     for (const [method, path, handler] of routes) {

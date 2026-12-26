@@ -9,6 +9,7 @@ import type {
   DocumentAction,
   DocumentRecord,
   Expert,
+  ExpertBooking,
   Habit,
   IndiaReferralSummary,
   Language,
@@ -30,6 +31,7 @@ const base = () => `${apiBaseUrl()}/api/india`;
 const httpGet = <T>(path: string) => request.get(path) as Promise<T>;
 const httpPost = <T>(path: string, body?: unknown) => request.post(path, body) as Promise<T>;
 const httpPut = <T>(path: string, body?: unknown) => request.put(path, body) as Promise<T>;
+const httpPatch = <T>(path: string, body?: unknown) => request.patch(path, body) as Promise<T>;
 const httpDelete = <T>(path: string) => request.delete(path) as Promise<T>;
 
 export function withQuery(
@@ -180,4 +182,24 @@ export const indiaApi = {
     httpPost<unknown>(`${base()}/marketplace/experts/${seg(id)}/rate`, payload),
   bookExpert: (id: string, payload: { topic: string; slot?: string }) =>
     httpPost<unknown>(`${base()}/marketplace/experts/${seg(id)}/book`, payload),
+
+  // Commerce: marketplace bookings
+  getBookings: (params: { expertId?: string; status?: string } = {}) =>
+    httpGet<{ bookings: ExpertBooking[] }>(withQuery(`${base()}/marketplace/bookings`, params)),
+  updateBookingStatus: (
+    id: string,
+    payload: { status?: string; paymentStatus?: string; leadStatus?: string },
+  ) => httpPatch<unknown>(`${base()}/marketplace/bookings/${seg(id)}/status`, payload),
+  rescheduleBooking: (id: string, slot: string) =>
+    httpPost<unknown>(`${base()}/marketplace/bookings/${seg(id)}/reschedule`, { slot }),
+  cancelBooking: (id: string, reason?: string) =>
+    httpPost<unknown>(
+      `${base()}/marketplace/bookings/${seg(id)}/cancel`,
+      reason != null && reason !== '' ? { reason } : {},
+    ),
+  initiateBookingPayment: (id: string) =>
+    httpPost<unknown>(`${base()}/marketplace/bookings/${seg(id)}/payment`, {}),
+  requestBookingPayout: (id: string) =>
+    httpPost<unknown>(`${base()}/marketplace/bookings/${seg(id)}/payout`, {}),
+  getPayoutLedger: () => httpGet<unknown>(`${base()}/marketplace/payouts`),
 };

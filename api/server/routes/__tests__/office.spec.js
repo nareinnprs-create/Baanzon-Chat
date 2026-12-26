@@ -4,6 +4,7 @@ const {
   createOfficeDocument,
   getOfficeDocument,
   updateOfficeDocument,
+  addOfficeComment,
   recordOfficeExport,
 } = require('~/models');
 
@@ -22,6 +23,7 @@ jest.mock('~/models', () => ({
   getOfficeDocument: jest.fn(),
   listOfficeDocuments: jest.fn(),
   updateOfficeDocument: jest.fn(),
+  addOfficeComment: jest.fn(),
   deleteOfficeDocument: jest.fn(),
   duplicateOfficeDocument: jest.fn(),
   recordOfficeExport: jest.fn(),
@@ -157,5 +159,83 @@ describe('office routes', () => {
     expect(response.status).toBe(409);
     expect(response.body.code).toBe('OFFICE_DOCUMENT_CONFLICT');
     expect(updateOfficeDocument).not.toHaveBeenCalled();
+  });
+
+  it('PATCH /documents/:id returns 409 when the conditional update loses a race', async () => {
+    const current = {
+      _id: 'doc-1',
+      id: 'doc-1',
+      kind: 'doc',
+      title: 'Current title',
+      content: { blocks: [] },
+      updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+    };
+    getOfficeDocument
+      .mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ...current, title: 'Other session title' });
+    updateOfficeDocument.mockResolvedValueOnce(null);
+
+    const response = await auth(
+      request(buildApp())
+        .patch('/api/office/documents/doc-1')
+        .send({
+          title: 'My edit',
+          content: { blocks: [] },
+          baseUpdatedAt: '2026-01-02T00:00:00.000Z',
+        }),
+    );
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('OFFICE_DOCUMENT_CONFLICT');
+    expect(response.body.document.title).toBe('Other session title');
+    expect(updateOfficeDocument).toHaveBeenCalledWith(
+      '507f1f77bcf86cd7994390aa',
+      'doc-1',
+      expect.objectContaining({ baseUpdatedAt: '2026-01-02T00:00:00.000Z' }),
+    );
+  });
+
+  it('POST /documents/:id/comments adds a comment', async () => {
+    addOfficeComment.mockResolvedValue({
+      _id: 'doc-1',
+      id: 'doc-1',
+      kind: 'doc',
+      title: 'Project brief',
+      content: { blocks: [] },
+      comments: [
+        {
+          id: 'comment-1',
+          authorId: '507f1f77bcf86cd7994390aa',
+          authorName: 'Ada',
+          text: 'Looks good',
+          createdAt: new Date('2026-01-03T00:00:00.000Z'),
+        },
+      ],
+      updatedAt: new Date('2026-01-03T00:00:00.000Z'),
+    });
+
+    const response = await auth(
+      request(buildApp()).post('/api/office/documents/doc-1/comments').send({ text: 'Looks good' }),
+    );
+
+    expect(response.status).toBe(201);
+    expect(addOfficeComment).toHaveBeenCalledWith(
+      '507f1f77bcf86cd7994390aa',
+      'doc-1',
+      expect.objectContaining({ authorId: '507f1f77bcf86cd7994390aa', text: 'Looks good' }),
+    );
+    expect(response.body.document.comments[0]).toMatchObject({
+      id: 'comment-1',
+      text: 'Looks good',
+    });
+  });
+
+  it('POST /documents/:id/comments rejects empty text with 400', async () => {
+    const response = await auth(
+      request(buildApp()).post('/api/office/documents/doc-1/comments').send({ text: '   ' }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(addOfficeComment).not.toHaveBeenCalled();
   });
 });

@@ -116,6 +116,21 @@ export type TDeepResearchReportRequest = {
   plan: TDeepResearchPlanInput;
 };
 
+export type TDeepResearchExportFormat = 'markdown' | 'json';
+
+/** `POST /api/deep-research/report/export` body. */
+export type TDeepResearchExportRequest = {
+  report: TDeepResearchReport;
+  format: TDeepResearchExportFormat;
+};
+
+/** Result of the server export: the file body plus server citation validation count. */
+export type TDeepResearchExportResponse = {
+  content: string;
+  format: TDeepResearchExportFormat;
+  citationIssues: number;
+};
+
 /**
  * Error/response body code sent when the backend has the feature switched off
  * or is otherwise not serving Deep Research; the client falls back to its

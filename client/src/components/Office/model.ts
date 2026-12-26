@@ -4,6 +4,7 @@ import type {
   DocContent,
   OfficeContent,
   OfficeDocument,
+  OfficeDocumentComment,
   OfficeDocumentKind,
   OfficeDocumentSummary,
   OfficeExportFormat,
@@ -190,6 +191,28 @@ export function normalizeContentForKind(kind: OfficeDocumentKind, value: unknown
   return normalizeDocContent(value);
 }
 
+function normalizeComments(raw: unknown): OfficeDocumentComment[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const comments: OfficeDocumentComment[] = [];
+  for (const entry of raw) {
+    const comment = asRecord(entry);
+    const text = asString(comment.text);
+    if (!text.trim()) {
+      continue;
+    }
+    comments.push({
+      id: asString(comment.id),
+      authorId: asString(comment.authorId),
+      authorName: asString(comment.authorName),
+      text,
+      createdAt: typeof comment.createdAt === 'string' ? comment.createdAt : null,
+    });
+  }
+  return comments;
+}
+
 export function normalizeOfficeDocument(raw: unknown): OfficeDocument {
   const record = asRecord(raw);
   const kind = OFFICE_KINDS.includes(record.kind as OfficeDocumentKind)
@@ -200,6 +223,7 @@ export function normalizeOfficeDocument(raw: unknown): OfficeDocument {
     kind,
     title: asString(record.title) || defaultTitleForKind(kind),
     content: normalizeContentForKind(kind, record.content),
+    comments: normalizeComments(record.comments),
     lastExportedAt: typeof record.lastExportedAt === 'string' ? record.lastExportedAt : null,
     lastExportFormat: OFFICE_EXPORT_FORMATS.includes(record.lastExportFormat as OfficeExportFormat)
       ? (record.lastExportFormat as OfficeExportFormat)

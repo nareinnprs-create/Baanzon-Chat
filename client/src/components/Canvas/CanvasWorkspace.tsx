@@ -21,6 +21,7 @@ import {
 import type { KeyboardEvent, ReactNode } from 'react';
 import type {
   CanvasComment,
+  CanvasCompareResult,
   CanvasDocument,
   CanvasEditOperation,
   CanvasSelection,
@@ -69,7 +70,18 @@ export type CanvasWorkspaceProps = {
   initialVersions?: CanvasVersion[];
   initialComments?: CanvasComment[];
   /** Called after a local version snapshot is created; lets a host persist it. */
-  onCreateVersion?: (input: { label: string; document: CanvasDocument }) => void | Promise<void>;
+  onCreateVersion?: (input: {
+    label: string;
+    document: CanvasDocument;
+  }) => void | Promise<void | number | { version?: number }>;
+  /** Persists a restore to the backend artifact; absent keeps the local restore. */
+  onRestoreVersion?: (version: CanvasVersion) => Promise<void>;
+  /** Compares a persisted revision against the current artifact revision. */
+  compareVersion?: (version: CanvasVersion) => Promise<CanvasCompareResult | null>;
+  /** Exports through the backend artifact endpoint; absent keeps the local export. */
+  onExportDocument?: (
+    document: CanvasDocument,
+  ) => Promise<{ content: string; filename?: string } | null>;
   title?: string;
   className?: string;
   /** Conversation the canvas belongs to, attached to content reports when known. */
@@ -102,6 +114,9 @@ export default function CanvasWorkspace({
   initialVersions,
   initialComments,
   onCreateVersion,
+  onRestoreVersion,
+  compareVersion,
+  onExportDocument,
   title,
   className,
   conversationId,
@@ -263,25 +278,47 @@ export default function CanvasWorkspace({
     // Numbered so snapshots are distinguishable at a glance; every version
     // used to be labelled "Save version".
     const label = localize(L.versionLabel, { number: versions.length + 1 });
+    const versionId = `version-${state.nextVersionNumber + 1}`;
     dispatch({
       type: 'create_version',
       label,
       at: new Date().toISOString(),
+      versionId,
     });
     setAnnouncement(localize(L.versionCreated));
     if (onCreateVersion) {
-      void Promise.resolve(onCreateVersion({ label, document })).catch(() => {
-        /* The local snapshot still exists; persistence can be retried on the next save. */
-      });
+      void Promise.resolve(onCreateVersion({ label, document }))
+        .then((result) => {
+          const remoteVersion = typeof result === 'number' ? result : result?.version;
+          if (typeof remoteVersion === 'number') {
+            dispatch({ type: 'link_version', versionId, remoteVersion });
+          }
+        })
+        .catch(() => {
+          /* The local snapshot still exists; persistence can be retried on the next save. */
+          setAnnouncement(localize(L.versionSaveFailed));
+        });
     }
-  }, [dispatch, document, localize, onCreateVersion, versions.length]);
+  }, [dispatch, document, localize, onCreateVersion, state.nextVersionNumber, versions.length]);
 
   const handleRestoreVersion = useCallback(
-    (versionId: string) => {
+    async (versionId: string) => {
+      const version = versions.find((entry) => entry.id === versionId);
+      if (!version) {
+        return;
+      }
+      if (onRestoreVersion && version.remoteVersion != null) {
+        try {
+          await onRestoreVersion(version);
+        } catch {
+          setAnnouncement(localize(L.versionRestoreFailed));
+          return;
+        }
+      }
       dispatch({ type: 'restore_version', versionId });
       setAnnouncement(localize(L.versionRestored));
     },
-    [dispatch, localize],
+    [dispatch, localize, onRestoreVersion, versions],
   );
 
   const handleMoveBlock = useCallback(
@@ -294,18 +331,40 @@ export default function CanvasWorkspace({
     if (!document) {
       return;
     }
-    const dom = window.document;
-    const blob = new Blob([documentToMarkdown(document)], { type: 'text/markdown' });
-    const url = window.URL.createObjectURL(blob);
-    const link = dom.createElement('a');
-    link.href = url;
-    link.download = documentExportFilename(document.title);
-    dom.body.appendChild(link);
-    link.click();
-    dom.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
-    setAnnouncement(localize(L.exported));
-  }, [document, localize]);
+    const download = (content: string, filename: string) => {
+      const dom = window.document;
+      const blob = new Blob([content], { type: 'text/markdown' });
+      const url = window.URL.createObjectURL(blob);
+      const link = dom.createElement('a');
+      link.href = url;
+      link.download = filename;
+      dom.body.appendChild(link);
+      link.click();
+      dom.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    };
+    const localContent = documentToMarkdown(document);
+    const localFilename = documentExportFilename(document.title);
+    if (!onExportDocument) {
+      download(localContent, localFilename);
+      setAnnouncement(localize(L.exported));
+      return;
+    }
+    void (async () => {
+      try {
+        const exported = await onExportDocument(document);
+        if (exported != null && typeof exported.content === 'string') {
+          download(exported.content, exported.filename ?? localFilename);
+          setAnnouncement(localize(L.exported));
+          return;
+        }
+      } catch {
+        /* Fall back to the local markdown export when the artifact endpoint fails. */
+      }
+      download(localContent, localFilename);
+      setAnnouncement(localize(L.exported));
+    })();
+  }, [document, localize, onExportDocument]);
 
   const handleShare = useCallback(async () => {
     if (!document) {
@@ -719,6 +778,7 @@ export default function CanvasWorkspace({
                         onCreate={handleCreateVersion}
                         onRestore={handleRestoreVersion}
                         onDelete={(versionId) => dispatch({ type: 'delete_version', versionId })}
+                        compareVersion={compareVersion}
                       />
                     ) : null}
                   </div>

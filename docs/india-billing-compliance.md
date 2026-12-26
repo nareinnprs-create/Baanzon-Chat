@@ -245,19 +245,36 @@ completed/cancelled`), list/my-bookings, expert payout ledger, and a paid
   in §5.
 - **Opt-in guard** (`packages/api/src/india/commerce/credits.ts`):
   `createIndiaCreditGuard` is wired into the SME business handlers for four
-  metered actions:
+  metered actions, and route-wired in `api/server/routes/india/commerce.js` via
+  `runIndiaCreditedAction` for three more:
   | Action | Default cost | Route |
   |---|---|---|
   | `invoice.create` | 5 credits | `POST /api/india/invoices` |
   | `expense.from_bill` | 5 credits | `POST /api/india/expenses/from-bill` when OCR runs |
   | `whatsapp.copilot` | 2 credits | `POST /api/india/whatsapp-copilot` |
   | `udhaar.reminder` | 1 credit | `POST /api/india/udhaar/reminders` |
+  | `connector.execute` | 2 credits | `POST /api/india/india-connectors/:provider/execute` |
+  | `template.apply` | 1 credit | `POST /api/india/templates/:id/apply` |
+  | `marketplace.booking` | 5 credits | `POST /api/india/marketplace/experts/:id/book` (legacy route in `commerce.js`) |
+  | `student.exam.generate` | 3 credits | cost/action defined; route file owned by parallel E-stream, not wired here |
+  | `student.exam.attempt` | 1 credit | cost/action defined; route file owned by parallel E-stream, not wired here |
+  | `research.paper.create` | 2 credits | cost/action defined; route file owned by parallel E-stream, not wired here |
+  | `research.business_plan` | 5 credits | cost/action defined; route file owned by parallel E-stream, not wired here |
 
   Reads, exports, customers, udhaar entries, manual expenses, payment
-  create/verify, credits/referrals, templates, connectors and marketplace routes
-  are not charged. In particular, UPI create/verify and credit/referral reads
-  are funding/read paths and must stay callable without credits.
+  create/verify, credits/referrals, template/connector/marketplace list/get
+  routes and the new marketplace status/payout routes are not charged. In
+  particular, UPI create/verify and credit/referral reads are funding/read paths
+  and must stay callable without credits.
 
+- **Route helper**: `runIndiaCreditedAction({ db, userId, action, enforcement,
+metadata, config, execute })` charges before `execute`, emits usage after
+  success, refunds on failure, and is a passthrough when enforcement is
+  disabled. `createIndiaCreditEnforcement({ db, env, config })` builds
+  `resolvePlan` (from `db.getUserById`) and `recordUsage` (from
+  `db.createUsageRecord`) hooks so a thin route can wire the guard in one call.
+  The commerce router loads `req.config` via `configMiddleware`; env is the
+  fallback.
 - **Enablement**: off by default; when disabled no ledger or usage records are
   written and responses are unchanged.
   - Env: `INDIA_ENFORCEMENT_ENABLED=true` (also accepts `1/yes/on`).
@@ -265,8 +282,9 @@ completed/cancelled`), list/my-bookings, expert payout ledger, and a paid
     optional `india.enforcement.costs` per-action overrides and
     `india.enforcement.allowedPlans` (lowercase plan tiers; env
     `INDIA_ENFORCEMENT_ALLOWED_PLANS=pro,enterprise` overrides).
-  - The business router loads request config via `configMiddleware` and passes
-    `req.config.india` per request; env is the fallback.
+  - The business and commerce routers load request config via
+    `configMiddleware` and pass `req.config.india` per request; env is the
+    fallback.
 - **Checks and error codes**:
   - `403 { code: 'plan_not_eligible', action, plan }` when `allowedPlans` is
     configured and the caller's resolved plan (`subscriptionTier`; cancelled or
@@ -276,14 +294,36 @@ completed/cancelled`), list/my-bookings, expert payout ledger, and a paid
 - **Ledger and atomicity**: deductions are records under kind
   `india_credit_usage` (`action`, `credits`, `status: committed|refunded`,
   `referenceId`, `metadata`, `createdAt`, `refundedAt`, `refundReason`).
-  `getIndiaPaymentCredits` now returns net `balance` (paid payment credits +
-  rewarded referrals − committed usage), `usedCredits` and `usage` entries.
-  The guard pre-checks the balance, inserts the debit, then re-checks the
-  balance and refunds/throws 402 if a concurrent debit overdraws it. On action
-  failure the handler calls `refund`, which marks the record `refunded` once
-  (idempotent via status check). This is atomic-enough for single-node
-  sequential traffic, not a Mongo transaction: concurrent requests can
-  false-deny rather than overdraw, and the store caps listings at 200 records.
+  `getIndiaPaymentCredits` returns net `balance`, `usedCredits`, `usage`,
+  `credits`, `referralRewards` and `grants`.
+  - `IndiaStore.updateIndiaRecordIf(userId, kind, id, expected, patch)` is an
+    optional compare-and-set method implemented in `packages/data-schemas`
+    (`findOneAndUpdate` with `data.<field>` equality filters). The guard uses it
+    for refunds (`expected { status: 'committed' }`), so a charge can be
+    refunded at most once even under concurrent refund calls; stores without
+    the method fall back to the previous read-then-update path.
+  - The guard still pre-checks the balance, inserts the debit, re-checks the
+    balance and conditionally refunds/throws 402 if a concurrent debit
+    overdraws it. This remains atomic-enough, not a Mongo transaction or
+    unique-index reservation: concurrent requests can false-deny rather than
+    overdraw, and the store caps listings at 200 records.
+- **Plan grants / renewals** (`packages/api/src/india/commerce/payments.ts`):
+  - `india_credit_grant` records hold `{ planId, planName, credits, amountInr,
+source: 'payment'|'plan'|'renewal'|'manual', status: 'granted'|'revoked',
+referenceId, expiresAt, metadata, createdAt, revokedAt }`.
+  - `grantIndiaPlanCredits(...)` grants plan or custom credits; when
+    `referenceId` is supplied it is idempotent per `source + referenceId`.
+    `renewIndiaPlan(...)` resolves a catalogue plan and grants its credits with
+    expiry `daily=1d`, `weekly=7d`, `monthly=30d`, `annual=365d`, `pack=none`.
+    Both are internal helpers (not a public route) because they do not collect
+    payment themselves.
+  - `verifyIndiaUpiPayment` now transitions `pending -> paid` with the
+    conditional update when available (a concurrent duplicate verify returns
+    the paid payment without re-rewarding), and for plan payments creates an
+    idempotent `source: 'payment'` grant linked to the payment id.
+    `computeIndiaCreditBalanceBreakdown` excludes paid payments already covered
+    by a payment-linked grant, so the payment is not double counted; legacy
+    paid payments without a grant still count.
 - **Audit/usage**: every committed charge leaves an `india_credit_usage` audit
   record. On success the route emits a platform `UsageRecord` with key
   `india.<action>` (scope `user`, unit `credit`) through `db.createUsageRecord`,
@@ -291,18 +331,24 @@ completed/cancelled`), list/my-bookings, expert payout ledger, and a paid
   India consumption. Failed actions refund the ledger debit and do not emit a
   usage record.
 - **Tests**: `packages/api/src/india/commerce/credits.spec.ts` covers disabled
-  passthrough, 402/403 codes, deduction/balance, idempotent refund, usage
-  emission and handler integration; existing payments/business specs and India
-  route tests remain green.
-- **Honest gaps**: no Mongo transaction/unique debit index; only the four
-  business actions above are wired (connectors/templates/marketplace/student
-  routes are not charged yet); no recurring plan renewal or per-plan credit
-  grants beyond the existing paid-credit ledger; `allowedPlans` plan resolution
-  reads the user document per charged request.
+  passthrough, 402/403 codes, deduction/balance, conditional refund, route
+  helper success/refund, plan grant idempotency, renewal expiry and verified
+  payment grant; `api/server/routes/india/commerce.test.js` covers guarded route
+  wiring and 402/403 mapping; existing payments/business specs remain green.
+- **Honest gaps**: no Mongo transaction or unique debit reservation index; the
+  four student/research actions are defined with default costs and the route
+  helper is exported, but `api/server/routes/india/student.js` and
+  `research.js` (and their `packages/api/src/india/{student,research}` modules)
+  are owned by the parallel E-stream in this wave and were not edited, so those
+  routes are **not gated yet**; marketplace status/payout routes from the D15
+  stream are not gated; no automatic recurring renewal or dunning (renewal is
+  an internal helper); `allowedPlans` plan resolution reads the user document
+  per charged request.
 
 ## 10. Honest limits summary
 
-- Static plan catalogue, no recurring billing/renewals/refunds.
+- Static plan catalogue; verified payments and internal renewal helper grant
+  credits, but there is no recurring auto-debit, dunning or automatic refund.
 - Referral rewards credit only the applicant's ledger; referrer payout and
   accounting treatment are manual.
 - GST outputs are review summaries/printable invoices, not statutory filings;
@@ -310,10 +356,14 @@ completed/cancelled`), list/my-bookings, expert payout ledger, and a paid
 - Live UPI verification without `UPI_VERIFY_URL` trusts a client reference; no
   webhook/reconciliation automation.
 - No server-side consent store for campaign opt-in; callers pass `optedIn`.
-- Credit enforcement is opt-in and covers the four SME business actions in §9;
-  connectors, templates, marketplace bookings and student/research routes are
-  not gated, and the ledger is not transactional under concurrent load.
-- No marketplace payment flow.
+- Credit enforcement is opt-in; business actions plus connectors execute,
+  template apply and the legacy marketplace booking route are gated. Student
+  exam generate/attempt and research paper/business-plan routes are defined in
+  the guard but not wired because those route files are owned by another agent
+  in this wave; the ledger is compare-and-set for refunds but not transactional
+  under concurrent debits.
+- No live marketplace payment/escrow/payout flow (booking lifecycle and payout
+  ledger belong to the parallel D15 stream; see `docs/go-to-market-sdk.md`).
 - No UI added in this batch for referrals/new plans (client API layer lives in
   `client/src/components/India/shared/api.ts`, outside this batch's edit scope);
   the existing `/payments` page will show the new plans automatically because it

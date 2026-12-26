@@ -37,6 +37,18 @@ export interface IndiaStore {
     id: string,
     patch: Record<string, unknown>,
   ): Promise<IndiaStoreRecord | null>;
+  /**
+   * Optional compare-and-set update: only patches the record when every
+   * `expected` data field still matches. Used for idempotent refunds and
+   * payment status transitions when the backing store supports it.
+   */
+  updateIndiaRecordIf?(
+    userId: string,
+    kind: string,
+    id: string,
+    expected: Record<string, unknown>,
+    patch: Record<string, unknown>,
+  ): Promise<IndiaStoreRecord | null>;
   deleteIndiaRecord(userId: string, kind: string, id: string): Promise<boolean>;
 }
 

@@ -170,6 +170,10 @@ describe('DataLabRoute', () => {
       expect(
         screen.getByRole('img', { name: fmt('chartAria', { 0: fmt('chartBar') }) }),
       ).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('datalab-import-shared-view'));
+      expect(screen.getByRole('textbox', { name: fmt('saveViewName') })).toHaveValue(
+        'Shared sales',
+      );
     } finally {
       window.history.replaceState({}, '', '/');
     }

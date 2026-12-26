@@ -1,5 +1,10 @@
 import type { ResearchReport } from './types';
-import { reportToExportDocument, reportToJson, reportToMarkdown } from './exportDocument';
+import {
+  reportToExportDocument,
+  reportToJson,
+  reportToMarkdown,
+  validateReportCitations,
+} from './exportDocument';
 
 function makeReport(overrides: Partial<ResearchReport> = {}): ResearchReport {
   return {
@@ -108,5 +113,38 @@ describe('reportToMarkdown and reportToJson', () => {
   it('renders a JSON export that round-trips the report', () => {
     const report = makeReport();
     expect(JSON.parse(reportToJson(report))).toEqual(report);
+  });
+});
+
+describe('validateReportCitations', () => {
+  it('returns no issues for a clean report', () => {
+    expect(validateReportCitations(makeReport())).toEqual([]);
+  });
+
+  it('flags missing titles, unsafe URLs, duplicates and unlisted section citations', () => {
+    const issues = validateReportCitations(
+      makeReport({
+        citations: [
+          { id: 'c1', title: '', url: 'javascript:alert(1)' },
+          { id: 'c1', title: 'Duplicate', url: 'https://dup.test' },
+        ],
+        sections: [
+          {
+            id: 's1',
+            heading: 'Demand',
+            body: 'Body',
+            citations: [{ id: 'missing', title: 'Unlisted', url: 'https://u.test' }],
+          },
+        ],
+      }),
+    );
+
+    expect(issues.map((issue) => issue.code)).toEqual([
+      'missing_title',
+      'invalid_url',
+      'duplicate_id',
+      'unlisted_citation',
+    ]);
+    expect(issues.at(-1)?.sectionId).toBe('s1');
   });
 });

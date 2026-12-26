@@ -8,6 +8,7 @@ import {
   Bot,
   Code2,
   FileText,
+  FolderOpen,
   GraduationCap,
   Headphones,
   Image as ImageIcon,
@@ -75,6 +76,7 @@ export default function useUnifiedSidebarLinks() {
   const isDataLabRoute = location.pathname.startsWith('/data-lab');
   const isDeepResearchRoute = location.pathname.startsWith('/deep-research');
   const isCanvasRoute = location.pathname.startsWith('/canvas');
+  const isArtifactsRoute = location.pathname.startsWith('/artifacts');
   const isVoiceRoute = location.pathname.startsWith('/voice');
   const isWorkflowRoute = location.pathname.startsWith('/workflow');
   const isConnectorsRoute = location.pathname.startsWith('/connectors');
@@ -228,6 +230,16 @@ export default function useUnifiedSidebarLinks() {
       });
     }
 
+    if (!isArtifactsRoute) {
+      insertAfterMcpBuilder({
+        title: 'com_ui_artifacts',
+        label: '',
+        icon: FolderOpen,
+        id: 'artifacts',
+        onClick: () => navigate('/artifacts'),
+      });
+    }
+
     if (!isVoiceRoute) {
       insertAfterMcpBuilder({
         title: 'com_ui_voice_title',
@@ -329,6 +341,7 @@ export default function useUnifiedSidebarLinks() {
   }, [
     insightsAccess?.access,
     insightsFeatureEnabled,
+    isArtifactsRoute,
     isCanvasRoute,
     isDataLabRoute,
     isDeepResearchRoute,

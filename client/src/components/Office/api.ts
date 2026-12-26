@@ -29,6 +29,7 @@ export interface OfficeApi {
   ): Promise<OfficeDocument>;
   deleteDocument(id: string): Promise<boolean>;
   duplicateDocument(id: string, title?: string): Promise<OfficeDocument>;
+  addComment(id: string, text: string): Promise<OfficeDocument>;
   exportDocument(
     document: Pick<OfficeDocument, 'id' | 'title'>,
     format: OfficeExportFormat,
@@ -152,6 +153,13 @@ export function createOfficeApi(): OfficeApi {
       const response = await request.post(
         `${officeBase()}/documents/${encodeURIComponent(id)}/duplicate`,
         title ? { title } : {},
+      );
+      return normalizeOfficeDocument((response as { document?: unknown })?.document);
+    },
+    addComment: async (id, text) => {
+      const response = await request.post(
+        `${officeBase()}/documents/${encodeURIComponent(id)}/comments`,
+        { text },
       );
       return normalizeOfficeDocument((response as { document?: unknown })?.document);
     },

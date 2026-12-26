@@ -10,6 +10,7 @@ import type {
   WorkflowEvent,
   WorkflowEventType,
   WorkflowExecutionContext,
+  WorkflowApprovalDecision,
   WorkflowHttpToolDefinition,
   WorkflowMcpToolDefinition,
   WorkflowResumeState,
@@ -29,6 +30,7 @@ const STEP_TYPES: readonly WorkflowStepType[] = [
   'tool',
   'branch',
   'delay',
+  'approval',
   'custom',
 ];
 
@@ -313,6 +315,26 @@ class RunController implements WorkflowRunController {
 
   private resumeWaiters: Array<() => void> = [];
 
+  private approval:
+    | {
+        stepId: string;
+        resolve: (decision: WorkflowApprovalDecision) => void;
+        timer?: ReturnType<typeof setTimeout>;
+      }
+    | undefined;
+
+  private settleApproval(decision: WorkflowApprovalDecision): void {
+    const pending = this.approval;
+    if (pending == null) {
+      return;
+    }
+    this.approval = undefined;
+    if (pending.timer !== undefined) {
+      clearTimeout(pending.timer);
+    }
+    pending.resolve(decision);
+  }
+
   constructor(runId: string) {
     this.runId = runId;
   }
@@ -347,7 +369,51 @@ class RunController implements WorkflowRunController {
     this.cancelReason = reason;
     this.paused = false;
     this.abortController.abort(reason);
+    this.settleApproval({ approved: false, reason: reason ?? 'cancelled' });
     this.releaseWaiters();
+  }
+
+  requestApproval(stepId: string, timeoutMs?: number): Promise<WorkflowApprovalDecision> {
+    if (this.cancelled) {
+      return Promise.resolve({ approved: false, reason: this.cancelReason ?? 'cancelled' });
+    }
+    if (this.approval != null) {
+      this.settleApproval({ approved: false, reason: 'superseded' });
+    }
+    return new Promise<WorkflowApprovalDecision>((resolve) => {
+      const pending: {
+        stepId: string;
+        resolve: (decision: WorkflowApprovalDecision) => void;
+        timer?: ReturnType<typeof setTimeout>;
+      } = { stepId, resolve };
+      if (timeoutMs != null && timeoutMs > 0) {
+        pending.timer = setTimeout(() => {
+          this.settleApproval({
+            approved: false,
+            reason: `approval for step "${stepId}" timed out after ${timeoutMs}ms`,
+            timedOut: true,
+          });
+        }, timeoutMs);
+        pending.timer.unref?.();
+      }
+      this.approval = pending;
+    });
+  }
+
+  approve(): boolean {
+    if (this.approval == null) {
+      return false;
+    }
+    this.settleApproval({ approved: true });
+    return true;
+  }
+
+  reject(reason?: string): boolean {
+    if (this.approval == null) {
+      return false;
+    }
+    this.settleApproval({ approved: false, reason: reason ?? 'rejected' });
+    return true;
   }
 
   isPaused(): boolean {
@@ -526,6 +592,78 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
     ): Promise<StepResult> => {
       const stepStartedAt = nowIso();
       const started = clock().getTime();
+
+      if (step.type === 'approval') {
+        emit('step.started', { stepId: step.id, attempt: 1 });
+        if (typeof controller.requestApproval !== 'function') {
+          const error = 'approval gate is not supported by this run controller';
+          emit('step.failed', { stepId: step.id, attempt: 1, message: error });
+          return {
+            stepId: step.id,
+            status: 'failed',
+            error,
+            attempts: 1,
+            startedAt: stepStartedAt,
+            finishedAt: nowIso(),
+            durationMs: Math.max(0, clock().getTime() - started),
+          };
+        }
+        await transition('paused', { nextStepId: step.id, steps: { ...steps } });
+        const prompt =
+          typeof step.input?.prompt === 'string' ? step.input.prompt.trim() : undefined;
+        emit('run.paused', { stepId: step.id, message: 'awaiting_approval' });
+        emit('run.approval_requested', {
+          stepId: step.id,
+          ...(prompt ? { message: prompt } : {}),
+          data: { stepId: step.id },
+        });
+        const decision = await controller.requestApproval(step.id, step.timeoutMs);
+        if (controller.isCancelled()) {
+          return {
+            stepId: step.id,
+            status: 'failed',
+            error: controller.reason ?? 'cancelled',
+            attempts: 1,
+            startedAt: stepStartedAt,
+            finishedAt: nowIso(),
+            durationMs: Math.max(0, clock().getTime() - started),
+          };
+        }
+        if (!decision.approved) {
+          const error = `approval_rejected: ${decision.reason ?? 'rejected'}`;
+          emit('run.approval_resolved', {
+            stepId: step.id,
+            message: error,
+            data: { approved: false, timedOut: decision.timedOut === true },
+          });
+          emit('step.failed', { stepId: step.id, attempt: 1, message: error });
+          return {
+            stepId: step.id,
+            status: 'failed',
+            error,
+            attempts: 1,
+            startedAt: stepStartedAt,
+            finishedAt: nowIso(),
+            durationMs: Math.max(0, clock().getTime() - started),
+          };
+        }
+        await transition('running');
+        emit('run.approval_resolved', {
+          stepId: step.id,
+          data: { approved: true },
+        });
+        emit('run.resumed', { stepId: step.id });
+        emit('step.succeeded', { stepId: step.id, attempt: 1 });
+        return {
+          stepId: step.id,
+          status: 'succeeded',
+          output: { approved: true, stepId: step.id },
+          attempts: 1,
+          startedAt: stepStartedAt,
+          finishedAt: nowIso(),
+          durationMs: Math.max(0, clock().getTime() - started),
+        };
+      }
 
       if (step.type === 'delay') {
         emit('step.started', { stepId: step.id, attempt: 1 });

@@ -43,6 +43,13 @@ export interface IndiaRecordMethods {
     id: string,
     patch: Record<string, unknown>,
   ): Promise<IndiaRecord | null>;
+  updateIndiaRecordIf(
+    userId: string,
+    kind: string,
+    id: string,
+    expected: Record<string, unknown>,
+    patch: Record<string, unknown>,
+  ): Promise<IndiaRecord | null>;
   deleteIndiaRecord(userId: string, kind: string, id: string): Promise<boolean>;
   countIndiaRecords(userId: string, kind: string): Promise<number>;
 }
@@ -177,6 +184,38 @@ export function createIndiaRecordMethods(mongoose: typeof import('mongoose')): I
     return doc ? toRecord(doc) : null;
   }
 
+  async function updateIndiaRecordIf(
+    userId: string,
+    kind: string,
+    id: string,
+    expected: Record<string, unknown>,
+    patch: Record<string, unknown>,
+  ): Promise<IndiaRecord | null> {
+    if (!isValidObjectIdString(userId) || !isValidObjectIdString(id)) {
+      return null;
+    }
+    const update: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(patch ?? {})) {
+      update[`data.${key}`] = value;
+    }
+    if (Object.keys(update).length === 0) {
+      return null;
+    }
+    const doc = await IndiaRecordModel()
+      .findOneAndUpdate(
+        {
+          _id: id,
+          user: userId,
+          kind: normalizeKind(kind),
+          ...buildFilter(expected),
+        },
+        { $set: update },
+        { new: true },
+      )
+      .lean<IndiaRecordDocument>();
+    return doc ? toRecord(doc) : null;
+  }
+
   async function deleteIndiaRecord(userId: string, kind: string, id: string): Promise<boolean> {
     if (!isValidObjectIdString(userId) || !isValidObjectIdString(id)) {
       return false;
@@ -201,6 +240,7 @@ export function createIndiaRecordMethods(mongoose: typeof import('mongoose')): I
     listIndiaRecords,
     getIndiaRecord,
     updateIndiaRecord,
+    updateIndiaRecordIf,
     deleteIndiaRecord,
     countIndiaRecords,
   };

@@ -23,6 +23,7 @@ jest.mock('~/models', () => ({
   getArtifactVersion: jest.fn(),
   getLatestArtifactVersion: jest.fn(),
   listArtifactVersions: jest.fn(),
+  deleteArtifactVersion: jest.fn(),
 }));
 
 const db = require('~/models');
@@ -155,6 +156,21 @@ describe('artifacts route wiring', () => {
       content: 'one',
       language: 'canvas',
     });
+
+    db.deleteArtifactVersion.mockResolvedValue(true);
+    const removed = await request(buildApp()).delete(`/api/artifacts/${ARTIFACT_ID}/versions/1`);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toEqual({ deleted: true, version: 1 });
+    expect(db.deleteArtifactVersion).toHaveBeenCalledWith(ARTIFACT_ID, 1);
+
+    db.deleteArtifactVersion.mockResolvedValue(false);
+    const missing = await request(buildApp()).delete(`/api/artifacts/${ARTIFACT_ID}/versions/9`);
+    expect(missing.status).toBe(404);
+
+    db.getArtifact.mockResolvedValue(null);
+    const notOwned = await request(buildApp()).delete(`/api/artifacts/${ARTIFACT_ID}/versions/1`);
+    expect(notOwned.status).toBe(404);
+    expect(db.deleteArtifactVersion).toHaveBeenCalledTimes(2);
   });
 
   it('compares and exports revisions with download headers', async () => {

@@ -159,6 +159,40 @@ describe('memories routes', () => {
       expect(response.body.memories.map((memory) => memory.key)).toEqual(['city']);
       expect(response.body.expiringSoon).toEqual([{ key: 'city', expiresAt: soon }]);
     });
+
+    it('returns deterministic recall results with an explicit vector fallback', async () => {
+      getAllUserMemories.mockResolvedValue([
+        { key: 'city', value: 'Pune', tokenCount: 1, updated_at: '2026-12-20T00:00:00.000Z' },
+        { key: 'old_city', value: 'Pune', tokenCount: 1, updated_at: '2026-01-01T00:00:00.000Z' },
+        {
+          key: 'drink',
+          value: 'masala chai',
+          tokenCount: 2,
+          updated_at: '2026-12-20T00:00:00.000Z',
+        },
+      ]);
+
+      const response = await request(app).get('/api/memories/recall?q=city&limit=1');
+
+      expect(response.status).toBe(200);
+      expect(response.body.mode).toBe('deterministic');
+      expect(response.body.fallback).toBe(true);
+      expect(response.body.fallbackReason).toBe('vector_not_configured');
+      expect(response.body.query).toBe('city');
+      expect(response.body.limit).toBe(1);
+      expect(response.body.memories.map((memory) => memory.key)).toEqual(['city']);
+    });
+
+    it('answers empty recall results without error for a blank query', async () => {
+      getAllUserMemories.mockResolvedValue([]);
+
+      const response = await request(app).get('/api/memories/recall');
+
+      expect(response.status).toBe(200);
+      expect(response.body.memories).toEqual([]);
+      expect(response.body.mode).toBe('deterministic');
+      expect(response.body.fallbackReason).toBe('vector_not_configured');
+    });
   });
 
   describe('PATCH /:key', () => {

@@ -18,11 +18,14 @@ const mockApi = {
   getIndiaExpert: jest.fn(),
   rateIndiaExpert: jest.fn(),
   bookIndiaExpert: jest.fn(),
+  createIndiaCreditEnforcement: jest.fn(() => ({ env: process.env })),
+  runIndiaCreditedAction: jest.fn(({ execute }) => execute()),
 };
 
 jest.mock('@librechat/api', () => mockApi);
 jest.mock('~/models', () => ({ __db: true }));
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => next());
+jest.mock('~/server/middleware/config/app', () => (req, _res, next) => next());
 
 const express = require('express');
 const request = require('supertest');
@@ -186,6 +189,15 @@ describe('india commerce route wiring', () => {
       body: { operation: 'create_payment_link', params: { amount: 10 } },
       env: process.env,
     });
+    expect(mockApi.runIndiaCreditedAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db,
+        userId: 'u1',
+        action: 'connector.execute',
+        metadata: { providerId: 'razorpay', operation: 'create_payment_link' },
+        enforcement: { env: process.env },
+      }),
+    );
   });
 
   it('wires template list, get and apply routes with query filters', async () => {
@@ -216,6 +228,13 @@ describe('india commerce route wiring', () => {
       templateId: 'sme-gst-invoice',
       body: { fields: { businessName: 'Shree Traders' } },
     });
+    expect(mockApi.runIndiaCreditedAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        action: 'template.apply',
+        metadata: { templateId: 'sme-gst-invoice' },
+      }),
+    );
   });
 
   it('wires marketplace expert list, get, rate and book routes', async () => {
@@ -262,6 +281,52 @@ describe('india commerce route wiring', () => {
       userId: 'u1',
       expertId: 'ca-gst-advisor',
       body: { topic: 'GST filing', slot: '2026-12-24 11:00' },
+    });
+    expect(mockApi.runIndiaCreditedAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        action: 'marketplace.booking',
+        metadata: { expertId: 'ca-gst-advisor' },
+      }),
+    );
+  });
+
+  it('maps 402/403 credit guard errors from guarded routes', async () => {
+    mockApi.runIndiaCreditedAction.mockRejectedValueOnce(
+      Object.assign(new Error('Not enough credits for this action'), {
+        status: 402,
+        details: {
+          code: 'insufficient_credits',
+          action: 'template.apply',
+          requiredCredits: 1,
+          balance: 0,
+        },
+      }),
+    );
+    mockApi.runIndiaCreditedAction.mockRejectedValueOnce(
+      Object.assign(new Error('Your current plan does not include this feature'), {
+        status: 403,
+        details: { code: 'plan_not_eligible', action: 'marketplace.booking', plan: 'free' },
+      }),
+    );
+    const app = buildApp();
+
+    let res = await request(app).post('/api/india/templates/sme-gst-invoice/apply').send({});
+    expect(res.status).toBe(402);
+    expect(res.body).toMatchObject({
+      error: 'Not enough credits for this action',
+      code: 'insufficient_credits',
+      action: 'template.apply',
+      requiredCredits: 1,
+      balance: 0,
+    });
+
+    res = await request(app).post('/api/india/marketplace/experts/ca-gst-advisor/book').send({});
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({
+      code: 'plan_not_eligible',
+      action: 'marketplace.booking',
+      plan: 'free',
     });
   });
 

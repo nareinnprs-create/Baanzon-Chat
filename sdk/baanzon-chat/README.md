@@ -4,7 +4,7 @@ Zero-dependency JavaScript/TypeScript client for the Baanzon Chat Public API (`/
 
 ## Install / use
 
-The package lives in this repository at `sdk/baanzon-chat` and is not published to npm.
+The package lives in this repository at `sdk/baanzon-chat` and is **not published to npm yet**.
 Copy the folder into your project or import it by relative path:
 
 ```js
@@ -58,3 +58,21 @@ const ok = await verifyWebhookSignature({
 ```bash
 cd sdk/baanzon-chat && npm test
 ```
+
+## Packaging and publish checklist (manual / external)
+
+Package metadata (`exports`, `types`, `files`, `repository`, `publishConfig`) is
+ready for npm, but publishing is an operator step and is intentionally not
+automated in CI:
+
+```bash
+cd sdk/baanzon-chat
+npm test
+npm run pack:check   # validates metadata and packaged files, creates nothing
+npm pack --dry-run   # inspect tarball contents
+# After operator approval and npm org/token setup:
+npm publish --access public
+```
+
+See `docs/go-to-market-sdk.md` for GTM positioning, API monetization metering
+and the external publish blockers.

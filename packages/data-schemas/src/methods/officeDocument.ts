@@ -1,7 +1,9 @@
+import { randomUUID } from 'crypto';
 import type { Model } from 'mongoose';
 import type {
   IOfficeDocument,
   IOfficeDocumentDocument,
+  AddOfficeCommentInput,
   CreateOfficeDocumentInput,
   UpdateOfficeDocumentInput,
   ListOfficeDocumentsOptions,
@@ -13,6 +15,7 @@ import { isValidObjectIdString } from '~/utils/objectId';
 export const OFFICE_DOCUMENT_LIST_DEFAULT_LIMIT = 100;
 export const OFFICE_DOCUMENT_LIST_MAX_LIMIT = 200;
 export const OFFICE_DOCUMENT_TITLE_MAX_LENGTH = 200;
+export const OFFICE_COMMENT_TEXT_MAX_LENGTH = 2000;
 
 const DOCUMENT_KINDS: readonly OfficeDocumentKind[] = ['doc', 'slides', 'sheet'];
 const EXPORT_FORMATS: readonly OfficeExportFormat[] = ['docx', 'pptx', 'xlsx'];
@@ -55,6 +58,11 @@ export interface OfficeDocumentMethods {
     userId: string,
     documentId: string,
     patch: UpdateOfficeDocumentInput,
+  ): Promise<IOfficeDocument | null>;
+  addOfficeComment(
+    userId: string,
+    documentId: string,
+    input: AddOfficeCommentInput,
   ): Promise<IOfficeDocument | null>;
   deleteOfficeDocument(userId: string, documentId: string): Promise<boolean>;
   duplicateOfficeDocument(
@@ -138,13 +146,56 @@ export function createOfficeDocumentMethods(
     if (patch.content !== undefined) {
       update.content = cloneContent(patch.content);
     }
-    if (Object.keys(update).length === 0) {
-      return await getOfficeDocument(userId, documentId);
+    const filter: Record<string, unknown> = { _id: documentId, user: userId };
+    if (patch.baseUpdatedAt !== undefined) {
+      const expectedUpdatedAt =
+        patch.baseUpdatedAt instanceof Date
+          ? patch.baseUpdatedAt
+          : new Date(String(patch.baseUpdatedAt));
+      if (Number.isNaN(expectedUpdatedAt.getTime())) {
+        return null;
+      }
+      filter.updatedAt = expectedUpdatedAt;
     }
+    if (Object.keys(update).length === 0) {
+      return patch.baseUpdatedAt === undefined
+        ? await getOfficeDocument(userId, documentId)
+        : await OfficeDocument().findOne(filter).lean<IOfficeDocument>();
+    }
+    return await OfficeDocument()
+      .findOneAndUpdate(filter, { $set: update }, { new: true, runValidators: true })
+      .lean<IOfficeDocument>();
+  }
+
+  async function addOfficeComment(
+    userId: string,
+    documentId: string,
+    input: AddOfficeCommentInput,
+  ): Promise<IOfficeDocument | null> {
+    if (!isValidObjectIdString(userId) || !isValidObjectIdString(documentId)) {
+      return null;
+    }
+    const text =
+      typeof input.text === 'string'
+        ? input.text.trim().slice(0, OFFICE_COMMENT_TEXT_MAX_LENGTH)
+        : '';
+    const authorId = typeof input.authorId === 'string' ? input.authorId.trim() : '';
+    if (!text || !authorId) {
+      return null;
+    }
+    const authorName =
+      typeof input.authorName === 'string' ? input.authorName.trim().slice(0, 120) : '';
+    const comment = {
+      id: randomUUID(),
+      authorId,
+      authorName,
+      text,
+      createdAt: new Date(),
+    };
     return await OfficeDocument()
       .findOneAndUpdate(
         { _id: documentId, user: userId },
-        { $set: update },
+        { $push: { comments: comment } },
         { new: true, runValidators: true },
       )
       .lean<IOfficeDocument>();
@@ -211,6 +262,7 @@ export function createOfficeDocumentMethods(
     getOfficeDocument,
     listOfficeDocuments,
     updateOfficeDocument,
+    addOfficeComment,
     deleteOfficeDocument,
     duplicateOfficeDocument,
     recordOfficeExport,

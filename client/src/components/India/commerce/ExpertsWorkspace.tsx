@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Users } from 'lucide-react';
 import { Button, Input, Label, Textarea } from '@librechat/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Expert } from '~/components/India/shared/types';
+import type { Expert, ExpertBooking } from '~/components/India/shared/types';
 import {
   EmptyMessage,
   ErrorAlert,
@@ -49,6 +49,9 @@ export default function ExpertsWorkspace() {
   const [bookResult, setBookResult] = useState<unknown>(null);
   const [rateError, setRateError] = useState<string | null>(null);
   const [bookError, setBookError] = useState<string | null>(null);
+  const [rescheduleSlots, setRescheduleSlots] = useState<Record<string, string>>({});
+  const [bookingActionError, setBookingActionError] = useState<string | null>(null);
+  const [bookingActionResult, setBookingActionResult] = useState<unknown>(null);
 
   const expertsQuery = useQuery(
     ['india', 'experts', { q: q.trim(), role: role.trim() }],
@@ -58,6 +61,11 @@ export default function ExpertsWorkspace() {
 
   const experts = expertsQuery.data?.experts ?? [];
   const listSelected = experts.find((expert) => expert.id === selectedId) ?? null;
+
+  const bookingsQuery = useQuery(['india', 'experts', 'bookings'], () => indiaApi.getBookings(), {
+    staleTime: 15_000,
+  });
+  const bookings: ExpertBooking[] = bookingsQuery.data?.bookings ?? [];
 
   const detailQuery = useQuery(
     ['india', 'experts', 'detail', selectedId],
@@ -70,6 +78,10 @@ export default function ExpertsWorkspace() {
 
   const invalidateExperts = () => {
     void queryClient.invalidateQueries(['india', 'experts']);
+  };
+
+  const invalidateBookings = () => {
+    void queryClient.invalidateQueries(['india', 'experts', 'bookings']);
   };
 
   const rateMutation = useMutation(
@@ -104,11 +116,50 @@ export default function ExpertsWorkspace() {
         setBookResult(result);
         setBookError(null);
         invalidateExperts();
+        invalidateBookings();
       },
       onError: (error) => {
         setBookResult(null);
         setBookError(
           errorMessage(error, l('com_ui_india_experts_book_error', 'Could not book expert.')),
+        );
+      },
+    },
+  );
+
+  const bookingActionMutation = useMutation(
+    (payload: {
+      id: string;
+      action: 'confirm' | 'complete' | 'cancel' | 'reschedule' | 'payment';
+      slot?: string;
+    }) => {
+      switch (payload.action) {
+        case 'confirm':
+          return indiaApi.updateBookingStatus(payload.id, { status: 'confirmed' });
+        case 'complete':
+          return indiaApi.updateBookingStatus(payload.id, { status: 'completed' });
+        case 'cancel':
+          return indiaApi.cancelBooking(payload.id);
+        case 'reschedule':
+          return indiaApi.rescheduleBooking(payload.id, payload.slot ?? '');
+        default:
+          return indiaApi.initiateBookingPayment(payload.id);
+      }
+    },
+    {
+      onSuccess: (result) => {
+        setBookingActionResult(result);
+        setBookingActionError(null);
+        invalidateBookings();
+        invalidateExperts();
+      },
+      onError: (error) => {
+        setBookingActionResult(null);
+        setBookingActionError(
+          errorMessage(
+            error,
+            l('com_ui_india_experts_booking_action_error', 'Could not update booking.'),
+          ),
         );
       },
     },
@@ -404,6 +455,155 @@ export default function ExpertsWorkspace() {
             )}
           </SectionCard>
         )}
+
+        <SectionCard
+          title={l('com_ui_india_experts_bookings_title', 'My bookings')}
+          actions={
+            bookingsQuery.isFetching ? (
+              <StatusBadge tone="neutral">
+                {l('com_ui_india_experts_bookings_loading', 'Loading bookings...')}
+              </StatusBadge>
+            ) : undefined
+          }
+        >
+          {bookingsQuery.isError ? (
+            <ErrorAlert
+              message={errorMessage(
+                bookingsQuery.error,
+                l('com_ui_india_experts_bookings_error', 'Could not load bookings.'),
+              )}
+              onRetry={() => void bookingsQuery.refetch()}
+              retryLabel={l('com_ui_india_retry', 'Retry')}
+            />
+          ) : bookingsQuery.isLoading ? (
+            <LoadingState
+              label={l('com_ui_india_experts_bookings_loading', 'Loading bookings...')}
+            />
+          ) : bookings.length === 0 ? (
+            <EmptyMessage>
+              {l('com_ui_india_experts_bookings_empty', 'No bookings yet.')}
+            </EmptyMessage>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {bookings.map((booking) => {
+                const canManage = booking.status === 'requested' || booking.status === 'confirmed';
+                const slotDraft = rescheduleSlots[booking.id] ?? '';
+                return (
+                  <li
+                    key={booking.id}
+                    aria-label={`${booking.topic} booking`}
+                    className="flex flex-col gap-2 rounded-lg border border-border-light bg-surface-secondary p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-semibold text-text-primary">
+                        {booking.topic}
+                      </span>
+                      <StatusBadge tone="neutral">{booking.status}</StatusBadge>
+                      <StatusBadge tone={booking.paymentStatus === 'paid' ? 'success' : 'warning'}>
+                        {booking.paymentStatus}
+                      </StatusBadge>
+                      {booking.slot != null && booking.slot !== '' && (
+                        <span className="text-xs text-text-secondary">{booking.slot}</span>
+                      )}
+                    </div>
+                    <span className="text-xs text-text-secondary">{booking.expertName}</span>
+                    {canManage && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {booking.status === 'requested' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={bookingActionMutation.isLoading}
+                            onClick={() =>
+                              bookingActionMutation.mutate({ id: booking.id, action: 'confirm' })
+                            }
+                          >
+                            {l('com_ui_india_experts_booking_confirm', 'Confirm booking')}
+                          </Button>
+                        )}
+                        {booking.status === 'confirmed' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={bookingActionMutation.isLoading}
+                            onClick={() =>
+                              bookingActionMutation.mutate({ id: booking.id, action: 'complete' })
+                            }
+                          >
+                            {l('com_ui_india_experts_booking_complete', 'Mark completed')}
+                          </Button>
+                        )}
+                        <Input
+                          aria-label={l('com_ui_india_experts_booking_new_slot', 'New slot')}
+                          value={slotDraft}
+                          onChange={(event) =>
+                            setRescheduleSlots((current) => ({
+                              ...current,
+                              [booking.id]: event.target.value,
+                            }))
+                          }
+                          placeholder={l(
+                            'com_ui_india_experts_booking_new_slot_placeholder',
+                            'New slot, e.g. Wed 6 PM',
+                          )}
+                          className="h-9 max-w-[12rem]"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={bookingActionMutation.isLoading || slotDraft.trim() === ''}
+                          onClick={() =>
+                            bookingActionMutation.mutate({
+                              id: booking.id,
+                              action: 'reschedule',
+                              slot: slotDraft.trim(),
+                            })
+                          }
+                        >
+                          {l('com_ui_india_experts_booking_reschedule', 'Reschedule')}
+                        </Button>
+                        {booking.paymentStatus !== 'paid' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={bookingActionMutation.isLoading}
+                            onClick={() =>
+                              bookingActionMutation.mutate({ id: booking.id, action: 'payment' })
+                            }
+                          >
+                            {l('com_ui_india_experts_booking_pay', 'Start payment')}
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={bookingActionMutation.isLoading}
+                          onClick={() =>
+                            bookingActionMutation.mutate({ id: booking.id, action: 'cancel' })
+                          }
+                        >
+                          {l('com_ui_india_experts_booking_cancel', 'Cancel booking')}
+                        </Button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {bookingActionError != null && <ErrorAlert message={bookingActionError} />}
+          {bookingActionResult != null && (
+            <ResultBlock
+              title={l('com_ui_india_experts_booking_result', 'Booking updated')}
+              value={bookingActionResult}
+            />
+          )}
+        </SectionCard>
 
         {rateResult != null && (
           <ResultBlock

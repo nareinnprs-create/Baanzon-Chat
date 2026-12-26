@@ -128,6 +128,68 @@ describe('officeDocument methods', () => {
     expect(longTitle?.title.length).toBe(OFFICE_DOCUMENT_TITLE_MAX_LENGTH);
   });
 
+  it('applies updates only while baseUpdatedAt still matches the stored document', async () => {
+    const doc = await methods.createOfficeDocument({
+      user: userId,
+      kind: 'doc',
+      title: 'Concurrent',
+      content: { blocks: [] },
+    });
+    const id = doc._id!.toString();
+    const baseUpdatedAt = (doc.updatedAt as Date).toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const fresh = await methods.updateOfficeDocument(userId, id, {
+      title: 'Fresh edit',
+      baseUpdatedAt,
+    });
+    expect(fresh?.title).toBe('Fresh edit');
+
+    const stale = await methods.updateOfficeDocument(userId, id, {
+      title: 'Stale edit',
+      baseUpdatedAt,
+    });
+    expect(stale).toBeNull();
+    expect((await methods.getOfficeDocument(userId, id))?.title).toBe('Fresh edit');
+
+    const invalid = await methods.updateOfficeDocument(userId, id, {
+      title: 'Bad base',
+      baseUpdatedAt: 'not-a-date',
+    });
+    expect(invalid).toBeNull();
+  });
+
+  it('appends comments for the owner and scopes them to the document owner', async () => {
+    const doc = await methods.createOfficeDocument({
+      user: userId,
+      kind: 'doc',
+      title: 'Review',
+      content: { blocks: [] },
+    });
+    const id = doc._id!.toString();
+
+    const commented = await methods.addOfficeComment(userId, id, {
+      authorId: 'author-1',
+      authorName: '  Ada  ',
+      text: '  Please tighten the intro.  ',
+    });
+    expect(commented?.comments).toHaveLength(1);
+    expect(commented?.comments?.[0]).toMatchObject({
+      authorId: 'author-1',
+      authorName: 'Ada',
+      text: 'Please tighten the intro.',
+    });
+    expect(typeof commented?.comments?.[0]?.id).toBe('string');
+    expect(commented?.comments?.[0]?.createdAt).toBeInstanceOf(Date);
+
+    expect(
+      await methods.addOfficeComment(otherUserId, id, { authorId: 'intruder', text: 'Hi' }),
+    ).toBeNull();
+    expect(
+      await methods.addOfficeComment(userId, id, { authorId: 'author-1', text: '   ' }),
+    ).toBeNull();
+  });
+
   it('duplicates a document with deep-cloned content and an incremented title', async () => {
     const doc = await methods.createOfficeDocument({
       user: userId,

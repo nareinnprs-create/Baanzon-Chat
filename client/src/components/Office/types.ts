@@ -59,11 +59,20 @@ export interface SheetContent {
 
 export type OfficeContent = DocContent | SlidesContent | SheetContent;
 
+export interface OfficeDocumentComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdAt: string | null;
+}
+
 export interface OfficeDocument {
   id: string;
   kind: OfficeDocumentKind;
   title: string;
   content: OfficeContent;
+  comments: OfficeDocumentComment[];
   lastExportedAt: string | null;
   lastExportFormat: OfficeExportFormat | null;
   exportCount: number;
