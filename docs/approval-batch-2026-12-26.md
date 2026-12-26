@@ -171,6 +171,14 @@ Goal: close every code-level limitation from the wave-5 report end to end; exter
 - Agent D: Data Lab live share links; artifact distributed concurrency lock; Canvas local delete backend wiring.
 - Agent E: student attendance/timetable persistence; bank DPR DSCR; marketplace manual settlement/payout transitions; atomic credit debit + renewal/dunning/refund reversal.
 
+**Wave 6 delivered (code head `55554b687`):**
+- Memory: env-configured embedding rerank recall + metadata clear/create dialog; digest DB lock fallback.
+- Workflow/agents: durable controller/checkpoint store, Mongo workflow approval audit + approval API/UI, nested grandchild handoff hook, optional live Redis soak spec.
+- Office/Research/Media: dependency-free binary PDF export, comment edit/delete, media analysis cache/force refresh, strict citation export 422.
+- Data Lab/Canvas: live share links, distributed artifact version CAS + unique version index, Canvas remote delete wiring.
+- India: attendance/timetable persistence, bank DPR DSCR/repayment schedule, marketplace manual settlement/payout transitions, atomic credit balance debit + renewal/dunning/refund reversal lifecycle.
+- i18n parity 58 locales × 5,330 keys; typechecks/builds/lint clean; full CI pending final Validate on `55554b687`.
+
 ## Batch 5 - Deeper AI parity work (next wave after batches 1-4)
 
 C5 proactive assistant, C6 memory depth, C7 model routing/evals, C8 multimodal depth,
