@@ -62,4 +62,17 @@ describe('ShareTargetHandler', () => {
     rerender(<ShareTargetHandler search="" />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('updates the preview when the query string changes while mounted', () => {
+    const { rerender } = render(<ShareTargetHandler search="?text=first" />);
+    expect(screen.getByTestId('share-target-preview')).toHaveTextContent('first');
+
+    rerender(<ShareTargetHandler search="?text=second&url=https%3A%2F%2Fexample.com" />);
+    expect(screen.getByTestId('share-target-preview')).toHaveTextContent(
+      'second https://example.com',
+    );
+
+    rerender(<ShareTargetHandler search="" />);
+    expect(screen.queryByTestId('share-target')).not.toBeInTheDocument();
+  });
 });

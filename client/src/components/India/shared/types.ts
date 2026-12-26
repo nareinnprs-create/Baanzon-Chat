@@ -138,7 +138,38 @@ export interface PaymentPlan {
   description?: string;
   credits?: number;
   audience?: string;
+  period?: string;
+  features?: string[];
   [key: string]: unknown;
+}
+
+export interface IndiaReferral {
+  id: string;
+  role: 'code' | 'applied';
+  code: string;
+  status: 'active' | 'pending' | 'rewarded';
+  rewardCredits: number;
+  paymentId?: string | null;
+  appliedAt?: string;
+  rewardedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface IndiaReferralSummary {
+  code: string;
+  shareUrl: string;
+  rewardCredits: number;
+  totalRewardCredits: number;
+  pendingCount: number;
+  rewardedCount: number;
+  referrals: IndiaReferral[];
+}
+
+export interface ApplyReferralResult {
+  ok: true;
+  referral: IndiaReferral;
+  summary: IndiaReferralSummary;
 }
 
 export interface Payment {

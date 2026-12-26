@@ -347,8 +347,8 @@ export function createIndiaResearchHandlers(deps: IndiaResearchHandlerDeps): Ind
       return unauthorized(res);
     }
     const format = queryString(req, 'format').toLowerCase() || 'bibtex';
-    if (!['bibtex', 'bib', 'ris'].includes(format)) {
-      return res.status(400).json({ message: "format must be 'bibtex' or 'ris'" });
+    if (!['bibtex', 'bib', 'ris', 'csv'].includes(format)) {
+      return res.status(400).json({ message: "format must be 'bibtex', 'ris' or 'csv'" });
     }
     try {
       const records = await deps.db.listIndiaRecords(userId, INDIA_RESEARCH_KINDS.paper, {

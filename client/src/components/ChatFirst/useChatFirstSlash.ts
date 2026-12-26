@@ -20,6 +20,7 @@ import {
 } from '~/components/Offline/lowData';
 import { chatFirstRoleAtom, chatFirstSlashStateAtom, roleOnboardingDismissedAtom } from './state';
 import { isApprovalPendingResult, printMarkdownDocument } from './utils';
+import { clearOfflineData } from '~/components/Offline/offlineCache';
 import { voiceRealtimeOpenAtom } from '~/components/Voice/atoms';
 import { useNetworkStatus } from '~/hooks/useNetworkStatus';
 import { OFFLINE_CACHE_PREFIX } from '~/utils/offlineCache';
@@ -49,6 +50,22 @@ interface ParsedSlash {
 }
 
 const LOCAL_SLASH_PATTERN = /^\/(role|offline|low-data|clear-cache)(?:\s+([\s\S]*))?$/i;
+
+type ApprovalRequest = NonNullable<ChatFirstSlashState['approvalRequest']>;
+
+function buildApprovalRequest(
+  slash: Pick<ParsedSlash, 'command' | 'prompt'>,
+  result: ChatFirstExecuteResult,
+): ApprovalRequest {
+  return {
+    command: slash.command,
+    prompt: slash.prompt,
+    ...(typeof result.approvalToken === 'string' && result.approvalToken !== ''
+      ? { approvalToken: result.approvalToken }
+      : {}),
+    ...(result.approvalExpiresAt != null ? { approvalExpiresAt: result.approvalExpiresAt } : {}),
+  };
+}
 
 /** Splits `/cmd ... && /cmd2 ...` when every segment starts with `/`. */
 export function splitSlashWorkflow(text: string): string[] | null {
@@ -163,7 +180,10 @@ export default function useChatFirstSlash(
       command: string,
       prompt: string,
       approved?: boolean,
-    ): Promise<{ ok: true; result: ChatFirstExecuteResult } | { ok: false; error?: string }> => {
+      approvalToken?: string,
+    ): Promise<
+      { ok: true; result: ChatFirstExecuteResult } | { ok: false; error?: string; code?: string }
+    > => {
       try {
         const response = await fetch('/api/chat-first/execute', {
           method: 'POST',
@@ -177,6 +197,7 @@ export default function useChatFirstSlash(
             ...(conversationId && conversationId !== 'new' ? { conversationId } : {}),
             ...(role ? { role } : {}),
             ...(approved ? { approved: true } : {}),
+            ...(approved && approvalToken ? { approvalToken } : {}),
           }),
         });
         const payload: unknown = await response.json().catch(() => null);
@@ -188,6 +209,7 @@ export default function useChatFirstSlash(
           return {
             ok: false,
             error: result != null && typeof result.error === 'string' ? result.error : undefined,
+            code: result != null && typeof result.code === 'string' ? result.code : undefined,
           };
         }
         return { ok: true, result };
@@ -199,7 +221,7 @@ export default function useChatFirstSlash(
   );
 
   const runLocal = useCallback(
-    (slash: ParsedSlash): ChatFirstExecuteResult | null => {
+    async (slash: ParsedSlash): Promise<ChatFirstExecuteResult | null> => {
       if (slash.toolId === 'role') {
         const requested = slash.prompt.trim().toLowerCase();
         if (!isChatFirstRoleId(requested)) {
@@ -265,7 +287,8 @@ export default function useChatFirstSlash(
         };
       }
       if (slash.command === 'clear-cache') {
-        const cleared = clearOfflineCacheKeys();
+        const result = await clearOfflineData();
+        const cleared = result.cleared;
         return {
           ok: true,
           toolId: 'offline',
@@ -274,7 +297,12 @@ export default function useChatFirstSlash(
             cleared === 0
               ? 'No offline cache entries were found.'
               : `Cleared ${cleared} offline cache ${cleared === 1 ? 'entry' : 'entries'}.`,
-          data: { cleared },
+          data: {
+            cleared,
+            localStorageKeys: result.localStorageKeys,
+            cacheNames: result.cacheNames,
+            indexedDbNames: result.indexedDbNames,
+          },
           url: '/offline',
         };
       }
@@ -326,7 +354,7 @@ export default function useChatFirstSlash(
           break;
         }
         case 'clearCache': {
-          clearOfflineCacheKeys();
+          await clearOfflineData();
           break;
         }
         case 'openVoice': {
@@ -408,7 +436,7 @@ export default function useChatFirstSlash(
       try {
         for (let index = 0; index < slashes.length; index++) {
           const slash = slashes[index];
-          let result: ChatFirstExecuteResult | null = runLocal(slash);
+          let result: ChatFirstExecuteResult | null = await runLocal(slash);
           if (result == null) {
             const posted = await postExecute(slash.command, slash.prompt);
             if (!posted.ok) {
@@ -440,7 +468,7 @@ export default function useChatFirstSlash(
           });
           const remaining = slashes.slice(index + 1);
           if (isApprovalPendingResult(result)) {
-            const approvalRequest = { command: slash.command, prompt: slash.prompt };
+            const approvalRequest = buildApprovalRequest(slash, result);
             if (multi) {
               publish(
                 buildMultiState('awaiting_approval', {
@@ -501,7 +529,7 @@ export default function useChatFirstSlash(
     if (!current || current.status !== 'awaiting_approval' || !current.approvalRequest) {
       return;
     }
-    const { command, prompt } = current.approvalRequest;
+    const { command, prompt, approvalToken } = current.approvalRequest;
     const multi = current.steps != null;
     const baseSteps: ChatFirstSlashStep[] = multi
       ? (current.steps ?? []).map((step) => ({ ...step }))
@@ -519,16 +547,31 @@ export default function useChatFirstSlash(
       return { ...previous, [key]: { ...latest, status: 'pending' } };
     });
     try {
-      const posted = await postExecute(command, prompt, true);
+      const posted = await postExecute(command, prompt, true, approvalToken);
       if (!posted.ok) {
+        // Invalid/expired approvals drop the pending state so a fresh request must be started.
+        const approvalTokenError =
+          posted.code === 'APPROVAL_EXPIRED' || posted.code === 'APPROVAL_INVALID';
+        let fallbackSummary = 'The action could not be completed.';
+        if (posted.code === 'APPROVAL_EXPIRED') {
+          fallbackSummary = 'Approval expired. Run the command again to request new approval.';
+        } else if (posted.code === 'APPROVAL_INVALID') {
+          fallbackSummary =
+            'Approval could not be verified. Run the command again to request new approval.';
+        }
+        const summary = posted.error ?? fallbackSummary;
+        let title = 'Action failed';
+        if (approvalTokenError) {
+          title = posted.code === 'APPROVAL_EXPIRED' ? 'Approval expired' : 'Approval invalid';
+        }
         const failed: ChatFirstExecuteResult = {
           ok: false,
           toolId,
           ...(toolName ? { toolName } : {}),
-          title: 'Action failed',
-          summary: posted.error ?? 'The action could not be completed.',
+          title,
+          summary,
           ...(posted.error != null ? { error: posted.error } : {}),
-          code: 'ERROR',
+          code: posted.code ?? 'ERROR',
         };
         if (multi) {
           const nextSteps = baseSteps.map((step, index) =>
@@ -600,7 +643,7 @@ export default function useChatFirstSlash(
         if (!slash) {
           continue;
         }
-        let stepResult: ChatFirstExecuteResult | null = runLocal(slash);
+        let stepResult: ChatFirstExecuteResult | null = await runLocal(slash);
         if (stepResult == null) {
           const postedStep = await postExecute(slash.command, slash.prompt);
           if (!postedStep.ok) {
@@ -626,7 +669,7 @@ export default function useChatFirstSlash(
         });
         if (isApprovalPendingResult(stepResult)) {
           publishSteps('awaiting_approval', {
-            approvalRequest: { command: slash.command, prompt: slash.prompt },
+            approvalRequest: buildApprovalRequest(slash, stepResult),
             remainingCommands: remaining.slice(index + 1),
           });
           return;

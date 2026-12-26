@@ -1,8 +1,8 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { CommerceError, hydrateRecord, requireString, type IndiaStore } from './errors';
 
-export type PaymentAudience = 'student' | 'family' | 'sme';
-export type PaymentPeriod = 'daily' | 'weekly' | 'monthly' | 'pack';
+export type PaymentAudience = 'student' | 'family' | 'sme' | 'group' | 'college';
+export type PaymentPeriod = 'daily' | 'weekly' | 'monthly' | 'annual' | 'pack';
 
 export interface IndiaPaymentPlan {
   id: string;
@@ -115,6 +115,51 @@ export const INDIA_PAYMENT_PLANS: IndiaPaymentPlan[] = [
     credits: 600,
     description: 'No-expiry micro-credit pack for small businesses.',
     features: ['600 credits', 'No expiry', 'Use across all SME tools'],
+  },
+  {
+    id: 'group-family-annual',
+    name: 'Family & Friends Annual',
+    audience: 'group',
+    period: 'annual',
+    priceInr: 1499,
+    credits: 9000,
+    description: 'Annual shared credits for families and small friend groups.',
+    features: ['9000 credits', 'Valid for 365 days', 'Up to 6 profiles or seats'],
+  },
+  {
+    id: 'group-seat-pack',
+    name: 'Group Seat Pack',
+    audience: 'group',
+    period: 'pack',
+    priceInr: 299,
+    credits: 1200,
+    description: 'No-expiry seat pack for a small family or study group.',
+    features: ['1200 credits', 'No expiry', 'Up to 3 profiles or seats'],
+  },
+  {
+    id: 'college-cohort-monthly',
+    name: 'College Cohort Monthly',
+    audience: 'college',
+    period: 'monthly',
+    priceInr: 1999,
+    credits: 10000,
+    description: 'Monthly cohort plan for colleges, classes and study groups.',
+    features: [
+      '10000 credits',
+      'Valid for 30 days',
+      'Up to 30 student seats',
+      'Shared cohort pool',
+    ],
+  },
+  {
+    id: 'college-seat-pack',
+    name: 'College Seat Pack',
+    audience: 'college',
+    period: 'pack',
+    priceInr: 499,
+    credits: 2000,
+    description: 'No-expiry seat pack for a small college cohort or department.',
+    features: ['2000 credits', 'No expiry', 'Up to 5 student seats'],
   },
 ];
 
@@ -311,7 +356,12 @@ export async function verifyIndiaUpiPayment(params: {
   env?: NodeJS.ProcessEnv;
   now?: Date;
   fetchImpl?: typeof fetch;
-}): Promise<{ ok: true; payment: IndiaPayment; mode?: string }> {
+}): Promise<{
+  ok: true;
+  payment: IndiaPayment;
+  mode?: string;
+  referralRewardCredits?: number;
+}> {
   const { db, userId, body = {}, env = process.env } = params;
   const now = params.now ?? new Date();
   const paymentId = requireString(body.paymentId, 'paymentId', { maxLength: 100 });
@@ -385,6 +435,14 @@ export async function verifyIndiaUpiPayment(params: {
           'providerTxnId is required to verify a live UPI payment when UPI_VERIFY_URL is not set',
         );
       }
+      // shortcut: without UPI_VERIFY_URL the reference is trusted as supplied; add a provider
+      // webhook or UPI_VERIFY_URL before scaling live payments.
+      if (!/^[A-Za-z0-9._-]{6,64}$/.test(supplied)) {
+        throw new CommerceError(
+          400,
+          'providerTxnId must be 6-64 characters (letters, digits, dot, underscore or hyphen)',
+        );
+      }
       providerTxnId = supplied;
     }
   }
@@ -397,7 +455,13 @@ export async function verifyIndiaUpiPayment(params: {
   if (!updated) {
     throw new CommerceError(404, 'Payment not found');
   }
-  return { ok: true, payment: hydrateRecord<IndiaPayment>(updated), mode: config.mode };
+  const rewardCredits = await rewardPendingReferral(db, userId, payment.id, now);
+  return {
+    ok: true,
+    payment: hydrateRecord<IndiaPayment>(updated),
+    mode: config.mode,
+    ...(rewardCredits > 0 ? { referralRewardCredits: rewardCredits } : {}),
+  };
 }
 
 export async function listIndiaPaymentTransactions(params: {
@@ -408,6 +472,181 @@ export async function listIndiaPaymentTransactions(params: {
     limit: 200,
   });
   return { transactions: records.map((record) => hydrateRecord<IndiaPayment>(record)) };
+}
+
+export const REFERRAL_KIND = 'india_referral';
+export const REFERRAL_REWARD_CREDITS = 50;
+const REFERRAL_CODE_PATTERN = /^BZ[A-Z0-9]{8}$/;
+
+export type IndiaReferralRole = 'code' | 'applied';
+export type IndiaReferralStatus = 'active' | 'pending' | 'rewarded';
+
+export interface IndiaReferral {
+  id: string;
+  role: IndiaReferralRole;
+  code: string;
+  status: IndiaReferralStatus;
+  rewardCredits: number;
+  paymentId?: string | null;
+  appliedAt?: string;
+  rewardedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface IndiaReferralSummary {
+  code: string;
+  shareUrl: string;
+  rewardCredits: number;
+  totalRewardCredits: number;
+  pendingCount: number;
+  rewardedCount: number;
+  referrals: IndiaReferral[];
+}
+
+function generateReferralCode(userId: string): string {
+  const digest = createHash('sha256').update(userId).digest('hex').toUpperCase();
+  return `BZ${digest.slice(0, 8)}`;
+}
+
+function referralShareUrl(code: string, env: NodeJS.ProcessEnv): string {
+  const base =
+    (typeof env.APP_PUBLIC_URL === 'string' && env.APP_PUBLIC_URL.trim()) ||
+    (typeof env.PUBLIC_APP_URL === 'string' && env.PUBLIC_APP_URL.trim()) ||
+    '';
+  const path = `/register?ref=${encodeURIComponent(code)}`;
+  return base ? `${base.replace(/\/+$/, '')}${path}` : path;
+}
+
+function summarizeReferral(
+  code: string,
+  applied: IndiaReferral[],
+  env: NodeJS.ProcessEnv,
+): IndiaReferralSummary {
+  const rewarded = applied.filter((item) => item.status === 'rewarded');
+  return {
+    code,
+    shareUrl: referralShareUrl(code, env),
+    rewardCredits: REFERRAL_REWARD_CREDITS,
+    totalRewardCredits: rewarded.reduce((sum, item) => sum + (Number(item.rewardCredits) || 0), 0),
+    pendingCount: applied.filter((item) => item.status === 'pending').length,
+    rewardedCount: rewarded.length,
+    referrals: applied,
+  };
+}
+
+async function loadReferralRecords(
+  db: IndiaStore,
+  userId: string,
+): Promise<{ codeRecord: IndiaReferral | null; applied: IndiaReferral[] }> {
+  const records = await db.listIndiaRecords(userId, REFERRAL_KIND, { limit: 200 });
+  const hydrated = records.map((record) => hydrateRecord<IndiaReferral>(record));
+  return {
+    codeRecord: hydrated.find((item) => item.role === 'code') ?? null,
+    applied: hydrated.filter((item) => item.role === 'applied'),
+  };
+}
+
+async function ensureReferralCodeRecord(
+  db: IndiaStore,
+  userId: string,
+  now: Date,
+): Promise<IndiaReferral> {
+  const { codeRecord } = await loadReferralRecords(db, userId);
+  if (codeRecord) {
+    return codeRecord;
+  }
+  const record = await db.createIndiaRecord(userId, REFERRAL_KIND, {
+    role: 'code',
+    code: generateReferralCode(userId),
+    status: 'active',
+    rewardCredits: REFERRAL_REWARD_CREDITS,
+    createdAt: now.toISOString(),
+  });
+  return hydrateRecord<IndiaReferral>(record);
+}
+
+async function rewardPendingReferral(
+  db: IndiaStore,
+  userId: string,
+  paymentId: string,
+  now: Date,
+): Promise<number> {
+  const { applied } = await loadReferralRecords(db, userId);
+  const pending = applied.find((item) => item.status === 'pending');
+  if (!pending) {
+    return 0;
+  }
+  const updated = await db.updateIndiaRecord(userId, REFERRAL_KIND, pending.id, {
+    status: 'rewarded',
+    rewardCredits: REFERRAL_REWARD_CREDITS,
+    paymentId,
+    rewardedAt: now.toISOString(),
+  });
+  return updated ? REFERRAL_REWARD_CREDITS : 0;
+}
+
+export async function getOrCreateReferral(params: {
+  db: IndiaStore;
+  userId: string;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}): Promise<IndiaReferralSummary> {
+  const { db, userId, env = process.env } = params;
+  const now = params.now ?? new Date();
+  const codeRecord = await ensureReferralCodeRecord(db, userId, now);
+  const { applied } = await loadReferralRecords(db, userId);
+  return summarizeReferral(codeRecord.code, applied, env);
+}
+
+export async function listReferrals(params: {
+  db: IndiaStore;
+  userId: string;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}): Promise<IndiaReferralSummary> {
+  return getOrCreateReferral(params);
+}
+
+export async function applyReferralCode(params: {
+  db: IndiaStore;
+  userId: string;
+  body: Record<string, unknown>;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}): Promise<{ ok: true; referral: IndiaReferral; summary: IndiaReferralSummary }> {
+  const { db, userId, body = {}, env = process.env } = params;
+  const now = params.now ?? new Date();
+  const raw = requireString(body.code, 'code', { maxLength: 16 }).toUpperCase();
+  if (!REFERRAL_CODE_PATTERN.test(raw)) {
+    throw new CommerceError(
+      400,
+      'code must be a valid referral code (BZ followed by 8 characters)',
+    );
+  }
+  const codeRecord = await ensureReferralCodeRecord(db, userId, now);
+  if (raw === codeRecord.code) {
+    throw new CommerceError(400, 'You cannot apply your own referral code');
+  }
+  const { applied } = await loadReferralRecords(db, userId);
+  if (applied.some((item) => item.code === raw)) {
+    throw new CommerceError(409, 'Referral code already applied');
+  }
+  const record = await db.createIndiaRecord(userId, REFERRAL_KIND, {
+    role: 'applied',
+    code: raw,
+    status: 'pending',
+    rewardCredits: REFERRAL_REWARD_CREDITS,
+    paymentId: null,
+    appliedAt: now.toISOString(),
+    rewardedAt: null,
+  });
+  const referral = hydrateRecord<IndiaReferral>(record);
+  return {
+    ok: true,
+    referral,
+    summary: summarizeReferral(codeRecord.code, [...applied, referral], env),
+  };
 }
 
 export interface IndiaCreditEntry {
@@ -426,6 +665,7 @@ export async function getIndiaPaymentCredits(params: { db: IndiaStore; userId: s
   currency: 'INR';
   totalSpentInr: number;
   credits: IndiaCreditEntry[];
+  referralRewards: { total: number; count: number };
 }> {
   const { transactions } = await listIndiaPaymentTransactions(params);
   const paid = transactions.filter((txn) => txn.status === 'paid');
@@ -439,10 +679,14 @@ export async function getIndiaPaymentCredits(params: { db: IndiaStore; userId: s
     paidAt: txn.paidAt,
     createdAt: txn.createdAt,
   }));
+  const { applied } = await loadReferralRecords(params.db, params.userId);
+  const rewarded = applied.filter((item) => item.status === 'rewarded');
+  const referralTotal = rewarded.reduce((sum, item) => sum + (Number(item.rewardCredits) || 0), 0);
   return {
-    balance: credits.reduce((sum, entry) => sum + entry.credits, 0),
+    balance: credits.reduce((sum, entry) => sum + entry.credits, 0) + referralTotal,
     currency: 'INR',
     totalSpentInr: paid.reduce((sum, txn) => sum + txn.amountInr, 0),
     credits,
+    referralRewards: { total: referralTotal, count: rewarded.length },
   };
 }

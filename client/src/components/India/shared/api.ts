@@ -1,5 +1,6 @@
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type {
+  ApplyReferralResult,
   AuditEntry,
   CitationVerifyResult,
   Connector,
@@ -9,6 +10,7 @@ import type {
   DocumentRecord,
   Expert,
   Habit,
+  IndiaReferralSummary,
   Language,
   Message,
   MessagingChannel,
@@ -45,6 +47,13 @@ export function withQuery(
 }
 
 export function errorMessage(error: unknown, fallback: string): string {
+  if (error != null && typeof error === 'object') {
+    const response = (error as { response?: { data?: { error?: unknown } } }).response;
+    const serverError = response?.data?.error;
+    if (typeof serverError === 'string' && serverError !== '') {
+      return serverError;
+    }
+  }
   if (error instanceof Error && error.message) {
     return error.message;
   }
@@ -135,6 +144,9 @@ export const indiaApi = {
   getTransactions: () =>
     httpGet<{ transactions: Transaction[] }>(`${base()}/payments/transactions`),
   getCredits: () => httpGet<unknown>(`${base()}/payments/credits`),
+  getReferrals: () => httpGet<IndiaReferralSummary>(`${base()}/payments/referrals`),
+  applyReferral: (code: string) =>
+    httpPost<ApplyReferralResult>(`${base()}/payments/referrals/apply`, { code }),
 
   // Commerce: India connectors
   getConnectors: () =>

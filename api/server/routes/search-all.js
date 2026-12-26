@@ -10,6 +10,7 @@ const handlers = createSearchHandlers({
   store: {
     searchConversationsByTitle: db.searchConversationsByTitle,
     searchChatProjectsByTitle: db.searchChatProjectsByTitle,
+    searchMemoriesByKeyOrValue: db.searchMemoriesByKeyOrValue,
   },
 });
 

@@ -690,8 +690,25 @@ export function createIndiaCoreActionHandlers(
   });
 
   const templates_actions = guarded(async (input, ctx) => {
-    const action = str(input.action).toLowerCase();
+    const rawAction = str(input.action).toLowerCase();
+    const action =
+      rawAction === 'template_update'
+        ? 'update'
+        : rawAction === 'template_delete'
+          ? 'delete'
+          : rawAction;
     const now = nowOf(ctx.now);
+    const isBuiltinTemplate = (templateId: string): boolean => {
+      try {
+        getIndiaTemplate(templateId);
+        return true;
+      } catch (error) {
+        if (!isNotFound(error)) {
+          throw error;
+        }
+        return false;
+      }
+    };
 
     if (action === 'search') {
       const q = str(input.q);
@@ -865,6 +882,106 @@ export function createIndiaCoreActionHandlers(
         title: 'Template applied',
         summary: `Applied custom template "${template.title}".`,
         data: { rendered: template.body, application },
+        url: '/templates',
+      };
+    }
+
+    if (action === 'update') {
+      const templateId = str(input.templateId) || str(input.id);
+      if (!templateId) {
+        return validationError('templateId is required');
+      }
+      if (isBuiltinTemplate(templateId)) {
+        return validationError('Built-in templates cannot be edited');
+      }
+      const record = await db.getIndiaRecord(ctx.userId, 'india_custom_template', templateId);
+      if (!record) {
+        return {
+          ok: false,
+          code: 'NOT_FOUND',
+          error: `Unknown template: ${templateId}`,
+          summary: `Unknown template: ${templateId}`,
+        };
+      }
+      const patch =
+        input.patch !== undefined &&
+        typeof input.patch === 'object' &&
+        input.patch !== null &&
+        !Array.isArray(input.patch)
+          ? (input.patch as Record<string, unknown>)
+          : input;
+      const fields = ['title', 'content', 'category', 'role'].filter(
+        (key) => patch[key] !== undefined,
+      );
+      if (fields.length === 0) {
+        return validationError('Provide at least one of title, content, category, role');
+      }
+      const data = record.data ?? {};
+      const title = patch.title !== undefined ? str(patch.title) : str(data.title);
+      const content = patch.content !== undefined ? str(patch.content) : str(data.content);
+      const category = patch.category !== undefined ? str(patch.category) : str(data.category);
+      const role = patch.role !== undefined ? str(patch.role) : str(data.role);
+      if (patch.title !== undefined && !title) {
+        return validationError('title cannot be empty');
+      }
+      if (patch.content !== undefined && !content) {
+        return validationError('content cannot be empty');
+      }
+      if (patch.category !== undefined && !category) {
+        return validationError('category cannot be empty');
+      }
+      if (patch.role !== undefined && !role) {
+        return validationError('role cannot be empty');
+      }
+      const updated = await db.updateIndiaRecord(ctx.userId, 'india_custom_template', templateId, {
+        ...data,
+        title: title || 'Custom template',
+        content,
+        category: category || 'custom',
+        role: role || 'general',
+        custom: true,
+        updatedAt: now().toISOString(),
+      });
+      if (!updated) {
+        return {
+          ok: false,
+          code: 'NOT_FOUND',
+          error: `Unknown template: ${templateId}`,
+          summary: `Unknown template: ${templateId}`,
+        };
+      }
+      const template = customTemplateFromRecord(updated);
+      return {
+        ok: true,
+        title: 'Template updated',
+        summary: `Updated custom template "${template.title}".`,
+        data: { template },
+        url: '/templates',
+      };
+    }
+
+    if (action === 'delete') {
+      const templateId = str(input.templateId) || str(input.id);
+      if (!templateId) {
+        return validationError('templateId is required');
+      }
+      if (isBuiltinTemplate(templateId)) {
+        return validationError('Built-in templates cannot be deleted');
+      }
+      const deleted = await db.deleteIndiaRecord(ctx.userId, 'india_custom_template', templateId);
+      if (!deleted) {
+        return {
+          ok: false,
+          code: 'NOT_FOUND',
+          error: `Unknown template: ${templateId}`,
+          summary: `Unknown template: ${templateId}`,
+        };
+      }
+      return {
+        ok: true,
+        title: 'Template deleted',
+        summary: `Deleted custom template "${templateId}".`,
+        data: { deleted: true, templateId },
         url: '/templates',
       };
     }

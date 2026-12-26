@@ -2059,22 +2059,103 @@ function evaluateScheme(id: string, profile: SchemeMatchProfile): SchemeEvaluati
   }
 }
 
+export const SCHEME_DOCUMENTS: Record<string, string[]> = {
+  startup_india: [
+    'Certificate of incorporation / LLP registration',
+    'DPIIT Startup India registration',
+    'Pitch deck and innovation summary',
+    'Financial statements / turnover details',
+  ],
+  mudra_shishu: [
+    'Udyam registration (if available)',
+    'KYC (Aadhaar/PAN)',
+    'Business plan or quotation for the activity',
+    'Bank account statements',
+  ],
+  mudra_kishore: [
+    'Udyam registration (if available)',
+    'KYC (Aadhaar/PAN)',
+    'Business plan or quotation for the activity',
+    'Bank account statements',
+  ],
+  mudra_tarun: [
+    'Udyam registration (if available)',
+    'KYC (Aadhaar/PAN)',
+    'Business plan or quotation for the activity',
+    'Bank account statements',
+  ],
+  pmegp: [
+    'Project report / DPR',
+    'Udyam registration (after setup)',
+    'KYC and education/skill proof',
+    'Caste/special category certificate (if claiming higher subsidy)',
+    'Quotations for machinery',
+  ],
+  standup_india: [
+    'SC/ST or woman entrepreneur proof',
+    'Greenfield business plan',
+    'KYC and address proof',
+    'Project cost estimate / quotations',
+  ],
+  msme_udyam: [
+    'Aadhaar of proprietor/authorised signatory',
+    'PAN of enterprise',
+    'Bank account details',
+    'Investment and turnover figures',
+  ],
+  cgtmse: [
+    'Udyam registration',
+    'Term loan sanction letter',
+    'Project report / financial statements',
+    'Bank documents for guarantee cover',
+  ],
+  pm_vishwakarma: [
+    'Aadhaar and mobile number',
+    'Bank account details',
+    'Trade/skill declaration or artisan proof',
+    'Ration card / address proof',
+  ],
+  state_startup_policy: [
+    'State entity registration / incorporation',
+    'State startup registration or nodal agency form',
+    'Pitch deck and financial summary',
+    'Patent/IP documents (if claiming reimbursement)',
+  ],
+};
+
+const MATCH_SCORE_BY_STATUS: Record<MatchStatus, number> = {
+  eligible: 100,
+  likely: 70,
+  needs_info: 45,
+  not_eligible: 0,
+};
+
+export interface SchemeMatchItem extends SchemeDefinition {
+  status: MatchStatus;
+  eligible: boolean;
+  /** Deterministic status score: eligible 100, likely 70, needs_info 45, not_eligible 0. */
+  matchScore: number;
+  reasons: string[];
+  missing: string[];
+  documents: string[];
+}
+
+export interface SchemeChecklistItem {
+  document: string;
+  schemes: string[];
+}
+
 export interface SchemeMatchResult {
   profile: SchemeMatchProfile;
-  matches: Array<
-    SchemeDefinition & {
-      status: MatchStatus;
-      eligible: boolean;
-      reasons: string[];
-      missing: string[];
-    }
-  >;
+  matches: SchemeMatchItem[];
   summary: {
     eligible: number;
     likely: number;
     needsInfo: number;
     notEligible: number;
   };
+  /** Deduplicated document checklist across eligible, likely and needs-info schemes. */
+  checklist: SchemeChecklistItem[];
   disclaimer: string;
 }
 
@@ -2086,7 +2167,7 @@ export function matchSchemes(rawProfile: unknown): SchemeMatchResult {
     needs_info: 2,
     not_eligible: 3,
   };
-  const matches = SCHEMES.map((scheme, index) => {
+  const matches: SchemeMatchItem[] = SCHEMES.map((scheme, index) => {
     const evaluation = evaluateScheme(scheme.id, profile);
     return {
       scheme,
@@ -2100,8 +2181,10 @@ export function matchSchemes(rawProfile: unknown): SchemeMatchResult {
       benefits: [...scheme.benefits],
       status: evaluation.status,
       eligible: evaluation.status === 'eligible',
+      matchScore: MATCH_SCORE_BY_STATUS[evaluation.status],
       reasons: evaluation.reasons,
       missing: evaluation.missing,
+      documents: [...(SCHEME_DOCUMENTS[scheme.id] ?? [])],
     }));
 
   const summary = {
@@ -2111,10 +2194,28 @@ export function matchSchemes(rawProfile: unknown): SchemeMatchResult {
     notEligible: matches.filter((item) => item.status === 'not_eligible').length,
   };
 
+  const checklistMap = new Map<string, string[]>();
+  for (const match of matches) {
+    if (match.status === 'not_eligible') {
+      continue;
+    }
+    for (const document of match.documents) {
+      const schemes = checklistMap.get(document) ?? [];
+      if (!schemes.includes(match.name)) {
+        schemes.push(match.name);
+      }
+      checklistMap.set(document, schemes);
+    }
+  }
+  const checklist: SchemeChecklistItem[] = Array.from(checklistMap.entries()).map(
+    ([document, schemes]) => ({ document, schemes }),
+  );
+
   return {
     profile,
     matches,
     summary,
+    checklist,
     disclaimer:
       'Eligibility is a deterministic screening based on the profile supplied and simplified scheme rules. Final eligibility, loan limits and subsidies are decided by the respective scheme guidelines and lender/nodal agency; verify before applying.',
   };

@@ -292,4 +292,60 @@ describe('scheme matcher', () => {
     expect(byId.state_startup_policy.status).toBe('likely');
     expect(byId.standup_india.reasons.join(' ')).toContain('SC/ST or woman');
   });
+
+  it('adds match scores, per-scheme documents and a deduplicated checklist', () => {
+    const result = matchSchemes({
+      entityType: 'pvt_ltd',
+      age: 30,
+      gender: 'female',
+      category: 'sc',
+      state: 'Maharashtra',
+      sector: 'handicraft textile artisan',
+      stage: 'idea',
+      loanAmountInr: 1000000,
+      investmentInr: 1500000,
+      turnoverInr: 0,
+      yearsInOperation: 0,
+    });
+    const byId = Object.fromEntries(result.matches.map((item) => [item.id, item]));
+    expect(byId.mudra_tarun).toMatchObject({ status: 'eligible', matchScore: 100 });
+    expect(byId.state_startup_policy).toMatchObject({ status: 'needs_info', matchScore: 45 });
+    expect(byId.mudra_shishu).toMatchObject({ status: 'not_eligible', matchScore: 0 });
+    expect(byId.startup_india.documents).toEqual(
+      expect.arrayContaining(['Certificate of incorporation / LLP registration']),
+    );
+    expect(byId.state_startup_policy.documents).toEqual(
+      expect.arrayContaining(['State startup registration or nodal agency form']),
+    );
+    const startupChecklist = result.checklist.find(
+      (item) => item.document === 'Certificate of incorporation / LLP registration',
+    );
+    expect(startupChecklist?.schemes).toContain('Startup India (DPIIT Recognition)');
+    expect(result.checklist.some((item) => item.document.includes('Udyam registration'))).toBe(
+      true,
+    );
+    // Documents from not_eligible schemes (e.g. MUDRA Shishu-only docs) are still covered by
+    // eligible siblings; verify a not-eligible-only doc is excluded.
+    const rejectedOnly = matchSchemes({
+      entityType: 'proprietorship',
+      age: 45,
+      gender: 'male',
+      category: 'general',
+      state: 'Delhi',
+      sector: 'software saas',
+      stage: 'operating',
+      yearsInOperation: 12,
+      turnoverInr: 2000000000,
+      investmentInr: 1000000,
+      loanAmountInr: 60000000,
+      udyamRegistered: true,
+    });
+    const rejectedDocs = rejectedOnly.matches
+      .filter((item) => item.status === 'not_eligible')
+      .flatMap((item) => item.documents);
+    const includedDocs = new Set(rejectedOnly.checklist.map((item) => item.document));
+    const excludedDocs = rejectedDocs.filter((doc) => !includedDocs.has(doc));
+    expect(excludedDocs.length).toBeGreaterThan(0);
+    expect(excludedDocs.every((doc) => !includedDocs.has(doc))).toBe(true);
+  });
 });

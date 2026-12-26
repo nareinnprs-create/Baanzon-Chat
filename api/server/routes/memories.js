@@ -8,6 +8,9 @@ const {
   blockFilteredMemoryContent,
   projectStoredMemories,
   createMemoryManagementHandlers,
+  normalizeMemoryMetadataInput,
+  rankMemoriesForQuery,
+  findExpiringMemories,
 } = require('@librechat/api');
 const {
   PermissionTypes,
@@ -163,10 +166,18 @@ router.get('/', checkMemoryRead, configMiddleware, async (req, res) => {
   try {
     const memories = await getAllUserMemories(req.user.id);
     const projectedMemories = projectStoredMemories(memories, req.config?.filters);
+    const namedMemories = await withAgentNames(projectedMemories, req.user);
+    const rawQuery = typeof req.query?.q === 'string' ? req.query.q.trim().slice(0, 200) : '';
 
-    const sortedMemories = (await withAgentNames(projectedMemories, req.user)).sort(
-      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
-    );
+    const sortedMemories = rawQuery
+      ? rankMemoriesForQuery(namedMemories, rawQuery)
+      : namedMemories.sort(
+          (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+        );
+    const expiringSoon = findExpiringMemories(projectedMemories, 7).map((memory) => ({
+      key: memory.key,
+      expiresAt: new Date(memory.expiresAt).toISOString(),
+    }));
 
     /** Usage totals reflect the shared personal pool only — `tokenLimit`
      *  applies per partition, matching the inline tools' enforcement. */
@@ -190,6 +201,7 @@ router.get('/', checkMemoryRead, configMiddleware, async (req, res) => {
       tokenLimit: tokenLimit || null,
       charLimit,
       usagePercentage,
+      expiringSoon,
     });
   } catch (_error) {
     res.status(500).json({ error: 'Failed to retrieve memories.' });
@@ -211,6 +223,9 @@ router.get('/export', checkMemoryRead, async (req, res) => {
       agentId: memory.agentId ? String(memory.agentId) : null,
       tokenCount: memory.tokenCount ?? null,
       updated_at: memory.updated_at ?? null,
+      ...(memory.source ? { source: memory.source } : {}),
+      ...(memory.confidence !== undefined ? { confidence: memory.confidence } : {}),
+      ...(memory.metadata !== undefined ? { metadata: memory.metadata } : {}),
     }));
     const stamp = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -236,6 +251,10 @@ router.post('/', createMemoryMiddleware, async (req, res) => {
     return res.status(400).json({ error: 'expiresInDays must be a positive number of days.' });
   }
   const expiresAt = expiry.expiresAt ?? undefined;
+  const metadata = normalizeMemoryMetadataInput(req.body);
+  if (!metadata.valid) {
+    return res.status(400).json({ error: metadata.error });
+  }
 
   if (typeof key !== 'string' || key.trim() === '') {
     return res.status(400).json({ error: 'Key is required and must be a non-empty string.' });
@@ -300,6 +319,7 @@ router.post('/', createMemoryMiddleware, async (req, res) => {
       tokenCount,
       agentId,
       expiresAt,
+      ...metadata.patch,
     });
 
     if (!result.ok) {
@@ -378,6 +398,10 @@ router.patch('/:key', updateMemoryMiddleware, async (req, res) => {
   if (!expiry.valid) {
     return res.status(400).json({ error: 'expiresInDays must be a positive number of days.' });
   }
+  const metadata = normalizeMemoryMetadataInput(req.body);
+  if (!metadata.valid) {
+    return res.status(400).json({ error: metadata.error });
+  }
 
   if (typeof value !== 'string' || value.trim() === '') {
     return res.status(400).json({ error: 'Value is required and must be a non-empty string.' });
@@ -437,6 +461,7 @@ router.patch('/:key', updateMemoryMiddleware, async (req, res) => {
         value,
         tokenCount,
         agentId,
+        ...metadata.patch,
       });
 
       if (!createResult.ok) {
@@ -455,6 +480,7 @@ router.patch('/:key', updateMemoryMiddleware, async (req, res) => {
         tokenCount,
         agentId,
         expiresAt: expiry.expiresAt,
+        ...metadata.patch,
       });
 
       if (!result.ok) {

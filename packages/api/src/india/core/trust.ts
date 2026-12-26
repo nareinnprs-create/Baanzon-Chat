@@ -286,6 +286,60 @@ export interface CitationVerification {
 
 const URL_RE = /https?:\/\/[^\s)<>"']+/gi;
 const DOI_RE = /\b10\.\d{4,9}\/[^\s,;]+/gi;
+const DOI_SOURCE_RE = /^(?:doi:\s*)?(10\.\d{4,9}\/\S+)$/i;
+const ISBN_13_RE = /\b(?:ISBN(?:-13)?:?\s*)?(97[89](?:[\s-]?\d){10})\b/gi;
+const ISBN_10_RE = /\bISBN(?:-10)?:?\s*((?:\d[\s-]?){9}[\dXx])\b/gi;
+
+function normalizeIsbn(raw: string): string {
+  return raw.replace(/[\s-]/g, '').toUpperCase();
+}
+
+function isValidIsbn10(isbn: string): boolean {
+  if (!/^\d{9}[\dX]$/.test(isbn)) {
+    return false;
+  }
+  let sum = 0;
+  for (let i = 0; i < 10; i += 1) {
+    sum += (isbn[i] === 'X' ? 10 : Number(isbn[i])) * (10 - i);
+  }
+  return sum % 11 === 0;
+}
+
+function isValidIsbn13(isbn: string): boolean {
+  if (!/^97[89]\d{10}$/.test(isbn)) {
+    return false;
+  }
+  let sum = 0;
+  for (let i = 0; i < 13; i += 1) {
+    sum += Number(isbn[i]) * (i % 2 === 0 ? 1 : 3);
+  }
+  return sum % 10 === 0;
+}
+
+function extractIsbnCandidates(text: string): string[] {
+  const candidates: string[] = [];
+  const isbn13Spans: Array<[number, number]> = [];
+  ISBN_13_RE.lastIndex = 0;
+  ISBN_10_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ISBN_13_RE.exec(text)) !== null) {
+    candidates.push(match[1]);
+    isbn13Spans.push([match.index, ISBN_13_RE.lastIndex]);
+  }
+  while ((match = ISBN_10_RE.exec(text)) !== null) {
+    if (isbn13Spans.some(([start, end]) => match!.index >= start && match!.index < end)) {
+      continue;
+    }
+    candidates.push(match[1]);
+  }
+  ISBN_13_RE.lastIndex = 0;
+  ISBN_10_RE.lastIndex = 0;
+  return candidates;
+}
+
+function isDoiDomain(domain: string): boolean {
+  return domain === 'doi.org' || domain === 'dx.doi.org';
+}
 const AUTHORITY_BY_ALIAS: Record<string, TrustedSource> = (() => {
   const map: Record<string, TrustedSource> = {};
   for (const source of TRUSTED_SOURCES) {
@@ -328,7 +382,13 @@ function normalizeSourceInput(source: unknown): string | null {
   if (source != null && typeof source === 'object') {
     const record = source as Record<string, unknown>;
     const candidate =
-      record.url ?? record.title ?? record.source ?? record.publisher ?? record.name;
+      record.url ??
+      record.doi ??
+      record.isbn ??
+      record.title ??
+      record.source ??
+      record.publisher ??
+      record.name;
     return typeof candidate === 'string' && candidate.trim().length > 0 ? candidate.trim() : null;
   }
   return null;
@@ -347,8 +407,10 @@ export function verifyCitations(input: {
   sources?: unknown[];
 }): CitationVerification {
   const text = String(input.text ?? '');
+  const rawSources = Array.isArray(input.sources) ? input.sources : [];
   const citations: Citation[] = [];
   const seen = new Set<string>();
+  const invalidIsbns: string[] = [];
   const addCitation = (citation: Citation) => {
     const key = `${citation.type}:${citation.source.toLowerCase()}`;
     if (seen.has(key)) {
@@ -357,11 +419,43 @@ export function verifyCitations(input: {
     seen.add(key);
     citations.push(citation);
   };
-
-  const urls = text.match(URL_RE) ?? [];
-  for (const rawUrl of urls) {
-    const url = rawUrl.replace(/[.,;:]+$/, '');
+  const addDoiCitation = (rawDoi: string) => {
+    const doi = rawDoi.replace(/[.,;:)\]]+$/, '');
+    if (!doi) {
+      return;
+    }
+    addCitation({
+      source: `https://doi.org/${doi}`,
+      type: 'reference',
+      recognized: true,
+      trusted: true,
+      category: 'research',
+      guidance: 'Peer-reviewed DOI-indexed publication',
+    });
+  };
+  const addIsbnCitations = (value: string) => {
+    for (const rawIsbn of extractIsbnCandidates(value)) {
+      const isbn = normalizeIsbn(rawIsbn);
+      const valid = isbn.length === 13 ? isValidIsbn13(isbn) : isValidIsbn10(isbn);
+      if (!valid) {
+        invalidIsbns.push(rawIsbn.trim());
+      }
+      addCitation({
+        source: `ISBN ${isbn}`,
+        type: 'reference',
+        recognized: valid,
+        trusted: false,
+      });
+    }
+  };
+  const addUrlCitation = (rawUrl: string) => {
+    const url = rawUrl.replace(/[.,;:)\]]+$/, '');
     const domain = domainOf(url);
+    if (isDoiDomain(domain)) {
+      const doi = url.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
+      addDoiCitation(doi);
+      return;
+    }
     const trustedDomain = TRUSTED_DOMAINS.find(
       (entry) => domain === entry.domain || domain.endsWith(`.${entry.domain}`),
     );
@@ -373,43 +467,38 @@ export function verifyCitations(input: {
       trusted: Boolean(trustedDomain),
       ...(authority && { category: authority.category, guidance: authority.guidance }),
     });
+  };
+
+  for (const rawUrl of text.match(URL_RE) ?? []) {
+    addUrlCitation(rawUrl);
   }
 
-  const dois = text.match(DOI_RE) ?? [];
-  for (const rawDoi of dois) {
-    const doi = rawDoi.replace(/[.,;:]+$/, '');
-    addCitation({
-      source: `https://doi.org/${doi}`,
-      type: 'reference',
-      recognized: true,
-      trusted: true,
-      category: 'research',
-      guidance: 'Peer-reviewed DOI-indexed publication',
-    });
+  for (const rawDoi of text.match(DOI_RE) ?? []) {
+    addDoiCitation(rawDoi);
   }
 
-  for (const source of input.sources ?? []) {
+  addIsbnCitations(text);
+
+  for (const source of rawSources) {
     const normalized = normalizeSourceInput(source);
     if (!normalized) {
       continue;
     }
-    if (URL_RE.test(normalized)) {
-      URL_RE.lastIndex = 0;
-      const domain = domainOf(normalized);
-      const trustedDomain = TRUSTED_DOMAINS.find(
-        (entry) => domain === entry.domain || domain.endsWith(`.${entry.domain}`),
-      );
-      const authority = trustedDomain ? matchAuthority(trustedDomain.label) : undefined;
-      addCitation({
-        source: normalized,
-        type: 'url',
-        recognized: Boolean(trustedDomain),
-        trusted: Boolean(trustedDomain),
-        ...(authority && { category: authority.category, guidance: authority.guidance }),
-      });
+    const doiMatch = normalized.match(DOI_SOURCE_RE);
+    if (doiMatch) {
+      addDoiCitation(doiMatch[1]);
       continue;
     }
+    const urlMatch = normalized.match(URL_RE);
     URL_RE.lastIndex = 0;
+    if (urlMatch) {
+      addUrlCitation(urlMatch[0]);
+      continue;
+    }
+    if (extractIsbnCandidates(normalized).length > 0) {
+      addIsbnCitations(normalized);
+      continue;
+    }
     const authority = matchAuthority(normalized);
     addCitation({
       source: authority ? authority.label : normalized,
@@ -441,6 +530,12 @@ export function verifyCitations(input: {
 
   const lowerText = text.toLowerCase();
   const flags: string[] = [];
+  for (const isbn of invalidIsbns) {
+    flags.push(`invalid_isbn: "${isbn}" fails ISBN checksum`);
+  }
+  if (!text.trim()) {
+    flags.push('empty_text: no text supplied to verify');
+  }
   const absoluteRe =
     /\b(100%\s*(?:guaranteed|safe|cure|effective)|guaranteed\s+(?:cure|results?|returns?)|miracle\s+cure|cures?\s+(?:cancer|diabetes|all\s+diseases)|always\s+works|never\s+fails)\b/i;
   const absoluteMatch = absoluteRe.exec(text);
@@ -492,7 +587,7 @@ export function verifyCitations(input: {
     }
   }
 
-  const providedSources = (input.sources ?? []).map(normalizeSourceInput).filter(Boolean);
+  const providedSources = rawSources.map(normalizeSourceInput).filter(Boolean);
   if (providedSources.length > 0 && citations.every((citation) => !citation.recognized)) {
     flags.push('unrecognized_sources: none of the supplied sources match trusted authorities');
   }
@@ -524,7 +619,11 @@ export function verifyCitations(input: {
   disclaimers.push('Verify important facts with official Indian government or regulator sources.');
 
   const recognizedCount = citations.filter((citation) => citation.trusted).length;
-  let trustScore = 100 - flags.length * 15 + Math.min(recognizedCount, 3) * 5;
+  let trustScore = 100 - flags.length * 15;
+  // Trusted-source bonus only applies when nothing was flagged; it must never mask a flag.
+  if (flags.length === 0) {
+    trustScore += Math.min(recognizedCount, 3) * 5;
+  }
   trustScore = Math.max(0, Math.min(100, trustScore));
 
   return { citations, disclaimers, flags, trustScore };

@@ -74,6 +74,7 @@ function service(): jest.Mocked<NotificationsService> {
   return {
     list: jest.fn().mockResolvedValue({ notifications: [], unreadCount: 0, hasMore: false }),
     create: jest.fn(),
+    digest: jest.fn(),
     markRead: jest.fn(),
     markAllRead: jest.fn().mockResolvedValue(0),
     remove: jest.fn().mockResolvedValue(false),
@@ -227,6 +228,37 @@ describe('createNotificationsHandlers', () => {
     await handlers.createNotification(request({ body: { type: 'system', title: 'Hi' } }), ok.res);
     expect(ok.statusCode).toBe(201);
     expect(publishHub.publish).toHaveBeenCalledWith('user-1', created, 1);
+  });
+
+  it('returns the digest preview with resolved settings and degrades missing digest support', async () => {
+    const digest = jest.fn().mockResolvedValue({
+      due: true,
+      digest: { total: 2, countsByType: { system: 2 }, items: [], title: 't', body: 'b' },
+      preferences: { digest: 'daily' },
+    });
+    const handlers = createNotificationsHandlers({
+      service: { ...service(), digest } as unknown as NotificationsService,
+      hub: hub(),
+    });
+    const response = mockResponse();
+
+    await handlers.getDigest(request(), response.res);
+
+    expect(digest).toHaveBeenCalledWith('user-1');
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toMatchObject({
+      due: true,
+      preferences: { digest: 'daily' },
+      settings: { enabled: true },
+    });
+
+    const unsupported = createNotificationsHandlers({
+      service: { ...service(), digest: undefined } as unknown as NotificationsService,
+      hub: hub(),
+    });
+    const unsupportedResponse = mockResponse();
+    await unsupported.getDigest(request(), unsupportedResponse.res);
+    expect(unsupportedResponse.statusCode).toBe(501);
   });
 
   it('opens the stream only when realtime is enabled', async () => {

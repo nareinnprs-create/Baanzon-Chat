@@ -4,6 +4,8 @@ const mockApi = {
   verifyIndiaUpiPayment: jest.fn(),
   listIndiaPaymentTransactions: jest.fn(),
   getIndiaPaymentCredits: jest.fn(),
+  listReferrals: jest.fn(),
+  applyReferralCode: jest.fn(),
   listIndiaConnectors: jest.fn(),
   getIndiaConnectorStatus: jest.fn(),
   connectIndiaConnector: jest.fn(),
@@ -92,6 +94,39 @@ describe('india commerce route wiring', () => {
     res = await request(app).get('/api/india/payments/credits');
     expect(res.status).toBe(200);
     expect(mockApi.getIndiaPaymentCredits).toHaveBeenCalledWith({ db, userId: 'u1' });
+  });
+
+  it('wires referral list and apply routes with auth and body validation', async () => {
+    mockApi.listReferrals.mockResolvedValue({ code: 'BZ12345678', referrals: [] });
+    mockApi.applyReferralCode.mockResolvedValue({ ok: true, referral: { id: 'r1' } });
+    const app = buildApp();
+
+    let res = await request(app).get('/api/india/payments/referrals');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ code: 'BZ12345678', referrals: [] });
+    expect(mockApi.listReferrals).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      env: process.env,
+    });
+
+    res = await request(app)
+      .post('/api/india/payments/referrals/apply')
+      .send({ code: 'BZABCD1234' });
+    expect(res.status).toBe(200);
+    expect(mockApi.applyReferralCode).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      body: { code: 'BZABCD1234' },
+      env: process.env,
+    });
+
+    mockApi.applyReferralCode.mockRejectedValueOnce(
+      Object.assign(new Error('code must be a valid referral code'), { status: 400 }),
+    );
+    res = await request(app).post('/api/india/payments/referrals/apply').send({});
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'code must be a valid referral code' });
   });
 
   it('wires connector list, status, connect, disconnect and execute routes', async () => {

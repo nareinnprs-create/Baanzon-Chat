@@ -53,6 +53,8 @@ router.get('/invoices/:id', handlers.getInvoice);
 router.patch('/invoices/:id', handlers.updateInvoice);
 router.post('/invoices/:id/payment', handlers.recordPayment);
 router.get('/invoices/:id/export', handlers.exportInvoice);
+router.get('/reports/gst.csv', handlers.exportGstCsv);
+router.get('/reports/accounting.csv', handlers.exportAccountingCsv);
 router.get('/reports', handlers.getReports);
 router.get('/customers', handlers.listCustomers);
 router.post('/customers', handlers.createCustomer);

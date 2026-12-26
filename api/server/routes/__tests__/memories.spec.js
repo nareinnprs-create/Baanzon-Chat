@@ -91,6 +91,74 @@ describe('memories routes', () => {
         expect.objectContaining({ userId: 'user-1', key: 'my_key' }),
       );
     });
+
+    it('persists source, confidence and metadata and rejects invalid confidence', async () => {
+      getUserMemories.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          key: 'my_key',
+          value: 'some value',
+          tokenCount: 5,
+          source: 'agent',
+          confidence: 0.8,
+          metadata: { tags: ['work'] },
+        },
+      ]);
+      createMemory.mockResolvedValue({ ok: true });
+
+      const response = await request(app)
+        .post('/api/memories')
+        .send({
+          key: 'my_key',
+          value: 'some value',
+          source: 'agent',
+          confidence: 0.8,
+          metadata: { tags: ['work'] },
+        });
+
+      expect(response.status).toBe(201);
+      expect(createMemory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'agent',
+          confidence: 0.8,
+          metadata: { tags: ['work'] },
+        }),
+      );
+
+      const bad = await request(app)
+        .post('/api/memories')
+        .send({ key: 'my_key', value: 'some value', confidence: 2 });
+      expect(bad.status).toBe(400);
+      expect(bad.body.error).toContain('confidence');
+    });
+  });
+
+  describe('GET /', () => {
+    const { getAllUserMemories } = require('~/models');
+
+    it('ranks memories by relevance when q is sent and reports expiringSoon', async () => {
+      const soon = new Date(Date.now() + 2 * 86400000).toISOString();
+      getAllUserMemories.mockResolvedValue([
+        {
+          key: 'drink',
+          value: 'masala chai',
+          tokenCount: 2,
+          updated_at: '2026-12-20T00:00:00.000Z',
+        },
+        {
+          key: 'city',
+          value: 'Pune',
+          tokenCount: 1,
+          updated_at: '2026-12-01T00:00:00.000Z',
+          expiresAt: soon,
+        },
+      ]);
+
+      const response = await request(app).get('/api/memories?q=pune');
+
+      expect(response.status).toBe(200);
+      expect(response.body.memories.map((memory) => memory.key)).toEqual(['city']);
+      expect(response.body.expiringSoon).toEqual([{ key: 'city', expiresAt: soon }]);
+    });
   });
 
   describe('PATCH /:key', () => {
@@ -160,6 +228,26 @@ describe('memories routes', () => {
       expect(setMemory).toHaveBeenCalledWith(
         expect.objectContaining({ userId: 'user-1', key: 'my_key' }),
       );
+    });
+
+    it('forwards metadata fields on update and rejects malformed metadata', async () => {
+      getUserMemories
+        .mockResolvedValueOnce([{ key: 'my_key', value: 'old value', tokenCount: 5 }])
+        .mockResolvedValueOnce([{ key: 'my_key', value: 'updated value', tokenCount: 5 }]);
+      setMemory.mockResolvedValue({ ok: true });
+
+      const ok = await request(app)
+        .patch('/api/memories/my_key')
+        .send({ value: 'updated value', confidence: 0.6, metadata: { source_note: 'call' } });
+      expect(ok.status).toBe(200);
+      expect(setMemory).toHaveBeenCalledWith(
+        expect.objectContaining({ confidence: 0.6, metadata: { source_note: 'call' } }),
+      );
+
+      const bad = await request(app)
+        .patch('/api/memories/my_key')
+        .send({ value: 'updated value', metadata: ['not-an-object'] });
+      expect(bad.status).toBe(400);
     });
   });
 });

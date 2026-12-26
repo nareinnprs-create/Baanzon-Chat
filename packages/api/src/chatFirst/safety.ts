@@ -1,10 +1,15 @@
 /**
  * Safety rails shared by the chat-first execute route and tool instances:
- * per-user rate limiting, a hard output cap and a best-effort audit trail.
+ * per-user rate limiting, a hard output cap, HMAC approval tokens and a
+ * best-effort audit trail with PII-redacted previews.
  */
+
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { redactPII } from '~/india/core/trust';
 
 export const MAX_TOOL_OUTPUT_CHARS = 100_000;
 export const CHAT_FIRST_AUDIT_KIND = 'chat_first_audit_log';
+export const APPROVAL_TOKEN_TTL_MS = 5 * 60_000;
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -24,7 +29,17 @@ export interface RateLimiterOptions {
   maxUsers?: number;
 }
 
-/** In-memory sliding-window limiter keyed by user id. */
+/**
+ * In-memory sliding-window limiter keyed by user id.
+ *
+ * Limits are per process: a restart clears them and each replica (or blue-green
+ * slot) keeps its own counter, so N replicas allow up to N x limit. That is
+ * acceptable for the current single-pod / single-active-slot deployment. Before
+ * running multiple API replicas concurrently, move the counter to a shared store
+ * (e.g. Redis sliding window via INCR + ZREMRANGEBYSCORE or a Lua script); that
+ * needs an async `check`, so it is an explicit interface change rather than a
+ * drop-in store swap.
+ */
 export function createChatFirstRateLimiter({
   limit,
   windowMs,
@@ -69,6 +84,186 @@ export function createChatFirstRateLimiter({
       buckets.clear();
     },
   };
+}
+
+export interface ApprovalTokenBinding {
+  userId: string;
+  toolId: string;
+  toolName: string;
+  input: unknown;
+}
+
+export interface CreateApprovalTokenParams extends ApprovalTokenBinding {
+  now?: number;
+  ttlMs?: number;
+}
+
+export interface ApprovalTokenResult {
+  token: string;
+  expiresAt: number;
+}
+
+export type ApprovalTokenVerification =
+  | { ok: true; expiresAt: number }
+  | { ok: false; code: 'APPROVAL_INVALID' | 'APPROVAL_EXPIRED'; error: string };
+
+interface ApprovalTokenPayload {
+  v: 1;
+  uid: string;
+  tid: string;
+  tn: string;
+  ih: string;
+  iat: number;
+  exp: number;
+}
+
+const APPROVAL_SECRET_PREFIX = 'baanzon:chat-first-approval:v1:';
+let processFallbackSecret: Buffer | null = null;
+
+/**
+ * Secret resolution order: CHAT_FIRST_APPROVAL_SECRET, then a domain-separated
+ * derivation from JWT_SECRET or CREDENTIALS_KEY/CREDS_KEY, then a random
+ * process-local key. The last fallback needs no config but tokens only verify
+ * in the process that minted them (lost on restart, not shared across
+ * replicas); set CHAT_FIRST_APPROVAL_SECRET for multi-replica deployments.
+ */
+function getApprovalSecret(): Buffer {
+  const explicit = process.env.CHAT_FIRST_APPROVAL_SECRET?.trim();
+  if (explicit) {
+    return createHash('sha256').update(`${APPROVAL_SECRET_PREFIX}explicit:${explicit}`).digest();
+  }
+  const jwt = process.env.JWT_SECRET?.trim();
+  if (jwt) {
+    return createHash('sha256').update(`${APPROVAL_SECRET_PREFIX}jwt:${jwt}`).digest();
+  }
+  const credentials = (process.env.CREDENTIALS_KEY || process.env.CREDS_KEY)?.trim();
+  if (credentials) {
+    return createHash('sha256').update(`${APPROVAL_SECRET_PREFIX}creds:${credentials}`).digest();
+  }
+  if (!processFallbackSecret) {
+    processFallbackSecret = randomBytes(32);
+  }
+  return processFallbackSecret;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || value === undefined) {
+    return 'null';
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? JSON.stringify(value) : 'null';
+  }
+  if (typeof value === 'string' || typeof value === 'boolean') {
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'bigint') {
+    return JSON.stringify(value.toString());
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  }
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort();
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(String(value));
+}
+
+/** Stable SHA-256 of a tool input regardless of object key order. */
+export function hashApprovalInput(input: unknown): string {
+  return createHash('sha256').update(canonicalJson(input)).digest('hex');
+}
+
+function signApprovalPayload(encodedPayload: string): string {
+  return createHmac('sha256', getApprovalSecret()).update(encodedPayload).digest('base64url');
+}
+
+export function createApprovalToken(params: CreateApprovalTokenParams): ApprovalTokenResult {
+  const now = params.now ?? Date.now();
+  const ttlMs = params.ttlMs && params.ttlMs > 0 ? params.ttlMs : APPROVAL_TOKEN_TTL_MS;
+  const payload: ApprovalTokenPayload = {
+    v: 1,
+    uid: String(params.userId ?? ''),
+    tid: String(params.toolId ?? ''),
+    tn: String(params.toolName ?? ''),
+    ih: hashApprovalInput(params.input),
+    iat: now,
+    exp: now + ttlMs,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = signApprovalPayload(encodedPayload);
+  return { token: `${encodedPayload}.${signature}`, expiresAt: payload.exp };
+}
+
+export function verifyApprovalToken(
+  token: unknown,
+  expected: ApprovalTokenBinding,
+  options: { now?: number } = {},
+): ApprovalTokenVerification {
+  const invalid: ApprovalTokenVerification = {
+    ok: false,
+    code: 'APPROVAL_INVALID',
+    error: 'Approval token is missing or invalid.',
+  };
+  if (typeof token !== 'string' || !token) {
+    return invalid;
+  }
+  const parts = token.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return invalid;
+  }
+  const [encodedPayload, providedSignature] = parts;
+  const expectedSignature = signApprovalPayload(encodedPayload);
+  const providedBuffer = Buffer.from(providedSignature, 'base64url');
+  const expectedBuffer = Buffer.from(expectedSignature, 'base64url');
+  if (
+    providedBuffer.length !== expectedBuffer.length ||
+    !timingSafeEqual(providedBuffer, expectedBuffer)
+  ) {
+    return invalid;
+  }
+  let payload: ApprovalTokenPayload;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
+    if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return invalid;
+    }
+    payload = parsed as ApprovalTokenPayload;
+  } catch {
+    return invalid;
+  }
+  if (
+    payload.v !== 1 ||
+    typeof payload.uid !== 'string' ||
+    typeof payload.tid !== 'string' ||
+    typeof payload.tn !== 'string' ||
+    typeof payload.ih !== 'string' ||
+    typeof payload.exp !== 'number'
+  ) {
+    return invalid;
+  }
+  if (
+    payload.uid !== String(expected.userId ?? '') ||
+    payload.tid !== String(expected.toolId ?? '') ||
+    payload.tn !== String(expected.toolName ?? '') ||
+    payload.ih !== hashApprovalInput(expected.input)
+  ) {
+    return invalid;
+  }
+  const now = options.now ?? Date.now();
+  if (now >= payload.exp) {
+    return {
+      ok: false,
+      code: 'APPROVAL_EXPIRED',
+      error: 'Approval token has expired. Request approval again.',
+    };
+  }
+  return { ok: true, expiresAt: payload.exp };
 }
 
 /**
@@ -164,7 +359,10 @@ export async function recordChatFirstAudit(
 ): Promise<void> {
   const payload = {
     ...entry,
-    promptPreview: entry.promptPreview ? entry.promptPreview.slice(0, 300) : undefined,
+    // Redact before slicing so a value cut at the boundary cannot leak half a PII token.
+    promptPreview: entry.promptPreview
+      ? redactPII(entry.promptPreview).text.slice(0, 300)
+      : undefined,
     createdAt: new Date().toISOString(),
   };
   try {

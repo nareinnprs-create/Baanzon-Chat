@@ -167,6 +167,68 @@ describe('createNotificationsService', () => {
     expect(await service.unreadCount('user-1')).toBe(9);
   });
 
+  it('builds the unread digest preview and marks it due once per local day', async () => {
+    const dataSource = makeDataSource({
+      listNotifications: jest.fn().mockResolvedValue([
+        record({
+          _id: 'n-1',
+          type: 'system',
+          title: 'Reminder: pay GST',
+          createdAt: new Date('2026-12-26T03:00:00.000Z'),
+        }),
+        record({
+          _id: 'n-2',
+          type: 'agent_run',
+          title: 'Run finished',
+          createdAt: new Date('2026-12-26T04:00:00.000Z'),
+        }),
+        record({ _id: 'n-3', type: 'system', title: 'Read', read: true }),
+      ]),
+    });
+    const now = new Date('2026-12-26T12:00:00.000Z');
+    const service = createNotificationsService({
+      notifications: dataSource,
+      getPreferences: jest.fn().mockResolvedValue({ digest: 'daily', locale: 'hi' }),
+      now: () => now,
+    });
+
+    const result = await service.digest?.('user-1');
+
+    expect(dataSource.listNotifications).toHaveBeenCalledWith('user-1', {
+      unreadOnly: true,
+      limit: 100,
+    });
+    expect(result?.due).toBe(true);
+    expect(result?.preferences).toEqual({ digest: 'daily', locale: 'hi' });
+    expect(result?.digest).toMatchObject({
+      total: 2,
+      countsByType: { agent_run: 1, system: 1 },
+      title: 'You have 2 unread notifications',
+    });
+    expect(result?.digest?.items.map((item) => item.id)).toEqual(['n-2', 'n-1']);
+
+    const alreadySent = createNotificationsService({
+      notifications: dataSource,
+      getPreferences: jest.fn().mockResolvedValue({
+        digest: 'daily',
+        digestLastSentAt: new Date('2026-12-26T01:00:00.000Z'),
+      }),
+      now: () => now,
+    });
+    expect((await alreadySent.digest?.('user-1'))?.due).toBe(false);
+  });
+
+  it('degrades a failing digest preference read to off without throwing', async () => {
+    const dataSource = makeDataSource({ listNotifications: jest.fn().mockResolvedValue([]) });
+    const service = createNotificationsService({
+      notifications: dataSource,
+      getPreferences: jest.fn().mockRejectedValue(new Error('db down')),
+    });
+
+    const result = await service.digest?.('user-1');
+    expect(result).toEqual({ due: false, digest: null, preferences: { digest: 'off' } });
+  });
+
   it('fires the onCreated seam per creation and survives a rejecting hook', async () => {
     const created = record({ _id: 'new', title: 'Created' });
     const dataSource = makeDataSource({

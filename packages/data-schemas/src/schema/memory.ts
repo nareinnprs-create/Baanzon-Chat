@@ -64,6 +64,24 @@ const MemoryEntrySchema: Schema<IMemoryEntry> = new Schema({
     type: Date,
     default: undefined,
   },
+  /** Where the memory came from: user-authored, assistant-extracted, imported, or system. */
+  source: {
+    type: String,
+    enum: ['user', 'agent', 'import', 'system'],
+    default: undefined,
+  },
+  /** Caller/model confidence in [0, 1]; absent when not provided. */
+  confidence: {
+    type: Number,
+    min: 0,
+    max: 1,
+    default: undefined,
+  },
+  /** Free-form structured context (tags, conversationId, ...); opaque to storage. */
+  metadata: {
+    type: Schema.Types.Mixed,
+    default: undefined,
+  },
   tenantId: {
     type: String,
     index: true,

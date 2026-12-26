@@ -14,6 +14,7 @@ export interface NotificationsHandlersDeps {
 export interface NotificationsHandlers {
   listNotifications: (req: ServerRequest, res: Response) => Promise<Response>;
   getUnreadCount: (req: ServerRequest, res: Response) => Promise<Response>;
+  getDigest: (req: ServerRequest, res: Response) => Promise<Response>;
   markRead: (req: ServerRequest, res: Response) => Promise<Response>;
   markAllRead: (req: ServerRequest, res: Response) => Promise<Response>;
   deleteNotification: (req: ServerRequest, res: Response) => Promise<Response>;
@@ -100,6 +101,27 @@ export function createNotificationsHandlers(
     } catch (err) {
       logger.error('[notifications] unread count error:', err);
       return res.status(500).json({ error: 'Failed to fetch unread count' });
+    }
+  }
+
+  async function getDigest(req: ServerRequest, res: Response): Promise<Response> {
+    try {
+      const userId = resolveUserId(req);
+      if (!userId) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      const settings = resolveNotificationsSettings(req.config?.config?.notifications);
+      if (!settings.enabled) {
+        return res.status(404).json({ error: 'Notifications are disabled' });
+      }
+      if (!service.digest) {
+        return res.status(501).json({ error: 'Notification digest is not available' });
+      }
+      const result = await service.digest(userId);
+      return res.status(200).json({ ...result, settings });
+    } catch (err) {
+      logger.error('[notifications] digest error:', err);
+      return res.status(500).json({ error: 'Failed to build notification digest' });
     }
   }
 
@@ -218,6 +240,7 @@ export function createNotificationsHandlers(
   return {
     listNotifications,
     getUnreadCount,
+    getDigest,
     markRead,
     markAllRead,
     deleteNotification,

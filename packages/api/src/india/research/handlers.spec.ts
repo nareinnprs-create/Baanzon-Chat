@@ -203,6 +203,12 @@ describe('India research handlers', () => {
     await handlers.exportPapers(createReq({ query: { format: 'ris' } }), exportRes);
     expect(exportRes.json.mock.calls[0][0].content).toContain('TY  - JOUR');
 
+    const csvRes = createRes();
+    await handlers.exportPapers(createReq({ query: { format: 'csv' } }), csvRes);
+    expect(csvRes.status).not.toHaveBeenCalledWith(400);
+    expect(csvRes.json.mock.calls[0][0]).toMatchObject({ format: 'csv' });
+    expect(csvRes.json.mock.calls[0][0].content).toContain('Updated title');
+
     const exportBad = createRes();
     await handlers.exportPapers(createReq({ query: { format: 'xml' } }), exportBad);
     expect(exportBad.status).toHaveBeenCalledWith(400);

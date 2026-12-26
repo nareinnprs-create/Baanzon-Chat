@@ -147,6 +147,42 @@ describe('planChatFirstExecution', () => {
     expect(
       planChatFirstExecution({ command: 'connect', args: { toolName: 'connector_evil' } }),
     ).toMatchObject({ ok: false, code: 'INVALID_TOOL' });
+    expect(
+      planChatFirstExecution({ command: 'browse', args: { toolName: 'browser_evil' } }),
+    ).toMatchObject({ ok: false, code: 'INVALID_TOOL' });
+    expect(
+      planChatFirstExecution({
+        command: 'browse',
+        args: { toolName: 'browser_navigate', input: { url: 'https://example.com' } },
+      }),
+    ).toMatchObject({ ok: true, toolName: 'browser_navigate' });
+  });
+
+  it('keeps risky browser and connector tools approval-gated', () => {
+    expect(
+      planChatFirstExecution({
+        command: 'browse',
+        args: { toolName: 'browser_navigate', input: { url: 'https://example.com' } },
+      }),
+    ).toMatchObject({ approval: { category: 'browser', requiresApproval: true } });
+    expect(
+      planChatFirstExecution({
+        command: 'connect',
+        args: {
+          toolName: 'connector_google_calendar_create_event',
+          input: { summary: 'Meeting', start: '2026-01-01T10:00:00Z' },
+        },
+      }),
+    ).toMatchObject({ approval: { requiresApproval: true } });
+    expect(
+      planChatFirstExecution({
+        command: 'connect',
+        args: {
+          toolName: 'connector_gmail_list_mail',
+          input: { query: 'invoices' },
+        },
+      }),
+    ).toMatchObject({ approval: null });
   });
 });
 

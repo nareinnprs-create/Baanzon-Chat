@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Share2, X } from 'lucide-react';
 import { getNewConversationDraftId, setDraft } from '~/utils/drafts';
 import { localizeOrFallback } from '~/components/ChatFirst/utils';
@@ -48,6 +48,10 @@ export default function ShareTargetHandler({
     localizeOrFallback(localize, key, fallback);
   const rawSearch = search ?? (typeof window !== 'undefined' ? window.location.search : '');
   const [payload, setPayload] = useState<SharedPayload | null>(() => parseShareParams(rawSearch));
+
+  useEffect(() => {
+    setPayload(parseShareParams(rawSearch));
+  }, [rawSearch]);
 
   if (payload == null) {
     return null;

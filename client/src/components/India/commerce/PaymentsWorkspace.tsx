@@ -41,6 +41,10 @@ export default function PaymentsWorkspace() {
   const [verifyResult, setVerifyResult] = useState<{ ok: boolean; payment?: Payment } | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [referralCode, setReferralCode] = useState('');
+  const [referralCopied, setReferralCopied] = useState(false);
+  const [referralError, setReferralError] = useState<string | null>(null);
+  const [referralSuccess, setReferralSuccess] = useState<string | null>(null);
 
   const plansQuery = useQuery(['india', 'payments', 'plans'], () => indiaApi.getPlans(), {
     staleTime: 300_000,
@@ -53,8 +57,15 @@ export default function PaymentsWorkspace() {
   const creditsQuery = useQuery(['india', 'payments', 'credits'], () => indiaApi.getCredits(), {
     staleTime: 30_000,
   });
+  const referralsQuery = useQuery(
+    ['india', 'payments', 'referrals'],
+    () => indiaApi.getReferrals(),
+    { staleTime: 30_000 },
+  );
 
   const plans = plansQuery.data?.plans ?? [];
+  const referrals = referralsQuery.data;
+  const referralList = referrals?.referrals ?? [];
 
   const invalidatePayments = () => {
     void queryClient.invalidateQueries(['india', 'payments', 'transactions']);
@@ -98,6 +109,54 @@ export default function PaymentsWorkspace() {
         ),
     },
   );
+
+  const applyReferralMutation = useMutation((code: string) => indiaApi.applyReferral(code), {
+    onSuccess: (result) => {
+      setReferralError(null);
+      setReferralSuccess(
+        l(
+          'com_ui_india_referrals_applied',
+          `Referral code ${result.referral.code} applied. Reward credits unlock after your first paid plan.`,
+        ),
+      );
+      setReferralCode('');
+      void queryClient.invalidateQueries(['india', 'payments', 'referrals']);
+      void queryClient.invalidateQueries(['india', 'payments', 'credits']);
+    },
+    onError: (error) => {
+      setReferralSuccess(null);
+      setReferralError(
+        errorMessage(
+          error,
+          l('com_ui_india_referrals_apply_error', 'Could not apply referral code.'),
+        ),
+      );
+    },
+  });
+
+  const handleApplyReferral = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const code = referralCode.trim().toUpperCase();
+    if (code === '') {
+      return;
+    }
+    applyReferralMutation.mutate(code);
+  };
+
+  const handleCopyReferral = async () => {
+    const shareUrl = referrals?.shareUrl;
+    const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (!shareUrl || clipboard == null) {
+      setReferralCopied(false);
+      return;
+    }
+    try {
+      await clipboard.writeText(shareUrl);
+      setReferralCopied(true);
+    } catch {
+      setReferralCopied(false);
+    }
+  };
 
   const handlePlanChange = (value: string) => {
     setPlanId(value);
@@ -205,9 +264,19 @@ export default function PaymentsWorkspace() {
                     {plan.description != null && plan.description !== '' && (
                       <p className="text-xs text-text-secondary">{plan.description}</p>
                     )}
+                    {Array.isArray(plan.features) && plan.features.length > 0 && (
+                      <ul className="list-disc pl-4 text-xs text-text-secondary">
+                        {plan.features.map((feature, index) => (
+                          <li key={index}>{feature}</li>
+                        ))}
+                      </ul>
+                    )}
                     <div className="flex flex-wrap items-center gap-1.5">
                       {plan.audience != null && (
                         <StatusBadge tone="neutral">{plan.audience}</StatusBadge>
+                      )}
+                      {plan.period != null && (
+                        <StatusBadge tone="neutral">{plan.period}</StatusBadge>
                       )}
                       {plan.credits != null && (
                         <StatusBadge tone="info">
@@ -364,6 +433,163 @@ export default function PaymentsWorkspace() {
                 ? ` · ${String(verifyResult.payment.status)}`
                 : ''}
             </Alert>
+          )}
+        </SectionCard>
+
+        <SectionCard
+          title={l('com_ui_india_referrals_title', 'Referrals')}
+          description={l(
+            'com_ui_india_referrals_description',
+            "Share your code or apply a friend's code to earn credits.",
+          )}
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void referralsQuery.refetch()}
+            >
+              {l('com_ui_india_payments_refresh', 'Refresh')}
+            </Button>
+          }
+        >
+          {referralsQuery.isLoading ? (
+            <LoadingState label={l('com_ui_india_referrals_loading', 'Loading referrals...')} />
+          ) : referralsQuery.isError ? (
+            <ErrorAlert
+              message={errorMessage(
+                referralsQuery.error,
+                l('com_ui_india_referrals_error', 'Could not load referrals.'),
+              )}
+              onRetry={() => void referralsQuery.refetch()}
+              retryLabel={l('com_ui_india_retry', 'Retry')}
+            />
+          ) : (
+            <div className="flex flex-col gap-3">
+              {referrals != null && (
+                <>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="flex min-w-[10rem] flex-1 flex-col gap-1">
+                      <span className="text-xs text-text-secondary">
+                        {l('com_ui_india_referrals_code_label', 'Your referral code')}
+                      </span>
+                      <code className="rounded-lg border border-border-light bg-surface-secondary px-3 py-2 text-sm font-semibold text-text-primary">
+                        {referrals.code}
+                      </code>
+                    </div>
+                    <div className="flex min-w-[12rem] flex-[2] flex-col gap-1">
+                      <Label
+                        htmlFor="india-referrals-share-url"
+                        className="text-xs text-text-secondary"
+                      >
+                        {l('com_ui_india_referrals_share_label', 'Share link')}
+                      </Label>
+                      <Input
+                        id="india-referrals-share-url"
+                        readOnly
+                        value={referrals.shareUrl}
+                        onFocus={(event) => event.currentTarget.select()}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!referrals.shareUrl}
+                      onClick={() => void handleCopyReferral()}
+                    >
+                      {referralCopied
+                        ? l('com_ui_india_referrals_copied', 'Copied')
+                        : l('com_ui_india_referrals_copy', 'Copy share link')}
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge tone="info">
+                      {l('com_ui_india_referrals_reward_per', 'Reward per referral')}:{' '}
+                      {referrals.rewardCredits} {l('com_ui_india_payments_credits', 'Credits')}
+                    </StatusBadge>
+                    <StatusBadge tone="success">
+                      {l('com_ui_india_referrals_rewards_earned', 'Rewards earned')}:{' '}
+                      {referrals.totalRewardCredits} {l('com_ui_india_payments_credits', 'Credits')}
+                    </StatusBadge>
+                    <StatusBadge tone="neutral">
+                      {referrals.pendingCount} {l('com_ui_india_referrals_pending', 'pending')}
+                    </StatusBadge>
+                    <StatusBadge tone="neutral">
+                      {referrals.rewardedCount} {l('com_ui_india_referrals_rewarded', 'rewarded')}
+                    </StatusBadge>
+                  </div>
+                </>
+              )}
+
+              <form
+                onSubmit={handleApplyReferral}
+                className="flex flex-wrap items-end gap-2 border-t border-border-light pt-3"
+              >
+                <div className="flex min-w-[12rem] flex-1 flex-col gap-1">
+                  <Label
+                    htmlFor="india-referrals-apply-code"
+                    className="text-xs text-text-secondary"
+                  >
+                    {l('com_ui_india_referrals_apply_label', 'Apply a referral code')}
+                  </Label>
+                  <Input
+                    id="india-referrals-apply-code"
+                    value={referralCode}
+                    onChange={(event) => setReferralCode(event.target.value)}
+                    placeholder="BZXXXXXXXX"
+                    autoComplete="off"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  variant="default"
+                  size="sm"
+                  disabled={applyReferralMutation.isLoading || referralCode.trim() === ''}
+                >
+                  {l('com_ui_india_referrals_apply_button', 'Apply code')}
+                </Button>
+              </form>
+              {referralError != null && <ErrorAlert message={referralError} />}
+              {referralSuccess != null && <Alert variant="success">{referralSuccess}</Alert>}
+
+              <div className="flex flex-col gap-1.5 border-t border-border-light pt-3">
+                <h3 className="text-xs font-semibold text-text-secondary">
+                  {l('com_ui_india_referrals_list_title', 'Your referrals')}
+                </h3>
+                {referralList.length === 0 ? (
+                  <EmptyMessage>
+                    {l('com_ui_india_referrals_empty', 'No referrals yet.')}
+                  </EmptyMessage>
+                ) : (
+                  <ul className="flex flex-col gap-1.5">
+                    {referralList.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-light bg-surface-secondary px-3 py-2 text-sm text-text-primary"
+                      >
+                        <span className="font-medium">{item.code}</span>
+                        <span className="text-xs text-text-secondary">
+                          {l('com_ui_india_referrals_reward', 'Reward')}: {item.rewardCredits}{' '}
+                          {l('com_ui_india_payments_credits', 'Credits')}
+                        </span>
+                        <StatusBadge
+                          tone={
+                            item.status === 'rewarded'
+                              ? 'success'
+                              : item.status === 'pending'
+                                ? 'warning'
+                                : 'neutral'
+                          }
+                        >
+                          {item.status}
+                        </StatusBadge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
           )}
         </SectionCard>
 

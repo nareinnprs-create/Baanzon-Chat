@@ -118,7 +118,10 @@ describe('chat-first execute route', () => {
       toolName: 'browser_navigate',
       pendingApproval: true,
       approval: { category: 'browser', requiresApproval: true },
+      approvalToken: expect.any(String),
+      approvalExpiresAt: expect.any(Number),
     });
+    expect(res.body.approvalExpiresAt).toBeGreaterThan(Date.now());
     expect(mockInvoke).not.toHaveBeenCalled();
     expect(mockCreateIndiaRecord).toHaveBeenCalledWith(
       'user-1',
@@ -127,7 +130,11 @@ describe('chat-first execute route', () => {
     );
   });
 
-  it('invokes the tool after explicit approval and keeps approval metadata', async () => {
+  it('invokes the tool after explicit approval with the issued token', async () => {
+    const pending = await request(app())
+      .post('/execute')
+      .send({ command: 'browse', prompt: 'open https://example.com' });
+    expect(pending.body.approvalToken).toBeTruthy();
     mockInvoke.mockResolvedValueOnce(
       JSON.stringify({
         runId: 'run-1',
@@ -137,9 +144,12 @@ describe('chat-first execute route', () => {
         message: 'Browser plan created and awaiting approval.',
       }),
     );
-    const res = await request(app())
-      .post('/execute')
-      .send({ command: 'browse', prompt: 'open https://example.com', approved: true });
+    const res = await request(app()).post('/execute').send({
+      command: 'browse',
+      prompt: 'open https://example.com',
+      approved: true,
+      approvalToken: pending.body.approvalToken,
+    });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       ok: true,
@@ -152,6 +162,65 @@ describe('chat-first execute route', () => {
       url: 'https://example.com',
       goal: 'open https://example.com',
     });
+  });
+
+  it('rejects approval with a missing or tampered token and audits it', async () => {
+    const missing = await request(app())
+      .post('/execute')
+      .send({ command: 'browse', prompt: 'open https://example.com', approved: true });
+    expect(missing.status).toBe(403);
+    expect(missing.body).toMatchObject({ ok: false, code: 'APPROVAL_INVALID' });
+
+    const tampered = await request(app()).post('/execute').send({
+      command: 'browse',
+      prompt: 'open https://example.com',
+      approved: true,
+      approvalToken: 'not-a-real-token',
+    });
+    expect(tampered.status).toBe(403);
+    expect(tampered.body).toMatchObject({ ok: false, code: 'APPROVAL_INVALID' });
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(mockCreateIndiaRecord).toHaveBeenCalledWith(
+      'user-1',
+      'chat_first_audit_log',
+      expect.objectContaining({ code: 'APPROVAL_INVALID', status: 403 }),
+    );
+  });
+
+  it('rejects an approval token issued for different input', async () => {
+    const pending = await request(app())
+      .post('/execute')
+      .send({ command: 'browse', prompt: 'open https://example.com' });
+    const res = await request(app()).post('/execute').send({
+      command: 'browse',
+      prompt: 'open https://evil.example',
+      approved: true,
+      approvalToken: pending.body.approvalToken,
+    });
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ ok: false, code: 'APPROVAL_INVALID' });
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it('rejects an expired approval token', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      const pending = await request(app())
+        .post('/execute')
+        .send({ command: 'browse', prompt: 'open https://example.com' });
+      nowSpy.mockReturnValue(1_000_000 + 6 * 60_000);
+      const res = await request(app()).post('/execute').send({
+        command: 'browse',
+        prompt: 'open https://example.com',
+        approved: true,
+        approvalToken: pending.body.approvalToken,
+      });
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ ok: false, code: 'APPROVAL_EXPIRED' });
+      expect(mockInvoke).not.toHaveBeenCalled();
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('lists recent chat-first audit entries for the signed-in user', async () => {
@@ -171,7 +240,71 @@ describe('chat-first execute route', () => {
     });
   });
 
+  it('filters audit entries by tool, ok and date range while staying user-scoped', async () => {
+    mockListIndiaRecords.mockResolvedValueOnce([
+      {
+        id: 'audit-2',
+        createdAt: '2026-12-25T10:00:00.000Z',
+        data: { toolId: 'study', ok: true, source: 'execute' },
+      },
+      {
+        id: 'audit-3',
+        createdAt: '2026-12-25T11:00:00.000Z',
+        data: { toolId: 'study', ok: false, source: 'execute' },
+      },
+      {
+        id: 'audit-4',
+        createdAt: '2026-12-20T11:00:00.000Z',
+        data: { toolId: 'study', ok: true, source: 'execute' },
+      },
+    ]);
+    const res = await request(app()).get(
+      '/audit?toolId=study&ok=true&from=2026-12-24&to=2026-12-26&limit=5',
+    );
+    expect(res.status).toBe(200);
+    expect(mockListIndiaRecords).toHaveBeenCalledWith('user-1', 'chat_first_audit_log', {
+      limit: 200,
+      sort: 'desc',
+      filter: { toolId: 'study', ok: true },
+    });
+    expect(res.body.entries).toEqual([
+      expect.objectContaining({ id: 'audit-2', toolId: 'study', ok: true }),
+    ]);
+  });
+
+  it('exports filtered audit entries as escaped CSV', async () => {
+    mockListIndiaRecords.mockResolvedValueOnce([
+      {
+        id: 'audit-2',
+        createdAt: '2026-12-25T10:00:00.000Z',
+        data: {
+          toolId: 'study',
+          toolName: 'study_create_set',
+          ok: true,
+          source: 'execute',
+          promptPreview: 'hello, "world"\nnext',
+        },
+      },
+    ]);
+    const res = await request(app()).get('/audit?format=csv&toolId=study&ok=true');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toContain('attachment; filename="chat-first-audit-');
+    const lines = res.text.split('\r\n');
+    expect(lines[0]).toBe(
+      'id,createdAt,source,toolId,toolName,ok,code,status,durationMs,conversationId,role,promptPreview',
+    );
+    expect(lines[1]).toContain(
+      'audit-2,2026-12-25T10:00:00.000Z,execute,study,study_create_set,true',
+    );
+    expect(lines[1]).toContain('"hello, ""world""\nnext"');
+  });
+
   it('returns a clear 503 when a tool is not configured', async () => {
+    const pending = await request(app())
+      .post('/execute')
+      .send({ command: 'image', prompt: 'remove background' });
+    expect(pending.body.approvalToken).toBeTruthy();
     mockInvoke.mockResolvedValueOnce(
       JSON.stringify({
         ok: false,
@@ -181,9 +314,12 @@ describe('chat-first execute route', () => {
         code: 'NOT_CONFIGURED',
       }),
     );
-    const res = await request(app())
-      .post('/execute')
-      .send({ command: 'image', prompt: 'remove background', approved: true });
+    const res = await request(app()).post('/execute').send({
+      command: 'image',
+      prompt: 'remove background',
+      approved: true,
+      approvalToken: pending.body.approvalToken,
+    });
     expect(res.status).toBe(503);
     expect(res.body).toMatchObject({
       ok: false,

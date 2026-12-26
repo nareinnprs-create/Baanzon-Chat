@@ -58,6 +58,7 @@ function store(overrides: Partial<jest.Mocked<SearchStore>> = {}): jest.Mocked<S
         lastConversationAt: new Date('2026-10-05T10:00:00.000Z'),
       },
     ]),
+    searchMemoriesByKeyOrValue: jest.fn().mockResolvedValue([]),
     ...overrides,
   } as unknown as jest.Mocked<SearchStore>;
 }
@@ -111,6 +112,7 @@ describe('search handlers — GET /api/search/all', () => {
     expect(state.body).toEqual({ results: [] });
     expect(deps.store.searchConversationsByTitle).not.toHaveBeenCalled();
     expect(deps.store.searchChatProjectsByTitle).not.toHaveBeenCalled();
+    expect(deps.store.searchMemoriesByKeyOrValue).not.toHaveBeenCalled();
   });
 
   it('rejects a query longer than the wire cap with 400', async () => {
@@ -180,6 +182,64 @@ describe('search handlers — GET /api/search/all', () => {
     const { handlers } = make({
       store: store({
         searchConversationsByTitle: jest.fn().mockRejectedValue(new Error('store down')),
+      }),
+    });
+    const state = mockResponse();
+
+    await handlers.searchAll(serverRequest({ query: { q: 'kickoff' } }), state.res);
+
+    expect(state.statusCode).toBe(500);
+    expect(state.body).toEqual({ error: 'Error searching' });
+  });
+
+  it('merges memory hits with conversations and projects, freshest first', async () => {
+    const { handlers, deps } = make({
+      store: store({
+        searchMemoriesByKeyOrValue: jest.fn().mockResolvedValue([
+          {
+            id: 'memory-1',
+            key: 'favourite_food',
+            value: 'masala dosa',
+            updatedAt: '2026-10-07T10:00:00.000Z',
+          },
+        ]),
+      }),
+    });
+    const state = mockResponse();
+
+    await handlers.searchAll(serverRequest({ query: { q: 'dosa' } }), state.res);
+
+    expect(state.statusCode).toBe(200);
+    const body = state.body as { results: Array<Record<string, unknown>> };
+    expect(body.results[0]).toEqual({
+      type: 'memory',
+      id: 'memory-1',
+      title: 'favourite_food: masala dosa',
+      updatedAt: '2026-10-07T10:00:00.000Z',
+      href: '/library?tab=memories',
+    });
+    expect(body.results).toHaveLength(3);
+    expect(deps.store.searchMemoriesByKeyOrValue).toHaveBeenCalledWith(USER_ID, 'dosa', 10);
+  });
+
+  it('still returns conversation and project hits when the store omits memory search', async () => {
+    const legacyStore = {
+      searchConversationsByTitle: jest.fn().mockResolvedValue([]),
+      searchChatProjectsByTitle: jest.fn().mockResolvedValue([]),
+    } as unknown as SearchStore;
+    const handlers = createSearchHandlers({ store: legacyStore });
+    const state = mockResponse();
+
+    await handlers.searchAll(serverRequest({ query: { q: 'kickoff' } }), state.res);
+
+    expect(state.statusCode).toBe(200);
+    expect(state.body).toEqual({ results: [] });
+  });
+
+  it('degrades a memory search failure to 500', async () => {
+    const { handlers } = make({
+      store: store({
+        searchMemoriesByKeyOrValue: jest.fn().mockRejectedValue(new Error('memory store down')),
       }),
     });
     const state = mockResponse();

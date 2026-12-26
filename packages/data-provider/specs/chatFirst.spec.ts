@@ -108,6 +108,8 @@ describe('chat-first contract', () => {
     expect(parseChatFirstSlashCommand('/whatsapp')?.toolId).toBe('messaging');
     expect(parseChatFirstSlashCommand('/plans')?.toolId).toBe('payments');
     expect(parseChatFirstSlashCommand('/template invoice')?.toolId).toBe('templates');
+    expect(parseChatFirstSlashCommand('/template-update tpl-1')?.toolId).toBe('templates');
+    expect(parseChatFirstSlashCommand('/template-delete tpl-1')?.toolId).toBe('templates');
     expect(parseChatFirstSlashCommand('/expert CA')?.toolId).toBe('experts');
     expect(parseChatFirstSlashCommand('/digilocker')?.toolId).toBe('india-connectors');
     expect(parseChatFirstSlashCommand('/semester')?.toolId).toBe('student');

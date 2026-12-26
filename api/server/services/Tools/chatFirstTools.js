@@ -1,7 +1,8 @@
 const { z } = require('zod');
 const { tool } = require('@librechat/agents/langchain/tools');
-const { logger } = require('@librechat/data-schemas');
+const { logger, getTenantId } = require('@librechat/data-schemas');
 const {
+  Constants,
   CHAT_FIRST_ACTION_TOOL_NAMES,
   CHAT_FIRST_TOOL_NAMES,
   getChatFirstToolIdForToolName,
@@ -400,15 +401,368 @@ async function fileSearchService({ query, fileIds, limit, userId }) {
   }
 }
 
+const CODE_LANGUAGE_ALIASES = {
+  python: 'py',
+  python3: 'py',
+  javascript: 'js',
+  node: 'js',
+  nodejs: 'js',
+  typescript: 'ts',
+  rust: 'rs',
+  golang: 'go',
+  shell: 'bash',
+  sh: 'bash',
+  'c++': 'cpp',
+};
+const SUPPORTED_CODE_LANGUAGES = new Set([
+  'py',
+  'js',
+  'ts',
+  'c',
+  'cpp',
+  'java',
+  'php',
+  'rs',
+  'go',
+  'd',
+  'f90',
+  'r',
+  'bash',
+]);
+
+function isCodeExecutionConfigured() {
+  return Boolean(
+    process.env.LIBRECHAT_CODE_BASEURL?.trim() ||
+      process.env.BAANZON_CODE_BASEURL?.trim() ||
+      process.env.BAANZON_CODE_BASEURL_STATEFUL?.trim() ||
+      process.env.BAANZON_CODE_API_KEY?.trim() ||
+      process.env.CODEAPI_AUTH_PROVIDER === 'librechat-jwt' ||
+      process.env.CODEAPI_AUTH_PROVIDER === 'both' ||
+      /^(1|true|yes|on)$/i.test(String(process.env.CODEAPI_JWT_ENABLED || '').trim()),
+  );
+}
+
+function parseCodeToolOutput(raw) {
+  const text =
+    typeof raw === 'string'
+      ? raw
+      : typeof raw?.content === 'string'
+        ? raw.content
+        : Array.isArray(raw) && typeof raw[0] === 'string'
+          ? raw[0]
+          : '';
+  let stdout = '';
+  let stderr = '';
+  let rest = text;
+  let sawHeader = false;
+  if (rest.startsWith('stdout:\n')) {
+    rest = rest.slice('stdout:\n'.length);
+    sawHeader = true;
+  } else if (rest.startsWith('stdout: Empty.')) {
+    const newline = rest.indexOf('\n');
+    rest = newline === -1 ? '' : rest.slice(newline + 1);
+    sawHeader = true;
+  }
+  if (sawHeader) {
+    if (rest.startsWith('stderr:\n')) {
+      stderr = rest.slice('stderr:\n'.length);
+    } else {
+      const stderrIndex = rest.indexOf('\nstderr:\n');
+      if (stderrIndex === -1) {
+        stdout = rest;
+      } else {
+        stdout = rest.slice(0, stderrIndex);
+        stderr = rest.slice(stderrIndex + '\nstderr:\n'.length);
+      }
+    }
+  } else {
+    stdout = rest;
+  }
+  const stripReminder = (value) =>
+    value
+      .replace(
+        /\n?Note: \/tmp files are same-call scratch only and were not persisted; use \/mnt\/data for files needed later\.\s*$/,
+        '',
+      )
+      .trimEnd();
+  return { stdout: stripReminder(stdout), stderr: stripReminder(stderr), exitCode: 0 };
+}
+
+async function runCodeService({ code, language, input, userId, req }) {
+  try {
+    const source = String(code ?? '').trim();
+    if (!source) {
+      return { ok: false, code: 'VALIDATION', summary: 'Provide code to run.' };
+    }
+    if (!isCodeExecutionConfigured()) {
+      return {
+        ok: false,
+        code: 'NOT_CONFIGURED',
+        summary: 'Code execution sandbox is not configured on this deployment.',
+      };
+    }
+    const rawLanguage = String(language ?? 'py')
+      .trim()
+      .toLowerCase();
+    const lang = rawLanguage ? (CODE_LANGUAGE_ALIASES[rawLanguage] ?? rawLanguage) : 'py';
+    if (!SUPPORTED_CODE_LANGUAGES.has(lang)) {
+      return {
+        ok: false,
+        code: 'VALIDATION',
+        summary: `Unsupported language "${language}".`,
+      };
+    }
+    const api = require('@librechat/api');
+    const { createCodeExecutionTool } = require('@librechat/agents');
+    if (
+      typeof api.resolveCodeExecutionContext !== 'function' ||
+      typeof api.codeExecutionAuthHeaders !== 'function' ||
+      typeof api.getCodeApiAuthHeaders !== 'function' ||
+      typeof createCodeExecutionTool !== 'function'
+    ) {
+      return {
+        ok: false,
+        code: 'NOT_CONFIGURED',
+        summary: 'Code execution sandbox is not configured on this deployment.',
+      };
+    }
+    const context = api.resolveCodeExecutionContext({
+      statefulSessions: false,
+      userId,
+      conversationId: req?.body?.conversationId,
+    });
+    const configuredBaseUrl = (
+      process.env.LIBRECHAT_CODE_BASEURL ||
+      process.env.BAANZON_CODE_BASEURL ||
+      ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const codeTool = createCodeExecutionTool({
+      user_id: userId,
+      files: [],
+      authHeaders: () =>
+        api.codeExecutionAuthHeaders(
+          (bridgeWorkerId) => api.getCodeApiAuthHeaders(req, bridgeWorkerId),
+          context,
+        ),
+      ...context,
+      ...(configuredBaseUrl ? { baseUrl: configuredBaseUrl } : {}),
+    });
+    const args = Array.isArray(input) ? input.map((value) => String(value)) : undefined;
+    const raw = await codeTool.invoke({
+      lang,
+      code: source,
+      ...(args ? { args } : {}),
+    });
+    return parseCodeToolOutput(raw);
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'CODE_EXECUTION_FAILED',
+      summary: error?.message || 'Code execution failed.',
+    };
+  }
+}
+
+function fakeMcpResponse() {
+  const res = {
+    headersSent: false,
+    writableEnded: false,
+    destroyed: false,
+    status() {
+      return res;
+    },
+    json() {
+      res.headersSent = true;
+      return res;
+    },
+    send() {
+      res.headersSent = true;
+      return res;
+    },
+    setHeader() {
+      return res;
+    },
+    write() {
+      return true;
+    },
+    end() {
+      res.headersSent = true;
+      res.writableEnded = true;
+      return res;
+    },
+    once() {
+      return res;
+    },
+    off() {
+      return res;
+    },
+    on() {
+      return res;
+    },
+  };
+  return res;
+}
+
+async function runMcpToolService({ userId, serverName, toolName, args, req }) {
+  try {
+    const api = require('@librechat/api');
+    const mcpService = require('~/server/services/MCP');
+    const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSessionRefresh');
+    const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
+    const { getMCPServerTools } = require('~/server/services/Config');
+    const requestUser = req?.user ?? {};
+    const user =
+      typeof api.createSafeUser === 'function' && (requestUser.id || requestUser._id)
+        ? api.createSafeUser(requestUser)
+        : { id: userId, role: requestUser.role };
+    if (!user?.id) {
+      user.id = userId;
+    }
+    const mcpPermissionContext =
+      typeof mcpService.createMCPPermissionContext === 'function'
+        ? mcpService.createMCPPermissionContext(req)
+        : undefined;
+    if (mcpPermissionContext) {
+      const allowed = await mcpPermissionContext.canUseServers(user);
+      if (!allowed) {
+        return {
+          ok: false,
+          code: 'FORBIDDEN',
+          summary: 'You do not have permission to use MCP servers.',
+        };
+      }
+    }
+    const configs = await mcpService.resolveAllMcpConfigs(userId, user);
+    const normalize =
+      typeof api.normalizeServerName === 'function' ? api.normalizeServerName : null;
+    let resolvedServerName = configs?.[serverName] ? serverName : undefined;
+    if (!resolvedServerName && normalize) {
+      const normalizedTarget = normalize(serverName);
+      resolvedServerName = Object.keys(configs ?? {}).find(
+        (name) => normalize(name) === normalizedTarget,
+      );
+    }
+    if (!resolvedServerName) {
+      return {
+        ok: false,
+        code: 'NOT_FOUND',
+        summary: `MCP server "${serverName}" is not configured.`,
+      };
+    }
+    const serverConfig = configs[resolvedServerName];
+    if (typeof api.findShadowedServerNames === 'function') {
+      const shadowed = api.findShadowedServerNames(Object.keys(configs ?? {}));
+      if (shadowed?.has?.(resolvedServerName)) {
+        return {
+          ok: false,
+          code: 'MCP_ERROR',
+          summary: `MCP server "${resolvedServerName}" is shadowed by a name collision.`,
+        };
+      }
+    }
+    let userMCPAuthMap;
+    if (serverConfig?.customUserVars && typeof api.getUserMCPAuthMap === 'function') {
+      userMCPAuthMap = await api.getUserMCPAuthMap({
+        userId,
+        servers: [resolvedServerName],
+        findPluginAuthsByKeys: db.findPluginAuthsByKeys,
+      });
+    }
+    let availableTools;
+    try {
+      availableTools = await getMCPServerTools(userId, resolvedServerName, serverConfig);
+    } catch (error) {
+      logger.warn('[chatFirstTools] Could not load cached MCP tools:', error?.message);
+    }
+    const res = req?.res ?? fakeMcpResponse();
+    const oboIdentityContext =
+      typeof api.createAuthIdentityContext === 'function'
+        ? api.createAuthIdentityContext({ user: requestUser, tenantId: getTenantId?.() })
+        : undefined;
+    const upstreamTokenProvider = createOpenIDSessionTokenProvider({
+      req,
+      res,
+      user: requestUser,
+      identityContext: oboIdentityContext,
+      tokenPreference: 'access_token',
+    });
+    const requestScopedConnections = getMCPRequestContext(req, res);
+    const toolInstance = await mcpService.createMCPTool({
+      res,
+      mcpPermissionContext,
+      user,
+      provider: 'agents',
+      userMCPAuthMap,
+      availableTools,
+      requestBody: req?.body ?? {},
+      requestScopedConnections,
+      config: serverConfig,
+      upstreamTokenProvider,
+      oboIdentityContext,
+      serverName: resolvedServerName,
+      toolKey: `${toolName}${Constants.mcp_delimiter}${normalize ? normalize(resolvedServerName) : resolvedServerName}`,
+    });
+    if (!toolInstance) {
+      return {
+        ok: false,
+        code: 'MCP_ERROR',
+        summary: `MCP tool "${toolName}" is not available on server "${resolvedServerName}".`,
+      };
+    }
+    const result = await toolInstance.invoke(args ?? {}, {
+      metadata: {},
+      configurable: {
+        user: requestUser,
+        user_id: userId,
+        userMCPAuthMap,
+        requestBody: req?.body ?? {},
+      },
+    });
+    return { result };
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'MCP_TOOL_ERROR',
+      summary: error?.message || 'MCP tool failed.',
+    };
+  }
+}
+
+function mcpControllerGetter(name) {
+  return () => {
+    try {
+      const controllers = require('~/server/controllers/mcp');
+      return typeof controllers[name] === 'function' ? controllers[name] : undefined;
+    } catch (error) {
+      logger.warn('[chatFirstTools] MCP controller unavailable:', error?.message);
+      return undefined;
+    }
+  };
+}
+
 function actionServices() {
   const services = {
     persistGeneratedImage,
     webSearch: webSearchService,
     fileSearch: fileSearchService,
+    runCode: runCodeService,
+    runMcpTool: runMcpToolService,
   };
   Object.defineProperty(services, 'ragRuntime', {
     enumerable: true,
     get: () => buildRagRuntime(),
+  });
+  Object.defineProperty(services, 'getMCPServersList', {
+    enumerable: true,
+    configurable: true,
+    get: mcpControllerGetter('getMCPServersList'),
+  });
+  Object.defineProperty(services, 'getMCPTools', {
+    enumerable: true,
+    configurable: true,
+    get: mcpControllerGetter('getMCPTools'),
   });
   try {
     const schedules = require('~/server/services/Schedules');

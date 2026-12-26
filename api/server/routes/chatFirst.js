@@ -7,9 +7,11 @@ const {
 } = require('librechat-data-provider');
 const {
   capToolResult,
+  createApprovalToken,
   createChatFirstRateLimiter,
   planChatFirstExecution,
   recordChatFirstAudit,
+  verifyApprovalToken,
 } = require('@librechat/api');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { createChatFirstTools } = require('~/server/services/Tools/chatFirstTools');
@@ -144,6 +146,12 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
 
   if (plan.approval && body.approved !== true) {
     const meta = getChatFirstToolMeta(plan.toolId);
+    const { token: approvalToken, expiresAt: approvalExpiresAt } = createApprovalToken({
+      userId,
+      toolId: plan.toolId,
+      toolName: plan.toolName,
+      input: plan.input,
+    });
     const payload = {
       ok: true,
       toolId: plan.toolId,
@@ -152,6 +160,8 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
       summary: plan.approval.reason,
       approval: plan.approval,
       pendingApproval: true,
+      approvalToken,
+      approvalExpiresAt,
       url: meta?.route ?? null,
     };
     await recordChatFirstAudit(auditDeps(), {
@@ -168,6 +178,37 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
       promptPreview: plan.prompt,
     });
     return res.status(200).json(payload);
+  }
+
+  if (plan.approval) {
+    const verification = verifyApprovalToken(body.approvalToken, {
+      userId,
+      toolId: plan.toolId,
+      toolName: plan.toolName,
+      input: plan.input,
+    });
+    if (!verification.ok) {
+      await recordChatFirstAudit(auditDeps(), {
+        userId,
+        source: 'execute',
+        toolId: plan.toolId,
+        toolName: plan.toolName,
+        ok: false,
+        code: verification.code,
+        status: 403,
+        durationMs: Date.now() - startedAt,
+        conversationId,
+        role: plan.role,
+        promptPreview: plan.prompt,
+      });
+      return res.status(403).json({
+        ok: false,
+        toolId: plan.toolId,
+        toolName: plan.toolName,
+        code: verification.code,
+        error: verification.error,
+      });
+    }
   }
 
   try {
@@ -264,6 +305,46 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
   }
 });
 
+const AUDIT_CSV_COLUMNS = [
+  'id',
+  'createdAt',
+  'source',
+  'toolId',
+  'toolName',
+  'ok',
+  'code',
+  'status',
+  'durationMs',
+  'conversationId',
+  'role',
+  'promptPreview',
+];
+
+function csvEscape(value) {
+  if (value === undefined || value === null) {
+    return '';
+  }
+  const text =
+    typeof value === 'string'
+      ? value
+      : typeof value === 'object'
+        ? JSON.stringify(value)
+        : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function parseAuditDate(value, endOfDay = false) {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return undefined;
+  }
+  const raw = value.trim();
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? `${raw}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`
+    : raw;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
 router.get('/audit', requireJwtAuth, async (req, res) => {
   const userId = String(req.user?._id?.toString?.() ?? req.user?.id ?? '');
   if (!userId) {
@@ -272,19 +353,69 @@ router.get('/audit', requireJwtAuth, async (req, res) => {
   const rawLimit = Number(req.query?.limit);
   const limit =
     Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 200) : 50;
+  const toolId =
+    typeof req.query?.toolId === 'string' && req.query.toolId.trim()
+      ? req.query.toolId.trim().slice(0, 80)
+      : undefined;
+  const rawOk = typeof req.query?.ok === 'string' ? req.query.ok.trim().toLowerCase() : '';
+  const ok = rawOk === 'true' ? true : rawOk === 'false' ? false : undefined;
+  const from = parseAuditDate(req.query?.from, false);
+  const to = parseAuditDate(req.query?.to, true);
+  const format = String(req.query?.format || '').toLowerCase() === 'csv' ? 'csv' : 'json';
+  const hasDateFilter = from != null || to != null;
+  const filter = {
+    ...(toolId ? { toolId } : {}),
+    ...(ok !== undefined ? { ok } : {}),
+  };
   try {
     const records =
       typeof db.listIndiaRecords === 'function'
-        ? await db.listIndiaRecords(userId, 'chat_first_audit_log', { limit, sort: 'desc' })
+        ? await db.listIndiaRecords(userId, 'chat_first_audit_log', {
+            limit: hasDateFilter ? 200 : limit,
+            sort: 'desc',
+            ...(Object.keys(filter).length > 0 ? { filter } : {}),
+          })
         : [];
-    return res.json({
-      entries: records.map((record) => ({
+    const entries = records
+      .map((record) => ({
         id: record.id,
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
         ...(record.data && typeof record.data === 'object' ? record.data : {}),
-      })),
-    });
+      }))
+      .filter((entry) => {
+        if (toolId && entry.toolId !== toolId) {
+          return false;
+        }
+        if (ok !== undefined && entry.ok !== ok) {
+          return false;
+        }
+        if (hasDateFilter) {
+          const time = new Date(entry.createdAt ?? entry.updatedAt ?? '').getTime();
+          if (!Number.isFinite(time)) {
+            return false;
+          }
+          if (from != null && time < from.getTime()) {
+            return false;
+          }
+          if (to != null && time > to.getTime()) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .slice(0, limit);
+    if (format === 'csv') {
+      const lines = [AUDIT_CSV_COLUMNS.join(',')];
+      for (const entry of entries) {
+        lines.push(AUDIT_CSV_COLUMNS.map((column) => csvEscape(entry[column])).join(','));
+      }
+      const filename = `chat-first-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      return res.status(200).send(`${lines.join('\r\n')}\r\n`);
+    }
+    return res.json({ entries });
   } catch (error) {
     logger.error('[chatFirst] audit lookup failed:', error);
     return res.status(500).json({ error: 'Could not load chat activity.' });

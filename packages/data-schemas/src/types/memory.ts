@@ -15,6 +15,16 @@ export interface MemoryEmbedding {
   embeddedAt?: Date;
 }
 
+export type MemorySource = 'user' | 'agent' | 'import' | 'system';
+
+/** Plain projection returned by the cross-entity memory search (no storage types). */
+export interface MemorySearchHit {
+  id: string;
+  key: string;
+  value: string;
+  updatedAt: string | null;
+}
+
 // Base memory interfaces
 export interface IMemoryEntry extends Document {
   userId: Types.ObjectId;
@@ -26,6 +36,9 @@ export interface IMemoryEntry extends Document {
   updated_at?: Date;
   /** Absent = never expires; past = hidden and swept by the TTL index. */
   expiresAt?: Date;
+  source?: MemorySource;
+  confidence?: number;
+  metadata?: Record<string, unknown>;
   tenantId?: string;
   /** Durable vector-store pointer; absent until the memory has been embedded. */
   embedding?: MemoryEmbedding;
@@ -41,6 +54,9 @@ export interface IMemoryEntryLean {
   updated_at?: Date;
   /** Absent = never expires; past = hidden and swept by the TTL index. */
   expiresAt?: Date;
+  source?: MemorySource;
+  confidence?: number;
+  metadata?: Record<string, unknown>;
   __v?: number;
   embedding?: MemoryEmbedding;
 }
@@ -55,6 +71,9 @@ export interface SetMemoryParams {
   agentId?: string;
   /** Future date = expires then; null = clear an existing expiry; absent = unchanged. */
   expiresAt?: Date | null;
+  source?: MemorySource;
+  confidence?: number;
+  metadata?: Record<string, unknown>;
 }
 
 export interface DeleteMemoryParams {
@@ -74,6 +93,9 @@ export interface SetMemoryByIdParams extends MemoryByIdParams {
   key?: string;
   value: string;
   tokenCount?: number;
+  source?: MemorySource;
+  confidence?: number;
+  metadata?: Record<string, unknown>;
 }
 
 export interface GetUserMemoriesParams {

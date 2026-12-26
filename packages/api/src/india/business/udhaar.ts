@@ -56,11 +56,22 @@ export interface UdhaarLedger {
   oldestDueDate: string | null;
 }
 
+export type UdhaarAgingBucketKey = '0-30' | '31-60' | '61-90' | '90+';
+
+export interface UdhaarAgingBucket {
+  bucket: UdhaarAgingBucketKey;
+  amount: number;
+  customers: number;
+}
+
 export interface UdhaarSummary {
   ledgers: UdhaarLedger[];
   totalOutstanding: number;
   aging: UdhaarAging;
+  agingBuckets: UdhaarAgingBucket[];
 }
+
+const AGING_BUCKET_KEYS: UdhaarAgingBucketKey[] = ['0-30', '31-60', '61-90', '90+'];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -260,14 +271,27 @@ export function summarizeUdhaar(
   }
   ledgers.sort((a, b) => b.balance - a.balance || a.customerName.localeCompare(b.customerName));
   const aging: UdhaarAging = { '0-30': 0, '31-60': 0, '61-90': 0, '90+': 0, total: 0 };
+  const bucketCustomers: Record<UdhaarAgingBucketKey, number> = {
+    '0-30': 0,
+    '31-60': 0,
+    '61-90': 0,
+    '90+': 0,
+  };
   let totalOutstanding = 0;
   for (const ledger of ledgers) {
     totalOutstanding = round2(totalOutstanding + ledger.balance);
-    aging['0-30'] = round2(aging['0-30'] + ledger.aging['0-30']);
-    aging['31-60'] = round2(aging['31-60'] + ledger.aging['31-60']);
-    aging['61-90'] = round2(aging['61-90'] + ledger.aging['61-90']);
-    aging['90+'] = round2(aging['90+'] + ledger.aging['90+']);
+    for (const bucket of AGING_BUCKET_KEYS) {
+      aging[bucket] = round2(aging[bucket] + ledger.aging[bucket]);
+      if (ledger.aging[bucket] > 0) {
+        bucketCustomers[bucket] += 1;
+      }
+    }
     aging.total = round2(aging.total + ledger.aging.total);
   }
-  return { ledgers, totalOutstanding, aging };
+  const agingBuckets: UdhaarAgingBucket[] = AGING_BUCKET_KEYS.map((bucket) => ({
+    bucket,
+    amount: aging[bucket],
+    customers: bucketCustomers[bucket],
+  }));
+  return { ledgers, totalOutstanding, aging, agingBuckets };
 }

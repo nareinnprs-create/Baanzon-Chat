@@ -1,10 +1,14 @@
 import {
   INDIA_PAYMENT_PLANS,
+  REFERRAL_REWARD_CREDITS,
+  applyReferralCode,
   buildUpiUri,
   createIndiaUpiPayment,
   getIndiaPaymentCredits,
+  getOrCreateReferral,
   listIndiaPaymentPlans,
   listIndiaPaymentTransactions,
+  listReferrals,
   resolveUpiConfig,
   verifyIndiaUpiPayment,
 } from './payments';
@@ -72,16 +76,24 @@ const liveEnv = {
 } as NodeJS.ProcessEnv;
 
 describe('India payments plans', () => {
-  it('offers student, family and SME plans across daily, weekly, monthly and packs', () => {
+  it('offers student, family, SME, group and college plans across periods', () => {
     const { plans } = listIndiaPaymentPlans();
-    expect(plans.length).toBeGreaterThanOrEqual(9);
+    expect(plans.length).toBeGreaterThanOrEqual(13);
     expect(plans).toBe(INDIA_PAYMENT_PLANS);
     expect(new Set(plans.map((plan) => plan.audience))).toEqual(
-      new Set(['student', 'family', 'sme']),
+      new Set(['student', 'family', 'sme', 'group', 'college']),
     );
-    for (const period of ['daily', 'weekly', 'monthly', 'pack']) {
+    for (const period of ['daily', 'weekly', 'monthly', 'annual', 'pack']) {
       expect(plans.some((plan) => plan.period === period)).toBe(true);
     }
+    expect(plans.find((plan) => plan.id === 'college-cohort-monthly')).toMatchObject({
+      audience: 'college',
+      period: 'monthly',
+    });
+    expect(plans.find((plan) => plan.id === 'group-family-annual')).toMatchObject({
+      audience: 'group',
+      period: 'annual',
+    });
     for (const plan of plans) {
       expect(plan.priceInr).toBeGreaterThan(0);
       expect(plan.credits).toBeGreaterThan(0);
@@ -371,5 +383,138 @@ describe('UPI payment lifecycle', () => {
         fetchImpl: failedFetch as unknown as typeof fetch,
       }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('validates manual providerTxnId references for live payments without a verify URL', async () => {
+    const { store } = makeStore();
+    const created = await createIndiaUpiPayment({
+      db: store,
+      userId: 'u1',
+      body: { planId: 'group-family-annual' },
+      env: liveEnv,
+    });
+    await expect(
+      verifyIndiaUpiPayment({
+        db: store,
+        userId: 'u1',
+        body: { paymentId: created.payment.id, providerTxnId: 'x' },
+        env: liveEnv,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    const verified = await verifyIndiaUpiPayment({
+      db: store,
+      userId: 'u1',
+      body: { paymentId: created.payment.id, providerTxnId: 'UTR-123456789' },
+      env: liveEnv,
+    });
+    expect(verified.payment.status).toBe('paid');
+    expect(verified.payment.providerTxnId).toBe('UTR-123456789');
+  });
+});
+
+describe('India referrals', () => {
+  it('creates one deterministic referral code per user and lists referrals', async () => {
+    const { store } = makeStore();
+    const first = await getOrCreateReferral({
+      db: store,
+      userId: 'u1',
+      env: { APP_PUBLIC_URL: 'https://app.example/' } as NodeJS.ProcessEnv,
+      now: new Date('2026-12-22T10:00:00.000Z'),
+    });
+    expect(first.code).toMatch(/^BZ[A-Z0-9]{8}$/);
+    expect(first.shareUrl).toBe(`https://app.example/register?ref=${first.code}`);
+    expect(first.rewardCredits).toBe(REFERRAL_REWARD_CREDITS);
+    expect(first.referrals).toEqual([]);
+
+    const again = await getOrCreateReferral({ db: store, userId: 'u1' });
+    expect(again.code).toBe(first.code);
+    expect(again.shareUrl).toBe(`/register?ref=${first.code}`);
+
+    const listed = await listReferrals({ db: store, userId: 'u1' });
+    expect(listed.code).toBe(first.code);
+
+    const other = await getOrCreateReferral({ db: store, userId: 'u2' });
+    expect(other.code).not.toBe(first.code);
+  });
+
+  it('applies a referral code once, rejects invalid/self/duplicate codes and rewards on first paid payment', async () => {
+    const { store } = makeStore();
+    const own = await getOrCreateReferral({ db: store, userId: 'u2' });
+    const referrer = await getOrCreateReferral({ db: store, userId: 'u1' });
+
+    await expect(applyReferralCode({ db: store, userId: 'u2', body: {} })).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(
+      applyReferralCode({ db: store, userId: 'u2', body: { code: 'BADCODE' } }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      applyReferralCode({ db: store, userId: 'u2', body: { code: own.code } }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const applied = await applyReferralCode({
+      db: store,
+      userId: 'u2',
+      body: { code: referrer.code.toLowerCase() },
+      now: new Date('2026-12-22T10:00:00.000Z'),
+    });
+    expect(applied.ok).toBe(true);
+    expect(applied.referral).toMatchObject({
+      role: 'applied',
+      code: referrer.code,
+      status: 'pending',
+      rewardCredits: REFERRAL_REWARD_CREDITS,
+    });
+    expect(applied.summary.pendingCount).toBe(1);
+    expect(applied.summary.totalRewardCredits).toBe(0);
+
+    await expect(
+      applyReferralCode({ db: store, userId: 'u2', body: { code: referrer.code } }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const created = await createIndiaUpiPayment({
+      db: store,
+      userId: 'u2',
+      body: { planId: 'college-seat-pack' },
+      env: mockEnv,
+    });
+    const verified = await verifyIndiaUpiPayment({
+      db: store,
+      userId: 'u2',
+      body: { paymentId: created.payment.id },
+      env: mockEnv,
+      now: new Date('2026-12-22T11:00:00.000Z'),
+    });
+    expect(verified.referralRewardCredits).toBe(REFERRAL_REWARD_CREDITS);
+
+    const credits = await getIndiaPaymentCredits({ db: store, userId: 'u2' });
+    expect(credits.balance).toBe(2000 + REFERRAL_REWARD_CREDITS);
+    expect(credits.referralRewards).toEqual({ total: REFERRAL_REWARD_CREDITS, count: 1 });
+
+    const summary = await listReferrals({ db: store, userId: 'u2' });
+    expect(summary.rewardedCount).toBe(1);
+    expect(summary.pendingCount).toBe(0);
+    expect(summary.totalRewardCredits).toBe(REFERRAL_REWARD_CREDITS);
+    expect(summary.referrals[0]).toMatchObject({
+      status: 'rewarded',
+      paymentId: created.payment.id,
+    });
+
+    const second = await createIndiaUpiPayment({
+      db: store,
+      userId: 'u2',
+      body: { amountInr: 10 },
+      env: mockEnv,
+    });
+    const secondVerified = await verifyIndiaUpiPayment({
+      db: store,
+      userId: 'u2',
+      body: { paymentId: second.payment.id },
+      env: mockEnv,
+    });
+    expect(secondVerified.referralRewardCredits).toBeUndefined();
+    const afterSecond = await getIndiaPaymentCredits({ db: store, userId: 'u2' });
+    expect(afterSecond.balance).toBe(2010 + REFERRAL_REWARD_CREDITS);
+    expect(afterSecond.referralRewards).toEqual({ total: REFERRAL_REWARD_CREDITS, count: 1 });
   });
 });

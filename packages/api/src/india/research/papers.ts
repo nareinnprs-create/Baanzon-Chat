@@ -593,6 +593,57 @@ export function parseImport(format: string, content: string): Paper[] {
   throw new Error(`Unsupported import format: ${format}. Use 'bibtex' or 'ris'.`);
 }
 
+function csvCell(value: unknown): string {
+  const text = value == null ? '' : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+const CSV_COLUMNS = [
+  'id',
+  'title',
+  'authors',
+  'year',
+  'journal',
+  'venue',
+  'doi',
+  'url',
+  'status',
+  'rating',
+  'tags',
+  'themes',
+  'methodology',
+  'findings',
+  'limitations',
+  'notes',
+] as const;
+
+/** Exports the literature review matrix (one row per paper) as RFC 4180 CSV. */
+export function toLiteratureMatrixCsv(papers: Paper[]): string {
+  const rows = (papers ?? []).map((paper, index) => {
+    const stored = paper as Partial<StoredPaper>;
+    const cells: Record<(typeof CSV_COLUMNS)[number], unknown> = {
+      id: stored.id ?? `p${index + 1}`,
+      title: paper.title,
+      authors: paper.authors.join('; '),
+      year: paper.year ?? '',
+      journal: paper.journal,
+      venue: paper.venue,
+      doi: paper.doi,
+      url: paper.url,
+      status: paper.status,
+      rating: paper.rating ?? '',
+      tags: paper.tags.join('; '),
+      themes: paper.themes.join('; '),
+      methodology: paper.methodology,
+      findings: paper.findings,
+      limitations: paper.limitations,
+      notes: paper.notes,
+    };
+    return CSV_COLUMNS.map((column) => csvCell(cells[column])).join(',');
+  });
+  return [CSV_COLUMNS.join(','), ...rows].join('\r\n');
+}
+
 export function exportPapers(format: string, papers: Paper[]): string {
   const normalized = asString(format).toLowerCase() || 'bibtex';
   if (normalized === 'bibtex' || normalized === 'bib') {
@@ -601,7 +652,10 @@ export function exportPapers(format: string, papers: Paper[]): string {
   if (normalized === 'ris') {
     return toRIS(papers);
   }
-  throw new Error(`Unsupported export format: ${format}. Use 'bibtex' or 'ris'.`);
+  if (normalized === 'csv') {
+    return toLiteratureMatrixCsv(papers);
+  }
+  throw new Error(`Unsupported export format: ${format}. Use 'bibtex', 'ris' or 'csv'.`);
 }
 
 /* ------------------------------------------------------------------ */

@@ -3,6 +3,7 @@ import {
   buildExamAnalytics,
   buildMockInterview,
   buildSemesterSummary,
+  buildStudyPlan,
   computeMolarMass,
   evaluateExpression,
   ExpressionError,
@@ -230,6 +231,52 @@ describe('B2 exam prep engine', () => {
     expect(analytics.recentAttempts[0].id).toBe('a2');
     expect(analytics.weakTopics.length).toBeGreaterThan(0);
     expect(analytics.byExam.map((entry) => entry.exam).sort()).toEqual(['jee', 'neet']);
+    expect(analytics.studyPlan.focusTopics.length).toBeGreaterThan(0);
+    expect(analytics.studyPlan.weeklySchedule).toHaveLength(7);
+  });
+
+  it('builds a deterministic study plan from weak topics and handles empty history', () => {
+    const plan = buildStudyPlan({
+      totalAttempts: 2,
+      averageAccuracy: 50,
+      weakTopics: [
+        { topic: 'Optics', correct: 1, total: 4, accuracy: 25, weak: true },
+        { topic: 'Kinematics', correct: 1, total: 2, accuracy: 50, weak: true },
+        { topic: 'Thermodynamics', correct: 3, total: 4, accuracy: 75, weak: false },
+      ],
+    });
+    expect(plan.focusTopics.map((item) => item.topic)).toEqual(['Optics', 'Kinematics']);
+    expect(plan.focusTopics[0]).toMatchObject({
+      priority: 'high',
+      minutesPerDay: 45,
+      accuracy: 25,
+    });
+    expect(plan.focusTopics[1]).toMatchObject({
+      priority: 'medium',
+      minutesPerDay: 30,
+    });
+    expect(plan.focusTopics[0].actions).toHaveLength(3);
+    expect(plan.dailyMinutes).toBe(75);
+    expect(plan.weeklySchedule.map((entry) => entry.day)).toEqual([
+      'Mon',
+      'Tue',
+      'Wed',
+      'Thu',
+      'Fri',
+      'Sat',
+      'Sun',
+    ]);
+    expect(plan.weeklySchedule[0].focus).toContain('Optics');
+    expect(plan.weeklySchedule[6].focus).toContain('Weekly review');
+    expect(plan.notes.some((note) => note.includes('Optics'))).toBe(true);
+    expect(plan.notes.some((note) => note.includes('50%'))).toBe(true);
+
+    const empty = buildStudyPlan({ totalAttempts: 0, averageAccuracy: 0, weakTopics: [] });
+    expect(empty.focusTopics).toEqual([]);
+    expect(empty.dailyMinutes).toBe(0);
+    expect(empty.weeklySchedule).toHaveLength(7);
+    expect(empty.weeklySchedule.every((entry) => entry.minutes > 0)).toBe(true);
+    expect(empty.notes[0]).toContain('diagnostic exam');
   });
 });
 

@@ -2,6 +2,7 @@ import type { Response } from 'express';
 import type { BusinessStore, IndiaRecordLike, OcrAdapter } from './types';
 import type { ServerRequest } from '~/types/http';
 import {
+  amountInWordsInr,
   applyPayment,
   buildBusinessReport,
   buildInvoice,
@@ -10,7 +11,10 @@ import {
   calculateGst,
   computeInvoiceStatus,
   decorateInvoice,
+  exportAccountingCsv,
+  exportGstrCsv,
   exportInvoiceCsv,
+  exportInvoiceHtml,
   exportInvoiceXml,
   generateInvoiceNumber,
   isInterState,
@@ -147,6 +151,61 @@ describe('G1 WhatsApp Business Copilot', () => {
     await expect(generateWhatsAppCopilot({ intent: 'unknown' as never })).rejects.toThrow(
       BusinessValidationError,
     );
+  });
+
+  it('guards campaign sends on opt-in and passes regional languages through', async () => {
+    const blocked = await generateWhatsAppCopilot({
+      intent: 'campaign',
+      optedIn: false,
+      campaignId: 'diwali-2026',
+      context: { headline: 'Diwali sale', offer: '20% off' },
+      language: 'hi',
+    });
+    expect(blocked.text).toBe('');
+    expect(blocked.safety).toEqual({
+      safe: false,
+      flags: ['opt_in_required'],
+      action: 'replaced',
+    });
+    expect(blocked.optIn).toEqual({
+      required: true,
+      optedIn: false,
+      allowed: false,
+      campaignId: 'diwali-2026',
+    });
+
+    const allowed = await generateWhatsAppCopilot({
+      intent: 'campaign',
+      optedIn: true,
+      campaignId: 'diwali-2026',
+      context: { headline: 'Diwali sale', offer: '20% off' },
+      language: 'mr',
+    });
+    expect(allowed.optIn.allowed).toBe(true);
+    expect(allowed.safety.safe).toBe(true);
+    expect(allowed.text.length).toBeGreaterThan(0);
+
+    const unconfirmed = await generateWhatsAppCopilot({
+      intent: 'campaign',
+      context: { headline: 'Loyalty offer' },
+      language: 'te',
+    });
+    expect(unconfirmed.optIn).toEqual({
+      required: true,
+      optedIn: null,
+      allowed: true,
+      campaignId: null,
+    });
+
+    const order = await generateWhatsAppCopilot({
+      intent: 'order_status',
+      language: 'te',
+      context: { orderId: 'ORD-11', status: 'delivered' },
+    });
+    expect(order.language).toBe('te');
+    expect(order.optIn.required).toBe(false);
+    expect(order.text).toContain('ORD-11');
+    expect(order.text).toContain('delivered');
   });
 });
 
@@ -330,6 +389,111 @@ describe('G2 Bharat Billing', () => {
     expect(zoho).toContain('<InvoiceNumber>INV-202612-0001</InvoiceNumber>');
     expect(zoho).toContain('<Total>1180.00</Total>');
   });
+
+  it('exports print-ready HTML with escaped fields and amount in words', () => {
+    const invoice = baseInvoice({
+      customerName: 'Ravi & Sons <Retail>',
+      sellerName: 'Sharma "Store"',
+      sellerGstin: '27ABCDE1234F1Z5',
+      invoiceNumber: 'INV-202612-0001',
+      notes: 'Pay <before> due date',
+    });
+    const html = exportInvoiceHtml(invoice);
+    expect(html).toContain('<!doctype html>');
+    expect(html).toContain('Tax Invoice');
+    expect(html).toContain('INV-202612-0001');
+    expect(html).toContain('Ravi &amp; Sons &lt;Retail&gt;');
+    expect(html).toContain('Sharma &quot;Store&quot;');
+    expect(html).toContain('27ABCDE1234F1Z5');
+    expect(html).toContain('IGST');
+    expect(html).toContain('INR 1180.00');
+    expect(html).toContain('One Thousand One Hundred Eighty Rupees Only');
+    expect(html).toContain('Pay &lt;before&gt; due date');
+    expect(html).not.toContain('<Retail>');
+
+    expect(amountInWordsInr(0)).toBe('Zero Rupees Only');
+    expect(amountInWordsInr(1180)).toBe('One Thousand One Hundred Eighty Rupees Only');
+    expect(amountInWordsInr(1180.5)).toBe(
+      'One Thousand One Hundred Eighty Rupees and Fifty Paise Only',
+    );
+    expect(amountInWordsInr(125000)).toBe('One Lakh Twenty Five Thousand Rupees Only');
+    expect(amountInWordsInr(10000000)).toBe('One Crore Rupees Only');
+  });
+
+  it('exports GSTR summary and Tally-friendly accounting CSVs', () => {
+    const intra = baseInvoice({
+      invoiceNumber: 'INV-202612-0002',
+      date: '2026-12-21',
+      customerGstin: '27ABCDE1234F1Z5',
+      customerState: 'Maharashtra',
+      sellerState: 'Maharashtra',
+      interState: false,
+      cgst: 90,
+      sgst: 90,
+      igst: 0,
+    });
+    const inter = baseInvoice({
+      invoiceNumber: 'INV-202612-0001',
+      date: '2026-12-20',
+      customerName: 'Ravi & Sons',
+      customerGstin: '',
+      interState: true,
+      igst: 180,
+      cgst: 0,
+      sgst: 0,
+    });
+    const quotation = buildInvoice(
+      {
+        docType: 'quotation',
+        customerName: 'Ravi',
+        lineItems: [{ description: 'Quote', qty: 1, rate: 500 }],
+      },
+      { now: NOW },
+    );
+    const gstr = exportGstrCsv([intra, inter, quotation]);
+    const gstrLines = gstr.split('\n');
+    expect(gstrLines).toHaveLength(3);
+    expect(gstrLines[0]).toContain('"Invoice Number"');
+    expect(gstrLines[0]).toContain('"CGST"');
+    expect(gstrLines[0]).toContain('"IGST"');
+    expect(gstrLines[1]).toContain('"INV-202612-0001"');
+    expect(gstrLines[1]).toContain('"B2C"');
+    expect(gstrLines[1]).toContain('"180.00"');
+    expect(gstrLines[2]).toContain('"INV-202612-0002"');
+    expect(gstrLines[2]).toContain('"B2B"');
+    expect(gstrLines[2]).toContain('"27ABCDE1234F1Z5"');
+    expect(gstrLines[2]).toContain('"90.00"');
+    expect(gstrLines[2]).toContain('"1180.00"');
+
+    const accounting = exportAccountingCsv({
+      invoices: [intra],
+      expenses: [
+        {
+          date: '2026-12-10',
+          vendor: 'Airtel',
+          category: 'Utilities',
+          amount: 500,
+          gstAmount: 90,
+          paymentMode: 'upi',
+          note: 'Broadband',
+          invoiceNumber: 'AIR-1',
+          gstin: '',
+        },
+      ],
+    });
+    const accountingLines = accounting.split('\n');
+    expect(accountingLines).toHaveLength(3);
+    expect(accountingLines[0]).toContain('"Voucher Type"');
+    expect(accountingLines[0]).toContain('"Party Ledger"');
+    expect(accountingLines[1]).toContain('"2026-12-10"');
+    expect(accountingLines[1]).toContain('"Purchase"');
+    expect(accountingLines[1]).toContain('"Airtel"');
+    expect(accountingLines[1]).toContain('"410.00"');
+    expect(accountingLines[1]).toContain('"90.00"');
+    expect(accountingLines[1]).toContain('"500.00"');
+    expect(accountingLines[2]).toContain('"Sales"');
+    expect(accountingLines[2]).toContain('"INV-202612-0002"');
+  });
 });
 
 describe('G3 Udhaar / Credit Ledger', () => {
@@ -432,18 +596,38 @@ describe('G3 Udhaar / Credit Ledger', () => {
   });
 
   it('summarizes ledgers and aggregate aging', () => {
-    const summary = summarizeUdhaar([customer, { id: 'c2', name: 'Sita' }], entries, {
-      now: NOW,
-    });
+    const summary = summarizeUdhaar(
+      [customer, { id: 'c2', name: 'Sita' }],
+      [
+        ...entries,
+        {
+          id: 'e5',
+          customerId: 'c2',
+          type: 'credit',
+          amount: 200,
+          note: '',
+          dueAt: '2026-12-10',
+          date: '2026-12-10',
+          createdAt: '2026-12-10T00:00:00.000Z',
+        },
+      ],
+      { now: NOW },
+    );
     expect(summary.ledgers).toHaveLength(2);
-    expect(summary.totalOutstanding).toBe(1400);
+    expect(summary.totalOutstanding).toBe(1600);
     expect(summary.aging).toEqual({
-      '0-30': 300,
+      '0-30': 500,
       '31-60': 500,
       '61-90': 0,
       '90+': 600,
-      total: 1400,
+      total: 1600,
     });
+    expect(summary.agingBuckets).toEqual([
+      { bucket: '0-30', amount: 500, customers: 2 },
+      { bucket: '31-60', amount: 500, customers: 1 },
+      { bucket: '61-90', amount: 0, customers: 0 },
+      { bucket: '90+', amount: 600, customers: 1 },
+    ]);
   });
 });
 
@@ -911,6 +1095,51 @@ describe('createBusinessHandlers', () => {
     expect(xmlRes.statusCode).toBe(200);
     expect(String(xmlRes.sent)).toContain('<Invoice>');
 
+    const htmlRes = mockResponse();
+    await handlers.exportInvoice(
+      serverRequest({ params: { id: invoiceId }, query: { format: 'html' } }),
+      htmlRes.res,
+    );
+    expect(htmlRes.statusCode).toBe(200);
+    expect(htmlRes.headers['Content-Type']).toContain('text/html');
+    expect(htmlRes.headers['Content-Disposition']).toContain(
+      'inline; filename="INV-202612-0001.html"',
+    );
+    expect(String(htmlRes.sent)).toContain('<!doctype html>');
+    expect(String(htmlRes.sent)).toContain('One Thousand One Hundred Eighty Rupees Only');
+
+    const badFormatRes = mockResponse();
+    await handlers.exportInvoice(
+      serverRequest({ params: { id: invoiceId }, query: { format: 'pdf' } }),
+      badFormatRes.res,
+    );
+    expect(badFormatRes.statusCode).toBe(400);
+
+    const gstCsvRes = mockResponse();
+    await handlers.exportGstCsv(
+      serverRequest({ query: { from: '2026-12-01', to: '2026-12-31' } }),
+      gstCsvRes.res,
+    );
+    expect(gstCsvRes.statusCode).toBe(200);
+    expect(gstCsvRes.headers['Content-Type']).toContain('text/csv');
+    expect(gstCsvRes.headers['Content-Disposition']).toContain('gstr-summary.csv');
+    expect(String(gstCsvRes.sent)).toContain('"INV-202612-0001"');
+    expect(String(gstCsvRes.sent)).toContain('"B2B"');
+
+    const emptyGstRes = mockResponse();
+    await handlers.exportGstCsv(serverRequest({ query: { from: '2027-01-01' } }), emptyGstRes.res);
+    expect(emptyGstRes.statusCode).toBe(200);
+    expect(String(emptyGstRes.sent).split('\n')).toHaveLength(1);
+
+    const accountingRes = mockResponse();
+    await handlers.exportAccountingCsv(serverRequest(), accountingRes.res);
+    expect(accountingRes.statusCode).toBe(200);
+    expect(accountingRes.headers['Content-Type']).toContain('text/csv');
+    expect(accountingRes.headers['Content-Disposition']).toContain('accounting-export.csv');
+    expect(String(accountingRes.sent)).toContain('"Voucher Type"');
+    expect(String(accountingRes.sent)).toContain('"Sales"');
+    expect(String(accountingRes.sent)).toContain('"INV-202612-0001"');
+
     const reportRes = mockResponse();
     await handlers.getReports(serverRequest(), reportRes.res);
     expect(reportRes.statusCode).toBe(200);
@@ -994,6 +1223,18 @@ describe('createBusinessHandlers', () => {
     expect(ledgerRes.statusCode).toBe(200);
     expect(ledgerRes.body?.totalOutstanding).toBe(600);
     expect(ledgerRes.body?.ledgers).toHaveLength(1);
+    expect(ledgerRes.body?.agingBuckets).toEqual([
+      { bucket: '0-30', amount: 0, customers: 0 },
+      { bucket: '31-60', amount: 0, customers: 0 },
+      { bucket: '61-90', amount: 600, customers: 1 },
+      { bucket: '90+', amount: 0, customers: 0 },
+    ]);
+    const ledger = (ledgerRes.body?.ledgers as Record<string, unknown>[])[0];
+    const upi = ledger.upi as Record<string, unknown>;
+    expect(upi.configured).toBe(true);
+    expect(upi.upiUri).toContain('pa=shop%40upi');
+    expect(upi.upiUri).toContain('am=600.00');
+    expect(upi.upiUri).toContain('pn=Sharma+Store');
   });
 
   it('creates expenses from manual input and bill OCR, then reports cashflow', async () => {

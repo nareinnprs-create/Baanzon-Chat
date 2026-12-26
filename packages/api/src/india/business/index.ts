@@ -7,6 +7,7 @@ export {
   type WhatsAppCopilotInput,
   type WhatsAppCopilotOptions,
   type WhatsAppCopilotResult,
+  type CopilotOptInGuard,
 } from './whatsapp';
 export {
   resolveBusinessLanguage,
@@ -16,6 +17,7 @@ export {
   type BusinessPhrases,
 } from './language';
 export {
+  amountInWordsInr,
   applyPayment,
   buildBusinessReport,
   buildInvoice,
@@ -24,7 +26,10 @@ export {
   calculateGst,
   computeInvoiceStatus,
   decorateInvoice,
+  exportAccountingCsv,
+  exportGstrCsv,
   exportInvoiceCsv,
+  exportInvoiceHtml,
   exportInvoiceXml,
   generateInvoiceNumber,
   isInterState,
@@ -34,6 +39,7 @@ export {
   DOC_TYPES,
   INVOICE_STATUSES,
   PAYMENT_METHODS,
+  type AccountingExpenseLike,
   type ApplyPaymentOptions,
   type BuildInvoiceInput,
   type BuildInvoiceOptions,
@@ -58,6 +64,8 @@ export {
   computeLedger,
   summarizeUdhaar,
   type UdhaarAging,
+  type UdhaarAgingBucket,
+  type UdhaarAgingBucketKey,
   type UdhaarCustomerLike,
   type UdhaarEntryData,
   type UdhaarEntryInput,

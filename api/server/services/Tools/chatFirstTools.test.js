@@ -4,6 +4,32 @@ const mockRateCheck = jest.fn(() => ({
   remaining: 59,
   retryAfterMs: 0,
 }));
+const mockActionHandlerDeps = [];
+const mockCodeInvoke = jest.fn();
+const mockCreateCodeExecutionTool = jest.fn(() => ({ invoke: mockCodeInvoke }));
+const mockResolveAllMcpConfigs = jest.fn(async () => ({}));
+
+jest.mock('@librechat/agents', () => ({
+  createCodeExecutionTool: (...args) => mockCreateCodeExecutionTool(...args),
+}));
+
+jest.mock('~/server/services/MCP', () => ({
+  createMCPPermissionContext: jest.fn(() => ({ canUseServers: jest.fn(async () => true) })),
+  resolveAllMcpConfigs: (...args) => mockResolveAllMcpConfigs(...args),
+  createMCPTool: jest.fn(),
+}));
+
+jest.mock('~/server/services/OpenIDSessionRefresh', () => ({
+  createOpenIDSessionTokenProvider: jest.fn(() => async () => null),
+}));
+
+jest.mock('~/server/services/MCPRequestContext', () => ({
+  getMCPRequestContext: jest.fn(() => undefined),
+}));
+
+jest.mock('~/server/services/Config', () => ({
+  getMCPServerTools: jest.fn(async () => undefined),
+}));
 
 jest.mock('@librechat/api', () => ({
   createConnectorService: jest.fn(() => ({})),
@@ -54,15 +80,29 @@ jest.mock('@librechat/api', () => ({
     guidance: '',
   })),
   capToolResult: jest.fn((value) => (typeof value === 'string' ? value : JSON.stringify(value))),
-  createChatFirstActionHandlers: jest.fn(() => ({
-    today_actions: async (input, ctx) => ({
-      ok: true,
-      title: 'Today',
-      summary: `Planned ${input.action}.`,
-      data: { action: input.action, userId: ctx.userId },
-      url: '/today',
-    }),
+  resolveCodeExecutionContext: jest.fn(() => ({
+    baseUrl: 'http://code.test/v1',
+    codeSessionKey: 'execute_code',
+    executionProfile: 'default',
+    statefulSessions: false,
   })),
+  codeExecutionAuthHeaders: jest.fn(async (authHeaders, context) => ({
+    ...(await authHeaders(context?.bridgeWorkerId)),
+    'X-CodeAPI-Expected-Profile': context?.executionProfile,
+  })),
+  getCodeApiAuthHeaders: jest.fn(async () => ({})),
+  createChatFirstActionHandlers: jest.fn((deps) => {
+    mockActionHandlerDeps.push(deps);
+    return {
+      today_actions: async (input, ctx) => ({
+        ok: true,
+        title: 'Today',
+        summary: `Planned ${input.action}.`,
+        data: { action: input.action, userId: ctx.userId },
+        url: '/today',
+      }),
+    };
+  }),
   createRateLimiter: jest.fn(() => ({ check: mockRateCheck, reset: jest.fn() })),
   recordChatFirstAudit: jest.fn(async () => undefined),
 }));
@@ -129,6 +169,7 @@ jest.mock('~/models', () => ({
 
 const { CHAT_FIRST_TOOL_NAMES } = require('librechat-data-provider');
 const { createChatFirstTools } = require('./chatFirstTools');
+const mcpService = require('~/server/services/MCP');
 const api = require('@librechat/api');
 const db = require('~/models');
 
@@ -145,7 +186,13 @@ async function invoke(toolName, input) {
 describe('chatFirstTools', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockResolveAllMcpConfigs.mockResolvedValue({});
   });
+
+  async function actionServicesForTest() {
+    await createChatFirstTools({ toolNames: ['today_actions'], userId: 'user-1', req });
+    return mockActionHandlerDeps.at(-1).services;
+  }
 
   it('creates and lists study sets', async () => {
     const created = await invoke(CHAT_FIRST_TOOL_NAMES.studyCreateSet, {
@@ -379,6 +426,89 @@ describe('chatFirstTools', () => {
       data: { action: 'summary', userId: 'user-1' },
       url: '/today',
     });
+  });
+
+  it('runs code_run through the code execution tool when configured and reports NOT_CONFIGURED otherwise', async () => {
+    const services = await actionServicesForTest();
+    const keys = [
+      'LIBRECHAT_CODE_BASEURL',
+      'BAANZON_CODE_BASEURL',
+      'BAANZON_CODE_BASEURL_STATEFUL',
+      'BAANZON_CODE_API_KEY',
+      'CODEAPI_AUTH_PROVIDER',
+      'CODEAPI_JWT_ENABLED',
+    ];
+    const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    try {
+      for (const key of keys) {
+        delete process.env[key];
+      }
+      await expect(
+        services.runCode({ code: 'print(1)', language: 'py', userId: 'user-1', req }),
+      ).resolves.toMatchObject({ ok: false, code: 'NOT_CONFIGURED' });
+
+      process.env.LIBRECHAT_CODE_BASEURL = 'http://code.test/v1';
+      mockCodeInvoke.mockResolvedValueOnce('stdout:\n42\nstderr:\nwarn\n');
+      const result = await services.runCode({
+        code: 'print(42)',
+        language: 'python',
+        userId: 'user-1',
+        req,
+      });
+      expect(result).toEqual({ stdout: '42', stderr: 'warn', exitCode: 0 });
+      expect(mockCreateCodeExecutionTool).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: 'user-1',
+          baseUrl: 'http://code.test/v1',
+          statefulSessions: false,
+        }),
+      );
+      expect(mockCodeInvoke).toHaveBeenCalledWith({ lang: 'py', code: 'print(42)' });
+
+      await expect(
+        services.runCode({ code: 'x', language: 'cobol', userId: 'user-1', req }),
+      ).resolves.toMatchObject({ ok: false, code: 'VALIDATION' });
+    } finally {
+      for (const key of keys) {
+        if (previous[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = previous[key];
+        }
+      }
+    }
+  });
+
+  it('runs MCP tools through the MCP service and reports unconfigured servers', async () => {
+    const services = await actionServicesForTest();
+    await expect(
+      services.runMcpTool({
+        userId: 'user-1',
+        serverName: 'demo',
+        toolName: 'echo',
+        args: {},
+        req,
+      }),
+    ).resolves.toMatchObject({ ok: false, code: 'NOT_FOUND' });
+
+    mockResolveAllMcpConfigs.mockResolvedValueOnce({ demo: { url: 'http://mcp.test' } });
+    const invoke = jest.fn(async () => ({ content: 'ok' }));
+    mcpService.createMCPTool.mockResolvedValueOnce({ invoke });
+    const result = await services.runMcpTool({
+      userId: 'user-1',
+      serverName: 'demo',
+      toolName: 'echo',
+      args: { text: 'hi' },
+      req,
+    });
+    expect(result).toEqual({ result: { content: 'ok' } });
+    expect(mcpService.createMCPTool).toHaveBeenCalledWith(
+      expect.objectContaining({ serverName: 'demo', provider: 'agents' }),
+    );
+    expect(invoke).toHaveBeenCalledWith(
+      { text: 'hi' },
+      expect.objectContaining({ metadata: {}, configurable: expect.any(Object) }),
+    );
   });
 
   it('ignores unknown tool names', async () => {

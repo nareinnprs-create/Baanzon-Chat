@@ -426,6 +426,137 @@ describe('createIndiaCoreActionHandlers', () => {
     expect(missing).toMatchObject({ ok: false, code: 'NOT_FOUND' });
   });
 
+  it('updates and deletes custom templates with validation and ownership', async () => {
+    const { handlers, ctx } = createHandlers();
+
+    const saved = await handlers.templates_actions(
+      {
+        action: 'save',
+        title: 'Rent Receipt',
+        content: 'Received INR {{amount}} from {{name}}.',
+        category: 'sme',
+        role: 'SME Owner',
+      },
+      ctx,
+    );
+    expect(saved.ok).toBe(true);
+    const customId = (saved.data?.template as { id: string }).id;
+
+    const updated = await handlers.templates_actions(
+      {
+        action: 'update',
+        templateId: customId,
+        title: 'Shop Rent Receipt',
+        content: 'Received INR {{amount}} as shop rent from {{name}}.',
+        category: 'founder',
+        role: 'Founder',
+      },
+      ctx,
+    );
+    expect(updated.ok).toBe(true);
+    expect(updated.data?.template).toMatchObject({
+      id: customId,
+      title: 'Shop Rent Receipt',
+      category: 'founder',
+      role: 'Founder',
+      body: 'Received INR {{amount}} as shop rent from {{name}}.',
+      custom: true,
+    });
+
+    const search = await handlers.templates_actions({ action: 'search', q: 'shop rent' }, ctx);
+    expect(
+      (search.data?.templates as Array<{ id: string; title: string }>).some(
+        (template) => template.id === customId && template.title === 'Shop Rent Receipt',
+      ),
+    ).toBe(true);
+
+    const applied = await handlers.templates_actions(
+      { action: 'apply', templateId: customId },
+      ctx,
+    );
+    expect(applied.ok).toBe(true);
+    expect(applied.data?.rendered).toBe('Received INR {{amount}} as shop rent from {{name}}.');
+
+    const patchUpdate = await handlers.templates_actions(
+      { action: 'template_update', templateId: customId, patch: { title: 'Patched Receipt' } },
+      ctx,
+    );
+    expect(patchUpdate.ok).toBe(true);
+    expect(patchUpdate.data?.template).toMatchObject({
+      title: 'Patched Receipt',
+      body: 'Received INR {{amount}} as shop rent from {{name}}.',
+    });
+
+    const otherUser = { ...ctx, userId: 'another-user' };
+    const foreignUpdate = await handlers.templates_actions(
+      { action: 'update', templateId: customId, title: 'Hijacked' },
+      otherUser,
+    );
+    expect(foreignUpdate).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    const foreignDelete = await handlers.templates_actions(
+      { action: 'delete', templateId: customId },
+      otherUser,
+    );
+    expect(foreignDelete).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+
+    const noFields = await handlers.templates_actions(
+      { action: 'update', templateId: customId },
+      ctx,
+    );
+    expect(noFields).toMatchObject({ ok: false, code: 'VALIDATION' });
+    const emptyTitle = await handlers.templates_actions(
+      { action: 'update', templateId: customId, title: '   ' },
+      ctx,
+    );
+    expect(emptyTitle).toMatchObject({ ok: false, code: 'VALIDATION' });
+    const emptyContent = await handlers.templates_actions(
+      { action: 'update', templateId: customId, content: '' },
+      ctx,
+    );
+    expect(emptyContent).toMatchObject({ ok: false, code: 'VALIDATION' });
+    const missingId = await handlers.templates_actions({ action: 'update' }, ctx);
+    expect(missingId).toMatchObject({ ok: false, code: 'VALIDATION' });
+
+    const builtinUpdate = await handlers.templates_actions(
+      { action: 'update', templateId: 'student-assignment', title: 'Edited' },
+      ctx,
+    );
+    expect(builtinUpdate).toMatchObject({ ok: false, code: 'VALIDATION' });
+    const builtinDelete = await handlers.templates_actions(
+      { action: 'delete', templateId: 'student-assignment' },
+      ctx,
+    );
+    expect(builtinDelete).toMatchObject({ ok: false, code: 'VALIDATION' });
+
+    const deleted = await handlers.templates_actions(
+      { action: 'delete', templateId: customId },
+      ctx,
+    );
+    expect(deleted.ok).toBe(true);
+    expect(deleted.data).toEqual({ deleted: true, templateId: customId });
+
+    const afterDelete = await handlers.templates_actions(
+      { action: 'get', templateId: customId },
+      ctx,
+    );
+    expect(afterDelete).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    const deleteAgain = await handlers.templates_actions(
+      { action: 'template_delete', templateId: customId },
+      ctx,
+    );
+    expect(deleteAgain).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+
+    const searchAfterDelete = await handlers.templates_actions(
+      { action: 'search', q: 'Patched Receipt' },
+      ctx,
+    );
+    expect(
+      (searchAfterDelete.data?.templates as Array<{ id: string }>).some(
+        (template) => template.id === customId,
+      ),
+    ).toBe(false);
+  });
+
   it('runs experts search, get, rate and book', async () => {
     const { handlers, ctx } = createHandlers();
 

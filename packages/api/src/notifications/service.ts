@@ -1,7 +1,9 @@
 import { logger } from '@librechat/data-schemas';
 import type { TNotification, TNotificationCreateRequest } from 'librechat-data-provider';
 import type { NotificationDataSource, NotificationRecord } from './types';
-import { shouldDeliverNotification, type NotificationPrefs } from './preferences';
+import type { NotificationDigest } from './digest';
+import { isDigestDue, shouldDeliverNotification, type NotificationPrefs } from './preferences';
+import { buildNotificationDigest } from './digest';
 
 /** Default page size when the caller does not ask for one. */
 export const NOTIFICATIONS_DEFAULT_PAGE_SIZE = 20;
@@ -20,11 +22,20 @@ export interface NotificationsPage {
   hasMore: boolean;
 }
 
+export interface NotificationsDigestResult {
+  /** True when the user has `digest: 'daily'` and has not received today's digest. */
+  due: boolean;
+  digest: NotificationDigest | null;
+  preferences: { digest: 'off' | 'daily'; locale?: string };
+}
+
 export interface NotificationsService {
   list(userId: string, params?: ListNotificationsParams): Promise<NotificationsPage>;
   create(userId: string, input: TNotificationCreateRequest): Promise<TNotification>;
   /** False when the user muted this type or is inside quiet hours. */
   shouldDeliver?: (userId: string, type: string) => Promise<boolean>;
+  /** Current unread digest preview plus whether a daily digest is due now. */
+  digest?: (userId: string, params?: { now?: Date }) => Promise<NotificationsDigestResult>;
   markRead(userId: string, id: string): Promise<TNotification | null>;
   markAllRead(userId: string): Promise<number>;
   remove(userId: string, id: string): Promise<boolean>;
@@ -147,6 +158,38 @@ export function createNotificationsService(
     }
   }
 
+  async function digest(
+    userId: string,
+    params?: { now?: Date },
+  ): Promise<NotificationsDigestResult> {
+    const now = params?.now ?? deps.now?.() ?? new Date();
+    let prefs: NotificationPrefs | null = null;
+    if (deps.getPreferences) {
+      try {
+        prefs = await deps.getPreferences(userId);
+      } catch (err) {
+        /** A preference read failure degrades to "no digest rules", never a 500. */
+        logger.error('[notifications] digest preference read failed:', err);
+        prefs = null;
+      }
+    }
+    // shortcut: digest summarizes up to 100 most recent unread rows; paginate if
+    // feeds regularly exceed that.
+    const rows = await notifications.listNotifications(userId, {
+      unreadOnly: true,
+      limit: 100,
+    });
+    const built = buildNotificationDigest(rows.map(serializeNotification));
+    return {
+      due: isDigestDue(prefs, now),
+      digest: built,
+      preferences: {
+        digest: prefs?.digest === 'daily' ? 'daily' : 'off',
+        ...(prefs?.locale != null ? { locale: prefs.locale } : {}),
+      },
+    };
+  }
+
   async function markRead(userId: string, id: string): Promise<TNotification | null> {
     const updated = await notifications.markNotificationRead(userId, id);
     return updated == null ? null : serializeNotification(updated);
@@ -163,5 +206,5 @@ export function createNotificationsService(
     return await notifications.countUnreadNotifications(userId);
   }
 
-  return { list, create, shouldDeliver, markRead, markAllRead, remove, unreadCount };
+  return { list, create, shouldDeliver, digest, markRead, markAllRead, remove, unreadCount };
 }

@@ -40,6 +40,11 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
   deleteMemoryById: (params: t.MemoryByIdParams) => Promise<t.MemoryResult>;
   getAllUserMemories: (userId: string | Types.ObjectId) => Promise<t.IMemoryEntryLean[]>;
   getUserMemories: ({ userId, agentId }: t.GetUserMemoriesParams) => Promise<t.IMemoryEntryLean[]>;
+  searchMemoriesByKeyOrValue: (
+    userId: string | Types.ObjectId,
+    query: string,
+    limit?: number,
+  ) => Promise<t.MemorySearchHit[]>;
   getFormattedMemories: ({
     userId,
     agentId,
@@ -57,6 +62,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     tokenCount = 0,
     agentId,
     expiresAt,
+    source,
+    confidence,
+    metadata,
   }: t.SetMemoryParams): Promise<t.MemoryResult> {
     try {
       if (key?.toLowerCase() === 'nothing') {
@@ -80,6 +88,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
         tokenCount,
         ...(agentId ? { agentId } : {}),
         ...(expiresAt ? { expiresAt } : {}),
+        ...(source !== undefined ? { source } : {}),
+        ...(confidence !== undefined ? { confidence } : {}),
+        ...(metadata !== undefined ? { metadata } : {}),
         updated_at: new Date(),
       });
 
@@ -101,6 +112,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     tokenCount = 0,
     agentId,
     expiresAt,
+    source,
+    confidence,
+    metadata,
   }: t.SetMemoryParams): Promise<t.MemoryResult> {
     try {
       if (key?.toLowerCase() === 'nothing') {
@@ -116,6 +130,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
             tokenCount,
             ...(agentId ? { agentId } : {}),
             ...(expiresAt instanceof Date ? { expiresAt } : {}),
+            ...(source !== undefined ? { source } : {}),
+            ...(confidence !== undefined ? { confidence } : {}),
+            ...(metadata !== undefined ? { metadata } : {}),
             updated_at: new Date(),
           },
           /** A changed value invalidates the stored vector; null clears an expiry. */
@@ -166,6 +183,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     value,
     tokenCount = 0,
     agentId,
+    source,
+    confidence,
+    metadata,
   }: t.SetMemoryByIdParams): Promise<t.SetMemoryByIdResult> {
     try {
       if (!mongoose.Types.ObjectId.isValid(id) || key?.toLowerCase() === 'nothing') {
@@ -200,6 +220,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
             ...(key != null ? { key } : {}),
             value,
             tokenCount,
+            ...(source !== undefined ? { source } : {}),
+            ...(confidence !== undefined ? { confidence } : {}),
+            ...(metadata !== undefined ? { metadata } : {}),
             updated_at: new Date(),
           },
           /** A changed value invalidates the stored vector. */
@@ -323,6 +346,45 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
   }
 
   /**
+   * Cross-entity palette search over a user's live memories. Matches `key` or
+   * `value` case-insensitively with a literal (regex-escaped) query, scoped to
+   * the owning user and capped to a small bounded result set.
+   */
+  async function searchMemoriesByKeyOrValue(
+    userId: string | Types.ObjectId,
+    query: string,
+    limit = 10,
+  ): Promise<t.MemorySearchHit[]> {
+    try {
+      const trimmed = typeof query === 'string' ? query.trim() : '';
+      if (!trimmed) {
+        return [];
+      }
+      const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = new RegExp(escaped, 'i');
+      const capped = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 20) : 10;
+      const MemoryEntry = mongoose.models.MemoryEntry;
+      const rows = (await MemoryEntry.find({
+        userId,
+        $and: [activeMemoryFilter(), { $or: [{ key: pattern }, { value: pattern }] }],
+      })
+        .sort({ updated_at: -1 })
+        .limit(capped)
+        .lean()) as t.IMemoryEntryLean[];
+      return rows.map((row) => ({
+        id: String(row._id),
+        key: row.key,
+        value: row.value,
+        updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+      }));
+    } catch (error) {
+      throw new Error(
+        `Failed to search memories: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      );
+    }
+  }
+
+  /**
    * Gets and formats a partition's memories for a user in two different formats
    */
   async function getFormattedMemories({
@@ -406,6 +468,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     deleteMemoryById,
     getAllUserMemories,
     getUserMemories,
+    searchMemoriesByKeyOrValue,
     getFormattedMemories,
     deleteAllUserMemories,
   };

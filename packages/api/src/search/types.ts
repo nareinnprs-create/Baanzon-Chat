@@ -22,7 +22,15 @@ export interface SearchProjectRow {
   lastConversationAt?: Date | null;
 }
 
-/** The data-schemas title-search methods the handlers depend on (DI-injected). */
+/** Storage-shaped memory hit from `searchMemoriesByKeyOrValue`. */
+export interface SearchMemoryRow {
+  id: string;
+  key: string;
+  value: string;
+  updatedAt?: string | Date | null;
+}
+
+/** The data-schemas search methods the handlers depend on (DI-injected). */
 export interface SearchStore {
   searchConversationsByTitle(
     user: string,
@@ -34,6 +42,12 @@ export interface SearchStore {
     query: string,
     limit?: number,
   ): Promise<SearchProjectRow[]>;
+  /** Optional so existing wiring/tests keep working until the route injects it. */
+  searchMemoriesByKeyOrValue?(
+    user: string,
+    query: string,
+    limit?: number,
+  ): Promise<SearchMemoryRow[]>;
 }
 
 export interface SearchHandlersDeps {

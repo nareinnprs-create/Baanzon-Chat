@@ -24,3 +24,5 @@ export {
 } from './CameraScanButton';
 export type { CameraScanPayload } from './CameraScanButton';
 export { INSTALL_DISMISSED_KEY, isStandalone } from './InstallPrompt';
+export { clearOfflineData } from './offlineCache';
+export type { ClearOfflineDataResult } from './offlineCache';

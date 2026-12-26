@@ -66,9 +66,12 @@ export function createSearchHandlers(deps: SearchHandlersDeps): SearchHandlers {
        * freshly-activity-first, so the palette shows the most recently touched
        * hits without either entity starving the other.
        */
-      const [conversations, projects] = await Promise.all([
+      const [conversations, projects, memories] = await Promise.all([
         store.searchConversationsByTitle(user, query, limit),
         store.searchChatProjectsByTitle(user, query, limit),
+        store.searchMemoriesByKeyOrValue
+          ? store.searchMemoriesByKeyOrValue(user, query, limit)
+          : Promise.resolve([]),
       ]);
       const rows: SearchRecord[] = [
         ...conversations.map<TSearchAllRecord>((hit) => ({
@@ -84,6 +87,13 @@ export function createSearchHandlers(deps: SearchHandlersDeps): SearchHandlers {
           title: hit.name,
           updatedAt: hit.lastConversationAt ? new Date(hit.lastConversationAt).toISOString() : null,
           href: `/projects/${hit.id}`,
+        })),
+        ...memories.map<TSearchAllRecord>((hit) => ({
+          type: 'memory',
+          id: hit.id,
+          title: hit.key ? `${hit.key}: ${hit.value}` : hit.value,
+          updatedAt: hit.updatedAt ? new Date(hit.updatedAt).toISOString() : null,
+          href: '/library?tab=memories',
         })),
       ];
       const results = rows.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));

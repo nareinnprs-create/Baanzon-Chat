@@ -9,7 +9,10 @@ import {
   buildInvoice,
   buildUpiUri,
   decorateInvoice,
+  exportAccountingCsv,
+  exportGstrCsv,
   exportInvoiceCsv,
+  exportInvoiceHtml,
   exportInvoiceXml,
   isValidGstin,
   type BuildInvoiceInput,
@@ -57,6 +60,8 @@ const copilotSchema = z.object({
   context: z.unknown().optional(),
   language: z.string().max(30).optional(),
   tone: z.string().max(30).optional(),
+  optedIn: z.boolean().optional(),
+  campaignId: z.string().max(60).optional(),
 });
 
 const createInvoiceSchema = z.object({
@@ -461,9 +466,65 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
         res.setHeader('Content-Disposition', `attachment; filename="${safeName}-${system}.xml"`);
         return res.send(exportInvoiceXml(invoice, { system }));
       }
-      return res.status(400).json({ error: 'format must be csv or xml' });
+      if (format === 'html') {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Content-Disposition', `inline; filename="${safeName}.html"`);
+        return res.send(exportInvoiceHtml(invoice));
+      }
+      return res.status(400).json({ error: 'format must be csv, xml or html' });
     } catch (error) {
       return fail(res, error, 'exporting invoice');
+    }
+  }
+
+  function inDateRange(date: unknown, from: string, to: string): boolean {
+    const value = String(date ?? '');
+    return (!from || value >= from) && (!to || value <= to);
+  }
+
+  async function exportGstCsv(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = gate(req, res);
+    if (!userId) {
+      return res;
+    }
+    try {
+      const from = queryValue(req, 'from');
+      const to = queryValue(req, 'to');
+      const records = await store.listIndiaRecords(userId, BUSINESS_KINDS.invoice, { limit: 200 });
+      const invoices = records
+        .map((record) => invoiceFromData(record.data))
+        .filter((invoice) => inDateRange(invoice.date, from, to));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="gstr-summary.csv"');
+      return res.send(exportGstrCsv(invoices));
+    } catch (error) {
+      return fail(res, error, 'exporting GST summary');
+    }
+  }
+
+  async function exportAccountingCsvHandler(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = gate(req, res);
+    if (!userId) {
+      return res;
+    }
+    try {
+      const from = queryValue(req, 'from');
+      const to = queryValue(req, 'to');
+      const [invoiceRecords, expenseRecords] = await Promise.all([
+        store.listIndiaRecords(userId, BUSINESS_KINDS.invoice, { limit: 200 }),
+        store.listIndiaRecords(userId, BUSINESS_KINDS.expense, { limit: 200 }),
+      ]);
+      const invoices = invoiceRecords
+        .map((record) => invoiceFromData(record.data))
+        .filter((invoice) => inDateRange(invoice.date, from, to));
+      const expenses = expenseRecords
+        .map((record) => expenseFromData(record.data))
+        .filter((expense) => inDateRange(expense.date, from, to));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="accounting-export.csv"');
+      return res.send(exportAccountingCsv({ invoices, expenses }));
+    } catch (error) {
+      return fail(res, error, 'exporting accounting CSV');
     }
   }
 
@@ -567,7 +628,21 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
           }) as unknown as UdhaarEntryData,
       );
       const summary = summarizeUdhaar(customers, entries, { now: now() });
-      return res.json({ ...summary });
+      const businessName = deps.businessName || 'Business';
+      const ledgers = summary.ledgers.map((ledger) =>
+        ledger.balance > 0
+          ? {
+              ...ledger,
+              upi: buildUpiUri({
+                vpa: deps.upiVpa,
+                payeeName: businessName,
+                amount: ledger.balance,
+                note: `Udhaar ${ledger.customerName}`,
+              }),
+            }
+          : ledger,
+      );
+      return res.json({ ...summary, ledgers });
     } catch (error) {
       return fail(res, error, 'loading udhaar ledger');
     }
@@ -842,6 +917,8 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     updateInvoice,
     recordPayment,
     exportInvoice,
+    exportGstCsv,
+    exportAccountingCsv: exportAccountingCsvHandler,
     getReports,
     listCustomers,
     createCustomer,

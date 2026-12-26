@@ -345,6 +345,55 @@ function routeModel(tier, requested, lane, text) {
   return { model: chain[0], ...budgets, chain };
 }
 
+/** Conservative text heuristics for auto task routing (explicit model choices win). */
+const CODING_TASK_RE =
+  /(```|^\s*(?:import\s|from\s|def\s|class\s|function\s|const\s|let\s|var\s|SELECT\s|CREATE\s+TABLE|UPDATE\s|DELETE\s+FROM)|\b(?:function|async|await|console\.log|docker|python|javascript|typescript|sql|regex|debug|refactor|compile|unit test|api endpoint|code review|source code)\b|\b(?:git|npm)\s+\w|\bwrite (?:a |an )?(?:code|script|function|query)\b|\b(?:stack trace|bug in|fix this bug)\b)/im;
+const REASONING_TASK_RE =
+  /\b(?:step[- ]by[- ]step|prove|proof|derive|derivation|theorem|analy[sz]e|analysis|reasoning|logic puzzle|riddle|trade[- ]?offs?|compare and contrast|root cause|why does|why is|architecture decision|plan out|plan a|plan the|strategy|evaluate|critique)\b|\b(?:calculate|solve)\b[^.\n]*\b(?:equation|integral|probability|math|puzzle)\b/im;
+const FAST_TASK_RE =
+  /^(?:hi|hello|hey|namaste|thanks|thank you|thx|ok|okay|yes|no|bye|good (?:morning|evening|afternoon))\b[\s!.?]*$/i;
+
+/**
+ * Infers a capability lane from the message text, or null for balanced.
+ * Deterministic and conservative: explicit `lane` or model slug still wins.
+ */
+function inferTaskLane(text) {
+  if (typeof text !== 'string') {
+    return null;
+  }
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (CODING_TASK_RE.test(trimmed)) {
+    return 'coding';
+  }
+  if (REASONING_TASK_RE.test(trimmed)) {
+    return 'reasoning';
+  }
+  if (FAST_TASK_RE.test(trimmed)) {
+    return 'fast';
+  }
+  return null;
+}
+
+/**
+ * Task-aware routing for callers that leave model choice on auto (`requested`
+ * empty or `'auto'`). Explicit slugs, aliases and concrete `@cf/...` ids are
+ * passed to `routeModel` unchanged so a user's saved model is never overridden.
+ * Returns the `routeModel` shape plus the chosen `lane`.
+ */
+function routeModelForTask(tier, requested, text) {
+  const raw = String(requested || '').trim();
+  const isAuto = raw === '' || raw.toLowerCase() === 'auto';
+  if (!isAuto) {
+    return routeModel(tier, raw, undefined, text);
+  }
+  const lane = inferTaskLane(text);
+  const routed = routeModel(tier, 'baanzon-intelligence', lane ?? undefined, text);
+  return routed ? { ...routed, lane: lane ?? 'balanced' } : null;
+}
+
 /** Maps a concrete model id back to its public slug, for user-facing payloads.
  *  Every chain member maps, so failover never leaks a vendor id to the UI. */
 const PUBLIC_MODEL_BY_RAW = {};
@@ -406,6 +455,8 @@ function toPublicAgentId(agentId) {
 
 module.exports = {
   routeModel,
+  routeModelForTask,
+  inferTaskLane,
   resolveModelChain,
   setModelAssignment,
   getModelAssignment,

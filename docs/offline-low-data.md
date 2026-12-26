@@ -19,6 +19,7 @@ dependencies; all storage is best-effort with in-memory fallback when
 | `client/src/components/Offline/ShareTargetHandler.tsx` | Share-target landing UI (`?title=&text=&url=`) that seeds a new-chat draft |
 | `client/src/components/Offline/lowData.ts` | Persisted low-data preference, `useLowDataMode()`, DOM application (image placeholders, video autoplay/preload off) |
 | `client/src/components/Offline/OfflineRoot.tsx` | Single mount point: applies low-data mode + renders banner/share/install |
+| `client/src/components/Offline/offlineCache.ts` | `clearOfflineData()`: clears offline localStorage keys, all CacheStorage caches and offline IndexedDB databases |
 | `client/src/components/Offline/index.ts` | Barrel exports |
 | `mobile/OFFLINE.md` | Native wrapper offline/share/camera guidance (additive docs only) |
 | `e2e/offline.spec.ts` | Playwright offline shell/banner/queue checks with graceful skip when not wired/authenticated |
@@ -98,6 +99,63 @@ Keys are `notes`, `study`, `tasks`, `today` (any string key works) stored under
 `baanzon.offlineCache.v1:<key>` as `{ data, updatedAt }`. Expired entries are
 kept and flagged `stale` for offline fallback. Writes are best-effort; quota or
 blocked storage never fails the screen.
+
+## Clearing offline data (`clearOfflineData`)
+
+`client/src/components/Offline/offlineCache.ts` exports async
+`clearOfflineData()`, returning
+`{ cleared, localStorageKeys, cacheNames, indexedDbNames }`. It is best-effort
+and never throws when a storage API is missing or blocked.
+
+- **localStorage**: removes keys starting with `baanzon.offline.` or
+  `baanzon.offlineCache` (plus legacy keys containing `offlinecache`). This
+  covers the workspace SWR cache (`baanzon.offlineCache.v1:*`). Unrelated keys,
+  the low-data preference (`baanzon.lowDataMode`) and the feature action queue
+  (`baanzon.offlineActions.v1`, which does not use those prefixes) are left
+  untouched — queued feature actions survive `/clear-cache`; clear them via the
+  queue API if a hard reset is needed.
+- **CacheStorage**: when `caches` is available, deletes **every** cache returned
+  by `caches.keys()` via `caches.delete(name)`, including Workbox precache,
+  runtime caches and `locale-chunks`. After a clear, an installed PWA has no
+  precached shell until the next online load repopulates it; an offline cold
+  start immediately after clearing can fail. `cleared` counts each deleted
+  cache name.
+- **IndexedDB**: deletes the known offline chat database `baanzon-offline`
+  (composer drafts and `pendingSends`) and any database returned by
+  `indexedDB.databases()` whose name matches `/offline/i`. Older
+  Firefox/Safari builds without `indexedDB.databases()` still delete the known
+  `baanzon-offline` database. If an open connection blocks deletion,
+  `onblocked` resolves as not deleted and the database is left until reload.
+- **Wiring**: `/clear-cache` in `useChatFirstSlash` awaits `clearOfflineData()`
+  and returns `data: { cleared, localStorageKeys, cacheNames, indexedDbNames }`;
+  the server `clientAction: { type: 'clearCache' }` path awaits the same
+  utility. `cleared` is the total count of localStorage keys + caches +
+  IndexedDB databases removed.
+- **Settings panel**: `OfflineSettings` "Clear cached data" still calls only
+  `getOfflineCache().clear()` (workspace payloads), so queued offline actions,
+  CacheStorage and IndexedDB survive it. Use `/clear-cache` for a full device
+  clear.
+
+## Sync and conflict limitations
+
+- **Single-device only**: both queues and the SWR cache live in this browser's
+  localStorage/IndexedDB. There is no server-side queue, cross-tab lock or
+  cross-device replay; clearing site data drops unsent items, and `/clear-cache`
+  drops queued chat sends (IndexedDB `baanzon-offline`) plus the SWR cache
+  while feature actions in `baanzon.offlineActions.v1` remain.
+- **Queue drain order**: chat sends drain per conversation in FIFO order on
+  reconnect; feature actions drain sequentially over a snapshot of the queue.
+  Failed items stay with `status: 'failed'` and are retried on the next flush.
+  A retried request that already reached the server can duplicate unless the
+  API handler is idempotent; the client sends no idempotency key.
+- **No conflict resolution**: cached payloads use last-write-wins per key
+  (stale-while-revalidate overwrites with the newest response). Two tabs or
+  devices editing the same note/task while offline will overwrite each other;
+  there is no version check, merge or tombstones.
+- **Queue full**: both queues cap at 50 items (`MAX_PENDING_SENDS` /
+  `MAX_OFFLINE_ACTIONS`); further enqueues throw and the UI shows a failure.
+- **Clock/TTL**: stale detection uses the device clock; a wrong clock only
+  changes when entries are flagged stale, never drops data.
 
 ## Low-data / 2G-friendly behaviour
 

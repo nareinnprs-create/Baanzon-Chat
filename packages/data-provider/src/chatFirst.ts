@@ -1349,6 +1349,8 @@ const SLASH_COMMAND_DEFINITIONS: ReadonlyArray<{
   { command: 'template', toolId: 'templates', description: 'Search Indian templates' },
   { command: 'template-apply', toolId: 'templates', description: 'Apply a template' },
   { command: 'template-save', toolId: 'templates', description: 'Save a template' },
+  { command: 'template-update', toolId: 'templates', description: 'Update a custom template' },
+  { command: 'template-delete', toolId: 'templates', description: 'Delete a custom template' },
   { command: 'expert', toolId: 'experts', description: 'Search expert agents' },
   { command: 'expert-book', toolId: 'experts', description: 'Book an expert agent' },
   { command: 'india-connectors', toolId: 'india-connectors', description: 'List India connectors' },

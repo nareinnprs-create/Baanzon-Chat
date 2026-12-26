@@ -13,6 +13,7 @@ import {
 } from '@librechat/client';
 import {
   Constants,
+  dataService,
   getChatFirstRolePreset,
   getChatFirstToolMeta,
   isAssistantsEndpoint,
@@ -234,12 +235,54 @@ const ChatForm = memo(function ChatForm({
     [conversation?.conversationId],
   );
   const handleSlashClientAction = useCallback(
-    (action: ChatFirstClientAction, result: ChatFirstExecuteResult) => {
+    async (action: ChatFirstClientAction, result: ChatFirstExecuteResult) => {
       if (action.type === 'attachFile') {
-        // shortcut: workspace files only expose an id here, so open Files instead of staging an incomplete attachment; wire a metadata fetch when the files API returns filepath/type.
-        const url =
-          typeof result.url === 'string' && result.url.startsWith('/') ? result.url : '/files';
-        navigate(url);
+        const fileId = typeof action.fileId === 'string' ? action.fileId : '';
+        const filename = typeof action.filename === 'string' ? action.filename : undefined;
+        if (!fileId) {
+          navigate('/files');
+          return true;
+        }
+        const data = result.data ?? {};
+        let meta =
+          data.file != null && typeof data.file === 'object'
+            ? (data.file as Record<string, unknown>)
+            : undefined;
+        if (!meta || typeof meta.filepath !== 'string' || !meta.filepath) {
+          try {
+            const files = await dataService.getFiles();
+            const found = Array.isArray(files)
+              ? files.find((file) => file.file_id === fileId)
+              : undefined;
+            if (found) {
+              meta = found as unknown as Record<string, unknown>;
+            }
+          } catch {
+            // Fall back to opening Files when metadata cannot be loaded.
+          }
+        }
+        const filepath = typeof meta?.filepath === 'string' ? meta.filepath : '';
+        if (!meta || !filepath) {
+          navigate('/files');
+          return true;
+        }
+        const resolvedName = String(meta.filename ?? filename ?? fileId);
+        const resolvedType = typeof meta.type === 'string' ? meta.type : '';
+        const resolvedSize = Number(meta.bytes ?? 0);
+        setFiles((prev) => {
+          const next = new Map(prev);
+          next.set(fileId, {
+            file_id: fileId,
+            filename: resolvedName,
+            filepath,
+            type: resolvedType,
+            size: Number.isFinite(resolvedSize) ? resolvedSize : 0,
+            progress: 1,
+            attached: true,
+          });
+          return next;
+        });
+        showToast({ message: `Attached ${resolvedName}`, status: 'success' });
         return true;
       }
       if (action.type === 'printConversation') {
@@ -255,7 +298,7 @@ const ChatForm = memo(function ChatForm({
       }
       return false;
     },
-    [navigate],
+    [navigate, setFiles, showToast],
   );
   const chatFirstSlash = useChatFirstSlash(conversationId, {
     onClientAction: handleSlashClientAction,

@@ -117,6 +117,36 @@ describe('chat-first approval hook', () => {
     ).resolves.toEqual({});
   });
 
+  it('keeps asking for risky action names across action tools', async () => {
+    const risky: Array<[string, Record<string, unknown>]> = [
+      [CHAT_FIRST_ACTION_TOOL_NAMES.payments, { action: 'upi_verify', transactionId: 't1' }],
+      [
+        CHAT_FIRST_ACTION_TOOL_NAMES.business,
+        { action: 'invoice_payment', invoiceId: 'i1', amount: 500 },
+      ],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.experts, { action: 'book', expertId: 'e1' }],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.business, { action: 'udhaar_reminder', customerId: 'c1' }],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.share, { action: 'update', shareId: 's1' }],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.projects, { action: 'remove_member', projectId: 'p1' }],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.today, { action: 'habit_reset' }],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.today, { action: 'cache_clear' }],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.templates, { action: 'delete', templateId: 'tpl-1' }],
+      [
+        CHAT_FIRST_ACTION_TOOL_NAMES['india-connectors'],
+        { action: 'disconnect', provider: 'razorpay' },
+      ],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.developer, { action: 'revoke_api_key', apiKeyId: 'k1' }],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.agents, { action: 'publish_agent', agentId: 'a1' }],
+      [CHAT_FIRST_ACTION_TOOL_NAMES.admin, { action: 'delete_user', userId: 'u1' }],
+    ];
+    for (const [toolName, toolInput] of risky) {
+      await expect(hook({ toolName, toolInput } as never, signal)).resolves.toMatchObject({
+        decision: 'ask',
+        reason: expect.any(String),
+      });
+    }
+  });
+
   it('lets safe lookups and non-chat tools fall through', async () => {
     await expect(
       hook({ toolName: CHAT_FIRST_TOOL_NAMES.taskList, toolInput: {} } as never, signal),

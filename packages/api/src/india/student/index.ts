@@ -16,6 +16,7 @@ export type {
 
 export {
   buildExamAnalytics,
+  buildStudyPlan,
   generateExamSet,
   gradeExamAttempt,
   normalizeAttemptAnswers,
@@ -31,6 +32,8 @@ export type {
   ExamTopicStat,
   GenerateExamSetInput,
   QuestionDifficulty,
+  StudyPlan as ExamStudyPlan,
+  StudyPlanItem,
 } from './examPrep';
 
 export {

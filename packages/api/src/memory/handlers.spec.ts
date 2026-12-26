@@ -143,6 +143,41 @@ describe('createMemoryManagementHandlers', () => {
     expect(JSON.stringify(jest.mocked(response.json).mock.calls)).not.toContain('private_key');
   });
 
+  it('forwards optional metadata fields and rejects invalid metadata before the model call', async () => {
+    const response = createResponse();
+    const request = createRequest({
+      params: { id: storedId.toString() },
+      query: {},
+      body: { value: 'safe replacement', source: 'agent', confidence: 0.7, metadata: { tag: 'x' } },
+      user: { id: userId.toString() },
+      config: { filters },
+    });
+
+    await handlers.updateById(request, response);
+
+    expect(setMemoryById).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'agent', confidence: 0.7, metadata: { tag: 'x' } }),
+    );
+
+    setMemoryById.mockClear();
+    const badResponse = createResponse();
+    const badRequest = createRequest({
+      params: { id: storedId.toString() },
+      query: {},
+      body: { value: 'safe replacement', source: 'robot' },
+      user: { id: userId.toString() },
+      config: { filters },
+    });
+
+    await handlers.updateById(badRequest, badResponse);
+
+    expect(setMemoryById).not.toHaveBeenCalled();
+    expect(badResponse.status).toHaveBeenCalledWith(400);
+    expect(badResponse.json).toHaveBeenCalledWith({
+      error: 'source must be one of user, agent, import, system.',
+    });
+  });
+
   it('deletes through the opaque id with owner and partition inputs', async () => {
     const response = createResponse();
     const request = createRequest({

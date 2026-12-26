@@ -270,6 +270,99 @@ describe('memory partitions', () => {
   });
 });
 
+describe('memory depth metadata and search', () => {
+  it('persists source, confidence and metadata through create, set and update-by-id', async () => {
+    await methods.createMemory({
+      userId,
+      key: 'preference',
+      value: 'prefers Hindi replies',
+      source: 'agent',
+      confidence: 0.75,
+      metadata: { conversationId: 'convo-1', tags: ['language'] },
+    });
+    const [created] = await methods.getUserMemories({ userId });
+    expect(created.source).toBe('agent');
+    expect(created.confidence).toBe(0.75);
+    expect(created.metadata).toEqual({ conversationId: 'convo-1', tags: ['language'] });
+
+    await methods.setMemory({
+      userId,
+      key: 'preference',
+      value: 'prefers English replies',
+      source: 'user',
+      confidence: 1,
+    });
+    const [updated] = await methods.getUserMemories({ userId });
+    expect(updated.source).toBe('user');
+    expect(updated.confidence).toBe(1);
+    expect(updated.metadata).toEqual({ conversationId: 'convo-1', tags: ['language'] });
+
+    const byId = await methods.setMemoryById({
+      userId,
+      id: created._id.toString(),
+      value: 'prefers Marathi replies',
+      metadata: { tags: ['language', 'edited'] },
+    });
+    expect(byId.memory).toMatchObject({
+      source: 'user',
+      confidence: 1,
+      metadata: { tags: ['language', 'edited'] },
+    });
+  });
+
+  it('rejects confidence outside [0, 1] and unknown sources', async () => {
+    await expect(
+      methods.createMemory({ userId, key: 'bad_confidence', value: 'x', confidence: 2 }),
+    ).rejects.toThrow();
+    await expect(
+      methods.createMemory({
+        userId,
+        key: 'bad_source',
+        value: 'x',
+        // @ts-expect-error -- runtime validation of an invalid enum value
+        source: 'unknown',
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('searches live memories by key or value, user-scoped, with escaped literals', async () => {
+    await methods.setMemory({
+      userId,
+      key: 'timezone',
+      value: 'Asia/Kolkata (IST)',
+      tokenCount: 2,
+    });
+    await methods.setMemory({ userId, key: 'favourite_food', value: 'masala dosa', tokenCount: 2 });
+    await methods.setMemory({ userId: otherUserId, key: 'timezone', value: 'UTC', tokenCount: 1 });
+    await methods.setMemory({
+      userId,
+      key: 'expired_memory',
+      value: 'timezone old',
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+
+    const byValue = await methods.searchMemoriesByKeyOrValue(userId, 'KOLKATA');
+    expect(byValue).toHaveLength(1);
+    expect(byValue[0]).toMatchObject({ key: 'timezone', value: 'Asia/Kolkata (IST)' });
+    expect(typeof byValue[0].id).toBe('string');
+    expect(typeof byValue[0].updatedAt).toBe('string');
+
+    const byKey = await methods.searchMemoriesByKeyOrValue(userId, 'timezone');
+    expect(byKey.map((hit) => hit.key)).toEqual(['timezone']);
+
+    const literal = await methods.searchMemoriesByKeyOrValue(userId, '(IST)');
+    expect(literal).toHaveLength(1);
+
+    const regexAttempt = await methods.searchMemoriesByKeyOrValue(userId, '.*');
+    expect(regexAttempt).toEqual([]);
+
+    expect(await methods.searchMemoriesByKeyOrValue(userId, '   ')).toEqual([]);
+
+    const capped = await methods.searchMemoriesByKeyOrValue(userId, 'a', 1);
+    expect(capped.length).toBeLessThanOrEqual(1);
+  });
+});
+
 describe('memory embeddings', () => {
   it('records a durable vector pointer for an owned memory', async () => {
     await methods.setMemory({ userId, key: 'context', value: 'to embed', tokenCount: 2 });

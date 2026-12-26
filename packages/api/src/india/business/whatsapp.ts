@@ -15,12 +15,22 @@ export interface WhatsAppCopilotInput {
   context?: unknown;
   language?: string;
   tone?: string;
+  /** Explicit WhatsApp marketing consent for this customer; required before campaign sends. */
+  optedIn?: boolean;
+  campaignId?: string;
 }
 
 export interface CopilotSafety {
   safe: boolean;
   flags: string[];
   action: 'none' | 'replaced';
+}
+
+export interface CopilotOptInGuard {
+  required: boolean;
+  optedIn: boolean | null;
+  allowed: boolean;
+  campaignId: string | null;
 }
 
 export interface WhatsAppCopilotResult {
@@ -30,6 +40,7 @@ export interface WhatsAppCopilotResult {
   text: string;
   generatedBy: 'llm' | 'template';
   safety: CopilotSafety;
+  optIn: CopilotOptInGuard;
 }
 
 export interface WhatsAppCopilotOptions {
@@ -212,6 +223,24 @@ export async function generateWhatsAppCopilot(
   const ctx = normalizeContext(input.context);
   const businessName = ctxString(ctx, ['businessName', 'sellerName', 'shopName'], 80);
   const p = getBusinessPhrases(language);
+  const optedIn = typeof input.optedIn === 'boolean' ? input.optedIn : null;
+  const optIn: CopilotOptInGuard = {
+    required: intent === 'campaign',
+    optedIn,
+    allowed: !(intent === 'campaign' && optedIn === false),
+    campaignId: cleanText(input.campaignId, 60) || null,
+  };
+  if (!optIn.allowed) {
+    return {
+      intent,
+      language,
+      tone,
+      text: '',
+      generatedBy: 'template',
+      safety: { safe: false, flags: ['opt_in_required'], action: 'replaced' },
+      optIn,
+    };
+  }
 
   let text = '';
   let generatedBy: 'llm' | 'template' = 'template';
@@ -249,6 +278,7 @@ export async function generateWhatsAppCopilot(
       text: safeText,
       generatedBy,
       safety: { safe: false, flags, action: 'replaced' },
+      optIn,
     };
   }
 
@@ -259,5 +289,6 @@ export async function generateWhatsAppCopilot(
     text,
     generatedBy,
     safety: { safe: true, flags: [], action: 'none' },
+    optIn,
   };
 }

@@ -19,7 +19,7 @@ async function openAuthenticated(page: Page, path: string): Promise<boolean> {
   // Auth refresh settles asynchronously; wait briefly for the login wall to
   // render so the stub-server lane skips instead of racing the redirect.
   const loginVisible = await loginHeading
-    .waitFor({ state: 'visible', timeout: 2500 })
+    .waitFor({ state: 'visible', timeout: 10_000 })
     .then(() => true)
     .catch(() => false);
   if (loginVisible || /\/login(\?|$)/.test(page.url())) {

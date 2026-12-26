@@ -22,6 +22,9 @@ jest.mock('@librechat/api', () => ({
   extractMemoryContent: jest.fn(() => []),
   projectStoredMemories: (...args) => mockProjectStoredMemories(...args),
   blockFilteredMemoryContent: jest.fn(() => false),
+  normalizeMemoryMetadataInput: jest.requireActual('@librechat/api').normalizeMemoryMetadataInput,
+  rankMemoriesForQuery: jest.requireActual('@librechat/api').rankMemoriesForQuery,
+  findExpiringMemories: jest.requireActual('@librechat/api').findExpiringMemories,
   getMemoryAgentIdParam: (value) =>
     typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined,
   createAgentMemoryPartitionMiddleware:

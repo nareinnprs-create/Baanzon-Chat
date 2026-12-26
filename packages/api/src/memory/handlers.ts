@@ -7,11 +7,15 @@ import type { MemoryContentInput } from '../protection/adapters/submissions';
 import type { ProjectedStoredMemory } from './protection';
 import { extractMemoryContent } from '../protection/adapters/submissions';
 import { contentFilterBlockResponse } from '../middleware/contentFilter';
+import { normalizeMemoryMetadataInput } from './relevance';
 import { inspectContent } from '../protection/runtime';
 
 interface MemoryUpdateBody {
   key?: string;
   value?: string;
+  source?: unknown;
+  confidence?: unknown;
+  metadata?: unknown;
 }
 
 interface MemoryQuery {
@@ -106,6 +110,11 @@ export function createMemoryManagementHandlers(deps: MemoryManagementHandlersDep
       return res;
     }
 
+    const metadata = normalizeMemoryMetadataInput(req.body);
+    if (!metadata.valid) {
+      return res.status(400).json({ error: metadata.error });
+    }
+
     try {
       const result = await deps.setMemoryById({
         userId,
@@ -114,6 +123,7 @@ export function createMemoryManagementHandlers(deps: MemoryManagementHandlersDep
         value,
         tokenCount: deps.countTokens(value),
         agentId: getAgentId(req.query.agentId),
+        ...metadata.patch,
       });
       if (result.conflict) {
         return res.status(409).json({ error: 'Memory with this key already exists.' });

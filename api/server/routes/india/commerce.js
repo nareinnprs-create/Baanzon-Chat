@@ -7,6 +7,8 @@ const {
   verifyIndiaUpiPayment,
   listIndiaPaymentTransactions,
   getIndiaPaymentCredits,
+  listReferrals,
+  applyReferralCode,
   listIndiaConnectors,
   getIndiaConnectorStatus,
   connectIndiaConnector,
@@ -68,6 +70,18 @@ router.get(
 router.get(
   '/payments/credits',
   route(async (req) => getIndiaPaymentCredits({ db, userId: req.user.id })),
+);
+
+router.get(
+  '/payments/referrals',
+  route(async (req) => listReferrals({ db, userId: req.user.id, env: env() })),
+);
+
+router.post(
+  '/payments/referrals/apply',
+  route(async (req) =>
+    applyReferralCode({ db, userId: req.user.id, body: req.body || {}, env: env() }),
+  ),
 );
 
 /* Indian app connectors */

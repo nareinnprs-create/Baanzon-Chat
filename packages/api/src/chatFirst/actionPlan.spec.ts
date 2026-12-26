@@ -62,6 +62,29 @@ describe('chat-first action planner', () => {
       toolId: 'templates',
       input: { action: 'search', q: 'invoice' },
     });
+    expect(
+      plan({ command: 'template-update', prompt: 'tpl-1', args: { title: 'New title' } }),
+    ).toMatchObject({
+      toolId: 'templates',
+      input: { action: 'update', templateId: 'tpl-1', title: 'New title' },
+    });
+    expect(plan({ command: 'template-delete', prompt: 'tpl-1' })).toMatchObject({
+      toolId: 'templates',
+      input: { action: 'delete', templateId: 'tpl-1' },
+    });
+    expect(
+      plan({
+        toolId: 'templates',
+        args: { action: 'update', templateId: 'tpl-1', patch: { content: 'Hi' } },
+      }),
+    ).toMatchObject({
+      input: { action: 'update', templateId: 'tpl-1', patch: { content: 'Hi' } },
+    });
+    expect(
+      plan({ toolId: 'templates', args: { action: 'template_delete', templateId: 'tpl-1' } }),
+    ).toMatchObject({
+      input: { action: 'delete', templateId: 'tpl-1' },
+    });
     expect(plan({ command: 'expert', prompt: 'GST CA' })).toMatchObject({
       toolId: 'experts',
       input: { action: 'search', q: 'GST CA' },
@@ -314,6 +337,10 @@ describe('chat-first action planner', () => {
       code: 'VALIDATION',
     });
     expect(plan({ command: 'export', prompt: 'docx conv-1' })).toMatchObject({
+      ok: false,
+      code: 'VALIDATION',
+    });
+    expect(plan({ command: 'template-delete' })).toMatchObject({
       ok: false,
       code: 'VALIDATION',
     });

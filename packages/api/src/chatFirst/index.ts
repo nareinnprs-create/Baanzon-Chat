@@ -19,15 +19,23 @@ export type {
   ChatFirstPlanResult,
 } from './execute';
 export {
+  APPROVAL_TOKEN_TTL_MS,
   CHAT_FIRST_AUDIT_KIND,
   MAX_TOOL_OUTPUT_CHARS,
   capToolResult,
+  createApprovalToken,
   createChatFirstRateLimiter,
+  hashApprovalInput,
   recordChatFirstAudit,
+  verifyApprovalToken,
 } from './safety';
 export type {
+  ApprovalTokenBinding,
+  ApprovalTokenResult,
+  ApprovalTokenVerification,
   ChatFirstAuditDeps,
   ChatFirstAuditEntry,
+  CreateApprovalTokenParams,
   RateLimiter,
   RateLimiterOptions,
   RateLimitDecision,

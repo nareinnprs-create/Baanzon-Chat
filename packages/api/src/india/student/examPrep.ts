@@ -1274,6 +1274,76 @@ export interface ExamAttemptRecord {
   result?: ExamAttemptResult;
 }
 
+export interface StudyPlanItem {
+  topic: string;
+  accuracy: number;
+  priority: 'high' | 'medium' | 'low';
+  minutesPerDay: number;
+  actions: string[];
+}
+
+export interface StudyPlan {
+  focusTopics: StudyPlanItem[];
+  dailyMinutes: number;
+  weeklySchedule: Array<{ day: string; focus: string; minutes: number }>;
+  notes: string[];
+}
+
+const STUDY_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function buildStudyPlan(
+  analytics: Pick<ExamAnalytics, 'weakTopics' | 'totalAttempts' | 'averageAccuracy'>,
+): StudyPlan {
+  const weak = Array.isArray(analytics?.weakTopics) ? analytics.weakTopics : [];
+  const focusSource = weak.filter((topic) => topic.weak).slice(0, 3);
+  const focusTopics: StudyPlanItem[] = focusSource.map((topic) => {
+    const priority: StudyPlanItem['priority'] =
+      topic.accuracy < 40 ? 'high' : topic.accuracy < 60 ? 'medium' : 'low';
+    const minutesPerDay = priority === 'high' ? 45 : priority === 'medium' ? 30 : 20;
+    return {
+      topic: topic.topic,
+      accuracy: topic.accuracy,
+      priority,
+      minutesPerDay,
+      actions: [
+        `Revise ${topic.topic} concepts and rework mistakes from the error log.`,
+        `Solve 10 timed ${topic.topic} questions and check each explanation.`,
+        `Re-attempt a short ${topic.topic} quiz after 48 hours.`,
+      ],
+    };
+  });
+
+  const dailyMinutes = focusTopics.reduce((sum, item) => sum + item.minutesPerDay, 0);
+  const weeklySchedule = STUDY_DAYS.map((day, index) => {
+    if (day === 'Sun') {
+      return { day, focus: 'Weekly review, error log and full-length mock', minutes: 60 };
+    }
+    if (focusTopics.length === 0) {
+      return { day, focus: 'Full-length timed mock and analysis', minutes: 45 };
+    }
+    const item = focusTopics[index % focusTopics.length];
+    return { day, focus: `${item.topic} revision + practice`, minutes: item.minutesPerDay };
+  });
+
+  const notes: string[] = [];
+  if (focusTopics.length === 0) {
+    notes.push(
+      (analytics?.totalAttempts ?? 0) === 0
+        ? 'Attempt a diagnostic exam first so the plan can target weak topics.'
+        : 'No topic is below 70% accuracy; keep accuracy steady with timed mocks and harder sets.',
+    );
+  } else {
+    notes.push(
+      `Focus on ${focusTopics.map((item) => item.topic).join(', ')} first; revisit the plan after the next attempt.`,
+    );
+  }
+  if ((analytics?.totalAttempts ?? 0) > 0) {
+    notes.push(`Current average accuracy: ${analytics.averageAccuracy}%.`);
+  }
+
+  return { focusTopics, dailyMinutes, weeklySchedule, notes };
+}
+
 export interface ExamAnalytics {
   totalAttempts: number;
   averageAccuracy: number;
@@ -1300,6 +1370,7 @@ export interface ExamAnalytics {
     createdAt?: string;
   }>;
   recommendations: string[];
+  studyPlan: StudyPlan;
 }
 
 export function buildExamAnalytics(attempts: ExamAttemptRecord[]): ExamAnalytics {
@@ -1370,9 +1441,10 @@ export function buildExamAnalytics(attempts: ExamAttemptRecord[]): ExamAnalytics
   }
 
   const count = list.length;
+  const averageAccuracy = count > 0 ? roundTo(accuracySum / count, 1) : 0;
   return {
     totalAttempts: count,
-    averageAccuracy: count > 0 ? roundTo(accuracySum / count, 1) : 0,
+    averageAccuracy,
     averageScorePercent: count > 0 ? roundTo(percentSum / count, 1) : 0,
     totalCorrect,
     totalWrong,
@@ -1385,5 +1457,6 @@ export function buildExamAnalytics(attempts: ExamAttemptRecord[]): ExamAnalytics
     })),
     recentAttempts,
     recommendations,
+    studyPlan: buildStudyPlan({ weakTopics, totalAttempts: count, averageAccuracy }),
   };
 }

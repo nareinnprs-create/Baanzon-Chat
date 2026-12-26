@@ -9,6 +9,7 @@ import {
   parseImport,
   parseRIS,
   toBibTeX,
+  toLiteratureMatrixCsv,
   toRIS,
   type StoredPaper,
 } from './papers';
@@ -112,6 +113,29 @@ describe('literature matrix', () => {
     expect(matrix.totalPapers).toBe(0);
     expect(matrix.coverage.yearRange).toBeNull();
     expect(matrix.gaps[0]).toContain('No papers');
+  });
+
+  it('exports the literature matrix as escaped CSV', () => {
+    const papers: StoredPaper[] = [
+      samplePaper(),
+      samplePaper({
+        id: 'p2',
+        title: 'Payments, "trust" and\nrural users',
+        authors: ['Neha Patel'],
+        findings: 'Adoption rose 12%.',
+      }),
+    ];
+    const csv = toLiteratureMatrixCsv(papers);
+    const lines = csv.split('\r\n');
+    expect(lines[0]).toBe(
+      'id,title,authors,year,journal,venue,doi,url,status,rating,tags,themes,methodology,findings,limitations,notes',
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain('p1,Digital payments in rural India,Asha Rao; Vikram Singh,2022');
+    expect(lines[1]).toContain('UPI adoption grew with local-language onboarding.');
+    expect(csv).toContain('"Payments, ""trust"" and\nrural users"');
+    expect(exportPapers('csv', papers)).toBe(csv);
+    expect(() => exportPapers('xml', papers)).toThrow(/Unsupported export format/);
   });
 });
 

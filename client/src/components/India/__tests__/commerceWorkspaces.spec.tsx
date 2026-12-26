@@ -21,6 +21,8 @@ jest.mock('~/components/India/shared/api', () => ({
     verifyUpiPayment: jest.fn(),
     getTransactions: jest.fn(),
     getCredits: jest.fn(),
+    getReferrals: jest.fn(),
+    applyReferral: jest.fn(),
     getConnectors: jest.fn(),
     getConnectorStatus: jest.fn(),
     connectConnector: jest.fn(),
@@ -69,6 +71,15 @@ describe('PaymentsWorkspace', () => {
       transactions: [{ id: 't1', amountInr: 99, status: 'success', purpose: 'credits' }],
     });
     api.getCredits.mockResolvedValue({ credits: 100 });
+    api.getReferrals.mockResolvedValue({
+      code: 'BZ12345678',
+      shareUrl: 'https://baanzon.com/register?ref=BZ12345678',
+      rewardCredits: 50,
+      totalRewardCredits: 0,
+      pendingCount: 0,
+      rewardedCount: 0,
+      referrals: [],
+    });
     api.createUpiPayment.mockResolvedValue({
       ok: true,
       payment: { id: 'pay1', amountInr: 99, status: 'pending' },
@@ -106,6 +117,92 @@ describe('PaymentsWorkspace', () => {
       }),
     );
     expect(await screen.findByText('Payment verified · paid')).toBeInTheDocument();
+  });
+
+  it('shows referral code/share link, copies it, lists referrals and applies a code', async () => {
+    const summary = {
+      code: 'BZ12345678',
+      shareUrl: 'https://baanzon.com/register?ref=BZ12345678',
+      rewardCredits: 50,
+      totalRewardCredits: 50,
+      pendingCount: 1,
+      rewardedCount: 1,
+      referrals: [
+        {
+          id: 'r1',
+          role: 'applied' as const,
+          code: 'BZTEST1234',
+          status: 'rewarded' as const,
+          rewardCredits: 50,
+        },
+        {
+          id: 'r2',
+          role: 'applied' as const,
+          code: 'BZPENDING1',
+          status: 'pending' as const,
+          rewardCredits: 50,
+        },
+      ],
+    };
+    api.getPlans.mockResolvedValue({ plans: [] });
+    api.getTransactions.mockResolvedValue({ transactions: [] });
+    api.getCredits.mockResolvedValue({ balance: 50 });
+    const appliedReferral = {
+      id: 'r3',
+      role: 'applied' as const,
+      code: 'BZABCDEFGH',
+      status: 'pending' as const,
+      rewardCredits: 50,
+    };
+    const updatedSummary = {
+      ...summary,
+      pendingCount: 2,
+      referrals: [...summary.referrals, appliedReferral],
+    };
+    api.getReferrals.mockResolvedValueOnce(summary).mockResolvedValue(updatedSummary);
+    api.applyReferral.mockResolvedValue({
+      ok: true,
+      referral: appliedReferral,
+      summary: updatedSummary,
+    });
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+    renderWithQuery(<PaymentsWorkspace />);
+
+    expect(await screen.findByText('BZ12345678')).toBeInTheDocument();
+    expect(screen.getByLabelText('Share link')).toHaveValue(
+      'https://baanzon.com/register?ref=BZ12345678',
+    );
+    expect(screen.getByText('BZTEST1234')).toBeInTheDocument();
+    expect(screen.getByText('BZPENDING1')).toBeInTheDocument();
+    expect(screen.getByText(/Rewards earned/)).toHaveTextContent('Rewards earned: 50 Credits');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy share link' }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith('https://baanzon.com/register?ref=BZ12345678'),
+    );
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Apply a referral code'), {
+      target: { value: ' bzabcdefgh ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply code' }));
+    await waitFor(() => expect(api.applyReferral).toHaveBeenCalledWith('BZABCDEFGH'));
+    expect(await screen.findByText(/Referral code BZABCDEFGH applied/)).toBeInTheDocument();
+    expect(await screen.findByText('BZABCDEFGH')).toBeInTheDocument();
+    expect(screen.getByLabelText('Apply a referral code')).toHaveValue('');
+
+    api.applyReferral.mockRejectedValueOnce(new Error('Referral code already applied'));
+    fireEvent.change(screen.getByLabelText('Apply a referral code'), {
+      target: { value: 'BZABCDEFGH' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply code' }));
+    await waitFor(() => expect(api.applyReferral).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert').map((el) => el.textContent ?? '');
+      expect(alerts.join(' | ')).toContain('Referral code already applied');
+    });
   });
 });
 

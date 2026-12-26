@@ -422,8 +422,34 @@ function planPayments(command: string | undefined, prompt: string, args: Record<
 }
 
 function planTemplates(command: string | undefined, prompt: string, args: Record<string, unknown>) {
-  const explicit = str(args.action);
+  const rawAction = str(args.action);
+  let explicit = rawAction;
+  if (rawAction === 'template_update') {
+    explicit = 'update';
+  } else if (rawAction === 'template_delete') {
+    explicit = 'delete';
+  }
   if (explicit) {
+    if (explicit === 'update' || explicit === 'delete') {
+      const templateId = str(args.templateId) || str(args.id) || firstToken(prompt).first;
+      if (!templateId) {
+        return fail(
+          explicit === 'update'
+            ? 'Provide a template id to update.'
+            : 'Provide a template id to delete.',
+        );
+      }
+      if (explicit === 'delete') {
+        return input('delete', { templateId });
+      }
+      const patch = asRecord(args.patch);
+      return input(
+        'update',
+        Object.keys(patch).length > 0
+          ? { templateId, patch }
+          : { templateId, ...fromArgs(args, ['templateId', 'id']) },
+      );
+    }
     if (explicit === 'get' || explicit === 'apply') {
       const templateId = str(args.templateId) || firstToken(prompt).first;
       if (!templateId) return fail('Provide a template id.');
@@ -471,6 +497,22 @@ function planTemplates(command: string | undefined, prompt: string, args: Record
       category: args.category,
       role: args.role,
     });
+  }
+  if (command === 'template-update' || command === 'template-delete') {
+    const templateId = str(args.templateId) || str(args.id) || firstToken(prompt).first;
+    if (command === 'template-delete') {
+      return templateId
+        ? input('delete', { templateId })
+        : fail('Provide a template id to delete.');
+    }
+    if (!templateId) return fail('Provide a template id to update.');
+    const patch = asRecord(args.patch);
+    return input(
+      'update',
+      Object.keys(patch).length > 0
+        ? { templateId, patch }
+        : { templateId, ...fromArgs(args, ['templateId', 'id']) },
+    );
   }
   if (command === 'template') {
     if (/^apply\s+/i.test(prompt)) {

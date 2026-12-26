@@ -62,6 +62,7 @@ router.put('/preferences', async (req, res) => {
  */
 router.get('/stream', handlers.stream);
 router.get('/unread-count', handlers.getUnreadCount);
+router.get('/digest', handlers.getDigest);
 router.post('/read-all', handlers.markAllRead);
 router.get('/', handlers.listNotifications);
 router.post('/', handlers.createNotification);

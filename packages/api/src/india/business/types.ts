@@ -82,6 +82,8 @@ export interface BusinessHandlers {
   updateInvoice(req: ServerRequest, res: Response): Promise<Response>;
   recordPayment(req: ServerRequest, res: Response): Promise<Response>;
   exportInvoice(req: ServerRequest, res: Response): Promise<Response>;
+  exportGstCsv(req: ServerRequest, res: Response): Promise<Response>;
+  exportAccountingCsv(req: ServerRequest, res: Response): Promise<Response>;
   getReports(req: ServerRequest, res: Response): Promise<Response>;
   listCustomers(req: ServerRequest, res: Response): Promise<Response>;
   createCustomer(req: ServerRequest, res: Response): Promise<Response>;

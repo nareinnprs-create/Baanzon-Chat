@@ -90,4 +90,114 @@ describe('India core trust', () => {
     });
     expect(none.flags.some((flag) => flag.startsWith('unrecognized_sources'))).toBe(true);
   });
+
+  it('handles DOI text, DOI URLs, DOI sources and DOI objects without double counting', () => {
+    const fromText = verifyCitations({
+      text: 'See doi:10.1000/jie.2022.1 and https://doi.org/10.1000/jie.2022.1.',
+    });
+    const doiCitations = fromText.citations.filter((citation) =>
+      citation.source.includes('10.1000/jie.2022.1'),
+    );
+    expect(doiCitations).toHaveLength(1);
+    expect(doiCitations[0]).toMatchObject({
+      source: 'https://doi.org/10.1000/jie.2022.1',
+      type: 'reference',
+      recognized: true,
+      trusted: true,
+      category: 'research',
+    });
+
+    const fromSources = verifyCitations({
+      text: 'The study reports a 12% improvement.',
+      sources: [
+        '10.1000/jie.2022.1',
+        { doi: '10.1000/jie.2022.2' },
+        'https://doi.org/10.1000/jie.2022.3',
+      ],
+    });
+    expect(fromSources.citations.map((citation) => citation.source).sort()).toEqual([
+      'https://doi.org/10.1000/jie.2022.1',
+      'https://doi.org/10.1000/jie.2022.2',
+      'https://doi.org/10.1000/jie.2022.3',
+    ]);
+    expect(fromSources.flags.some((flag) => flag.startsWith('unrecognized_sources'))).toBe(false);
+  });
+
+  it('recognizes valid ISBNs and flags invalid ISBN checksums', () => {
+    const valid = verifyCitations({
+      text: 'Reference book ISBN 978-0-306-40615-7 and ISBN 0-306-40615-2.',
+    });
+    expect(valid.citations.map((citation) => citation.source)).toEqual(
+      expect.arrayContaining(['ISBN 9780306406157', 'ISBN 0306406152']),
+    );
+    expect(
+      valid.citations.every(
+        (citation) => citation.type === 'reference' && citation.recognized && !citation.trusted,
+      ),
+    ).toBe(true);
+    expect(valid.flags.some((flag) => flag.startsWith('invalid_isbn'))).toBe(false);
+
+    const invalid = verifyCitations({
+      text: 'Reference book ISBN 978-0-306-40615-8.',
+      sources: ['ISBN 0-306-40615-3'],
+    });
+    expect(invalid.citations.some((citation) => citation.source === 'ISBN 9780306406158')).toBe(
+      true,
+    );
+    expect(invalid.citations.some((citation) => citation.source === 'ISBN 0306406153')).toBe(true);
+    expect(invalid.flags.filter((flag) => flag.startsWith('invalid_isbn'))).toHaveLength(2);
+    expect(invalid.flags.some((flag) => flag.startsWith('unrecognized_sources'))).toBe(true);
+
+    const phone = verifyCitations({ text: 'Call 9876543210 for details.' });
+    expect(phone.flags.some((flag) => flag.startsWith('invalid_isbn'))).toBe(false);
+  });
+
+  it('flags empty text and tolerates non-array sources', () => {
+    const empty = verifyCitations({ text: '   ', sources: [] });
+    expect(empty.citations).toEqual([]);
+    expect(empty.flags).toEqual([expect.stringMatching(/^empty_text/)]);
+    expect(empty.trustScore).toBe(85);
+
+    const nonArray = verifyCitations({
+      text: 'According to ICMR, this guideline applies.',
+      sources: 'https://icmr.gov.in' as unknown as unknown[],
+    });
+    expect(nonArray.citations.some((citation) => citation.source === 'ICMR')).toBe(true);
+    expect(nonArray.flags).toEqual([]);
+  });
+
+  it('finds trusted URLs embedded in supplied source strings', () => {
+    const result = verifyCitations({
+      text: 'GST rate is 18%.',
+      sources: ['Notification https://www.gst.gov.in/notifications/rate'],
+    });
+    expect(result.citations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: 'https://www.gst.gov.in/notifications/rate',
+          trusted: true,
+          category: 'tax',
+        }),
+      ]),
+    );
+    expect(result.flags.some((flag) => flag.startsWith('unrecognized_sources'))).toBe(false);
+  });
+
+  it('never lets trusted sources mask flags in mixed claims or trust score', () => {
+    const result = verifyCitations({
+      text: 'According to ICMR, WHO and MoHFW, this medicine is 100% guaranteed and cures cancer.',
+    });
+    expect(result.citations.filter((citation) => citation.trusted).length).toBeGreaterThanOrEqual(
+      3,
+    );
+    expect(result.flags.some((flag) => flag.startsWith('absolute_claim'))).toBe(true);
+    expect(result.trustScore).toBeLessThanOrEqual(85);
+    expect(result.trustScore).toBe(85);
+
+    const clean = verifyCitations({
+      text: 'According to ICMR, WHO and MoHFW, this medicine schedule is safe for adults.',
+    });
+    expect(clean.flags).toEqual([]);
+    expect(clean.trustScore).toBe(100);
+  });
 });

@@ -739,6 +739,354 @@ export function exportInvoiceCsv(invoice: InvoiceData): string {
   return lines.join('\n');
 }
 
+const WORDS_ONES = [
+  '',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+  'Eleven',
+  'Twelve',
+  'Thirteen',
+  'Fourteen',
+  'Fifteen',
+  'Sixteen',
+  'Seventeen',
+  'Eighteen',
+  'Nineteen',
+];
+const WORDS_TENS = [
+  '',
+  '',
+  'Twenty',
+  'Thirty',
+  'Forty',
+  'Fifty',
+  'Sixty',
+  'Seventy',
+  'Eighty',
+  'Ninety',
+];
+
+function twoDigitWords(value: number): string {
+  if (value < 20) {
+    return WORDS_ONES[value] ?? '';
+  }
+  const tens = Math.floor(value / 10);
+  const ones = value % 10;
+  return `${WORDS_TENS[tens]}${ones ? ` ${WORDS_ONES[ones]}` : ''}`;
+}
+
+function threeDigitWords(value: number): string {
+  const hundreds = Math.floor(value / 100);
+  const rest = value % 100;
+  const parts: string[] = [];
+  if (hundreds > 0) {
+    parts.push(`${WORDS_ONES[hundreds]} Hundred`);
+  }
+  if (rest > 0) {
+    parts.push(twoDigitWords(rest));
+  }
+  return parts.join(' ');
+}
+
+function indianNumberWords(value: number): string {
+  if (value <= 0) {
+    return '';
+  }
+  if (value >= 10000000) {
+    const crore = Math.floor(value / 10000000);
+    const rest = value % 10000000;
+    return `${indianNumberWords(crore)} Crore${rest ? ` ${indianNumberWords(rest)}` : ''}`;
+  }
+  if (value >= 100000) {
+    const lakh = Math.floor(value / 100000);
+    const rest = value % 100000;
+    return `${threeDigitWords(lakh)} Lakh${rest ? ` ${indianNumberWords(rest)}` : ''}`;
+  }
+  if (value >= 1000) {
+    const thousand = Math.floor(value / 1000);
+    const rest = value % 1000;
+    return `${threeDigitWords(thousand)} Thousand${rest ? ` ${threeDigitWords(rest)}` : ''}`;
+  }
+  return threeDigitWords(value);
+}
+
+export function amountInWordsInr(amount: number): string {
+  const safe = round2(Math.abs(Number.isFinite(amount) ? amount : 0));
+  const rupees = Math.floor(safe);
+  const paise = Math.round((safe - rupees) * 100);
+  const rupeeWords = indianNumberWords(rupees) || 'Zero';
+  return `${rupeeWords} Rupees${paise > 0 ? ` and ${twoDigitWords(paise)} Paise` : ''} Only`;
+}
+
+function htmlEscape(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function exportInvoiceHtml(invoice: InvoiceData): string {
+  const label =
+    invoice.docType === 'quotation'
+      ? 'Quotation'
+      : invoice.docType === 'po'
+        ? 'Purchase Order'
+        : 'Tax Invoice';
+  const rows = (invoice.lineItems ?? [])
+    .map(
+      (item, index) => `<tr>
+        <td>${index + 1}</td>
+        <td>${htmlEscape(item.description)}</td>
+        <td>${htmlEscape(item.hsn || '-')}</td>
+        <td class="num">${item.qty}</td>
+        <td class="num">${round2(item.rate).toFixed(2)}</td>
+        <td class="num">${item.gstRate}%</td>
+        <td class="num">${round2(item.taxable).toFixed(2)}</td>
+        <td class="num">${round2(item.cgst).toFixed(2)}</td>
+        <td class="num">${round2(item.sgst).toFixed(2)}</td>
+        <td class="num">${round2(item.igst).toFixed(2)}</td>
+        <td class="num">${round2(item.total).toFixed(2)}</td>
+      </tr>`,
+    )
+    .join('\n');
+  const money = (value: number): string => round2(value ?? 0).toFixed(2);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>${htmlEscape(label)} ${htmlEscape(invoice.invoiceNumber)}</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:24px;font-size:13px}
+h1{font-size:20px;margin:0 0 4px}
+.meta{display:flex;justify-content:space-between;gap:24px;margin:16px 0}
+.box{border:1px solid #ccc;padding:10px 12px;flex:1}
+.box h2{font-size:12px;text-transform:uppercase;margin:0 0 6px;color:#555}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f3f3f3}
+.num{text-align:right;white-space:nowrap}
+.totals{margin-top:12px;margin-left:auto;width:320px}
+.totals td{border:none;padding:4px 8px}
+.totals tr.grand td{border-top:2px solid #111;font-weight:bold}
+.words{margin-top:12px;font-weight:bold}
+@media print{body{margin:12mm}}
+</style>
+</head>
+<body>
+<h1>${htmlEscape(invoice.sellerName || 'Business')}</h1>
+<div>${htmlEscape(label)}: <strong>${htmlEscape(invoice.invoiceNumber)}</strong></div>
+<div>Status: ${htmlEscape(invoice.status)}</div>
+<div class="meta">
+  <div class="box">
+    <h2>Seller</h2>
+    <div>${htmlEscape(invoice.sellerName || '-')}</div>
+    <div>GSTIN: ${htmlEscape(invoice.sellerGstin || 'Unregistered')}</div>
+    <div>State: ${htmlEscape(invoice.sellerState || '-')}</div>
+  </div>
+  <div class="box">
+    <h2>Buyer</h2>
+    <div>${htmlEscape(invoice.customerName)}</div>
+    <div>GSTIN: ${htmlEscape(invoice.customerGstin || 'Unregistered')}</div>
+    <div>State: ${htmlEscape(invoice.customerState || '-')}</div>
+    ${invoice.customerPhone ? `<div>Phone: ${htmlEscape(invoice.customerPhone)}</div>` : ''}
+    <div>Date: ${htmlEscape(invoice.date)} | Due: ${htmlEscape(invoice.dueDate)}</div>
+  </div>
+</div>
+<table>
+  <thead>
+    <tr>
+      <th>#</th><th>Description</th><th>HSN/SAC</th><th class="num">Qty</th>
+      <th class="num">Rate</th><th class="num">GST</th><th class="num">Taxable</th>
+      <th class="num">CGST</th><th class="num">SGST</th><th class="num">IGST</th>
+      <th class="num">Total</th>
+    </tr>
+  </thead>
+  <tbody>
+${rows}
+  </tbody>
+</table>
+<table class="totals">
+  <tr><td>Taxable Value</td><td class="num">${money(invoice.subtotal)}</td></tr>
+  <tr><td>CGST</td><td class="num">${money(invoice.cgst)}</td></tr>
+  <tr><td>SGST</td><td class="num">${money(invoice.sgst)}</td></tr>
+  <tr><td>IGST</td><td class="num">${money(invoice.igst)}</td></tr>
+  <tr class="grand"><td>Grand Total</td><td class="num">INR ${money(invoice.grandTotal)}</td></tr>
+  <tr><td>Amount Paid</td><td class="num">${money(invoice.amountPaid)}</td></tr>
+  <tr><td>Balance Due</td><td class="num">${money(invoice.balanceDue)}</td></tr>
+</table>
+<div class="words">Amount in words: ${htmlEscape(amountInWordsInr(invoice.grandTotal))}</div>
+${invoice.notes ? `<div style="margin-top:12px">Notes: ${htmlEscape(invoice.notes)}</div>` : ''}
+</body>
+</html>`;
+}
+
+export function exportGstrCsv(invoices: InvoiceData[]): string {
+  const headers = [
+    'Invoice Number',
+    'Invoice Date',
+    'Customer Name',
+    'Customer GSTIN',
+    'Place of Supply',
+    'Invoice Type',
+    'Taxable Value',
+    'CGST',
+    'SGST',
+    'IGST',
+    'Invoice Total',
+  ];
+  const rows = (invoices ?? [])
+    .filter((invoice) => (invoice.docType ?? 'invoice') === 'invoice')
+    .slice()
+    .sort(
+      (a, b) =>
+        String(a.date ?? '').localeCompare(String(b.date ?? '')) ||
+        String(a.invoiceNumber ?? '').localeCompare(String(b.invoiceNumber ?? '')),
+    );
+  const lines = [headers.map(csvCell).join(',')];
+  for (const invoice of rows) {
+    const gstin = String(invoice.customerGstin ?? '')
+      .trim()
+      .toUpperCase();
+    lines.push(
+      [
+        invoice.invoiceNumber,
+        invoice.date,
+        invoice.customerName,
+        gstin,
+        invoice.customerState || invoice.sellerState || '',
+        gstin ? 'B2B' : 'B2C',
+        round2(invoice.subtotal ?? 0).toFixed(2),
+        round2(invoice.cgst ?? 0).toFixed(2),
+        round2(invoice.sgst ?? 0).toFixed(2),
+        round2(invoice.igst ?? 0).toFixed(2),
+        round2(invoice.grandTotal ?? 0).toFixed(2),
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+  }
+  return lines.join('\n');
+}
+
+export interface AccountingExpenseLike {
+  date?: string;
+  vendor?: string;
+  category?: string;
+  amount?: number;
+  gstAmount?: number;
+  paymentMode?: string;
+  note?: string;
+  invoiceNumber?: string;
+  gstin?: string;
+}
+
+export function exportAccountingCsv(input: {
+  invoices: InvoiceData[];
+  expenses: AccountingExpenseLike[];
+}): string {
+  const headers = [
+    'Voucher Date',
+    'Voucher Type',
+    'Voucher Number',
+    'Party Ledger',
+    'GSTIN',
+    'Taxable Value',
+    'CGST',
+    'SGST',
+    'IGST',
+    'GST Amount',
+    'Total',
+    'Amount Paid',
+    'Balance Due',
+    'Payment Mode',
+    'Category',
+    'Narration',
+  ];
+  type Row = { date: string; type: string; number: string; cells: unknown[] };
+  const rows: Row[] = [];
+  for (const invoice of input.invoices ?? []) {
+    if ((invoice.docType ?? 'invoice') !== 'invoice') {
+      continue;
+    }
+    const amountPaid = round2(invoice.amountPaid ?? 0);
+    const balanceDue = round2(invoice.balanceDue ?? Math.max(0, invoice.grandTotal - amountPaid));
+    const methods = Array.from(
+      new Set((invoice.payments ?? []).map((payment) => payment.method).filter(Boolean)),
+    ).join('/');
+    rows.push({
+      date: String(invoice.date ?? ''),
+      type: 'Sales',
+      number: String(invoice.invoiceNumber ?? ''),
+      cells: [
+        invoice.date,
+        'Sales',
+        invoice.invoiceNumber,
+        invoice.customerName,
+        String(invoice.customerGstin ?? '').toUpperCase(),
+        round2(invoice.subtotal ?? 0).toFixed(2),
+        round2(invoice.cgst ?? 0).toFixed(2),
+        round2(invoice.sgst ?? 0).toFixed(2),
+        round2(invoice.igst ?? 0).toFixed(2),
+        round2(invoice.totalGst ?? 0).toFixed(2),
+        round2(invoice.grandTotal ?? 0).toFixed(2),
+        amountPaid.toFixed(2),
+        balanceDue.toFixed(2),
+        methods,
+        '',
+        invoice.notes ?? '',
+      ],
+    });
+  }
+  for (const expense of input.expenses ?? []) {
+    const total = round2(Number(expense.amount) || 0);
+    const gst = round2(Number(expense.gstAmount) || 0);
+    rows.push({
+      date: String(expense.date ?? ''),
+      type: 'Purchase',
+      number: String(expense.invoiceNumber || expense.vendor || ''),
+      cells: [
+        expense.date,
+        'Purchase',
+        expense.invoiceNumber || '',
+        expense.vendor || '',
+        String(expense.gstin ?? '').toUpperCase(),
+        round2(total - gst).toFixed(2),
+        '0.00',
+        '0.00',
+        '0.00',
+        gst.toFixed(2),
+        total.toFixed(2),
+        total.toFixed(2),
+        '0.00',
+        expense.paymentMode || '',
+        expense.category || '',
+        expense.note || '',
+      ],
+    });
+  }
+  rows.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      a.type.localeCompare(b.type) ||
+      a.number.localeCompare(b.number),
+  );
+  const lines = [headers.map(csvCell).join(',')];
+  for (const row of rows) {
+    lines.push(row.cells.map(csvCell).join(','));
+  }
+  return lines.join('\n');
+}
+
 function xmlEscape(value: unknown): string {
   return String(value ?? '')
     .replace(/&/g, '&amp;')

@@ -136,8 +136,8 @@ export const ACTION_TOOL_DEFINITIONS: LCTool[] = [
   ),
   actionTool(
     'templates_actions',
-    'Baanzon Indian Templates actions to search, view, apply and save templates.',
-    ['search', 'get', 'apply', 'save'],
+    'Baanzon Indian Templates actions to search, view, apply, save, update and delete templates.',
+    ['search', 'get', 'apply', 'save', 'update', 'delete'],
     {
       category: { type: 'string' },
       templateId: { type: 'string' },
