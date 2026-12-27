@@ -7,12 +7,13 @@ MODELS_DIR="${VOICE_MODELS_DIR:-/workspace/models}"
 mkdir -p "$MODELS_DIR"
 
 echo "[voice-tts] python deps (cpu torch)"
-pip3 install --quiet --disable-pip-version-check \
+PY=/usr/bin/python3.12
+"$PY" -m pip install --quiet --disable-pip-version-check \
   --index-url https://download.pytorch.org/whl/cpu torch
 # Mismatched GPU builds of torchvision/torchaudio break transformers' imports
 # on this CPU-only pod (torchvision::nms missing); they are not used here.
-pip3 uninstall -y -q torchvision torchaudio >/dev/null 2>&1 || true
-pip3 install --quiet --disable-pip-version-check -r "$(dirname "$0")/requirements.txt"
+"$PY" -m pip uninstall -y -q torchvision torchaudio >/dev/null 2>&1 || true
+"$PY" -m pip install --quiet --disable-pip-version-check -r "$(dirname "$0")/requirements.txt"
 # espeak-ng backs Kokoro's phonemizer (English especially).
 if ! command -v espeak-ng >/dev/null 2>&1; then
   apt-get install -y -qq espeak-ng libespeak-ng1 >/dev/null 2>&1 || true
@@ -36,7 +37,7 @@ fetch "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files
 # Meta MMS VITS models for the Indic languages Kokoro lacks. Prefetch into the
 # HF cache so the first user request never waits on a download.
 echo "[voice-tts] prefetching MMS Indic voices"
-python3 - <<'PY'
+/usr/bin/python3.12 - <<'PY'
 from transformers import AutoTokenizer, VitsModel
 
 for code in ["tam", "tel", "ben", "guj", "kan", "mal", "pan", "ory", "asm", "mar", "urd"]:

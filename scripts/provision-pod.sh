@@ -72,7 +72,7 @@ stdout_logfile=/workspace/baanzon/logs/supervisor-mongod.log
 redirect_stderr=true
 
 [program:meilisearch]
-command=/bin/bash -lc 'set -a; source /workspace/baanzon/.env; exec meilisearch --db-path /workspace/data/meili_data --http-addr 0.0.0.0:7700 --no-analytics'
+command=/bin/bash -lc 'export MEILI_MASTER_KEY=$(grep -E "^MEILI_MASTER_KEY=" /workspace/baanzon/.env | cut -d= -f2-); exec meilisearch --db-path /workspace/data/meili_data --http-addr 0.0.0.0:7700 --no-analytics --max-indexing-memory 512MiB --max-indexing-threads 1'
 directory=/workspace/baanzon
 autostart=true
 autorestart=true
@@ -120,12 +120,50 @@ stdout_logfile=/workspace/baanzon-next/logs/supervisor-api.log
 redirect_stderr=true
 
 [program:cloudflared]
-command=/bin/bash -lc 'set -a; source /workspace/baanzon/.env; exec cloudflared tunnel run --token $TUNNEL_TOKEN'
+command=/bin/bash -lc 'export TUNNEL_TOKEN=$(grep -E "^TUNNEL_TOKEN=" /workspace/baanzon/.env | cut -d= -f2-); exec cloudflared tunnel run --token "$TUNNEL_TOKEN"'
 directory=/workspace/baanzon
 autostart=true
 autorestart=true
 stopasgroup=true
 stdout_logfile=/workspace/baanzon/logs/supervisor-tunnel.log
+redirect_stderr=true
+
+[program:baanzon-scraper]
+command=/bin/bash -lc 'exec node /workspace/pod-scraper.js'
+directory=/workspace
+autostart=true
+autorestart=true
+stopasgroup=true
+environment=CRW_PORT="3999"
+stdout_logfile=/workspace/baanzon/logs/supervisor-scraper.log
+redirect_stderr=true
+
+[program:baanzon-telemetry-retention]
+command=/bin/bash -lc 'while true; do sleep 3600; PORT=$(cat /workspace/data/active-port 2>/dev/null); if [ "$PORT" = "3090" ]; then DIR=/workspace/baanzon; else DIR=/workspace/baanzon-next; fi; NODE_PATH="$DIR/node_modules" node /workspace/telemetry-retention.js >> /workspace/data/telemetry-retention.log 2>&1; done'
+directory=/workspace
+autostart=true
+autorestart=true
+stopasgroup=true
+stdout_logfile=/workspace/baanzon/logs/supervisor-retention.log
+redirect_stderr=true
+
+[program:baanzon-notification-digest]
+command=/bin/bash -lc 'while true; do sleep 3600; PORT=$(cat /workspace/data/active-port 2>/dev/null); if [ "$PORT" = "3090" ]; then DIR=/workspace/baanzon; else DIR=/workspace/baanzon-next; fi; NODE_PATH="$DIR/node_modules" node /workspace/notification-digest.js >> /workspace/data/notification-digest.log 2>&1; done'
+directory=/workspace
+autostart=true
+autorestart=true
+stopasgroup=true
+stdout_logfile=/workspace/baanzon/logs/supervisor-digest.log
+redirect_stderr=true
+
+[program:baanzon-voice]
+command=/bin/bash -lc 'exec /usr/bin/python3.12 /workspace/voice-tts/server.py --port 8471'
+directory=/workspace/voice-tts
+autostart=true
+autorestart=true
+stopasgroup=true
+environment=VOICE_MODELS_DIR="/workspace/models"
+stdout_logfile=/workspace/baanzon/logs/supervisor-voice.log
 redirect_stderr=true
 EOF
 

@@ -528,7 +528,7 @@ if [ "$MODE" = cut ] && ! grep -q "baanzon-voice" "$SUPERVISOR_CONF" 2>/dev/null
   cat >> "$SUPERVISOR_CONF" <<'EOF'
 
 [program:baanzon-voice]
-command=/bin/bash -lc 'exec python3 /workspace/voice-tts/server.py --port 8471'
+command=/bin/bash -lc 'exec /usr/bin/python3.12 /workspace/voice-tts/server.py --port 8471'
 directory=/workspace/voice-tts
 autostart=true
 autorestart=true
