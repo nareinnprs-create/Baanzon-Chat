@@ -18,6 +18,7 @@ Operator approval: "okay start and complete it end to end... restore existing an
 | Previous slot (rollback) | `baanzon-api` (`/workspace/baanzon`, `:3090`) stopped on disk |
 | Code commits | `5028e6d04`, `38eec7f60`, `dec5d62c1` (on top of `9edef41e5` / `55554b687`) |
 | Final deploy run | GitHub Actions `52046256732` — success (6m19s) |
+| CI on `dec5d62c1` | All workflows success: Build, E2E, Integration, Lint, Security, Static checks, Tests (20m35s), Typecheck, Validate (43m01s), Deploy |
 | Live checks | `/livez` 200, `/readyz` 200 (`server:ok`, `mongodb:ok`), `/` 200, `/login` 200 |
 | Search | Meili `convos` 128 docs, `messages` 434 docs |
 | Voice | `/health` on `127.0.0.1:8471` → `{"ok":true,"engines":["kokoro","mms"]}` |
