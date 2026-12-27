@@ -192,3 +192,11 @@ C14 agent depth, C15 collaboration depth, C19 global search, C20 notifications d
 - Fixed SSH deploy key (new unencrypted `baanzon-deploy-2026` in pod env + Runpod account keys + GitHub secrets), Meili 1.15.2 glibc/memory (`--max-indexing-memory 512MiB --max-indexing-threads 1`), retired free model `llama-3.2-3b-instruct` -> `gpt-oss-20b`, SearXNG/voice Python 3.12, persistent restart bootstrap `/workspace/bootstrap.sh`.
 - Live: `/livez` 200, `/readyz` 200, `/` 200, `/login` 200; Meili 128 convos / 434 messages; voice health ok (`kokoro`, `mms`); Mongo backup `librechat-pre-cut-20261227T021232Z.archive.gz`; container restart recovery verified.
 - Details and residual limits: `docs/runpod-cutover-2026-12-27.md`.
+
+## Approved UI fixes delivered (2026-12-27)
+
+- All approved UI-01..UI-17 completed with 5 parallel agents + coordinator integration; final code head `b4492c0ea` (on top of `7843d0b9a`).
+- Onboarding modal portaled to body with full viewport backdrop, scroll body, sticky footer and 16-language picker; compact mobile landing scroll/starters; bottom-nav Activity slot (no overlap); exact 57px+safe-area reservation; landscape mobile shell; touch hints hidden; 44px targets; Library/Tools wrapping; mobile marketing menu; India default register; lucky banner wrap; light/dark PWA/TWA palette; `/c/new` launch URL; viewport-fit; window-controls-overlay removed.
+- Android signed AAB (2,307,315 B) and APK (1,990,704 B) rebuilt and copied to root/release artifacts (`versionCode 7` unchanged; Play upload still manual).
+- Verification: local + live Playwright verifier 12/12 groups; Playwright E2E 50 passed / 6 skipped; targeted Jest 15 suites/113 tests + 3 suites/20 tests; client tsc and ESLint clean; final deploy run `52090811548` success (6m51s), active release SHA `6217a3b145613ce96ff376f660474212751ed1b8361f00dee794c6d564c97990`.
+- Full report: `docs/ui-fix-2026-12-27.md`; tracker: `UI-APPROVAL-TRACKER-2026-12-27.md`.
