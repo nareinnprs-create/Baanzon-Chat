@@ -7,7 +7,7 @@ apt-get update -qq
 apt-get install -y -qq ca-certificates curl gnupg openssl supervisor jq rsync git
 
 # ---- Node 24 (matches .nvmrc 24.16.0) ----
-if ! command -v node >/dev/null || [ "$(node -v | cut -c2.)" != 24 ]; then
+if ! command -v node >/dev/null || [ "$(node -v | cut -c2- | cut -d. -f1)" != 24 ]; then
   curl -fsSL https://deb.nodesource.com/setup_24.x | bash - >/dev/null 2>&1
   apt-get install -y -qq nodejs
 fi
@@ -19,10 +19,10 @@ dpkg -i /tmp/mtools.deb > /dev/null 2>&1 || true
 
 # SearXNG search engine (for web search in agents)
 if [ ! -d /opt/searxng-src ]; then
-  git clone --depth 1 https://github.com/searxng/searxng /opt/searxng-src 2>/dev/null
-  pip install -q -r /opt/searxng-src/requirements.txt 2>/dev/null
-  pip install -q --ignore-installed blinker 2>/dev/null
-  pip uninstall -y -q searxng 2>/dev/null
+  git clone --depth 1 https://github.com/searxng/searxng /opt/searxng-src
+  # SearXNG requires Python 3.11+ (tomllib); base image ships 3.12 alongside 3.10.
+  /usr/bin/python3.12 -m pip install -q --ignore-installed blinker -r /opt/searxng-src/requirements.txt gunicorn
+  /usr/bin/python3.12 -m pip uninstall -y -q searxng 2>/dev/null || true
 fi
 mkdir -p /etc/searxng
 if [ ! -f /etc/searxng/secret_key ]; then
@@ -46,10 +46,10 @@ if ! command -v mongod >/dev/null; then
 fi
 echo "mongod: $(mongod --version | head -1)"
 
-# ---- Meilisearch 1.35.1 ----
+# ---- Meilisearch 1.15.2 (latest releases need glibc 2.38+, Ubuntu 22.04 has 2.35) ----
 if ! command -v meilisearch >/dev/null; then
-  curl -fsSL "https://install.meilisearch.com" | sh >/dev/null 2>&1
-  install -m755 /tmp/meilisearch /usr/local/bin/meilisearch 2>/dev/null || install -m755 meilisearch /usr/local/bin/meilisearch || true
+  curl -fsSL "https://github.com/meilisearch/meilisearch/releases/download/v1.15.2/meilisearch-linux-amd64" -o /usr/local/bin/meilisearch
+  chmod +x /usr/local/bin/meilisearch
 fi
 echo "meili: $(meilisearch --version 2>/dev/null || echo MISSING)"
 
@@ -133,6 +133,8 @@ mkdir -p /workspace/data/mongodb /workspace/data/meili_data /workspace/baanzon/l
 # Default the gate slot only when there is no prior choice on the volume.
 [ -s /workspace/data/active-port ] || printf '3090' > /workspace/data/active-port
 if [ -f "$(dirname "$0")/pod-gate.js" ]; then cp "$(dirname "$0")/pod-gate.js" /workspace/gate/pod-gate.js; fi
+supervisord -c /etc/supervisor/supervisord.conf || true
+sleep 3
 supervisorctl reread && supervisorctl update || true
 echo "PROVISION COMPLETE"
 supervisorctl status || true

@@ -62,7 +62,6 @@ describe('gateway failover', () => {
       '@cf/zai-org/glm-4.7-flash',
       '@cf/openai/gpt-oss-20b',
       '@cf/zai-org/glm-5.3',
-      '@cf/meta/llama-3.2-3b-instruct',
       '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
     ]);
   });

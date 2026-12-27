@@ -136,7 +136,7 @@ const CHAINS = {
     ],
   },
   'baanzon-swift': {
-    free: ['@cf/zai-org/glm-4.7-flash', '@cf/meta/llama-3.2-3b-instruct'],
+    free: ['@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-20b'],
     lite: ['@cf/zai-org/glm-4.7-flash', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'],
     pro: ['@cf/zai-org/glm-5.3', '@cf/openai/gpt-oss-20b'],
     enterprise: ['@cf/zai-org/glm-5.3', '@cf/openai/gpt-oss-20b'],
@@ -206,7 +206,6 @@ const INDIC_RANK = {
   '@cf/mistralai/mistral-small-3.1-24b-instruct': 8,
   '@cf/meta/llama-4-scout-17b-16e-instruct': 9,
   '@cf/meta/llama-3.2-11b-vision-instruct': 10,
-  '@cf/meta/llama-3.2-3b-instruct': 11,
 };
 
 /** Live overrides set by the ops `model.assign` action (no reload needed). */
