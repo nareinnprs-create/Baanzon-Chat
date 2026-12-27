@@ -31,5 +31,24 @@ if [ "$PORT" = "3091" ]; then
 else
   supervisorctl stop baanzon-api-next >/dev/null 2>&1 || true
 fi
+
+# Runpod's OOM monitor counts reclaimable page cache; drop it after apt/pip work.
+sync
+rm -rf /root/.cache/pip /tmp/mtools.deb /tmp/mongo.tgz /tmp/meili-* 2>/dev/null || true
+/usr/bin/python3.12 - <<'PY' 2>/dev/null || true
+import os
+roots = ("/root/.cache", "/tmp", "/usr/local/lib/python3.12", "/usr/lib/python3",
+         "/workspace/models", "/workspace/baanzon", "/workspace/baanzon-next", "/opt/searxng-src")
+for root in roots:
+    for dp, _, fs in os.walk(root):
+        for f in fs:
+            p = os.path.join(dp, f)
+            try:
+                fd = os.open(p, os.O_RDONLY)
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                os.close(fd)
+            except Exception:
+                pass
+PY
 echo "[bootstrap] done $(date -u +%FT%TZ)"
 supervisorctl status || true

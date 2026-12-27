@@ -184,3 +184,11 @@ Goal: close every code-level limitation from the wave-5 report end to end; exter
 C5 proactive assistant, C6 memory depth, C7 model routing/evals, C8 multimodal depth,
 C9 research depth, C10 Office depth, C11 Data Lab depth, C12 Canvas/Artifacts depth,
 C14 agent depth, C15 collaboration depth, C19 global search, C20 notifications depth.
+
+## Runpod 4 GB cutover delivered (2026-12-27)
+
+- New Secure CPU pod `6nnynkgfesvwzs` (2 vCPU / 4 GB, `US-CA-2`, `$0.06/hr`) created with existing 40 GB volume `ku7eqt28jz` restored.
+- Code commits `5028e6d04`, `38eec7f60`, `dec5d62c1` pushed to `b1`; final deploy run `52046256732` success (6m19s), active release SHA `4aaedf4551350dc19f4770ca1e8600ef44d882eddcad241ea6bec2586ad8a3fb`, active slot `baanzon-api-next :3091`, gate `:3080`, previous slot stopped on disk for rollback.
+- Fixed SSH deploy key (new unencrypted `baanzon-deploy-2026` in pod env + Runpod account keys + GitHub secrets), Meili 1.15.2 glibc/memory (`--max-indexing-memory 512MiB --max-indexing-threads 1`), retired free model `llama-3.2-3b-instruct` -> `gpt-oss-20b`, SearXNG/voice Python 3.12, persistent restart bootstrap `/workspace/bootstrap.sh`.
+- Live: `/livez` 200, `/readyz` 200, `/` 200, `/login` 200; Meili 128 convos / 434 messages; voice health ok (`kokoro`, `mms`); Mongo backup `librechat-pre-cut-20261227T021232Z.archive.gz`; container restart recovery verified.
+- Details and residual limits: `docs/runpod-cutover-2026-12-27.md`.
