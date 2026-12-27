@@ -24,5 +24,12 @@ supervisord -c /etc/supervisor/supervisord.conf 2>/dev/null || true
 sleep 2
 supervisorctl reread >/dev/null 2>&1 || true
 supervisorctl update >/dev/null 2>&1 || true
+# Only the active slot should serve; the inactive slot is staged by the next deploy.
+PORT=$(cat /workspace/data/active-port 2>/dev/null | tr -dc 0-9)
+if [ "$PORT" = "3091" ]; then
+  supervisorctl stop baanzon-api >/dev/null 2>&1 || true
+else
+  supervisorctl stop baanzon-api-next >/dev/null 2>&1 || true
+fi
 echo "[bootstrap] done $(date -u +%FT%TZ)"
 supervisorctl status || true
