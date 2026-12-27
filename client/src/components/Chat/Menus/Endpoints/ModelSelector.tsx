@@ -153,7 +153,7 @@ function ModelSelectorContent() {
           data-testid="model-selector-button"
           data-selected-kind={selectedIsAgent ? 'agent' : 'model'}
           aria-keyshortcuts={modelSelectorAriaKey}
-          className="my-1 flex h-9 max-w-full items-center gap-1.5 rounded-xl border border-border-light bg-presentation px-2.5 py-1.5 text-sm text-text-primary hover:bg-surface-active-alt"
+          className="my-1 flex h-11 max-w-full items-center gap-1.5 rounded-xl border border-border-light bg-presentation px-2.5 py-1.5 text-sm text-text-primary hover:bg-surface-active-alt"
           aria-label={selectedDisplayValue}
         >
           {selectedIcon && React.isValidElement(selectedIcon) && (

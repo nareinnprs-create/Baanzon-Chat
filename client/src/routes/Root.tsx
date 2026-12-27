@@ -183,7 +183,16 @@ export default function Root() {
               <AtelierShell>
                 <Banner onHeightChange={setBannerHeight} />
                 <OfflineRoot />
-                <div className="flex" style={{ height: `calc(100dvh - ${bannerHeight}px)` }}>
+                <div
+                  className="flex"
+                  style={{
+                    height: `calc(100dvh - ${bannerHeight}px)`,
+                    /** One source of truth for the iOS PWA notch/status-bar inset:
+                     *  everything inside the shell (sidebar, header, pane) starts
+                     *  below it; the fixed drawer applies the same inset itself. */
+                    paddingTop: 'env(safe-area-inset-top, 0px)',
+                  }}
+                >
                   <div
                     className="relative z-0 flex h-full w-full overflow-hidden"
                     /** The drawer and the pane both read this, so their travel
@@ -211,8 +220,12 @@ export default function Root() {
                         transition: prefersReducedMotion ? undefined : SIDEBAR_TRANSITION,
                         /** The bottom bar is fixed to the viewport, so the pane
                          *  must shrink by its height or the composer (and every
-                         *  route's footer) renders underneath it. */
-                        paddingBottom: isSmallScreen ? MOBILE_BOTTOM_NAV_RESERVATION : undefined,
+                         *  route's footer) renders underneath it. Without the bar
+                         *  (tablet/desktop PWA) the pane still clears the home
+                         *  indicator itself, so the composer never double-pads. */
+                        paddingBottom: isSmallScreen
+                          ? MOBILE_BOTTOM_NAV_RESERVATION
+                          : 'env(safe-area-inset-bottom, 0px)',
                       }}
                       /** Recoil's flip is deferred past the opening frames and
                        *  the closing transition outlives it at the other end, so

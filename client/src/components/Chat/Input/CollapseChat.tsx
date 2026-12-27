@@ -36,11 +36,11 @@ const CollapseChat = ({
             }}
             className={cn(
               // 'absolute right-1.5 top-1.5',
-              'z-10 size-5 rounded-full transition-colors',
+              'z-10 flex min-h-11 min-w-11 items-center justify-center rounded-full transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text-primary focus-visible:ring-opacity-50',
             )}
           >
-            <MorphIcon icon={isCollapsed ? ChevronUp : ChevronDown} className="h-full w-full" />
+            <MorphIcon icon={isCollapsed ? ChevronUp : ChevronDown} className="size-5" />
           </button>
         }
       />

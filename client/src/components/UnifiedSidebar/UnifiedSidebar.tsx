@@ -250,6 +250,9 @@ function UnifiedSidebar() {
         )}
         style={{
           width: MOBILE_DRAWER_WIDTH,
+          /** The drawer is fixed to the viewport, outside Root's padded shell,
+           *  so it clears the iOS PWA status bar on its own. */
+          paddingTop: 'env(safe-area-inset-top, 0px)',
           /** The strip setting changes the width without passing through the
            *  snap path, so the preference has to reach the declarative style
            *  too or that one change still animates. */

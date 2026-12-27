@@ -163,7 +163,7 @@ export default function ToolsHub() {
             }
             aria-pressed={isPinned}
             className={cn(
-              'inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary',
+              '-mr-1 -mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
             )}
           >
@@ -175,7 +175,12 @@ export default function ToolsHub() {
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => openTool(tool)} className="gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => openTool(tool)}
+            className="min-h-11 gap-1.5"
+          >
             {localizeOrFallback(localize, 'com_ui_open', 'Open')}
             <ArrowUpRight className="size-3.5" aria-hidden="true" />
           </Button>
@@ -186,6 +191,7 @@ export default function ToolsHub() {
               variant="outline"
               onClick={() => startToolInChat(tool)}
               data-testid={`tools-hub-use-${tool.id}`}
+              className="min-h-11"
             >
               {localizeOrFallback(localize, 'com_ui_tools_hub_use_in_chat', 'Use in chat')}
             </Button>
@@ -223,7 +229,7 @@ export default function ToolsHub() {
                   completeOnboarding({ role: nextRole });
                 }}
                 className={cn(
-                  'flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors',
+                  'flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
                   selected
                     ? 'bg-surface-active-alt text-text-primary'
@@ -250,7 +256,7 @@ export default function ToolsHub() {
                   key={tool.id}
                   type="button"
                   onClick={() => openTool(tool)}
-                  className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-left text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary"
+                  className="flex min-h-11 items-center gap-2 rounded-lg px-2.5 text-left text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary"
                 >
                   <Icon className="size-3.5 shrink-0" aria-hidden="true" />
                   <span className="truncate">
@@ -279,7 +285,7 @@ export default function ToolsHub() {
               key={panel.id}
               type="button"
               onClick={() => navigate(`/c/new?panel=${panel.id}`)}
-              className="flex min-h-9 items-center gap-2 rounded-lg px-2 text-left text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary"
+              className="flex min-h-11 items-center gap-2 rounded-lg px-2.5 text-left text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary"
             >
               <Wrench className="size-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">
@@ -309,7 +315,7 @@ export default function ToolsHub() {
         <div
           role="group"
           aria-label={localizeOrFallback(localize, 'com_ui_tools_hub_roles', 'Role modes')}
-          className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+          className="flex flex-wrap gap-2"
         >
           {CHAT_FIRST_ROLE_PRESETS.map((preset) => {
             const Icon = getChatFirstIcon(preset.icon);
@@ -326,7 +332,7 @@ export default function ToolsHub() {
                   completeOnboarding({ role: nextRole });
                 }}
                 className={cn(
-                  'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                  'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition-colors',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
                   selected
                     ? 'border-text-primary bg-surface-active-alt text-text-primary'

@@ -8,7 +8,10 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
 }));
 
-import MobileBottomNav from '../MobileBottomNav';
+import MobileBottomNav, {
+  MOBILE_BOTTOM_NAV_RESERVATION,
+  MOBILE_NAV_ACTIVITY_SLOT_ID,
+} from '../MobileBottomNav';
 
 /**
  * The shared setup installs a writable (not configurable) `matchMedia` whose
@@ -146,5 +149,13 @@ describe('MobileBottomNav', () => {
     const trigger = screen.getByTestId('mobile-command-palette-trigger');
     expect(trigger).toHaveAttribute('aria-label', 'com_ui_search');
     await user.click(trigger);
+  });
+
+  it('reserves the bar height including its top border and exposes the activity slot', () => {
+    setBreakpoint(true);
+    renderNav('/c/new');
+
+    expect(MOBILE_BOTTOM_NAV_RESERVATION).toBe('calc(57px + env(safe-area-inset-bottom, 0px))');
+    expect(document.getElementById(MOBILE_NAV_ACTIVITY_SLOT_ID)).toBeInTheDocument();
   });
 });

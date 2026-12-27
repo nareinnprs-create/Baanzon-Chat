@@ -68,7 +68,7 @@ export default function HeaderVoiceButton({ className }: { className?: string })
               setOpen((value) => !value);
             }}
             className={cn(
-              "relative size-9 flex-shrink-0 rounded-xl bg-presentation after:absolute after:-inset-1 after:content-[''] hover:bg-surface-active-alt",
+              'relative size-11 flex-shrink-0 rounded-xl bg-presentation hover:bg-surface-active-alt',
               className,
             )}
           >

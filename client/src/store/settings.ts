@@ -3,6 +3,7 @@ import { useAtomValue } from 'jotai';
 import { SettingsViews, LocalStorageKeys } from 'librechat-data-provider';
 import type { TOptionSettings } from '~/common';
 import { CHAT_TITLE_IN_TAB_KEY } from '~/utils/documentTitle';
+import { MOBILE_SHELL_MEDIA_QUERY } from '~/utils/viewport';
 import { createStorageAtom } from '~/store/jotai-utils';
 import { useGetStartupConfig } from '~/data-provider';
 import { atomWithLocalStorage } from '~/store/utils';
@@ -42,7 +43,7 @@ const staticAtoms = {
 
 /** Read synchronously: `useMediaQuery` only resolves after the first paint. */
 function isSmallViewport(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
+  return typeof window !== 'undefined' && window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches;
 }
 
 const localStorageAtoms = {

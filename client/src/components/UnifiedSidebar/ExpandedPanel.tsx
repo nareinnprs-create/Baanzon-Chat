@@ -48,7 +48,7 @@ const NewChatButton = memo(function NewChatButton({
           data-testid="new-chat-button"
           aria-label={localize('com_ui_new_chat')}
           aria-keyshortcuts={ariaKey}
-          className="flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-surface-hover"
+          className="flex h-11 w-11 items-center justify-center rounded-xl transition-colors hover:bg-surface-hover"
           onClick={handleNewChatClick}
         >
           <SquarePen className="h-5 w-5 text-text-primary" />
@@ -132,7 +132,7 @@ const NavIconButton = memo(function NavIconButton({
           disabled={link.disabled}
           data-testid={`nav-panel-${link.id}`}
           className={cn(
-            'h-9 w-9 rounded-lg',
+            'h-11 w-11 rounded-xl',
             isActive ? 'bg-surface-active-alt text-text-primary' : 'text-text-secondary',
           )}
           onClick={handleClick}
@@ -186,7 +186,7 @@ function ExpandedPanel({
   );
 
   return (
-    <div className="flex h-full flex-shrink-0 flex-col gap-1.5 border-r border-border-light bg-surface-primary-alt px-2 py-2">
+    <div className="flex h-full flex-shrink-0 flex-col gap-2 border-r border-border-light bg-surface-primary-alt px-2 py-3">
       <TooltipAnchor
         side="right"
         description={toggleSidebarHint}
@@ -199,7 +199,7 @@ function ExpandedPanel({
             aria-label={localize(toggleLabel)}
             aria-expanded={expanded}
             aria-keyshortcuts={toggleSidebarAriaKey}
-            className="h-9 w-9 rounded-lg"
+            className="h-11 w-11 rounded-xl"
             onClick={toggleClick}
           >
             <Sidebar aria-hidden="true" className="h-5 w-5 text-text-primary" />
@@ -207,7 +207,7 @@ function ExpandedPanel({
         }
       />
       <NewChatButton setActive={setActive} />
-      <div className="mx-2 border-b border-border-light" />
+      <div className="mx-2 border-b border-border-light" aria-hidden="true" />
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
         <div className="flex flex-col gap-1" data-testid="sidebar-primary-group">
           {primary.map(renderDestination)}
@@ -224,15 +224,17 @@ function ExpandedPanel({
               variant="ghost"
               data-testid="sidebar-settings-button"
               aria-label={localize('com_nav_settings')}
-              className="h-9 w-9 rounded-lg text-text-secondary"
+              className="h-11 w-11 rounded-xl text-text-secondary"
               onClick={() => openSettingsDialog()}
             >
               <Settings className="h-5 w-5" aria-hidden="true" />
             </Button>
           }
         />
-        <Suspense fallback={<Skeleton className="h-9 w-9 rounded-lg" />}>
-          <AccountSettings collapsed />
+        <Suspense fallback={<Skeleton className="h-11 w-11 rounded-xl" />}>
+          <div className="[&_[data-testid=nav-user]]:h-11 [&_[data-testid=nav-user]]:w-11 [&_[data-testid=nav-user]]:rounded-xl">
+            <AccountSettings collapsed />
+          </div>
         </Suspense>
       </div>
     </div>

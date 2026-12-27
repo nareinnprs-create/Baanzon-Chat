@@ -408,8 +408,8 @@ test.describe('keyboard and focus order', () => {
     expect(order.slice(0, 6)).toEqual([
       'Skip to content',
       'Baanzon Chat home',
-      'Sign in',
       'Start free',
+      'Open',
       'Start free',
       'See pricing',
     ]);

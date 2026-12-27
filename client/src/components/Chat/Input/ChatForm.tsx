@@ -179,6 +179,12 @@ const ChatForm = memo(function ChatForm({
   const [canAttach, setCanAttach] = useState(false);
   /** Phones park the secondary tools in a bottom sheet; wide screens use a popover. */
   const isWide = useMediaQuery('(min-width: 768px)');
+  /** Touch/narrow/short viewports have no hardware keyboard hints to show. */
+  const hideDesktopHints = useMediaQuery(
+    '(max-width: 639px), (pointer: coarse), (max-height: 500px)',
+  );
+  /** Short landscape viewports cannot afford the desktop bottom breathing room. */
+  const isShortViewport = useMediaQuery('(max-height: 500px)');
   const [toolsOpen, setToolsOpen] = useState(false);
   const openTools = useCallback(() => setToolsOpen(true), []);
   const closeTools = useCallback(() => setToolsOpen(false), []);
@@ -786,6 +792,18 @@ const ChatForm = memo(function ChatForm({
     [isCollapsed, isMoreThanThreeRows],
   );
 
+  let landingMarginClass: string | undefined = 'sm:mb-10';
+  if (isShortViewport) {
+    landingMarginClass = undefined;
+  } else if (
+    centerFormOnLanding &&
+    (conversationId == null || conversationId === Constants.NEW_CONVO) &&
+    !isSubmitting &&
+    conversation?.messages?.length === 0
+  ) {
+    landingMarginClass = 'transition-all duration-200 sm:mb-28';
+  }
+
   return (
     <form
       onSubmit={methods.handleSubmit(async (data) => {
@@ -822,12 +840,7 @@ const ChatForm = memo(function ChatForm({
       className={cn(
         'mx-auto flex w-full flex-row gap-3 transition-[max-width] duration-300 sm:px-2',
         maximizeChatSpace ? 'max-w-full' : 'md:max-w-3xl xl:max-w-4xl',
-        centerFormOnLanding &&
-          (conversationId == null || conversationId === Constants.NEW_CONVO) &&
-          !isSubmitting &&
-          conversation?.messages?.length === 0
-          ? 'transition-all duration-200 sm:mb-28'
-          : 'sm:mb-10',
+        landingMarginClass,
       )}
     >
       <div className="relative flex h-full min-w-0 flex-1 items-stretch md:flex-col">
@@ -907,7 +920,7 @@ const ChatForm = memo(function ChatForm({
                 onPaste={handleComposerPaste}
                 data-dragging={isDragging || undefined}
                 className={cn(
-                  'relative flex w-full flex-grow flex-col overflow-hidden rounded-t-2xl border border-border-light pb-4 sm:rounded-2xl sm:pb-0',
+                  'relative flex w-full flex-grow flex-col overflow-hidden rounded-t-2xl border border-border-light sm:rounded-2xl',
                   composerSurfaceClasses(),
                   isTextAreaFocused ? composerSurfaceShadow.focused : composerSurfaceShadow.blurred,
                   /* Temporary-chat accent is a ChatForm-only override, not part of
@@ -1051,13 +1064,16 @@ const ChatForm = memo(function ChatForm({
                     </div>
                   </div>
                 )}
-                <ComposerSlashHints visible={showSlashHints} enterToSend={enterToSend} />
+                <ComposerSlashHints
+                  visible={showSlashHints && !hideDesktopHints}
+                  enterToSend={enterToSend}
+                />
                 <div
                   data-testid="composer-toolbar"
                   role="toolbar"
                   aria-label={localize('com_ui_composer_tools')}
                   className={cn(
-                    'flex flex-wrap items-center gap-1.5 px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:pb-2',
+                    'flex flex-wrap items-center gap-1.5 px-2 pb-2',
                     isRTL ? 'flex-row-reverse' : 'flex-row',
                   )}
                 >
@@ -1139,10 +1155,14 @@ const ChatForm = memo(function ChatForm({
                           : localize('com_ui_queue')}
                       </span>
                     )}
-                    <ComposerModelChip
-                      conversation={conversation}
-                      disabled={disableInputs || answerMode.composerLocked}
-                    />
+                    {/* The header already carries the model selector on phones;
+                        hiding the chip here keeps the toolbar on one row at 360px. */}
+                    <div className="hidden sm:flex">
+                      <ComposerModelChip
+                        conversation={conversation}
+                        disabled={disableInputs || answerMode.composerLocked}
+                      />
+                    </div>
                     <div className="relative">
                       <button
                         type="button"

@@ -160,7 +160,7 @@ export default function PublicLanding() {
             <div className="mt-7 flex flex-wrap items-center gap-3 sm:mt-8">
               <Link
                 to="/register"
-                className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-surface-submit px-6 py-3 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover ${focusRing}`}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-accent-primary px-6 py-3 text-sm font-medium text-text-inverted transition-colors hover:bg-accent-primary/90 ${focusRing}`}
               >
                 {t('com_marketing_start_free')}
                 <ArrowRight className="size-4" aria-hidden="true" />
@@ -194,7 +194,7 @@ export default function PublicLanding() {
                 </span>
               </div>
               <div className="space-y-3 pt-4 text-sm leading-6">
-                <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-surface-submit px-4 py-2.5 text-text-inverted">
+                <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-accent-primary px-4 py-2.5 text-text-inverted">
                   {t('com_marketing_demo_question')}
                 </p>
                 <p className="w-fit max-w-[90%] rounded-2xl rounded-bl-md border border-border-light bg-surface-primary px-4 py-2.5">
@@ -260,13 +260,13 @@ export default function PublicLanding() {
           <div className="flex flex-wrap items-center gap-4">
             <Link
               to="/lucky-draw-rules"
-              className={`rounded text-sm text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              className={`inline-flex min-h-11 items-center rounded px-1 text-sm text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
             >
               {t('com_lucky_rules_title')}
             </Link>
             <Link
               to="/register"
-              className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-surface-submit px-5 py-2.5 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover ${focusRing}`}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-accent-primary px-5 py-2.5 text-sm font-medium text-text-inverted transition-colors hover:bg-accent-primary/90 ${focusRing}`}
             >
               {t('com_lucky_public_cta')}
               <ArrowRight className="size-4" aria-hidden="true" />
@@ -341,7 +341,7 @@ export default function PublicLanding() {
           </div>
           <Link
             to="/plans"
-            className={`inline-flex items-center gap-1 rounded text-sm font-medium text-accent-primary hover:underline ${focusRing}`}
+            className={`inline-flex min-h-11 items-center gap-1 rounded px-1 text-sm font-medium text-accent-primary hover:underline ${focusRing}`}
           >
             {t('com_marketing_compare_plans')}
             <ArrowRight className="size-4" aria-hidden="true" />
@@ -397,7 +397,7 @@ export default function PublicLanding() {
             {FAQ.map((item) => (
               <details key={item.q} className="group py-5">
                 <summary
-                  className={`flex cursor-pointer list-none items-center justify-between gap-4 rounded text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary-alt`}
+                  className={`flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary-alt`}
                 >
                   {t(item.q)}
                   <Plus
@@ -426,7 +426,7 @@ export default function PublicLanding() {
           </p>
           <Link
             to="/register"
-            className={`mt-8 inline-flex min-h-11 items-center gap-2 rounded-full bg-surface-submit px-6 py-3 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover ${focusRing}`}
+            className={`mt-8 inline-flex min-h-11 items-center gap-2 rounded-full bg-accent-primary px-6 py-3 text-sm font-medium text-text-inverted transition-colors hover:bg-accent-primary/90 ${focusRing}`}
           >
             {t('com_marketing_start_free')}
             <ArrowRight className="size-4" aria-hidden="true" />

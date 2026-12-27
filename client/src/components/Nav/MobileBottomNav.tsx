@@ -23,7 +23,11 @@ import { cn } from '~/utils';
  * a Chats tab would be two labels for one URL. The Chats tab carries the
  * landing surface instead, and is active on `/`, `/home` and `/c/*`.
  */
-export const MOBILE_BOTTOM_NAV_HEIGHT = 56; // h-14, above the 44px touch floor
+/** 56px touch row (h-14) + 1px top border, above the 44px touch floor. */
+export const MOBILE_BOTTOM_NAV_HEIGHT = 57;
+
+/** Portal target for the mobile Activity Center trigger, rendered as a nav item. */
+export const MOBILE_NAV_ACTIVITY_SLOT_ID = 'mobile-nav-activity-slot';
 
 /** Hosts without a home indicator resolve this to 0px. */
 const SAFE_AREA_INSET = 'env(safe-area-inset-bottom, 0px)';
@@ -120,7 +124,10 @@ function MobileBottomNav() {
       aria-label={localize('com_nav_mobile_navigation')}
       /** Under the drawer (`DRAWER_Z_INDEX` = 110) and its scrim (109) so the
        *  open drawer layers over the bar; above the `relative z-0` shell. */
-      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border-light bg-surface-primary"
+      className={cn(
+        'fixed inset-x-0 bottom-0 z-40 flex border-t border-border-light bg-surface-primary',
+        expanded && 'invisible',
+      )}
       style={{ paddingBottom: SAFE_AREA_INSET }}
       /** With the drawer open on top of the bar, the covered tabs must leave
        *  the tab order — the same bracket the pane's own `inert` uses. */
@@ -140,7 +147,7 @@ function MobileBottomNav() {
             )}
           >
             <Icon className="size-5" aria-hidden="true" />
-            <span>{localize(title)}</span>
+            <span className="max-w-full truncate px-0.5">{localize(title)}</span>
           </Link>
         );
       })}
@@ -158,8 +165,11 @@ function MobileBottomNav() {
         )}
       >
         <Search className="size-5" aria-hidden="true" />
-        <span>{localize('com_ui_search')}</span>
+        <span className="max-w-full truncate px-0.5">{localize('com_ui_search')}</span>
       </button>
+      {/* Activity Center portals its trigger here when the mobile shell is up,
+          so it sits in the bar instead of floating over Search / the composer. */}
+      <div id={MOBILE_NAV_ACTIVITY_SLOT_ID} className="flex min-w-0 flex-1 empty:hidden" />
     </nav>
   );
 }

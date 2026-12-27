@@ -180,6 +180,15 @@ async function mockAuthenticatedApi(
 }
 
 async function openChat(page: Page) {
+  // First-run onboarding is a full-viewport modal portaled to body; seed the
+  // done flag before app boot so composer interactions aren't intercepted.
+  await page.addInitScript(() => {
+    try {
+      window.localStorage.setItem('baanzon.onboarding.v1', 'done');
+    } catch {
+      /* storage unavailable: the modal stays and the test fails visibly */
+    }
+  });
   await page.goto('/c/new');
   await expect(page.getByTestId('text-input')).toBeVisible({ timeout: 15_000 });
 }

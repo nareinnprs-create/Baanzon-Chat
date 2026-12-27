@@ -3,10 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <base href="/" />
-    <meta name="theme-color" content="#303438" />
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#202326" media="(prefers-color-scheme: dark)" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta
       name="description"
       content="Baanzon Chat - A unified, premium AI workspace for conversation, research, creation, and analysis"
@@ -19,7 +20,7 @@
     <link rel="apple-touch-icon" href="assets/apple-touch-icon-180x180.png?v=3" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <style>
       html,
@@ -64,6 +65,20 @@
           ? '#202326'
           : '#ffffff';
       }
+
+      /* Keep the browser/PWA chrome on the same header surface the app paints,
+       * including when the stored theme differs from the OS colour scheme. */
+      const headerColor =
+        theme === 'high-contrast-dark' || theme === 'dark'
+          ? '#202326'
+          : theme === 'high-contrast-light' || theme === 'light'
+            ? '#FFFFFF'
+            : window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? '#202326'
+              : '#FFFFFF';
+      document
+        .querySelectorAll('meta[name="theme-color"]')
+        .forEach((meta) => meta.setAttribute('content', headerColor));
 
       loadingContainerStyle.innerHTML = `
         #loading-container {

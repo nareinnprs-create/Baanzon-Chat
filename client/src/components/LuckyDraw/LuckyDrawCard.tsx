@@ -40,10 +40,10 @@ export default function LuckyDrawCard() {
   return (
     <Link
       to="/lucky-draw"
-      className="animate-fadeIn mt-3 inline-flex w-fit max-w-full items-center gap-2 rounded-full border border-border-light bg-surface-secondary px-4 py-2 text-sm text-text-secondary transition-colors hover:border-border-medium hover:text-text-primary"
+      className="animate-fadeIn mt-3 inline-flex min-h-11 w-fit max-w-full items-start gap-2 rounded-2xl border border-border-light bg-surface-secondary px-4 py-2.5 text-left text-sm leading-5 text-text-secondary transition-colors hover:border-border-medium hover:text-text-primary sm:items-center sm:rounded-full sm:py-2 sm:text-left"
     >
-      <Sparkles className="size-4 shrink-0 text-accent-primary" aria-hidden="true" />
-      <span className="truncate">
+      <Sparkles className="mt-0.5 size-4 shrink-0 text-accent-primary sm:mt-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">
         {status.entered
           ? t('com_lucky_card_entered', { 0: status.entryNumber ?? '' })
           : t('com_lucky_card_cta')}

@@ -241,6 +241,16 @@ describe('Landing onboarding and mode cards', () => {
     expect(screen.getByTestId('capability-card-workspace')).toBeInTheDocument();
   });
 
+  it('renders onboarding as a viewport-level portal, not clipped inside the transformed brand block', () => {
+    const { container } = renderLanding();
+
+    const dialog = screen.getByTestId('onboarding-dialog');
+    expect(container.querySelector('.transform-gpu')).not.toBeNull();
+    expect(container.querySelector('.transform-gpu')?.contains(dialog)).toBe(false);
+    expect(screen.getByTestId('onboarding-backdrop').parentElement).toBe(document.body);
+    expect(screen.getAllByTestId(/^onboarding-language-(?!grid$)/)).toHaveLength(16);
+  });
+
   it('offers first-run onboarding and remembers a skip', async () => {
     renderLanding();
 

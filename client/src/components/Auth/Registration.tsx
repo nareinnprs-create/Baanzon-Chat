@@ -19,7 +19,7 @@ import { ErrorMessage } from './ErrorMessage';
 
 type TRegistrationFormValues = TRegisterUser & { phoneNational?: string };
 
-/** Fallback matches the deployment's primary audience; overridden by the browser locale. */
+/** India-first default; the selector lets anyone pick another country explicitly. */
 const DEFAULT_COUNTRY: CountryCode = 'IN';
 
 const Registration: React.FC = () => {
@@ -36,12 +36,7 @@ const Registration: React.FC = () => {
   } = useForm<TRegistrationFormValues>({ mode: 'onChange' });
   const password = watch('password');
 
-  const region = navigator.language.split('-')[1];
-  const [country, setCountry] = useState<CountryCode>(
-    region && getCountries().includes(region as CountryCode)
-      ? (region as CountryCode)
-      : DEFAULT_COUNTRY,
-  );
+  const [country, setCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
   // Ref keeps the live country reachable from callbacks RHF may have captured earlier.
   const countryRef = useRef(country);
   countryRef.current = country;
@@ -342,7 +337,7 @@ const Registration: React.FC = () => {
                   href="/privacy"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-accent-primary hover:underline"
+                  className="inline-flex min-h-11 items-center px-1 text-accent-primary hover:underline"
                 >
                   {localize('com_ui_privacy_policy')}
                 </a>
@@ -383,12 +378,12 @@ const Registration: React.FC = () => {
 
           <SocialLoginRender startupConfig={startupConfig} />
 
-          <p className="my-4 text-center text-sm font-light text-text-secondary">
-            {localize('com_auth_already_have_account')}{' '}
+          <p className="my-4 flex flex-wrap items-center justify-center gap-x-1 text-center text-sm font-light text-text-secondary">
+            {localize('com_auth_already_have_account')}
             <a
               href={loginPage()}
               aria-label="Login"
-              className="inline-flex p-1 text-sm font-medium text-accent-primary transition-colors hover:text-accent-primary-hover"
+              className="inline-flex min-h-11 items-center px-1.5 text-sm font-medium text-accent-primary transition-colors hover:text-accent-primary-hover"
             >
               {localize('com_auth_login')}
             </a>

@@ -141,7 +141,7 @@ export default function Landing({
   return (
     <div
       className={`brand-surface flex w-full max-w-3xl transform-gpu flex-col items-center justify-center rounded-t-[2rem] px-2 transition-all duration-200 xl:max-w-4xl ${
-        showOnboarding ? 'h-auto max-h-full pb-2' : 'h-full pb-12'
+        showOnboarding ? 'h-auto pb-2' : 'h-full pb-12'
       } ${centerFormOnLanding && !showOnboarding ? 'sm:max-h-0' : ''}`}
     >
       <div className="flex flex-col items-center gap-0 p-2">

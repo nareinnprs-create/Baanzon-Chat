@@ -169,9 +169,9 @@ const ConversationsSection = memo(() => {
             onClick={() => setArchivedOpen(true)}
             aria-label={localize('com_nav_archived_chats')}
             title={localize('com_nav_archived_chats')}
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+            className="flex size-11 shrink-0 items-center justify-center rounded-xl text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
           >
-            <Archive className="size-4" aria-hidden="true" />
+            <Archive className="size-5" aria-hidden="true" />
           </button>
         </div>
       )}
@@ -207,9 +207,9 @@ const ConversationsSection = memo(() => {
                   onClick={() => setArchivedOpen(true)}
                   aria-label={localize('com_nav_archived_chats')}
                   title={localize('com_nav_archived_chats')}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-xl text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
                 >
-                  <Archive className="size-4" aria-hidden="true" />
+                  <Archive className="size-5" aria-hidden="true" />
                 </button>
               </div>
             ) : undefined

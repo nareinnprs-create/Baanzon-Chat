@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { dataService } from 'librechat-data-provider';
-import { Button, EmptyState, IconButton, Skeleton } from '@librechat/client';
+import { Button, EmptyState, IconButton, Skeleton, useMediaQuery } from '@librechat/client';
 import {
   AtSign,
   Bell,
@@ -26,6 +27,8 @@ import type {
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks';
+import { MOBILE_NAV_ACTIVITY_SLOT_ID } from '~/components/Nav/MobileBottomNav';
+import { MOBILE_SHELL_MEDIA_QUERY } from '~/utils/viewport';
 import useNotifications from '~/hooks/useNotifications';
 import { notificationsPanelOpenAtom } from './atoms';
 import { useFocusTrap, useLocalize } from '~/hooks';
@@ -207,6 +210,14 @@ export default function NotificationsBell() {
   const panelRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), [setOpen]);
   useFocusTrap(panelRef, open, close);
+  /** On the mobile shell the trigger lives inside the bottom nav (portaled),
+   *  so it can never float over Search, the composer, or the drawer's New chat. */
+  const isMobileShell = useMediaQuery(MOBILE_SHELL_MEDIA_QUERY);
+  const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setNavSlot(isMobileShell ? document.getElementById(MOBILE_NAV_ACTIVITY_SLOT_ID) : null);
+  }, [isMobileShell]);
 
   const {
     notifications,
@@ -386,25 +397,100 @@ export default function NotificationsBell() {
     );
   }
 
+  const badgeNode =
+    unreadCount > 0 ? (
+      <span
+        data-testid="activity-center-badge"
+        className="absolute -right-1 -top-1 flex min-w-5 items-center justify-center rounded-full bg-surface-destructive px-1 text-[10px] font-semibold leading-5 text-text-on-status"
+        aria-hidden="true"
+      >
+        {badge}
+      </span>
+    ) : null;
+
+  const navTrigger = (
+    <button
+      type="button"
+      data-testid="activity-center-trigger"
+      aria-label={triggerLabel}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-controls={open ? PANEL_ID : undefined}
+      onClick={() => setOpen(!open)}
+      className="relative flex h-14 w-full min-w-0 flex-1 items-center justify-center text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-primary"
+    >
+      <span className="relative inline-flex">
+        <Bell className="size-5" aria-hidden="true" />
+        {unreadCount > 0 && (
+          <span
+            data-testid="activity-center-badge"
+            className="absolute -right-2 -top-1.5 flex min-w-5 items-center justify-center rounded-full bg-surface-destructive px-1 text-[10px] font-semibold leading-5 text-text-on-status"
+            aria-hidden="true"
+          >
+            {badge}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+
+  let triggerNode: ReactNode = null;
+  if (isMobileShell) {
+    if (navSlot) {
+      triggerNode = createPortal(navTrigger, navSlot);
+    }
+  } else {
+    triggerNode = (
+      <div className="fixed bottom-4 right-4 z-40">
+        <IconButton
+          variant="secondary"
+          size="lg"
+          shape="round"
+          className="relative size-11 shadow-lg"
+          label={triggerLabel}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? PANEL_ID : undefined}
+          onClick={() => setOpen(!open)}
+          data-testid="activity-center-trigger"
+        >
+          <Bell className="size-5" aria-hidden="true" />
+          {badgeNode}
+        </IconButton>
+      </div>
+    );
+  }
+
   return (
-    <div className="fixed bottom-4 right-4 z-40">
+    <>
       <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {liveMessage}
       </span>
+      {triggerNode}
       {open && (
         <>
-          <div
-            aria-hidden="true"
-            className="fixed inset-0 z-40 bg-surface-overlay/40 sm:hidden"
-            onClick={close}
-          />
+          {isMobileShell && (
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 z-40 bg-surface-overlay/40"
+              onClick={close}
+            />
+          )}
           <div
             ref={panelRef}
             id={PANEL_ID}
             role="dialog"
             aria-modal="true"
             aria-label={localize('com_ui_activity_center_title')}
-            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-border-light bg-surface-primary shadow-lg sm:absolute sm:inset-x-auto sm:bottom-16 sm:right-0 sm:max-h-[min(75dvh,36rem)] sm:w-96 sm:max-w-[calc(100vw-2rem)] sm:rounded-2xl"
+            style={
+              isMobileShell ? { paddingBottom: 'env(safe-area-inset-bottom, 0px)' } : undefined
+            }
+            className={cn(
+              'fixed z-50 flex flex-col overflow-hidden border border-border-light bg-surface-primary shadow-lg',
+              isMobileShell
+                ? 'inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-2xl'
+                : 'bottom-20 right-4 max-h-[min(75dvh,36rem)] w-96 max-w-[calc(100vw-2rem)] rounded-2xl',
+            )}
           >
             <header className="flex items-center justify-between gap-2 border-b border-border-light px-3 py-2.5">
               <div className="flex min-w-0 items-center gap-2">
@@ -423,7 +509,7 @@ export default function NotificationsBell() {
                   size="sm"
                   onClick={handleMarkAllRead}
                   disabled={unreadCount === 0}
-                  className="gap-1.5"
+                  className="min-h-11 gap-1.5"
                 >
                   <CheckCheck className="size-4" aria-hidden="true" />
                   {localize('com_ui_activity_center_mark_all_read')}
@@ -432,6 +518,7 @@ export default function NotificationsBell() {
                   variant="ghost"
                   size="sm"
                   shape="round"
+                  className="min-h-11 min-w-11"
                   label={localize('com_ui_activity_center_close')}
                   onClick={close}
                 >
@@ -521,29 +608,6 @@ export default function NotificationsBell() {
           </div>
         </>
       )}
-      <IconButton
-        variant="secondary"
-        size="lg"
-        shape="round"
-        className="relative shadow-lg"
-        label={triggerLabel}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={PANEL_ID}
-        onClick={() => setOpen(!open)}
-        data-testid="activity-center-trigger"
-      >
-        <Bell className="size-5" aria-hidden="true" />
-        {unreadCount > 0 && (
-          <span
-            data-testid="activity-center-badge"
-            className="absolute -right-1 -top-1 flex min-w-5 items-center justify-center rounded-full bg-surface-destructive px-1 text-[10px] font-semibold leading-5 text-text-on-status"
-            aria-hidden="true"
-          >
-            {badge}
-          </span>
-        )}
-      </IconButton>
-    </div>
+    </>
   );
 }

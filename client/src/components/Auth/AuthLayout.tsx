@@ -12,10 +12,11 @@ import { useLocalize } from '~/hooks';
 import { Banner } from '../Banners';
 import Footer from './Footer';
 
+/** Same promises the landing hero makes: 15 Indian languages, voice with Diya, vision. */
 const BRAND_POINTS: ReadonlyArray<TranslationKeys> = [
-  'com_auth_brand_point_1',
-  'com_auth_brand_point_2',
-  'com_auth_brand_point_3',
+  'com_marketing_feature_free_1',
+  'com_marketing_feature_free_3',
+  'com_marketing_feature_free_2',
 ];
 
 function AuthLayout({
@@ -56,7 +57,7 @@ function AuthLayout({
           <ErrorMessage>
             {localize('com_auth_error_invalid_reset_token')}{' '}
             <a
-              className="font-semibold text-accent-primary hover:underline"
+              className="inline-flex min-h-11 items-center font-semibold text-accent-primary hover:underline"
               href="/forgot-password"
             >
               {localize('com_auth_click_here')}
@@ -79,31 +80,32 @@ function AuthLayout({
     <div className="auth-brand-shell relative flex min-h-[100dvh] flex-col bg-surface-primary">
       <Banner />
       <div className="flex flex-1 lg:grid lg:grid-cols-[1.05fr_1fr]">
-        {/* Brand panel - desktop only, using the theme-aware inverted surface so
-            its copy keeps contrast in both light and dark modes. */}
-        <aside className="relative hidden overflow-hidden bg-surface-inverted lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
-          <div className="flex items-center gap-2 text-lg font-semibold tracking-tight text-text-inverted">
-            <span>BAANZON</span>
-            <span className="ml-2 text-sm font-medium tracking-[0.35em] text-text-inverted/60">
-              CHAT
-            </span>
+        {/* Brand panel - desktop only, in the landing's cream + celadon palette. */}
+        <aside className="relative hidden overflow-hidden border-r border-border-light bg-surface-primary-alt lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_60%_at_30%_0%,rgb(var(--brand-celadon)/0.26),transparent_70%)]"
+          />
+          <div className="relative">
+            <Wordmark />
           </div>
-          <div className="max-w-md">
-            <h2 className="text-3xl font-semibold leading-[1.15] tracking-tight text-text-inverted xl:text-4xl">
-              {localize('com_auth_brand_headline')}
+          <div className="relative max-w-md">
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-secondary">
+              {localize('com_marketing_eyebrow')}
+            </p>
+            <h2 className="font-display mt-4 text-4xl leading-[1.05] tracking-tight text-text-primary xl:text-5xl">
+              {localize('com_marketing_hero_title_1')}
+              <br />
+              {localize('com_marketing_hero_title_2')}
             </h2>
-            <div className="mt-5 h-0.5 w-16 rounded-full bg-text-inverted/40" aria-hidden="true" />
-            <p className="mt-4 text-base leading-7 text-text-inverted/70">
-              {localize('com_auth_brand_subline')}
+            <p className="mt-5 text-base leading-7 text-text-secondary">
+              {localize('com_marketing_tagline')}
             </p>
           </div>
-          <ul className="flex max-w-md flex-col gap-2.5 text-sm text-text-inverted/75">
+          <ul className="relative flex max-w-md flex-col gap-3 text-sm text-text-primary">
             {BRAND_POINTS.map((point) => (
               <li key={point} className="flex items-start gap-2">
-                <Check
-                  className="mt-0.5 size-4 shrink-0 text-text-inverted/80"
-                  aria-hidden="true"
-                />
+                <Check className="mt-0.5 size-4 shrink-0 text-accent-primary" aria-hidden="true" />
                 <span>{localize(point)}</span>
               </li>
             ))}
@@ -128,7 +130,10 @@ function AuthLayout({
               </div>
             </BlinkAnimation>
             <div className="mb-5 flex max-w-sm flex-col items-center gap-2 text-center lg:hidden">
-              <p className="text-sm text-text-secondary">{localize('com_auth_brand_subline')}</p>
+              <p className="font-display text-2xl leading-tight tracking-tight text-text-primary">
+                {localize('com_marketing_hero_title_1')} {localize('com_marketing_hero_title_2')}
+              </p>
+              <p className="text-sm text-text-secondary">{localize('com_marketing_tagline')}</p>
               <ul className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-text-tertiary">
                 {BRAND_POINTS.map((point) => (
                   <li key={point} className="inline-flex items-center gap-1">

@@ -25,6 +25,14 @@ export const LANGUAGE_CHOICES: ReadonlyArray<{ code: string; label: string }> = 
   { code: 'mr', label: 'मराठी' },
   { code: 'kn', label: 'ಕನ್ನಡ' },
   { code: 'ml', label: 'മലയാളം' },
+  { code: 'gu', label: 'ગુજરાતી' },
+  { code: 'pa', label: 'ਪੰਜਾਬੀ' },
+  { code: 'or', label: 'ଓଡ଼ିଆ' },
+  { code: 'as', label: 'অসমীয়া' },
+  { code: 'ur', label: 'اردو' },
+  { code: 'mai', label: 'मैथिली' },
+  { code: 'sat', label: 'ᱥᱟᱱᱛᱟᱲᱤ' },
+  { code: 'ks', label: 'کٲشُر' },
 ];
 
 export function rememberLanguage(code: string): void {

@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useParams } from 'react-router-dom';
+import { useMediaQuery } from '@librechat/client';
 import {
   getConfigDefaults,
   Constants,
@@ -9,6 +10,7 @@ import {
 } from 'librechat-data-provider';
 import HeaderVoiceButton from '~/components/Voice/HeaderVoiceButton';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
+import { MOBILE_SHELL_MEDIA_QUERY } from '~/utils/viewport';
 import { OpenSidebar, NewChat, HeaderMenu } from './Menus';
 import { TemporaryChatIndicator } from './TemporaryChat';
 import { useGetStartupConfig } from '~/data-provider';
@@ -54,16 +56,19 @@ function Header({
     permission: Permissions.USE,
   });
 
+  /** Short landscape phones use the mobile shell too, so `md:` width classes
+   *  alone would hide the drawer toggle there. */
+  const isMobileShell = useMediaQuery(MOBILE_SHELL_MEDIA_QUERY);
   /** The drawer covers the header on mobile; keep its controls out of the tab order. */
-  const hiddenBehindNav = navVisible === true && 'max-md:hidden';
+  const hiddenBehindNav = navVisible === true && isMobileShell ? 'hidden' : undefined;
 
   return (
     <div
       data-chat-header="true"
-      className="absolute top-0 z-10 flex h-[52px] w-full items-center gap-1.5 border-b border-border-light bg-surface-primary/85 p-2 font-semibold text-text-primary backdrop-blur-md md:gap-2"
+      className="absolute top-0 z-10 flex h-14 w-full items-center gap-1.5 border-b border-border-light bg-surface-primary/85 px-2 py-1.5 font-semibold text-text-primary backdrop-blur-md md:gap-2"
     >
-      <div className="flex flex-shrink-0 items-center md:hidden">
-        <OpenSidebar testId="header-open-sidebar-button" />
+      <div className={cn('flex flex-shrink-0 items-center', !isMobileShell && 'md:hidden')}>
+        <OpenSidebar testId="header-open-sidebar-button" className="size-11" />
       </div>
 
       <div
@@ -85,7 +90,7 @@ function Header({
       <div className={cn('flex flex-shrink-0 items-center gap-1.5 md:gap-2', hiddenBehindNav)}>
         {hasAccessToTemporaryChat === true && <TemporaryChatIndicator />}
         {!readOnly && <HeaderVoiceButton />}
-        {!isNewChat && <NewChat className="md:hidden" />}
+        {!isNewChat && <NewChat className={isMobileShell ? undefined : 'md:hidden'} />}
         <HeaderMenu
           startupConfig={startupConfig}
           readOnly={readOnly}

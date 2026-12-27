@@ -120,6 +120,16 @@ describe('AuthLayout', () => {
     expect(screen.getByTestId('auth-form-child')).toBeInTheDocument();
   });
 
+  it('uses the landing copy and promises instead of generic model copy', () => {
+    setup();
+    expect(screen.getAllByText(/Ask anything\./).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/In your language\./).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Chat in 15 Indian languages').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Voice with Diya').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/Every model that matters/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Frontier chat, code, research/i)).not.toBeInTheDocument();
+  });
+
   it('shows a clean server error when startup config fails', () => {
     setup({ startupConfigError: new Error('offline'), startupConfig: null });
     expect(

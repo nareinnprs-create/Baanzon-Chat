@@ -4,8 +4,8 @@ import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
 import { AlertCircle } from 'lucide-react';
 import { useParams } from 'react-router-dom';
-import { Button, Spinner } from '@librechat/client';
 import { Constants, buildTree } from 'librechat-data-provider';
+import { Button, Spinner, useMediaQuery } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import type { ChatFormValues } from '~/common';
 import {
@@ -163,6 +163,73 @@ function ChatView({ index = 0, project }: { index?: number; project?: TChatProje
    * Human continuation is a separate future fork/promotion flow, never an
    * in-place mutation of this canonical child transcript. */
   const isSubagentThreadReadOnly = activeSubagentThread != null;
+  /** Phones and short landscape viewports pin the composer and scroll the
+   * landing content above it; wider/taller viewports keep the centered look. */
+  const isCompactLanding = useMediaQuery('(max-width: 639px), (max-height: 500px)');
+
+  const composerColumn = (
+    /* Named + opaque so a view transition (the ask_user_question
+       popover ⇄ chat-card morph) paints the whole composer band
+       over the travelling card instead of letting it show
+       through below the composer. The background matches the
+       page, so normal rendering is unchanged. */
+    <div
+      className={cn(
+        'w-full bg-presentation [view-transition-name:chat-form]',
+        !isLandingPage && 'scrollbar-gutter-spacer',
+        isLandingPage && 'max-w-3xl transition-all duration-200 xl:max-w-4xl',
+        isLandingPage && isCompactLanding && 'shrink-0',
+      )}
+    >
+      {isLandingPage && !isCompactLanding && <ConversationStarters />}
+      {isSubagentThreadReadOnly ? (
+        <div
+          className="mx-auto w-full max-w-3xl px-4 py-3 text-center text-sm text-text-secondary xl:max-w-4xl"
+          role="note"
+        >
+          {localize('com_ui_subagent_thread_read_only')}
+        </div>
+      ) : (
+        <ChatForm
+          index={index}
+          placeholder={chatFormPlaceholder}
+          project={isProjectLandingPage ? project : undefined}
+        />
+      )}
+      {!isLandingPage && !isCompactLanding && <Footer />}
+    </div>
+  );
+
+  const landingBody = isCompactLanding ? (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div
+        data-testid="landing-scroll"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        {/* pt-14 clears the 56px absolute header; mt-auto pushes the greeting
+            toward the composer when there is room, and collapses to 0 so tall
+            content starts at the top of the scroll container instead of clipping. */}
+        <div className="flex min-h-full w-full flex-col items-center pt-14">
+          <div className="mt-auto flex w-full flex-col items-center">
+            {content}
+            {isLandingPage && (
+              <div className="w-full [@media(max-height:500px)]:hidden">
+                <ConversationStarters />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      {composerColumn}
+    </div>
+  ) : (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div className="flex min-h-full w-full flex-col items-center justify-center">
+        {content}
+        {composerColumn}
+      </div>
+    </div>
+  );
 
   return (
     <AskAnswerHostProvider saveDrafts={saveDrafts}>
@@ -178,46 +245,15 @@ function ChatView({ index = 0, project }: { index?: number; project?: TChatProje
                     readOnly={isSubagentThreadReadOnly}
                   />
                   <>
-                    <div
-                      className={cn(
-                        'flex flex-col',
-                        isLandingPage
-                          ? 'flex-1 items-center justify-end sm:[justify-content:safe_center]'
-                          : 'h-full overflow-y-auto',
-                      )}
-                    >
-                      {content}
-                      {/* Named + opaque so a view transition (the ask_user_question
-                        popover ⇄ chat-card morph) paints the whole composer band
-                        over the travelling card instead of letting it show
-                        through below the composer. The background matches the
-                        page, so normal rendering is unchanged. */}
-                      <div
-                        className={cn(
-                          'w-full bg-presentation [view-transition-name:chat-form]',
-                          !isLandingPage && 'scrollbar-gutter-spacer',
-                          isLandingPage && 'max-w-3xl transition-all duration-200 xl:max-w-4xl',
-                        )}
-                      >
-                        {isLandingPage && <ConversationStarters />}
-                        {isSubagentThreadReadOnly ? (
-                          <div
-                            className="mx-auto w-full max-w-3xl px-4 py-3 text-center text-sm text-text-secondary xl:max-w-4xl"
-                            role="note"
-                          >
-                            {localize('com_ui_subagent_thread_read_only')}
-                          </div>
-                        ) : (
-                          <ChatForm
-                            index={index}
-                            placeholder={chatFormPlaceholder}
-                            project={isProjectLandingPage ? project : undefined}
-                          />
-                        )}
-                        {!isLandingPage && <Footer />}
+                    {isLandingPage ? (
+                      landingBody
+                    ) : (
+                      <div className="flex h-full flex-col overflow-y-auto">
+                        {content}
+                        {composerColumn}
                       </div>
-                    </div>
-                    {isLandingPage && <Footer />}
+                    )}
+                    {isLandingPage && !isCompactLanding && <Footer />}
                   </>
                 </div>
               </Presentation>

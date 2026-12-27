@@ -125,7 +125,8 @@ test('renders registration form', () => {
   expect(getByRole('form', { name: /Registration form/i })).toBeVisible();
   expect(getByRole('textbox', { name: /Username/i })).toBeInTheDocument();
   expect(getByRole('textbox', { name: /Email/i })).toBeInTheDocument();
-  expect(getByTestId('phone-country')).toBeInTheDocument();
+  /* India-first default regardless of browser locale (jsdom reports en-US). */
+  expect(getByTestId('phone-country')).toHaveValue('IN');
   expect(getByTestId('phone-national')).toBeInTheDocument();
   expect(getByTestId('password')).toBeInTheDocument();
   expect(getByTestId('confirm_password')).toBeInTheDocument();

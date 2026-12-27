@@ -168,7 +168,7 @@ export default function HeaderMenu({
             data-testid="header-overflow-menu"
             aria-label={triggerDescription}
             className={cn(
-              'relative inline-flex size-9 flex-shrink-0 items-center justify-center rounded-xl border border-border-light bg-presentation text-text-primary transition-colors hover:bg-surface-active-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
+              'relative inline-flex size-11 flex-shrink-0 items-center justify-center rounded-xl border border-border-light bg-presentation text-text-primary transition-colors hover:bg-surface-active-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
               className,
             )}
           >

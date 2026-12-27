@@ -1,9 +1,13 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Menu, X } from 'lucide-react';
 import Wordmark from '~/components/Brand/Wordmark';
 import { useLocalize } from '~/hooks';
 
 const focusRing =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary';
+
+const mobileItem = `flex min-h-11 items-center rounded-xl px-3 text-sm text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary ${focusRing}`;
 
 /**
  * Public shell for the marketing pages: no auth context, no app chrome.
@@ -13,6 +17,34 @@ const focusRing =
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
   const t = useLocalize();
   const year = new Date().getFullYear();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      if (menuRef.current != null && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
+
+  const closeMenu = () => setMenuOpen(false);
 
   return (
     <div className="min-h-[100dvh] bg-surface-primary text-text-primary">
@@ -34,7 +66,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
           <Link
             to="/welcome"
             aria-label={t('com_marketing_home_label')}
-            className={`shrink-0 rounded ${focusRing}`}
+            className={`inline-flex min-h-11 shrink-0 items-center rounded ${focusRing}`}
           >
             <Wordmark />
           </Link>
@@ -44,19 +76,19 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
           >
             <a
               href="/welcome#capabilities"
-              className={`rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              className={`inline-flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
             >
               {t('com_marketing_product')}
             </a>
             <Link
               to="/plans"
-              className={`rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              className={`inline-flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
             >
               {t('com_marketing_pricing')}
             </Link>
             <a
               href="/welcome#faq"
-              className={`rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              className={`inline-flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
             >
               {t('com_marketing_faq')}
             </a>
@@ -64,16 +96,62 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
           <div className="flex items-center gap-1 sm:gap-2">
             <Link
               to="/login"
-              className={`inline-flex min-h-11 items-center rounded-full px-2.5 py-2 text-xs font-medium text-text-secondary transition-colors hover:text-text-primary sm:px-4 sm:text-sm ${focusRing}`}
+              className={`hidden min-h-11 items-center rounded-full px-4 py-2 text-sm font-medium text-text-secondary transition-colors hover:text-text-primary sm:inline-flex ${focusRing}`}
             >
               {t('com_marketing_sign_in')}
             </Link>
             <Link
               to="/register"
-              className={`inline-flex min-h-11 items-center rounded-full bg-surface-submit px-2.5 py-2 text-xs font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover sm:px-4 sm:text-sm ${focusRing}`}
+              className={`inline-flex min-h-11 items-center rounded-full bg-accent-primary px-3 py-2 text-xs font-medium text-text-inverted transition-colors hover:bg-accent-primary/90 sm:px-4 sm:text-sm ${focusRing}`}
             >
               {t('com_marketing_start_free')}
             </Link>
+            <div ref={menuRef} className="relative md:hidden">
+              <button
+                ref={menuButtonRef}
+                type="button"
+                aria-expanded={menuOpen}
+                aria-controls={menuOpen ? 'mobile-marketing-menu' : undefined}
+                aria-label={menuOpen ? t('com_ui_close') : t('com_ui_open')}
+                onClick={() => setMenuOpen((open) => !open)}
+                className={`inline-flex size-11 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary ${focusRing}`}
+              >
+                {menuOpen ? (
+                  <X className="size-5" aria-hidden="true" />
+                ) : (
+                  <Menu className="size-5" aria-hidden="true" />
+                )}
+              </button>
+              {menuOpen && (
+                <div
+                  id="mobile-marketing-menu"
+                  className="absolute right-0 top-[calc(100%+0.75rem)] w-60 rounded-2xl border border-border-light bg-surface-primary p-2 shadow-[var(--shadow-popover)]"
+                >
+                  <nav aria-label={t('com_marketing_main_nav')} className="flex flex-col">
+                    <a href="/welcome#capabilities" onClick={closeMenu} className={mobileItem}>
+                      {t('com_marketing_product')}
+                    </a>
+                    <Link to="/plans" onClick={closeMenu} className={mobileItem}>
+                      {t('com_marketing_pricing')}
+                    </Link>
+                    <a href="/welcome#faq" onClick={closeMenu} className={mobileItem}>
+                      {t('com_marketing_faq')}
+                    </a>
+                    <div className="my-1 border-t border-border-light" aria-hidden="true" />
+                    <Link to="/login" onClick={closeMenu} className={mobileItem}>
+                      {t('com_marketing_sign_in')}
+                    </Link>
+                    <Link
+                      to="/register"
+                      onClick={closeMenu}
+                      className={`${mobileItem} font-medium text-text-primary`}
+                    >
+                      {t('com_marketing_start_free')}
+                    </Link>
+                  </nav>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -87,44 +165,44 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
             <p className="text-sm leading-6 text-text-secondary">{t('com_marketing_tagline')}</p>
           </div>
           <div className="grid grid-cols-2 gap-8 text-sm sm:gap-10">
-            <div className="space-y-2">
+            <div>
               <p className="font-medium text-text-primary">{t('com_marketing_product')}</p>
               <a
                 href="/welcome#capabilities"
-                className={`block rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
               >
                 {t('com_marketing_capabilities')}
               </a>
               <Link
                 to="/plans"
-                className={`block rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
               >
                 {t('com_marketing_pricing')}
               </Link>
               <a
                 href="/welcome#faq"
-                className={`block rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
               >
                 {t('com_marketing_faq')}
               </a>
             </div>
-            <div className="space-y-2">
+            <div>
               <p className="font-medium text-text-primary">{t('com_marketing_account')}</p>
               <Link
                 to="/login"
-                className={`block rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
               >
                 {t('com_marketing_sign_in')}
               </Link>
               <Link
                 to="/register"
-                className={`block rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
               >
                 {t('com_marketing_create_account')}
               </Link>
               <a
                 href="/privacy"
-                className={`block rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
               >
                 {t('com_marketing_privacy')}
               </a>

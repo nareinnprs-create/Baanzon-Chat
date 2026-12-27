@@ -108,6 +108,31 @@ describe('ChatView page heading', () => {
       screen.queryByRole('heading', { level: 1, name: 'Previous chat' }),
     ).not.toBeInTheDocument();
   });
+
+  test('makes the landing content scrollable on compact phone/landscape viewports', () => {
+    const originalMatchMedia = window.matchMedia;
+    (window as unknown as { matchMedia: unknown }).matchMedia = jest
+      .fn()
+      .mockImplementation((query: string) => ({
+        matches: query.includes('max-height: 500px'),
+        media: query,
+        onchange: null,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        dispatchEvent: jest.fn(),
+      }));
+    try {
+      render(<ChatView />);
+
+      const scroller = screen.getByTestId('landing-scroll');
+      expect(scroller).toHaveClass('overflow-y-auto');
+      expect(scroller.parentElement).toHaveClass('flex-col');
+    } finally {
+      (window as unknown as { matchMedia: unknown }).matchMedia = originalMatchMedia;
+    }
+  });
 });
 
 describe('ChatView composer column', () => {

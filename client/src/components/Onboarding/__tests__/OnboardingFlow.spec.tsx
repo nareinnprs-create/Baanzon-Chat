@@ -3,6 +3,7 @@ import { RecoilRoot } from 'recoil';
 import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { LANGUAGE_CHOICES } from '~/components/Chat/LanguageFirst';
 import OnboardingFlow, {
   ONBOARDING_MODE_KEY,
   ONBOARDING_STATUS_KEY,
@@ -34,6 +35,74 @@ describe('OnboardingFlow', () => {
     expect(screen.getByTestId('onboarding-language-hi')).toBeInTheDocument();
     expect(screen.getByTestId('onboarding-skip')).toBeInTheDocument();
     expect(screen.getByTestId('onboarding-next')).toBeInTheDocument();
+  });
+
+  it('portals the overlay to document.body outside transformed ancestors', () => {
+    const { container } = render(
+      <RecoilRoot>
+        <div className="transform-gpu">
+          <OnboardingFlow />
+        </div>
+      </RecoilRoot>,
+    );
+    const dialog = screen.getByTestId('onboarding-dialog');
+    const backdrop = screen.getByTestId('onboarding-backdrop');
+    expect(container.contains(dialog)).toBe(false);
+    expect(dialog.closest('.transform-gpu')).toBeNull();
+    expect(backdrop.parentElement).toBe(document.body);
+    expect(backdrop).toHaveClass('fixed', 'inset-0', 'z-[200]');
+    expect(screen.getByTestId('onboarding-close')).toBeInTheDocument();
+  });
+
+  it('keeps the footer actions outside the scrollable dialog body', () => {
+    renderFlow();
+    const dialog = screen.getByTestId('onboarding-dialog');
+    const body = dialog.querySelector('.overflow-y-auto');
+    expect(dialog).toHaveClass('flex', 'flex-col', 'overflow-hidden');
+    expect(body).not.toBeNull();
+    expect(body?.contains(screen.getByTestId('onboarding-skip'))).toBe(false);
+    expect(body?.contains(screen.getByTestId('onboarding-next'))).toBe(false);
+    expect(body).toHaveClass('overflow-y-auto');
+    expect(screen.getByTestId('onboarding-language-grid')).toHaveClass(
+      'grid-cols-2',
+      'sm:grid-cols-4',
+      'overflow-y-auto',
+    );
+  });
+
+  it('offers English plus all 15 Indian languages', () => {
+    renderFlow();
+    expect(LANGUAGE_CHOICES.map(({ code }) => code)).toEqual([
+      'en-US',
+      'hi',
+      'ta',
+      'te',
+      'bn',
+      'mr',
+      'kn',
+      'ml',
+      'gu',
+      'pa',
+      'or',
+      'as',
+      'ur',
+      'mai',
+      'sat',
+      'ks',
+    ]);
+    expect(screen.getAllByTestId(/^onboarding-language-(?!grid$)/)).toHaveLength(16);
+    for (const { code } of LANGUAGE_CHOICES) {
+      expect(screen.getByTestId(`onboarding-language-${code}`)).toBeInTheDocument();
+    }
+  });
+
+  it('selects an added language and clears the previous selection', async () => {
+    renderFlow();
+    await userEvent.click(screen.getByTestId('onboarding-language-hi'));
+    await userEvent.click(screen.getByTestId('onboarding-language-or'));
+    expect(window.localStorage.getItem('baanzon.languagePicked')).toBe('or');
+    expect(screen.getByTestId('onboarding-language-or')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('onboarding-language-hi')).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('stays hidden once the flow has been completed or skipped', () => {

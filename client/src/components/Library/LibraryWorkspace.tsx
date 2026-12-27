@@ -123,8 +123,13 @@ export default function LibraryWorkspace() {
 
   const activeTabLabel = tabs.find((tab) => tab.id === activeTab)?.label ?? activeTab;
 
+  /* Tabs wrap onto extra rows instead of scrolling past the right edge, so
+     "Memories" and "Scheduled chats" are never cut off without a cue. */
   return (
-    <div className="flex h-full min-h-0 w-full flex-col" onKeyDown={handleTabKeyDown}>
+    <div
+      className="flex h-full min-h-0 w-full flex-col [&_[role=combobox]]:min-h-11 [&_[role=tablist]>button]:min-h-11 [&_[role=tablist]>button]:whitespace-nowrap [&_[role=tablist]>button]:px-3.5 [&_[role=tablist]>button]:text-sm [&_[role=tablist]]:flex-wrap [&_[role=tablist]]:gap-1.5 [&_[role=tablist]]:overflow-visible [&_input]:min-h-11"
+      onKeyDown={handleTabKeyDown}
+    >
       <WorkspaceShell
         title={localize('com_ui_library')}
         description={localize('com_ui_library_description')}

@@ -11,7 +11,7 @@ function Footer({ startupConfig }: { startupConfig: TStartupConfig | null | unde
 
   const privacyPolicyRender = privacyPolicy?.externalUrl && (
     <a
-      className="rounded text-sm text-accent-primary underline decoration-transparent transition-colors hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus-visible:text-accent-primary-hover focus-visible:decoration-accent-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+      className="inline-flex min-h-11 items-center rounded px-1 text-sm text-accent-primary underline decoration-transparent transition-colors hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus-visible:text-accent-primary-hover focus-visible:decoration-accent-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
       href={privacyPolicy.externalUrl}
       rel="noreferrer"
     >
@@ -21,7 +21,7 @@ function Footer({ startupConfig }: { startupConfig: TStartupConfig | null | unde
 
   const termsOfServiceRender = termsOfService?.externalUrl && (
     <a
-      className="rounded text-sm text-accent-primary underline decoration-transparent transition-colors hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus-visible:text-accent-primary-hover focus-visible:decoration-accent-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+      className="inline-flex min-h-11 items-center rounded px-1 text-sm text-accent-primary underline decoration-transparent transition-colors hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus-visible:text-accent-primary-hover focus-visible:decoration-accent-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
       href={termsOfService.externalUrl}
       rel="noreferrer"
     >
@@ -35,7 +35,7 @@ function Footer({ startupConfig }: { startupConfig: TStartupConfig | null | unde
 
   return (
     <div
-      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 py-4 text-center"
+      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-0 py-2 text-center"
       role="contentinfo"
     >
       {privacyPolicyRender}

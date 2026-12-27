@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useRecoilState } from 'recoil';
 import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
 import type { TranslationKeys } from '~/hooks';
@@ -145,7 +146,7 @@ export default function OnboardingFlow({
     };
   }, [visible, skip]);
 
-  if (!visible) {
+  if (!visible || typeof document === 'undefined') {
     return null;
   }
 
@@ -166,9 +167,14 @@ export default function OnboardingFlow({
     finish();
   };
 
-  return (
+  /**
+   * Portaled to body: the landing surface uses transform-gpu, which turns an
+   * ancestor into the containing block for fixed descendants and clips this
+   * overlay to the brand block instead of the viewport.
+   */
+  return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-surface-overlay/50 p-3 sm:items-center sm:p-4"
+      className="fixed inset-0 z-[200] flex items-end justify-center bg-surface-overlay/50 sm:items-center sm:p-4"
       data-testid="onboarding-backdrop"
     >
       <div
@@ -178,35 +184,37 @@ export default function OnboardingFlow({
         aria-labelledby={titleId}
         tabIndex={-1}
         data-testid="onboarding-dialog"
-        className="animate-fadeIn max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border-light bg-surface-dialog p-5 text-text-primary shadow-[var(--shadow-dialog)] focus:outline-none motion-reduce:animate-none sm:p-6"
+        className="animate-fadeIn flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border-light bg-surface-dialog text-text-primary shadow-[var(--shadow-dialog)] focus:outline-none motion-reduce:animate-none sm:max-h-[90dvh] sm:rounded-3xl"
       >
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-xs font-medium uppercase tracking-[0.16em] text-text-secondary">
-            {localize('com_ui_getting_started')}
-          </p>
-          <button
-            type="button"
-            onClick={skip}
-            aria-label={localize('com_ui_close')}
-            data-testid="onboarding-close"
-            className="-mr-1 -mt-1 inline-flex size-9 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
+        <div className="flex shrink-0 flex-col gap-3 border-b border-border-light px-5 pb-3 pt-5 sm:px-6 sm:pt-6">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs font-medium uppercase tracking-[0.16em] text-text-secondary">
+              {localize('com_ui_getting_started')}
+            </p>
+            <button
+              type="button"
+              onClick={skip}
+              aria-label={localize('com_ui_close')}
+              data-testid="onboarding-close"
+              className="-mr-1 -mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="flex gap-1.5" aria-hidden="true">
+            {Array.from({ length: TOTAL_STEPS }).map((_, index) => (
+              <span
+                key={index}
+                className={`h-1.5 flex-1 rounded-full ${
+                  index <= step ? 'bg-accent-primary' : 'bg-surface-tertiary'
+                }`}
+              />
+            ))}
+          </div>
         </div>
 
-        <div className="mt-3 flex gap-1.5" aria-hidden="true">
-          {Array.from({ length: TOTAL_STEPS }).map((_, index) => (
-            <span
-              key={index}
-              className={`h-1.5 flex-1 rounded-full ${
-                index <= step ? 'bg-accent-primary' : 'bg-surface-tertiary'
-              }`}
-            />
-          ))}
-        </div>
-
-        <div className="mt-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 sm:py-5">
           <h2 id={titleId} className="text-lg font-semibold tracking-tight text-text-primary">
             {localize(STEP_TITLES[step])}
           </h2>
@@ -216,7 +224,10 @@ export default function OnboardingFlow({
               <p className="mt-1 text-sm text-text-secondary">
                 {localize('com_ui_language_first_hint')}
               </p>
-              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div
+                data-testid="onboarding-language-grid"
+                className="mt-4 grid max-h-[44dvh] grid-cols-2 gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-4"
+              >
                 {LANGUAGE_CHOICES.map(({ code, label }) => {
                   const active = isSelectedLanguage(lang, code);
                   return (
@@ -295,14 +306,14 @@ export default function OnboardingFlow({
           )}
         </div>
 
-        <div className="mt-6 flex items-center justify-between gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border-light bg-surface-dialog px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:pb-4">
           <div className="flex items-center gap-1">
             {step > 0 && (
               <button
                 type="button"
                 onClick={() => setStep((current) => Math.max(0, current - 1))}
                 data-testid="onboarding-back"
-                className="inline-flex min-h-10 items-center gap-1 rounded-full px-3 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
               >
                 <ArrowLeft className="size-4" aria-hidden="true" />
                 {localize('com_ui_back')}
@@ -312,7 +323,7 @@ export default function OnboardingFlow({
               type="button"
               onClick={skip}
               data-testid="onboarding-skip"
-              className="min-h-10 rounded-full px-3 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              className="min-h-11 rounded-full px-3 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
             >
               {localize('com_ui_skip')}
             </button>
@@ -322,7 +333,7 @@ export default function OnboardingFlow({
               type="button"
               onClick={() => setStep((current) => Math.min(TOTAL_STEPS - 1, current + 1))}
               data-testid="onboarding-next"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-surface-submit px-4 py-2 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-surface-submit px-4 py-2 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
             >
               {localize('com_ui_next')}
               <ArrowRight className="size-4" aria-hidden="true" />
@@ -332,13 +343,14 @@ export default function OnboardingFlow({
               type="button"
               onClick={finish}
               data-testid="onboarding-done"
-              className="inline-flex min-h-10 items-center rounded-full bg-surface-submit px-4 py-2 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              className="inline-flex min-h-11 items-center rounded-full bg-surface-submit px-4 py-2 text-sm font-medium text-text-inverted transition-colors hover:bg-surface-submit-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
             >
               {localize('com_ui_done')}
             </button>
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

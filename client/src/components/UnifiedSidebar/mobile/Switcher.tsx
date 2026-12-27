@@ -133,7 +133,7 @@ function Switcher({
            */
           className={cn(
             buttonVariants({ variant: 'ghost' }),
-            'h-10 min-w-0 flex-1 justify-start px-2 text-text-primary',
+            'min-h-11 min-w-0 flex-1 justify-start px-2.5 text-text-primary',
           )}
         >
           <activeLink.icon className="size-5 flex-shrink-0" aria-hidden="true" />

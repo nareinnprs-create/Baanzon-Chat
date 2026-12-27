@@ -49,7 +49,7 @@ function Header({
   }, [expanded]);
 
   return (
-    <div className="flex h-14 flex-shrink-0 items-center gap-2 border-b border-border-light px-2">
+    <div className="flex h-16 flex-shrink-0 items-center gap-2 border-b border-border-light px-2">
       <Button
         ref={closeRef}
         /**
@@ -68,7 +68,7 @@ function Header({
         /** The only close control while open, so its binding must be discoverable here. */
         aria-keyshortcuts={toggleSidebarAriaKey}
         tabIndex={expanded ? 0 : -1}
-        className="flex-shrink-0"
+        className="size-11 flex-shrink-0"
         onClick={onClose}
       >
         <Sidebar className="icon-md" aria-hidden="true" />
@@ -88,12 +88,14 @@ function Header({
           setPaletteTab('all');
           setPaletteOpen(true);
         }}
-        className="flex size-9 flex-shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+        className="flex size-11 flex-shrink-0 items-center justify-center rounded-xl text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
       >
-        <Search className="size-4" aria-hidden="true" />
+        <Search className="size-5" aria-hidden="true" />
       </button>
-      <Suspense fallback={<Skeleton className="size-9 rounded-lg" />}>
-        <AccountSettings collapsed />
+      <Suspense fallback={<Skeleton className="size-11 rounded-xl" />}>
+        <div className="[&_[data-testid=nav-user]]:h-11 [&_[data-testid=nav-user]]:w-11 [&_[data-testid=nav-user]]:rounded-xl">
+          <AccountSettings collapsed />
+        </div>
       </Suspense>
     </div>
   );

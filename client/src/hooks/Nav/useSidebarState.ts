@@ -4,6 +4,7 @@ import { useMediaQuery } from '@librechat/client';
 
 import type { SetterOrUpdater } from 'recoil';
 
+import { MOBILE_SHELL_MEDIA_QUERY } from '~/utils/viewport';
 import store from '~/store';
 
 export type SidebarState = {
@@ -27,7 +28,7 @@ export type SidebarState = {
  * here so they can never disagree about that frame.
  */
 export default function useSidebarState(): SidebarState {
-  const isSmallScreen = useMediaQuery('(max-width: 768px)');
+  const isSmallScreen = useMediaQuery(MOBILE_SHELL_MEDIA_QUERY);
   const [expanded, setExpanded] = useRecoilState(store.sidebarExpanded);
   const wasSmallScreen = useRef(isSmallScreen);
 

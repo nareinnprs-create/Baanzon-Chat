@@ -295,4 +295,35 @@ describe('NotificationsBell', () => {
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status).toHaveTextContent('Activity Center, 2 unread');
   });
+
+  it('portals its trigger into the bottom-nav slot on the mobile shell', async () => {
+    const originalMatchMedia = window.matchMedia;
+    (window as unknown as { matchMedia: unknown }).matchMedia = jest
+      .fn()
+      .mockImplementation((query: string) => ({
+        matches: query.includes('max-height: 500px'),
+        media: query,
+        onchange: null,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        dispatchEvent: jest.fn(),
+      }));
+    const slot = document.createElement('div');
+    slot.id = 'mobile-nav-activity-slot';
+    document.body.appendChild(slot);
+    try {
+      mockNotifications({ unreadCount: 2 });
+      renderBell();
+
+      const trigger = await screen.findByTestId('activity-center-trigger');
+      expect(slot).toContainElement(trigger);
+      expect(trigger).toHaveClass('h-14');
+      expect(trigger).toHaveAttribute('aria-label', 'Activity Center, 2 unread');
+    } finally {
+      slot.remove();
+      (window as unknown as { matchMedia: unknown }).matchMedia = originalMatchMedia;
+    }
+  });
 });
