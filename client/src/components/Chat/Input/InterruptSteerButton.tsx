@@ -51,7 +51,7 @@ const InterruptSteerButton = React.memo((props: InterruptSteerButtonProps) => {
             disabled={disabled}
             onClick={onClick}
             className={cn(
-              'flex min-h-11 min-w-11 items-center justify-center rounded-theme-control-round border border-border-light',
+              'flex size-theme-control min-h-11 min-w-11 items-center justify-center rounded-theme-control-round border border-border-light',
               'text-text-secondary transition-colors duration-theme-normal',
               'hover:bg-surface-composer-hover hover:text-text-primary',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-xheavy',

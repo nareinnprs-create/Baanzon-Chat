@@ -3,7 +3,7 @@ const KEY = 'unifiedSidebarExpanded';
 /** The shared setup defines `matchMedia` as writable, so assign over it. */
 const setViewport = (isSmall: boolean) => {
   window.matchMedia = ((query: string) => ({
-    matches: isSmall && query === '(max-width: 768px)',
+    matches: isSmall && query.includes('max-width: 768px'),
     media: query,
     addEventListener: jest.fn(),
     removeEventListener: jest.fn(),

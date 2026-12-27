@@ -3,12 +3,12 @@ import { RecoilRoot } from 'recoil';
 import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { LANGUAGE_CHOICES } from '~/components/Chat/LanguageFirst';
 import OnboardingFlow, {
   ONBOARDING_MODE_KEY,
   ONBOARDING_STATUS_KEY,
   ONBOARDING_TASK_KEY,
 } from '../OnboardingFlow';
+import { LANGUAGE_CHOICES } from '~/components/Chat/LanguageFirst';
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,

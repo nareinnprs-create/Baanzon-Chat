@@ -20,6 +20,7 @@ jest.mock('react-hook-form', () => ({
 
 jest.mock('@librechat/client', () => ({
   Spinner: () => <div data-testid="spinner" />,
+  useMediaQuery: () => false,
 }));
 
 jest.mock('librechat-data-provider', () => ({

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import Wordmark from '~/components/Brand/Wordmark';
 import { useLocalize } from '~/hooks';
 
