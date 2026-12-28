@@ -369,3 +369,53 @@ referenceId, expiresAt, metadata, createdAt, revokedAt }`.
   the existing `/payments` page will show the new plans automatically because it
   renders `GET /payments/plans`, but referral code/apply controls are backend-only
   until the client API wrapper is extended.
+
+## 11. Wave 2 gap closure (2026-12-28)
+
+- **GST statutory**: GSTIN validation now checks the state/UT code prefix and the
+  mod-36 checksum; state abbreviations (`MH`, `KA`, …) resolve for inter-state
+  detection. Invoice numbering and default invoice dates use the IST calendar
+  month (`INV-YYYYMM-NNNN`, `CN-`, `DN-`). Credit/debit notes require
+  `originalInvoiceNumber`. Added `buildHsnSummary`, `buildB2cRateSummary`,
+  `buildGstr1Json`, `buildGstr3bSummary`, `buildEInvoiceExport` (IRP v1.1 payload +
+  unsigned QR data; IRN submission is not performed) and routes
+  `GET /business/reports/gstr1.json`, `GET /business/reports/gstr3b.json`,
+  `GET /business/invoices/:id/export?format=einvoice`. Expenses capture
+  `cgst`/`sgst`/`igst`/`gstRate` (auto-split when omitted) and the accounting CSV
+  uses the split.
+- **Credit enforcement**: new actions/costs cover `document.ocr`,
+  `messaging.send`, `trust.citations.verify`, `language.transform`,
+  medical/engineering/placement/coding student routes, thesis originality/format,
+  DPR generation and citation lookup; chat-first `research_actions`/`founder_actions`
+  paper and business-plan actions run through `runIndiaCreditedAction` and
+  business handlers receive the enforcement hooks. Still opt-in via
+  `INDIA_ENFORCEMENT_ENABLED` / `india.enforcement`.
+- **Referrals**: config via `REFERRAL_REWARD_CREDITS`,
+  `REFERRAL_REFERRER_REWARD_CREDITS`, `REFERRAL_EXPIRY_DAYS`,
+  `REFERRAL_MAX_PER_DAY`, `REFERRAL_CAMPAIGN_CAP`. Referrer-side reward records
+  (`role: 'referrer'`) are credited when the referee's first payment verifies;
+  refunds reverse both applicant and referrer records via the global lookup.
+  Unknown codes (when global lookup exists), velocity limits, expiry and campaign
+  caps are enforced.
+- **Marketplace**: env-configured provider (`MARKETPLACE_PAYMENT_PROVIDER` default
+  `manual`; `razorpay|phonepe|paytm` require `MARKETPLACE_PSP_KEY` +
+  `MARKETPLACE_PSP_CHECKOUT_URL`, else 503), configurable fee/TDS/GST-on-fee
+  (`MARKETPLACE_PLATFORM_FEE_PCT`, `MARKETPLACE_TDS_PCT`,
+  `MARKETPLACE_GST_ON_FEE_PCT`), escrow release flag
+  (`MARKETPLACE_ESCROW_ENABLED`), `POST /marketplace/bookings/:id/refund`,
+  invoice number/fields and TDS/GST split in the payout ledger, audit rollback
+  when the audit record cannot be written, and a failed→pending payout retry
+  button in the Experts workspace.
+- **Plans**: seat allocation (`GET/POST /payments/subscriptions/seats`,
+  `POST .../seats/:id/release`), pure proration
+  (`POST /payments/subscriptions/proration`), and plan-level GST-inclusive
+  invoices on verified payments and renewals (`GET/POST
+  /payments/subscriptions/invoices`, `BZP-YYYYMM-NNNN`).
+- **OCR / consent / accounting sync**: production OCR fails closed (503) when
+  `OCR_API_URL` is unset; campaign consent is stored under `india_consent`
+  (`GET/POST /business/consents`) and omitted `optedIn` is denied in production
+  or when `WHATSAPP_CONSENT_REQUIRED=true`; chat `business_actions` adds
+  `gst_report`, `accounting_report` and `invoice_sync_accounting`; Tally/Zoho
+  sync is env-gated and fails closed (503) when unconfigured.
+- Env examples for all of the above live in `.env.example`; `india.enforcement`
+  example lives in `baanzon.example.yaml`.

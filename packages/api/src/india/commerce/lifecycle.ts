@@ -14,7 +14,14 @@ import {
   type IndiaStore,
   type IndiaStoreRecord,
 } from './errors';
-import { findIndiaPaymentPlan, planExpiry, renewIndiaPlan, type IndiaPayment } from './payments';
+import {
+  findIndiaPaymentPlan,
+  generateIndiaPlanInvoice,
+  planExpiry,
+  renewIndiaPlan,
+  type IndiaPayment,
+  type IndiaPlanInvoice,
+} from './payments';
 
 export const INDIA_PLAN_SUBSCRIPTION_KIND = 'india_credit_subscription';
 export const INDIA_RENEWAL_DEFAULT_MAX_ATTEMPTS = 3;
@@ -223,6 +230,7 @@ export interface IndiaRenewalRenewed {
   subscription: IndiaPlanSubscription;
   grant: IndiaCreditGrantEntry;
   created: boolean;
+  invoice?: IndiaPlanInvoice;
 }
 
 export interface IndiaRenewalFailed {
@@ -318,10 +326,26 @@ export async function runIndiaPlanRenewals(params: {
       if (!outcome || !outcome.changed) {
         continue;
       }
+      let invoice: IndiaPlanInvoice | undefined;
+      try {
+        const invoiceResult = await generateIndiaPlanInvoice({
+          db,
+          userId,
+          planId: subscription.planId,
+          amountInr: plan.priceInr,
+          referenceId,
+          subscriptionId: subscription.id,
+          now,
+        });
+        invoice = invoiceResult.invoice;
+      } catch {
+        // renewal credits were granted; invoice generation is idempotent and retryable
+      }
       renewed.push({
         subscription: outcome.subscription,
         grant: result.grant,
         created: result.created,
+        ...(invoice ? { invoice } : {}),
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -525,9 +549,32 @@ export async function reverseIndiaPaymentCredits(params: {
     }
   }
 
-  const referrals = await db.listIndiaRecords(userId, INDIA_REFERRAL_KIND, { limit: 200 });
+  const ownReferrals = await db.listIndiaRecords(userId, INDIA_REFERRAL_KIND, { limit: 200 });
+  const referralMap = new Map<string, { ownerId: string; record: IndiaStoreRecord }>();
+  for (const record of ownReferrals) {
+    referralMap.set(record.id, { ownerId: userId, record });
+  }
+  const lookup = (
+    db as IndiaStore & {
+      findIndiaRecordsByFilter?: (
+        kind: string,
+        filter: Record<string, unknown>,
+      ) => Promise<Array<IndiaStoreRecord & { user?: string }>>;
+    }
+  ).findIndiaRecordsByFilter;
+  if (typeof lookup === 'function') {
+    try {
+      const globalReferrals = await lookup(INDIA_REFERRAL_KIND, { paymentId });
+      for (const record of globalReferrals ?? []) {
+        const ownerId = typeof record.user === 'string' && record.user ? record.user : userId;
+        referralMap.set(record.id, { ownerId, record });
+      }
+    } catch {
+      // global lookup unavailable; own referrals are still reversed below
+    }
+  }
   const reversedReferralIds: string[] = [];
-  for (const referralRecord of referrals) {
+  for (const { ownerId, record: referralRecord } of referralMap.values()) {
     if (
       referralRecord.data?.paymentId !== paymentId ||
       referralRecord.data?.status !== 'rewarded'
@@ -543,13 +590,13 @@ export async function reverseIndiaPaymentCredits(params: {
     const updatedReferral =
       db.updateIndiaRecordIf && referralRecord.data.status !== undefined
         ? await db.updateIndiaRecordIf(
-            userId,
+            ownerId,
             INDIA_REFERRAL_KIND,
             referralRecord.id,
             { status: 'rewarded' },
             referralPatch,
           )
-        : await db.updateIndiaRecord(userId, INDIA_REFERRAL_KIND, referralRecord.id, referralPatch);
+        : await db.updateIndiaRecord(ownerId, INDIA_REFERRAL_KIND, referralRecord.id, referralPatch);
     if (updatedReferral) {
       reversedReferralIds.push(updatedReferral.id);
     }

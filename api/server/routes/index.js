@@ -5,6 +5,7 @@ const adminAuth = require('./admin/auth');
 const adminConfig = require('./admin/config');
 const adminCodeEnvironments = require('./admin/code');
 const codeEnvironments = require('./code-environments');
+const codingAgent = require('./codingAgent');
 const adminLangfuse = require('./admin/langfuse');
 const adminGrants = require('./admin/grants');
 const adminGroups = require('./admin/groups');
@@ -111,6 +112,7 @@ module.exports = {
   adminConfig,
   adminCodeEnvironments,
   codeEnvironments,
+  codingAgent,
   adminLangfuse,
   adminGrants,
   adminGroups,

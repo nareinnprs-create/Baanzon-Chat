@@ -1,4 +1,5 @@
 import { useState, memo, useRef } from 'react';
+import { useAtom } from 'jotai';
 import { Sparkles } from 'lucide-react';
 import { useSetRecoilState } from 'recoil';
 import * as Menu from '@ariakit/react/menu';
@@ -18,6 +19,7 @@ import { useGetStartupConfig, useGetUserBalance, useBillingSubscription } from '
 import { ArchivedChatsModal } from '~/components/Nav/SettingsTabs/General/ArchivedChatsModal';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
+import { settingsDialogOpenAtom } from './Settings/state';
 import Settings from './Settings';
 import store from '~/store';
 
@@ -100,7 +102,7 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
     enabled: !!isAuthenticated && startupConfig?.balance?.enabled,
   });
   const subscription = useBillingSubscription();
-  const [showSettings, setShowSettings] = useState(false);
+  const [showSettings, setShowSettings] = useAtom(settingsDialogOpenAtom);
   const navigate = useNavigate();
   const setShowShortcutsDialog = useSetRecoilState(store.showShortcutsDialog);
   const [showArchived, setShowArchived] = useState(false);

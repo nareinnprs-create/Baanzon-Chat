@@ -56,6 +56,7 @@ const {
 } = require('~/server/services/Schedules');
 const responses = require('./responses');
 const management = require('./management');
+const marketplace = require('./marketplace');
 const skills = require('./skills');
 const openai = require('./openai');
 const { v1 } = require('./v1');
@@ -130,6 +131,7 @@ router.use('/v1/responses', responses);
  */
 router.use('/v1/agents', management);
 router.use('/v1/skills', skills);
+router.use('/marketplace', marketplace);
 
 /**
  * OpenAI-compatible API routes (API key authentication handled in route file)

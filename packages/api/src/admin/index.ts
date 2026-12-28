@@ -14,6 +14,8 @@ export { createAdminCodeEnvironmentHandlers } from './code';
 export { createAdminProvidersHandlers } from './providers';
 export type { AdminProvidersDeps, SanitizedCustomProvider } from './providers';
 export { buildAuditContext } from './context';
+export { createRouteAudit } from './routeAudit';
+export type { RouteAuditActor, RouteAuditConfig } from './routeAudit';
 export { resolveConfigSecret, redactConfigSecretMaps } from './secrets';
 export type { AdminConfigDeps } from './config';
 export type { AdminLangfuseDeps } from './langfuse';

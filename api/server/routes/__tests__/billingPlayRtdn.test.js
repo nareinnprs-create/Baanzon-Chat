@@ -8,6 +8,7 @@ jest.mock('~/models', () => ({}));
 jest.mock('~/server/services/billing/usage', () => ({
   setSubscription: jest.fn(),
   grantPack: jest.fn(),
+  revokePack: jest.fn(),
 }));
 
 jest.mock('~/db/models', () => ({
@@ -17,6 +18,7 @@ jest.mock('~/db/models', () => ({
 const express = require('express');
 const request = require('supertest');
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const usage = require('~/server/services/billing/usage');
 const { BillingPayment } = require('~/db/models');
 const router = require('../billing-play');
@@ -36,14 +38,23 @@ describe('Play RTDN', () => {
   const token = 'rtdn-secret';
   const purchaseToken = 'play-token-123';
   const tokenHash = crypto.createHash('sha256').update(purchaseToken).digest('hex');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-key', alg: 'RS256', use: 'sig' };
+  const originalFetch = global.fetch;
 
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.PLAY_RTDN_TOKEN = token;
+    delete process.env.PLAY_RTDN_OIDC_AUDIENCE;
+    delete process.env.PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
   });
 
   afterEach(() => {
     delete process.env.PLAY_RTDN_TOKEN;
+    delete process.env.PLAY_RTDN_OIDC_AUDIENCE;
+    delete process.env.PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
+    process.env.NODE_ENV = 'test';
+    global.fetch = originalFetch;
   });
 
   it('fails closed when the shared secret is not configured', async () => {
@@ -55,6 +66,61 @@ describe('Play RTDN', () => {
   it('rejects a bad token', async () => {
     const res = await request(app()).post('/rtdn').set('x-rtdn-token', 'nope').send({});
     expect(res.status).toBe(401);
+  });
+
+  it('does not accept the shared-secret fallback in production', async () => {
+    process.env.NODE_ENV = 'production';
+    const res = await request(app())
+      .post(`/rtdn?token=${token}`)
+      .send(pushBody({ subscriptionNotification: { purchaseToken, notificationType: 2 } }));
+    expect(res.status).toBe(503);
+    expect(BillingPayment.findOne).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid Google OIDC token', async () => {
+    process.env.PLAY_RTDN_OIDC_AUDIENCE = 'https://baanzon.example/api/billing/play/rtdn';
+    const res = await request(app())
+      .post('/rtdn')
+      .set('Authorization', 'Bearer not-a-jwt')
+      .send(pushBody({ subscriptionNotification: { purchaseToken, notificationType: 2 } }));
+    expect(res.status).toBe(401);
+  });
+
+  it('accepts a valid Google OIDC token', async () => {
+    process.env.PLAY_RTDN_OIDC_AUDIENCE = 'https://baanzon.example/api/billing/play/rtdn';
+    process.env.PLAY_RTDN_SERVICE_ACCOUNT_EMAIL = 'pubsub@baanzon.iam.gserviceaccount.com';
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ keys: [publicJwk] }),
+      headers: { get: () => 'max-age=3600' },
+    });
+    BillingPayment.findOne.mockReturnValue({
+      sort: jest.fn().mockResolvedValue({
+        userId: 'u1',
+        tier: 'pro',
+        product: 'pro',
+        kind: 'subscription',
+        status: 'paid',
+        save: jest.fn().mockResolvedValue(undefined),
+      }),
+    });
+    const oidcToken = jwt.sign(
+      {
+        iss: 'https://accounts.google.com',
+        aud: process.env.PLAY_RTDN_OIDC_AUDIENCE,
+        email: process.env.PLAY_RTDN_SERVICE_ACCOUNT_EMAIL,
+        email_verified: true,
+      },
+      privateKey,
+      { algorithm: 'RS256', keyid: 'test-key', expiresIn: '5m' },
+    );
+    const res = await request(app())
+      .post('/rtdn')
+      .set('Authorization', `Bearer ${oidcToken}`)
+      .send(pushBody({ subscriptionNotification: { purchaseToken, notificationType: 2 } }));
+    expect(res.status).toBe(200);
+    expect(res.body.kind).toBe('renewed');
+    expect(usage.setSubscription).toHaveBeenCalledWith('u1', 'pro', 'active', 'pro');
   });
 
   it('downgrades on cancellation', async () => {
@@ -119,6 +185,45 @@ describe('Play RTDN', () => {
       .send(pushBody({ voidedPurchaseNotification: { purchaseToken } }));
     expect(res.status).toBe(200);
     expect(usage.setSubscription).toHaveBeenCalledWith('u1', 'free', 'canceled');
+  });
+
+  it('claws back pack credits on a voided pack purchase', async () => {
+    const payment = {
+      userId: 'u1',
+      kind: 'pack',
+      pack: 'pro_pack',
+      productId: 'baanzon_pack_pro',
+      status: 'paid',
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    BillingPayment.findOne.mockReturnValue({
+      sort: jest.fn().mockResolvedValue(payment),
+    });
+    const res = await request(app())
+      .post(`/rtdn?token=${token}`)
+      .send(pushBody({ voidedPurchaseNotification: { purchaseToken } }));
+    expect(res.status).toBe(200);
+    expect(usage.revokePack).toHaveBeenCalledWith('u1', 500);
+    expect(usage.setSubscription).not.toHaveBeenCalled();
+    expect(payment.status).toBe('revoked');
+  });
+
+  it('does not claw back the same voided pack twice', async () => {
+    const payment = {
+      userId: 'u1',
+      kind: 'pack',
+      pack: 'lite_pack',
+      status: 'revoked',
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    BillingPayment.findOne.mockReturnValue({
+      sort: jest.fn().mockResolvedValue(payment),
+    });
+    const res = await request(app())
+      .post(`/rtdn?token=${token}`)
+      .send(pushBody({ voidedPurchaseNotification: { purchaseToken } }));
+    expect(res.status).toBe(200);
+    expect(usage.revokePack).not.toHaveBeenCalled();
   });
 
   it('looks the payment up by the hashed token', async () => {

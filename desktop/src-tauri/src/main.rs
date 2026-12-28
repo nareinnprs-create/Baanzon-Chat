@@ -341,17 +341,26 @@ struct UpdateInfo {
     date: Option<String>,
 }
 
+/// A release build gets `plugins.updater` pubkey/endpoints merged in by
+/// `scripts/tauri-config.mjs` from `TAURI_UPDATER_PUBKEY`; the base config keeps
+/// an empty updater block so a plain build stays unsigned and update checks
+/// report "not configured".
+fn updater_pubkey_configured(pubkey: Option<&str>) -> bool {
+    pubkey.is_some_and(|pubkey| {
+        let pubkey = pubkey.trim();
+        !pubkey.is_empty() && !pubkey.starts_with(UPDATER_PUBKEY_PLACEHOLDER_PREFIX)
+    })
+}
+
 fn updater_configured(app: &AppHandle) -> bool {
-    app.config()
+    let pubkey = app
+        .config()
         .plugins
         .0
         .get("updater")
         .and_then(|config| config.get("pubkey"))
-        .and_then(|pubkey| pubkey.as_str())
-        .is_some_and(|pubkey| {
-            let pubkey = pubkey.trim();
-            !pubkey.is_empty() && !pubkey.starts_with(UPDATER_PUBKEY_PLACEHOLDER_PREFIX)
-        })
+        .and_then(|pubkey| pubkey.as_str());
+    updater_pubkey_configured(pubkey)
 }
 
 async fn check_updates(app: &AppHandle) -> Result<UpdateInfo, String> {
@@ -691,5 +700,16 @@ mod tests {
     fn toggle_shortcut_is_valid() {
         let shortcut = toggle_shortcut();
         assert_eq!(shortcut, toggle_shortcut());
+    }
+
+    #[test]
+    fn updater_pubkey_requires_a_real_key() {
+        assert!(!updater_pubkey_configured(None));
+        assert!(!updater_pubkey_configured(Some("")));
+        assert!(!updater_pubkey_configured(Some("   ")));
+        assert!(!updater_pubkey_configured(Some(
+            "REPLACE_WITH_TAURI_SIGNER_PUBLIC_KEY"
+        )));
+        assert!(updater_pubkey_configured(Some("dW50cnVzdGVkIGNvbW1lbnQ6")));
     }
 }

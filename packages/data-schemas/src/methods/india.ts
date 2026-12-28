@@ -1,4 +1,5 @@
 import type { Model } from 'mongoose';
+import { decodeCursor, encodeCursor } from '~/utils/cursor';
 import { isValidObjectIdString } from '~/utils/objectId';
 
 export interface IndiaRecord {
@@ -23,6 +24,13 @@ export interface IndiaRecordListOptions {
   limit?: number;
   filter?: Record<string, unknown>;
   sort?: 'asc' | 'desc';
+  /** Opaque cursor from a previous page's `nextCursor`. */
+  cursor?: string;
+}
+
+export interface IndiaRecordPage {
+  items: IndiaRecord[];
+  nextCursor: string | null;
 }
 
 export interface IndiaRecordMethods {
@@ -36,6 +44,11 @@ export interface IndiaRecordMethods {
     kind: string,
     options?: IndiaRecordListOptions,
   ): Promise<IndiaRecord[]>;
+  listIndiaRecordsPage(
+    userId: string,
+    kind: string,
+    options?: IndiaRecordListOptions,
+  ): Promise<IndiaRecordPage>;
   getIndiaRecord(userId: string, kind: string, id: string): Promise<IndiaRecord | null>;
   updateIndiaRecord(
     userId: string,
@@ -132,16 +145,43 @@ export function createIndiaRecordMethods(mongoose: typeof import('mongoose')): I
       return [];
     }
     const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 200);
+    const filter: Record<string, unknown> = {
+      user: userId,
+      kind: normalizeKind(kind),
+      ...buildFilter(options.filter),
+    };
+    const cursor = decodeCursor(options.cursor);
+    if (cursor) {
+      const dir = options.sort === 'asc' ? '$gt' : '$lt';
+      filter.$or = [
+        { createdAt: { [dir]: cursor.createdAt } },
+        { createdAt: cursor.createdAt, _id: { [dir]: cursor.id } },
+      ];
+    }
+    const dir = options.sort === 'asc' ? 1 : -1;
     const docs = await IndiaRecordModel()
-      .find({
-        user: userId,
-        kind: normalizeKind(kind),
-        ...buildFilter(options.filter),
-      })
-      .sort({ createdAt: options.sort === 'asc' ? 1 : -1, _id: options.sort === 'asc' ? 1 : -1 })
+      .find(filter)
+      .sort({ createdAt: dir, _id: dir })
       .limit(limit)
       .lean<IndiaRecordDocument[]>();
     return docs.map(toRecord);
+  }
+
+  async function listIndiaRecordsPage(
+    userId: string,
+    kind: string,
+    options: IndiaRecordListOptions = {},
+  ): Promise<IndiaRecordPage> {
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 200);
+    const rows = await listIndiaRecords(userId, kind, { ...options, limit: limit + 1 });
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const last = items[items.length - 1];
+    return {
+      items,
+      nextCursor:
+        hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
+    };
   }
 
   async function getIndiaRecord(
@@ -238,6 +278,7 @@ export function createIndiaRecordMethods(mongoose: typeof import('mongoose')): I
   return {
     createIndiaRecord,
     listIndiaRecords,
+    listIndiaRecordsPage,
     getIndiaRecord,
     updateIndiaRecord,
     updateIndiaRecordIf,

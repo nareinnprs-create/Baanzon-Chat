@@ -4,6 +4,7 @@
  * best-effort audit trail with PII-redacted previews.
  */
 
+import { logger } from '@librechat/data-schemas';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { redactPII } from '~/india/core/trust';
 
@@ -119,6 +120,7 @@ interface ApprovalTokenPayload {
 
 const APPROVAL_SECRET_PREFIX = 'baanzon:chat-first-approval:v1:';
 let processFallbackSecret: Buffer | null = null;
+let warnedMissingApprovalSecret = false;
 
 /**
  * Secret resolution order: CHAT_FIRST_APPROVAL_SECRET, then a domain-separated
@@ -131,6 +133,12 @@ function getApprovalSecret(): Buffer {
   const explicit = process.env.CHAT_FIRST_APPROVAL_SECRET?.trim();
   if (explicit) {
     return createHash('sha256').update(`${APPROVAL_SECRET_PREFIX}explicit:${explicit}`).digest();
+  }
+  if (!warnedMissingApprovalSecret) {
+    warnedMissingApprovalSecret = true;
+    logger.warn(
+      '[chatFirst] CHAT_FIRST_APPROVAL_SECRET is not set; approval tokens fall back to a derived or process-local key. Set CHAT_FIRST_APPROVAL_SECRET so approvals verify across replicas and restarts.',
+    );
   }
   const jwt = process.env.JWT_SECRET?.trim();
   if (jwt) {

@@ -156,6 +156,79 @@ const CHAINS = {
  *  that validate user-sent keys. */
 const PUBLIC_MODELS = Object.keys(CHAINS);
 
+/** Catalog metadata for the user-facing model surface: lane ownership, relative
+ *  cost tier and expected first-token latency. Approximate on purpose - the UI
+ *  uses these for badges, while authoritative pricing still comes from tokenConfig. */
+const MODEL_CATALOG = {
+  'baanzon-intelligence': {
+    label: 'Baanzon Intelligence',
+    lanes: ['balanced'],
+    costTier: 'medium',
+    estimatedLatencyMs: 1200,
+  },
+  'baanzon-reasoning': {
+    label: 'Baanzon Deep Reasoning',
+    lanes: ['reasoning'],
+    costTier: 'high',
+    estimatedLatencyMs: 2600,
+  },
+  'baanzon-code': {
+    label: 'Baanzon Code',
+    lanes: ['coding'],
+    costTier: 'medium',
+    estimatedLatencyMs: 1400,
+  },
+  'baanzon-swift': {
+    label: 'Baanzon Swift',
+    lanes: ['fast'],
+    costTier: 'low',
+    estimatedLatencyMs: 600,
+  },
+  'baanzon-vision': {
+    label: 'Baanzon Vision',
+    lanes: ['vision'],
+    costTier: 'medium',
+    estimatedLatencyMs: 1800,
+  },
+};
+
+/** Public slug + catalog metadata for a concrete model id or public key. */
+function getModelMetadata(modelOrSlug) {
+  const raw = String(modelOrSlug || '');
+  const slug = PUBLIC_MODELS.includes(raw)
+    ? raw
+    : (ALIASES[raw] ?? PUBLIC_MODEL_BY_RAW[raw] ?? null);
+  if (!slug || !MODEL_CATALOG[slug]) {
+    return null;
+  }
+  return { slug, ...MODEL_CATALOG[slug] };
+}
+
+/** Model catalog for a tier: primary model, ordered failover chain and budgets
+ *  per public slug, plus cost/latency metadata for UI and ops surfaces. */
+function getModelCatalog(tier) {
+  const t = String(tier || 'free').toLowerCase();
+  return PUBLIC_MODELS.map((slug) => {
+    const meta = MODEL_CATALOG[slug];
+    const chain = resolveModelChain(t, slug);
+    const budgets = {
+      ...(TIER_BUDGETS[t] || TIER_BUDGETS.free),
+      ...(MODEL_BUDGET_OVERRIDES[slug]?.[t] || {}),
+    };
+    return {
+      slug,
+      label: meta.label,
+      lanes: meta.lanes.slice(),
+      costTier: meta.costTier,
+      estimatedLatencyMs: meta.estimatedLatencyMs,
+      model: chain[0] ?? null,
+      chain,
+      maxContextTokens: budgets.maxContextTokens,
+      max_tokens: budgets.max_tokens,
+    };
+  });
+}
+
 /** Every concrete id the platform actually serves: the chain members. An id
  *  outside this set cannot answer, so `routeModel` never sends it raw. */
 const KNOWN_MODELS = new Set(Object.values(CHAINS).flatMap((tiers) => Object.values(tiers).flat()));
@@ -490,6 +563,9 @@ module.exports = {
   isIndicText,
   CHAINS,
   PUBLIC_MODELS,
+  MODEL_CATALOG,
+  getModelCatalog,
+  getModelMetadata,
   ALIASES,
   LANE_SLUGS,
   RAW_FAILOVER,

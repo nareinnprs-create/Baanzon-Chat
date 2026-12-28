@@ -30,6 +30,11 @@ const HANDLER_NAMES = [
   'exportInvoice',
   'exportGstCsv',
   'exportAccountingCsv',
+  'exportGstr1Json',
+  'exportGstr3bJson',
+  'syncInvoiceAccounting',
+  'recordConsent',
+  'listConsents',
   'getReports',
   'listCustomers',
   'createCustomer',
@@ -50,7 +55,10 @@ const EXPECTED_ROUTES = [
   ['patch', '/invoices/:id', 'updateInvoice'],
   ['post', '/invoices/:id/payment', 'recordPayment'],
   ['get', '/invoices/:id/export', 'exportInvoice'],
+  ['post', '/invoices/:id/sync-accounting', 'syncInvoiceAccounting'],
   ['get', '/reports/gst.csv', 'exportGstCsv'],
+  ['get', '/reports/gstr1.json', 'exportGstr1Json'],
+  ['get', '/reports/gstr3b.json', 'exportGstr3bJson'],
   ['get', '/reports/accounting.csv', 'exportAccountingCsv'],
   ['get', '/reports', 'getReports'],
   ['get', '/customers', 'listCustomers'],
@@ -62,6 +70,8 @@ const EXPECTED_ROUTES = [
   ['post', '/expenses', 'createExpense'],
   ['post', '/expenses/from-bill', 'createExpenseFromBill'],
   ['get', '/cashflow', 'getCashflow'],
+  ['get', '/consents', 'listConsents'],
+  ['post', '/consents', 'recordConsent'],
 ];
 
 describe('india business route wiring', () => {
@@ -108,7 +118,11 @@ describe('india business route wiring', () => {
     const db = require('~/models');
     const router = require('./business');
 
-    expect(mockCreateOcrAdapter).toHaveBeenCalledWith({ url: undefined, apiKey: undefined });
+    expect(mockCreateOcrAdapter).toHaveBeenCalledWith({
+      url: undefined,
+      apiKey: undefined,
+      env: process.env,
+    });
     expect(mockCreateDeepResearchLlm).not.toHaveBeenCalled();
     expect(capturedDeps).toMatchObject({
       store: {
@@ -122,6 +136,7 @@ describe('india business route wiring', () => {
       ocr: { configured: false, mode: 'mock' },
       upiVpa: undefined,
       businessName: undefined,
+      env: process.env,
     });
     expect(router.stack.some((layer) => layer.handle === mockRequireJwtAuth)).toBe(true);
   });
@@ -145,6 +160,7 @@ describe('india business route wiring', () => {
     expect(mockCreateOcrAdapter).toHaveBeenCalledWith({
       url: 'https://ocr.example/extract',
       apiKey: 'ocr-key',
+      env: process.env,
     });
     expect(capturedDeps.llm).toEqual({ complete: expect.any(Function) });
     expect(capturedDeps.upiVpa).toBe('shop@upi');

@@ -2,6 +2,7 @@ const express = require('express');
 const {
   createDeepResearchHandlers,
   createDeepResearchLlm,
+  createDeepResearchPageReader,
   createDeepResearchRunner,
   createDeepResearchSearchProvider,
 } = require('@librechat/api');
@@ -35,8 +36,93 @@ const llm =
       })
     : undefined;
 
+/** Page reader: CRW scraper when configured, otherwise bounded direct fetch. */
+const pageReader = createDeepResearchPageReader({
+  crwApiUrl: process.env.DEEP_RESEARCH_CRW_API_URL || process.env.CRW_API_URL,
+  crwApiKey: process.env.DEEP_RESEARCH_CRW_API_KEY || process.env.CRW_API_KEY,
+});
+
+/**
+ * Saved-run store over the generic user-scoped record model (kind
+ * `deep_research_run`). Loaded lazily so the route module does not require a
+ * database connection at import time.
+ */
+const RUN_KIND = 'deep_research_run';
+
+function runDb() {
+  try {
+    return require('~/models');
+  } catch (_error) {
+    return {};
+  }
+}
+
+function toRunRecord(record) {
+  const data = record?.data && typeof record.data === 'object' ? record.data : {};
+  return {
+    id: String(record.id),
+    ...data,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+const runStore = {
+  async save(userId, run) {
+    const db = runDb();
+    if (typeof db.createIndiaRecord !== 'function') {
+      throw new Error('Run history storage is not configured');
+    }
+    const record = await db.createIndiaRecord(userId, RUN_KIND, {
+      ...run,
+      createdAt: new Date().toISOString(),
+    });
+    return toRunRecord(record);
+  },
+  async list(userId, limit = 20) {
+    const db = runDb();
+    if (typeof db.listIndiaRecords !== 'function') {
+      return [];
+    }
+    const records = await db.listIndiaRecords(userId, RUN_KIND, { limit, sort: 'desc' });
+    return (Array.isArray(records) ? records : []).map((record) => {
+      const data = record?.data && typeof record.data === 'object' ? record.data : {};
+      return {
+        id: String(record.id),
+        topic: String(data.topic ?? ''),
+        status: String(data.status ?? 'saved'),
+        ...(typeof data.templateId === 'string' ? { templateId: data.templateId } : {}),
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+        sectionCount: Array.isArray(data.report?.sections)
+          ? data.report.sections.length
+          : Array.isArray(data.plan?.steps)
+            ? data.plan.steps.length
+            : 0,
+        citationCount: Array.isArray(data.report?.citations) ? data.report.citations.length : 0,
+      };
+    });
+  },
+  async get(userId, id) {
+    const db = runDb();
+    if (typeof db.getIndiaRecord !== 'function') {
+      return null;
+    }
+    const record = await db.getIndiaRecord(userId, RUN_KIND, id);
+    return record ? toRunRecord(record) : null;
+  },
+  async remove(userId, id) {
+    const db = runDb();
+    if (typeof db.deleteIndiaRecord !== 'function') {
+      return false;
+    }
+    return Boolean(await db.deleteIndiaRecord(userId, RUN_KIND, id));
+  },
+};
+
 const handlers = createDeepResearchHandlers({
-  runner: createDeepResearchRunner({ searchProvider, llm }),
+  runner: createDeepResearchRunner({ searchProvider, llm, pageReader }),
+  runStore,
 });
 
 router.use(requireJwtAuth);
@@ -47,5 +133,10 @@ router.get('/run', handlers.runStep);
 router.post('/report', handlers.buildReport);
 router.post('/report/ask', handlers.askReport);
 router.post('/report/export', handlers.exportReport);
+router.post('/runs', handlers.saveRun);
+router.get('/runs', handlers.listRuns);
+router.get('/runs/:runId', handlers.getRun);
+router.delete('/runs/:runId', handlers.deleteRun);
+router.get('/runs/:runId/export', handlers.exportRun);
 
 module.exports = router;

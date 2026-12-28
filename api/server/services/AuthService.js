@@ -635,7 +635,7 @@ const resetPassword = async (userId, token, password) => {
   }
 
   const hash = await bcrypt.hash(password, 10);
-  const user = await updateUser(userId, { password: hash });
+  const user = await updateUser(userId, { password: hash, passwordVersion: Date.now() });
 
   if (checkEmailConfig()) {
     await sendEmail({

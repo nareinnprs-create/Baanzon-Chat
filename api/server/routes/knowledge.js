@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const {
   createRagRoutes,
   createRagIntegration,
+  createConnectorService,
+  createKnowledgeConnectorSync,
   InMemoryVectorStore,
   MongoVectorStore,
   DEFAULT_MONGO_VECTOR_COLLECTION,
@@ -71,12 +73,29 @@ const vectorStore = {
  */
 const { embedder, semantic, reranker } = createRagIntegration({ vectorStore });
 
+/**
+ * Connector sync seam: reuses the connected-provider service from the
+ * Connectors workspace so a collection can ingest Drive/Slack/Notion items.
+ * Built lazily so the route module stays loadable when connectors are unused.
+ */
+let connectorSync;
+try {
+  const connectorService = createConnectorService({ store: knowledgeMethods, env: process.env });
+  connectorSync = createKnowledgeConnectorSync({
+    executeTool: (userId, provider, operation, params) =>
+      connectorService.executeTool(userId, provider, operation, params),
+  });
+} catch (_error) {
+  connectorSync = undefined;
+}
+
 const routes = createRagRoutes({
   knowledgeMethods,
   vectorStore,
   ...(semantic ? { semantic } : {}),
   ...(embedder ? { embedder } : {}),
   ...(reranker ? { reranker } : {}),
+  ...(connectorSync ? { connectorSync } : {}),
 });
 
 /** Auth first (the user limiter keys on the resolved user), then both windows. */
@@ -93,5 +112,7 @@ router.post('/:collectionId/documents', configMiddleware, routes.addDocument);
 router.delete('/:collectionId/documents/:documentId', configMiddleware, routes.deleteDocument);
 
 router.post('/:collectionId/retrieve', configMiddleware, routes.retrieve);
+router.post('/:collectionId/reindex', configMiddleware, routes.reindexCollection);
+router.post('/:collectionId/sync', configMiddleware, routes.syncConnector);
 
 module.exports = router;

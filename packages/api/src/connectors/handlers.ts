@@ -21,6 +21,9 @@ export interface ConnectorHandlers {
   disconnect: (req: Request, res: Response) => Promise<void>;
   getTools: (req: Request, res: Response) => Promise<void>;
   executeTool: (req: Request, res: Response) => Promise<void>;
+  startSync: (req: Request, res: Response) => Promise<void>;
+  listSyncJobs: (req: Request, res: Response) => Promise<void>;
+  listSyncLogs: (req: Request, res: Response) => Promise<void>;
 }
 
 interface RequestUserLike {
@@ -85,6 +88,29 @@ function parseToolParams(body: unknown): ConnectorParams {
     return nested as ConnectorParams;
   }
   return record as ConnectorParams;
+}
+
+function parseSyncInput(body: unknown): { operation?: string; params: ConnectorParams } {
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) {
+    return { params: {} };
+  }
+  const record = body as Record<string, unknown>;
+  const operation = typeof record.operation === 'string' ? record.operation.trim() : undefined;
+  const nested = record.params;
+  if (nested != null && typeof nested === 'object' && !Array.isArray(nested)) {
+    return { operation, params: nested as ConnectorParams };
+  }
+  const { operation: _ignored, ...rest } = record;
+  return { operation, params: rest as ConnectorParams };
+}
+
+function providerFilter(req: Request): ConnectorProviderId | undefined {
+  const fromQuery = queryString(req.query?.provider);
+  if (fromQuery) {
+    return fromQuery as ConnectorProviderId;
+  }
+  const fromParams = queryString(req.params?.provider);
+  return fromParams ? (fromParams as ConnectorProviderId) : undefined;
 }
 
 export function createConnectorHandlers(deps: ConnectorHandlersDeps): ConnectorHandlers {
@@ -280,6 +306,53 @@ export function createConnectorHandlers(deps: ConnectorHandlersDeps): ConnectorH
     }
   }
 
+  async function startSync(req: Request, res: Response): Promise<void> {
+    const userId = requestUserId(req);
+    if (!userId) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    try {
+      const provider = providerParam(req);
+      const input = parseSyncInput(req.body);
+      const job = await service.startSync(userId, provider, {
+        ...(input.operation ? { operation: input.operation } : {}),
+        params: input.params,
+      });
+      res.json({ job });
+    } catch (error) {
+      sendError(res, error);
+    }
+  }
+
+  async function listSyncJobs(req: Request, res: Response): Promise<void> {
+    const userId = requestUserId(req);
+    if (!userId) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    try {
+      const jobs = await service.listSyncJobs(userId, providerFilter(req));
+      res.json({ jobs });
+    } catch (error) {
+      sendError(res, error);
+    }
+  }
+
+  async function listSyncLogs(req: Request, res: Response): Promise<void> {
+    const userId = requestUserId(req);
+    if (!userId) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    try {
+      const logs = await service.listSyncLogs(userId, providerFilter(req));
+      res.json({ logs });
+    } catch (error) {
+      sendError(res, error);
+    }
+  }
+
   return {
     list,
     listStatuses,
@@ -290,5 +363,8 @@ export function createConnectorHandlers(deps: ConnectorHandlersDeps): ConnectorH
     disconnect,
     getTools,
     executeTool,
+    startSync,
+    listSyncJobs,
+    listSyncLogs,
   };
 }

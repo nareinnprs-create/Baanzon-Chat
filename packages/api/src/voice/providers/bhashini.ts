@@ -34,6 +34,34 @@ export interface BhashiniPipeline {
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+const ENV_KEYS = ['BHASHINI_USER_ID', 'BHASHINI_ULCA_API_KEY', 'BHASHINI_PIPELINE_ID'] as const;
+
+/** Credentials from the environment, or null when any required key is missing. */
+export function getBhashiniCredentials(
+  env: NodeJS.ProcessEnv = process.env,
+): BhashiniCredentials | null {
+  const userId = String(env.BHASHINI_USER_ID ?? '').trim();
+  const ulcaApiKey = String(env.BHASHINI_ULCA_API_KEY ?? '').trim();
+  const pipelineId = String(env.BHASHINI_PIPELINE_ID ?? '').trim();
+  if (!userId || !ulcaApiKey || !pipelineId) {
+    return null;
+  }
+  return { userId, ulcaApiKey, pipelineId };
+}
+
+/** Fail-closed configuration status for routes and operators. */
+export function getBhashiniStatus(env: NodeJS.ProcessEnv = process.env): {
+  configured: boolean;
+  missing: string[];
+} {
+  const missing = ENV_KEYS.filter((key) => !String(env[key] ?? '').trim());
+  return { configured: missing.length === 0, missing };
+}
+
+export function isBhashiniConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return getBhashiniCredentials(env) != null;
+}
+
 /** Response parser, exported for specs. */
 export function parsePipelineResponse(payload: unknown): BhashiniPipeline | null {
   const body = payload as {
@@ -138,6 +166,7 @@ export async function bhashiniAsr(opts: {
   audio: Buffer;
   language: string;
   sampleRate?: number;
+  audioFormat?: string;
   fetchImpl?: FetchLike;
 }): Promise<string | null> {
   const serviceId = opts.pipeline.serviceIds.asr;
@@ -159,7 +188,7 @@ export async function bhashiniAsr(opts: {
             config: {
               language: { sourceLanguage: opts.language },
               serviceId,
-              audioFormat: 'wav',
+              audioFormat: opts.audioFormat ?? 'wav',
               samplingRate: opts.sampleRate ?? 16000,
             },
           },
@@ -221,4 +250,182 @@ export async function bhashiniTts(opts: {
   } catch {
     return null;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Env-gated high-level adapters with per-language pipeline caching     */
+/* ------------------------------------------------------------------ */
+
+const pipelineCache = new Map<string, BhashiniPipeline>();
+
+/** Test helper: clears the process-local pipeline cache. */
+export function resetBhashiniPipelineCache(): void {
+  pipelineCache.clear();
+}
+
+function cacheKey(
+  credentials: BhashiniCredentials,
+  tasks: BhashiniTask[],
+  language: string,
+): string {
+  return [
+    credentials.userId,
+    credentials.ulcaApiKey,
+    credentials.pipelineId,
+    language,
+    [...tasks].sort().join(','),
+  ].join('|');
+}
+
+async function resolveCachedPipeline(opts: {
+  credentials: BhashiniCredentials;
+  tasks: BhashiniTask[];
+  language: string;
+  fetchImpl?: FetchLike;
+}): Promise<BhashiniPipeline | null> {
+  const key = cacheKey(opts.credentials, opts.tasks, opts.language);
+  const cached = pipelineCache.get(key);
+  if (cached) {
+    return cached;
+  }
+  const resolved = await resolveBhashiniPipeline(opts);
+  if (resolved) {
+    pipelineCache.set(key, resolved);
+  }
+  return resolved;
+}
+
+function normalizeLanguage(value: string): string {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .split(/[-_]/)[0];
+}
+
+export type BhashiniSttResult =
+  | { ok: true; text: string; language: string }
+  | { ok: false; code: 'unconfigured' | 'provider_failed'; message: string };
+
+/**
+ * Speech in through Bhashini ULCA. Fails closed with `unconfigured` when the
+ * three Bhashini env vars are missing; never falls back to another provider.
+ */
+export async function transcribeWithBhashini(opts: {
+  audio: Buffer;
+  language: string;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: FetchLike;
+  audioFormat?: string;
+  sampleRate?: number;
+}): Promise<BhashiniSttResult> {
+  const env = opts.env ?? process.env;
+  const credentials = getBhashiniCredentials(env);
+  if (!credentials) {
+    const status = getBhashiniStatus(env);
+    return {
+      ok: false,
+      code: 'unconfigured',
+      message: `Bhashini speech recognition is not configured. Set ${status.missing.join(', ')}.`,
+    };
+  }
+  const language = normalizeLanguage(opts.language);
+  if (!language) {
+    return {
+      ok: false,
+      code: 'provider_failed',
+      message: 'A language is required for speech recognition.',
+    };
+  }
+  if (!Buffer.isBuffer(opts.audio) || opts.audio.length === 0) {
+    return { ok: false, code: 'provider_failed', message: 'Audio is empty.' };
+  }
+  const pipeline = await resolveCachedPipeline({
+    credentials,
+    tasks: ['asr'],
+    language,
+    fetchImpl: opts.fetchImpl,
+  });
+  if (!pipeline || !pipeline.serviceIds.asr) {
+    return {
+      ok: false,
+      code: 'provider_failed',
+      message: `Bhashini pipeline is unavailable for language ${language}.`,
+    };
+  }
+  const text = await bhashiniAsr({
+    pipeline,
+    audio: opts.audio,
+    language,
+    sampleRate: opts.sampleRate,
+    audioFormat: opts.audioFormat,
+    fetchImpl: opts.fetchImpl,
+  });
+  if (text == null) {
+    return { ok: false, code: 'provider_failed', message: 'Bhashini speech recognition failed.' };
+  }
+  return { ok: true, text, language };
+}
+
+export type BhashiniTtsResult =
+  | { ok: true; buffer: Buffer; mime: 'audio/wav'; engine: 'bhashini' }
+  | { ok: false; code: 'unconfigured' | 'provider_failed'; message: string };
+
+/**
+ * Speech out through Bhashini ULCA. Fails closed with `unconfigured` when the
+ * env vars are missing so the TTS ladder can report a clear configuration error.
+ */
+export async function synthesizeWithBhashini(opts: {
+  text: string;
+  language: string;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: FetchLike;
+  gender?: 'female' | 'male';
+  sampleRate?: number;
+}): Promise<BhashiniTtsResult> {
+  const env = opts.env ?? process.env;
+  const credentials = getBhashiniCredentials(env);
+  if (!credentials) {
+    const status = getBhashiniStatus(env);
+    return {
+      ok: false,
+      code: 'unconfigured',
+      message: `Bhashini speech synthesis is not configured. Set ${status.missing.join(', ')}.`,
+    };
+  }
+  const language = normalizeLanguage(opts.language);
+  if (!language) {
+    return {
+      ok: false,
+      code: 'provider_failed',
+      message: 'A language is required for speech synthesis.',
+    };
+  }
+  if (!opts.text || !opts.text.trim()) {
+    return { ok: false, code: 'provider_failed', message: 'Text is empty.' };
+  }
+  const pipeline = await resolveCachedPipeline({
+    credentials,
+    tasks: ['tts'],
+    language,
+    fetchImpl: opts.fetchImpl,
+  });
+  if (!pipeline || !pipeline.serviceIds.tts) {
+    return {
+      ok: false,
+      code: 'provider_failed',
+      message: `Bhashini pipeline is unavailable for language ${language}.`,
+    };
+  }
+  const audio = await bhashiniTts({
+    pipeline,
+    text: opts.text,
+    language,
+    gender: opts.gender,
+    sampleRate: opts.sampleRate,
+    fetchImpl: opts.fetchImpl,
+  });
+  if (!audio || audio.length === 0) {
+    return { ok: false, code: 'provider_failed', message: 'Bhashini speech synthesis failed.' };
+  }
+  return { ok: true, buffer: audio, mime: 'audio/wav', engine: 'bhashini' };
 }

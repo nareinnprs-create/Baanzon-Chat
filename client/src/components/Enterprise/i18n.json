@@ -147,5 +147,8 @@
   "com_ui_enterprise_status_email_login": "Email login",
   "com_ui_enterprise_status_configured": "Configured",
   "com_ui_enterprise_status_not_configured": "Not configured",
-  "com_ui_enterprise_status_empty": "No status data available."
+  "com_ui_enterprise_status_empty": "No status data available.",
+  "com_ui_enterprise_scope_organization": "Organization",
+  "com_ui_enterprise_scope_workspace": "Workspace",
+  "com_ui_enterprise_tab_flags": "Feature flags"
 }

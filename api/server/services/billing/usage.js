@@ -168,6 +168,29 @@ async function grantPack(userId, credits, validDays = 30) {
   );
 }
 
+/** Claw back pack credits after a refund/void/dispute; never goes below zero. */
+async function revokePack(userId, credits) {
+  const amount = Number(credits);
+  if (!Number.isFinite(amount) || amount <= 0) return;
+  await users().updateOne(
+    { _id: new mongoose.Types.ObjectId(String(userId)) },
+    [
+      {
+        $set: {
+          packCredits: {
+            $max: [0, { $subtract: [{ $ifNull: ['$packCredits', 0] }, amount] }],
+          },
+        },
+      },
+      {
+        $set: {
+          packExpiresAt: { $cond: [{ $lte: ['$packCredits', 0] }, null, '$packExpiresAt'] },
+        },
+      },
+    ],
+  );
+}
+
 async function setSubscription(userId, tier, status, product) {
   const set = { subscriptionTier: tier, subscriptionStatus: status };
   if (product) set.subscriptionProduct = product;
@@ -211,6 +234,7 @@ module.exports = {
   enforce,
   summary,
   grantPack,
+  revokePack,
   setSubscription,
   setSubscriptionId,
   setCancelAtPeriodEnd,

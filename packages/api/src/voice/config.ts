@@ -1,4 +1,5 @@
 import type { VoiceCatalogEntry, VoiceConfig } from './types';
+import { isBhashiniConfigured } from './providers/bhashini';
 import { VOICE_TIER_MINUTES } from './caps';
 
 /**
@@ -61,8 +62,15 @@ export interface VoiceYamlConfig {
   sttLanguage?: string;
 }
 
-export function buildVoiceConfig(yaml?: VoiceYamlConfig | null): VoiceConfig {
-  return { ...DEFAULT_VOICE_CONFIG, ...yaml };
+export function buildVoiceConfig(
+  yaml?: VoiceYamlConfig | null,
+  env: NodeJS.ProcessEnv = process.env,
+): VoiceConfig {
+  return {
+    ...DEFAULT_VOICE_CONFIG,
+    ...yaml,
+    bhashiniConfigured: isBhashiniConfigured(env),
+  };
 }
 
 /** Client payload: capability + quota only. No provider or model ids. */

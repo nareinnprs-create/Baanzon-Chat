@@ -15,7 +15,7 @@ const {
 } = require('@librechat/api');
 const { SystemCapabilities, AUDIT_ACTION_CATEGORY, logger } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
-const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa, configMiddleware } = require('~/server/middleware');
 const db = require('~/models');
 
 const router = express.Router();
@@ -46,7 +46,7 @@ const handlers = createAdminTelemetryHandlers({
   logger,
 });
 
-router.use(requireJwtAuth, requireAdminAccess);
+router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess);
 
 router.get('/', handlers.listTelemetry);
 router.post('/:id/reveal', handlers.revealTelemetry);

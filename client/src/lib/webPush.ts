@@ -17,6 +17,22 @@ function pushSupported(): boolean {
   return typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window;
 }
 
+/** Returns this browser's active push subscription for the app, if any. */
+export async function getPushSubscription(): Promise<PushSubscription | null> {
+  if (!pushSupported()) {
+    return null;
+  }
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (registration == null) {
+      return null;
+    }
+    return await registration.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
+}
+
 export async function subscribeToPush(publicKey: string): Promise<void> {
   if (!pushSupported()) {
     throw new Error('Push is not supported in this browser');

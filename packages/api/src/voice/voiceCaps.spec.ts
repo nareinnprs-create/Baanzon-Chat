@@ -45,6 +45,20 @@ describe('voice config', () => {
     expect(JSON.stringify(payload)).not.toMatch(/aura|flux|llama|cf\//i);
     expect(DEFAULT_VOICE_CONFIG.voices).toHaveLength(6);
   });
+
+  it('wires Bhashini availability from env without exposing it in the client payload', () => {
+    const env = {
+      BHASHINI_USER_ID: 'u',
+      BHASHINI_ULCA_API_KEY: 'k',
+      BHASHINI_PIPELINE_ID: 'p',
+    } as NodeJS.ProcessEnv;
+    const configured = buildVoiceConfig(null, env);
+    expect(configured.bhashiniConfigured).toBe(true);
+    expect(buildVoiceConfig(null, {} as NodeJS.ProcessEnv).bhashiniConfigured).toBe(false);
+    const payload = voiceClientConfig(configured, 10);
+    expect(payload).not.toHaveProperty('bhashiniConfigured');
+    expect(JSON.stringify(payload)).not.toMatch(/bhashini/i);
+  });
 });
 
 describe('sentence splitter', () => {

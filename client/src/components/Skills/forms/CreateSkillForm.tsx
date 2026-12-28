@@ -11,6 +11,8 @@ import {
 } from 'librechat-data-provider';
 import type { TSkill, TCreateSkill, TSkillWarning } from 'librechat-data-provider';
 import { useCreateSkillMutation } from '~/data-provider';
+import { invocationModeFrontmatter } from '../utils/invocationMode';
+import InvocationModePicker from './InvocationModePicker';
 import SkillContentEditor from './SkillContentEditor';
 import CategorySelector from './CategorySelector';
 import { useLocalize } from '~/hooks';
@@ -116,9 +118,7 @@ export default function CreateSkillForm({
       description: values.description.trim(),
       body: values.body,
       category: values.category || undefined,
-      // `invocationMode` is deliberately NOT forwarded — phase 1 backend
-      // doesn't persist it. Kept in form state only so the picker has a
-      // selection.
+      frontmatter: invocationModeFrontmatter(values.invocationMode),
     };
 
     if (!SKILL_NAME_PATTERN.test(payload.name)) {
@@ -210,6 +210,13 @@ export default function CreateSkillForm({
             <Settings2 className="size-3.5" aria-hidden="true" />
             {localize('com_ui_details')}
           </div>
+          <Controller
+            name="invocationMode"
+            control={control}
+            render={({ field }) => (
+              <InvocationModePicker value={field.value} onChange={field.onChange} />
+            )}
+          />
           <Controller
             name="description"
             control={control}

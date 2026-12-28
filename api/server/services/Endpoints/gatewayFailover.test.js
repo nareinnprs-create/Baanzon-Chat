@@ -3,6 +3,10 @@ const {
   chatChain,
   resetGatewayHealth,
   isEmptyChat200,
+  resolveGatewayRoute,
+  normalizeStructuredOutput,
+  applyGatewayHeaders,
+  getGatewayHealthSnapshot,
 } = require('./gatewayFailover');
 
 const GW = 'https://gateway.example.com/client/v4/accounts/acct/ai/v1';
@@ -22,7 +26,7 @@ const okBody = (model) =>
 function makeInner(responses) {
   const calls = [];
   const inner = async (url, init) => {
-    calls.push({ url: String(url), body: init?.body });
+    calls.push({ url: String(url), body: init?.body, headers: init?.headers });
     const next = responses[calls.length - 1];
     if (next === null) {
       // No explicit content-type: mimics a plain success the empty-200 probe
@@ -389,6 +393,138 @@ describe('gateway failover', () => {
     });
     expect(res.status).toBe(500);
     expect(inner.calls).toHaveLength(1);
+  });
+
+  it('routes auto chat requests by tier, lane and text at the gateway boundary', async () => {
+    const inner = makeInner([null]);
+    const fetcher = wrapGatewayFetch(inner, GW);
+    await fetcher(gatewayUrl('chat/completions'), {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'auto',
+        tier: 'pro',
+        lane: 'coding',
+        max_tokens: undefined,
+        messages: [{ role: 'user', content: 'Write a python function' }],
+      }),
+    });
+    const sent = JSON.parse(inner.calls[0].body);
+    expect(sent.model).toBe('@cf/qwen/qwen2.5-coder-32b-instruct');
+    expect(sent.max_tokens).toBe(16000);
+    expect(sent.lane).toBeUndefined();
+    expect(sent.tier).toBeUndefined();
+  });
+
+  it('infers the task lane and Indic chain order for public keys on custom-endpoint calls', async () => {
+    const inner = makeInner([500, null]);
+    const fetcher = wrapGatewayFetch(inner, GW);
+    const res = await fetcher(gatewayUrl('chat/completions'), {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'baanzon-intelligence',
+        tier: 'free',
+        messages: [{ role: 'user', content: 'इस function को debug करो' }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const sent = JSON.parse(inner.calls[0].body);
+    expect(sent.model).toBe('@cf/zai-org/glm-5.3');
+    expect(JSON.parse(inner.calls[1].body).model).toBe('@cf/zai-org/glm-4.7-flash');
+  });
+
+  it('normalizes response_format json_schema for structured output requests', async () => {
+    const inner = makeInner([null]);
+    const fetcher = wrapGatewayFetch(inner, GW);
+    await fetcher(gatewayUrl('chat/completions'), {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'baanzon-swift',
+        messages: [{ role: 'user', content: 'Return JSON' }],
+        response_format: {
+          type: 'json_schema',
+          json_schema: { schema: '{"type":"object","properties":{"ok":{"type":"boolean"}}}' },
+        },
+      }),
+    });
+    const sent = JSON.parse(inner.calls[0].body);
+    expect(sent.response_format).toEqual({
+      type: 'json_schema',
+      json_schema: {
+        name: 'baanzon_response',
+        schema: { type: 'object', properties: { ok: { type: 'boolean' } } },
+      },
+    });
+  });
+
+  it('applies gateway cache headers from the cache option or CF_AIG_CACHE_TTL', async () => {
+    const inner = makeInner([null]);
+    const fetcher = wrapGatewayFetch(inner, GW);
+    await fetcher(gatewayUrl('chat/completions'), {
+      method: 'POST',
+      body: JSON.stringify({
+        model: 'baanzon-swift',
+        conversationId: 'convo-9',
+        cache: { ttl: 120 },
+        messages: [{ role: 'user', content: 'hi' }],
+      }),
+    });
+    expect(inner.calls[0].headers.get('cf-aig-cache-ttl')).toBe('120');
+    expect(inner.calls[0].headers.get('cf-aig-cache-key')).toBe('convo-9');
+    expect(JSON.parse(inner.calls[0].body).cache).toBeUndefined();
+  });
+
+  it('records model health snapshots for the catalog endpoint', async () => {
+    const inner = makeInner([500, null]);
+    const fetcher = wrapGatewayFetch(inner, GW, () => ({ failureThreshold: 2 }));
+    await fetcher(gatewayUrl('chat/completions'), {
+      method: 'POST',
+      body: JSON.stringify({ model: '@cf/zai-org/glm-5.3', messages: [] }),
+    });
+    expect(getGatewayHealthSnapshot()).toMatchObject({
+      '@cf/zai-org/glm-5.3': { fails: 1 },
+    });
+  });
+
+  describe('gateway helpers', () => {
+    it('resolves tier/lane routes and leaves unknown non-@cf ids untouched', () => {
+      expect(
+        resolveGatewayRoute(
+          'auto',
+          { tier: 'pro', lane: 'vision' },
+          new Headers(),
+        ).model,
+      ).toBe('@cf/meta/llama-4-scout-17b-16e-instruct');
+      expect(resolveGatewayRoute('mystery-model', {}, new Headers())).toEqual({
+        model: 'mystery-model',
+      });
+    });
+
+    it('normalizes structured output objects and skips non-json_schema formats', () => {
+      const meta = {
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: 'custom', schema: { type: 'object' } },
+        },
+      };
+      expect(normalizeStructuredOutput(meta)).toBe(true);
+      expect(meta.response_format.json_schema.name).toBe('custom');
+      expect(meta.response_format.json_schema.schema).toEqual({ type: 'object' });
+      expect(normalizeStructuredOutput({ response_format: { type: 'json_object' } })).toBe(false);
+    });
+
+    it('sets skip-cache and env TTL headers only when requested', () => {
+      const skip = new Headers();
+      applyGatewayHeaders(skip, { cache: false }, {});
+      expect(skip.get('cf-aig-skip-cache')).toBe('true');
+
+      const env = new Headers();
+      applyGatewayHeaders(env, {}, { CF_AIG_CACHE_TTL: '90' });
+      expect(env.get('cf-aig-cache-ttl')).toBe('90');
+
+      const stream = new Headers();
+      applyGatewayHeaders(stream, { stream: true, cache: { ttl: 10 } }, {});
+      expect(stream.get('cf-aig-cache-ttl')).toBeNull();
+    });
   });
 
   describe('isEmptyChat200', () => {

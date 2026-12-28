@@ -296,7 +296,7 @@ export default function useChatFirstSlash(
           summary:
             cleared === 0
               ? 'No offline cache entries were found.'
-              : `Cleared ${cleared} offline cache ${cleared === 1 ? 'entry' : 'entries'}.`,
+              : `Cleared ${cleared} offline cache ${cleared === 1 ? 'entry' : 'entries'}, including the app precache. Reload while online to download it again.`,
           data: {
             cleared,
             localStorageKeys: result.localStorageKeys,

@@ -1,4 +1,5 @@
 import { useAtom } from 'jotai';
+import { Link } from 'react-router-dom';
 import { Button } from '@librechat/client';
 import {
   Activity,
@@ -6,6 +7,7 @@ import {
   BarChart3,
   Building2,
   FileArchive,
+  Flag,
   Globe,
   KeyRound,
   ScrollText,
@@ -44,6 +46,15 @@ export default function EnterpriseManagement() {
         description={localizeKey(localize, 'com_ui_enterprise_description')}
         icon={Building2}
         headingLevel={2}
+        actions={
+          <Link
+            to="/admin/flags"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border-light px-3 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+          >
+            <Flag className="size-3.5" aria-hidden="true" />
+            {localizeKey(localize, 'com_ui_enterprise_tab_flags')}
+          </Link>
+        }
       />
       <nav
         aria-label={localizeKey(localize, 'com_ui_enterprise_title')}

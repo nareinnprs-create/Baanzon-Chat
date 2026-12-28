@@ -26,7 +26,7 @@ export interface MongoChunkCollection {
   bulkWrite(operations: unknown[], options?: { ordered?: boolean }): Promise<unknown>;
   find(
     filter: Record<string, unknown>,
-    options?: { projection?: Record<string, 0 | 1>; limit?: number },
+    options?: { projection?: Record<string, 0 | 1>; limit?: number; sort?: Record<string, 1 | -1> },
   ): { toArray(): Promise<MongoChunkDoc[]> };
   deleteMany(filter: Record<string, unknown>): Promise<{ deletedCount?: number }>;
   countDocuments(filter: Record<string, unknown>): Promise<number>;
@@ -38,6 +38,8 @@ export interface MongoChunkDoc {
   documentId: string;
   chunkIndex: number;
   text: string;
+  /** Inverted-index token list for candidate retrieval. */
+  tokens?: string[];
   embedding?: number[];
   metadata?: Record<string, unknown>;
 }
@@ -112,6 +114,10 @@ export class MongoVectorStore implements VectorStore {
           () => collection.createIndex({ collectionId: 1 }, { name: 'rag_chunk_collection' }),
           'rag_chunk_collection',
         ),
+        buildIndexWithRetry(
+          () => collection.createIndex({ collectionId: 1, tokens: 1 }, { name: 'rag_chunk_tokens' }),
+          'rag_chunk_tokens',
+        ),
       ]).catch((error) => {
         this.indexes = null;
         throw error;
@@ -124,7 +130,11 @@ export class MongoVectorStore implements VectorStore {
     await this.upsertChunks(collectionId, [chunk]);
   }
 
-  async upsertChunks(collectionId: string, chunks: VectorChunk[]): Promise<void> {
+  async upsertChunks(
+    collectionId: string,
+    chunks: VectorChunk[],
+    options?: { skipCapacity?: boolean },
+  ): Promise<void> {
     assertId(collectionId, 'collectionId');
     if (chunks.length === 0) {
       return;
@@ -140,7 +150,7 @@ export class MongoVectorStore implements VectorStore {
         }
       }
     }
-    if (this.maxChunks > 0) {
+    if (this.maxChunks > 0 && options?.skipCapacity !== true) {
       const total = await collection.countDocuments({});
       if (total + chunks.length > this.maxChunks) {
         throw capacityExceeded(
@@ -163,6 +173,7 @@ export class MongoVectorStore implements VectorStore {
               documentId: chunk.documentId,
               chunkIndex: chunk.chunkIndex,
               text: chunk.text,
+              tokens: [...tokenize(chunk.text ?? '')],
               ...(chunk.embedding != null ? { embedding: chunk.embedding } : {}),
               ...(chunk.metadata != null ? { metadata: chunk.metadata } : {}),
             },
@@ -174,6 +185,21 @@ export class MongoVectorStore implements VectorStore {
     await collection.bulkWrite(operations, { ordered: false });
   }
 
+  async listChunks(collectionId: string, limit?: number): Promise<VectorChunk[]> {
+    assertId(collectionId, 'collectionId');
+    const docs = await this.getCollection()
+      .find({ collectionId }, limit != null ? { limit } : undefined)
+      .toArray();
+    return docs.map((doc) => ({
+      collectionId: doc.collectionId,
+      documentId: doc.documentId,
+      chunkIndex: doc.chunkIndex,
+      text: doc.text,
+      embedding: doc.embedding,
+      metadata: doc.metadata,
+    }));
+  }
+
   async semanticSearch(collectionId: string, query: string, limit: number): Promise<VectorChunk[]> {
     assertId(collectionId, 'collectionId');
     const q = tokenize(query);
@@ -181,7 +207,20 @@ export class MongoVectorStore implements VectorStore {
       return [];
     }
     const collection = this.getCollection();
-    const docs = await collection.find({ collectionId }, { limit: this.maxCandidates }).toArray();
+    /**
+     * Inverted-index candidate retrieval: the multikey `(collectionId, tokens)`
+     * index narrows the scan to chunks sharing at least one query token instead
+     * of loading up to `maxCandidates` arbitrary chunks. Legacy chunks written
+     * before `tokens` existed are read by the bounded fallback below.
+     */
+    let docs = await collection
+      .find({ collectionId, tokens: { $in: [...q] } }, { limit: this.maxCandidates })
+      .toArray();
+    if (docs.length === 0) {
+      docs = await collection
+        .find({ collectionId, tokens: { $exists: false } }, { limit: this.maxCandidates })
+        .toArray();
+    }
     const scored: Array<{ chunk: VectorChunk; score: number }> = [];
     for (const doc of docs) {
       const tokens = tokenize(doc.text ?? '');

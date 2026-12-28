@@ -488,20 +488,33 @@ export function createBatchProcessor(deps: {
     return updated ?? latest;
   }
 
+  let resumePromise: Promise<BatchRecord[]> | null = null;
+
+  /** Resumes validating/in-progress batches left behind by a restart; single-flight per process. */
   async function resumePendingBatches(): Promise<BatchRecord[]> {
-    const pending = await deps.store.listPendingBatches();
-    const results: BatchRecord[] = [];
-    for (const batch of pending) {
-      const id = batchId(batch);
-      if (!id) {
-        continue;
-      }
-      const processed = await processBatch(id);
-      if (processed) {
-        results.push(processed);
-      }
+    if (resumePromise) {
+      return resumePromise;
     }
-    return results;
+    resumePromise = (async () => {
+      const pending = await deps.store.listPendingBatches();
+      const results: BatchRecord[] = [];
+      for (const batch of pending) {
+        const id = batchId(batch);
+        if (!id) {
+          continue;
+        }
+        const processed = await processBatch(id);
+        if (processed) {
+          results.push(processed);
+        }
+      }
+      return results;
+    })();
+    try {
+      return await resumePromise;
+    } finally {
+      resumePromise = null;
+    }
   }
 
   return { processBatch, resumePendingBatches };

@@ -60,6 +60,16 @@ export interface WorkflowRunMethods {
     runId: string,
     options?: { limit?: number },
   ): Promise<IWorkflowApprovalAudit[]>;
+  /**
+   * Parks a run in an explicit operator-recoverable state when a persisted
+   * control request (e.g. an approval decision on a crashed owner) cannot be
+   * applied automatically.
+   */
+  markWorkflowRunRecoveryRequired(
+    userId: string,
+    runId: string,
+    input: { error: string; action?: string; at?: string },
+  ): Promise<IWorkflowRun | null>;
 }
 
 export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): WorkflowRunMethods {
@@ -275,6 +285,33 @@ export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): W
       .lean<IWorkflowApprovalAudit[]>();
   }
 
+  async function markWorkflowRunRecoveryRequired(
+    userId: string,
+    runId: string,
+    input: { error: string; action?: string; at?: string },
+  ): Promise<IWorkflowRun | null> {
+    if (!isValidObjectIdString(userId)) {
+      return null;
+    }
+    return await WorkflowRun()
+      .findOneAndUpdate(
+        { runId, user: userId, status: { $nin: ['succeeded', 'failed', 'cancelled'] } },
+        {
+          $set: {
+            status: 'paused',
+            error: input.error,
+            'metadata.recoveryRequired': {
+              action: input.action ?? 'unknown',
+              error: input.error,
+              at: input.at ?? new Date().toISOString(),
+            },
+          },
+        },
+        { new: true, runValidators: true },
+      )
+      .lean<IWorkflowRun>();
+  }
+
   return {
     startWorkflowRun,
     getWorkflowRun,
@@ -286,5 +323,6 @@ export function createWorkflowRunMethods(mongoose: typeof import('mongoose')): W
     listWorkflowRunsForWorkflow,
     recordWorkflowApprovalAudit,
     listWorkflowApprovalAudits,
+    markWorkflowRunRecoveryRequired,
   };
 }

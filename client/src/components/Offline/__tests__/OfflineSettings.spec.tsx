@@ -5,7 +5,7 @@ import {
   LOW_DATA_STORAGE_KEY,
   applyLowDataMode,
 } from '~/components/Offline/lowData';
-import OfflineSettings from '~/components/Offline/OfflineSettings';
+import OfflineSettings, { formatAge } from '~/components/Offline/OfflineSettings';
 import { getOfflineActionQueue } from '~/hooks/useOfflineQueue';
 import { getOfflineCache } from '~/utils/offlineCache';
 
@@ -44,6 +44,25 @@ describe('OfflineSettings', () => {
     setOnline(true);
     delete (navigator as Navigator & { connection?: unknown }).connection;
     localStorage.clear();
+  });
+
+  it('localizes cache ages through copy keys with English fallbacks', () => {
+    const now = 10 * 60 * 60 * 1000;
+    const fallbackCopy = (_key: string, fallback: string) => fallback;
+
+    expect(formatAge(now - 10_000, fallbackCopy, now)).toBe('just now');
+    expect(formatAge(now - 5 * 60_000, fallbackCopy, now)).toBe('5m ago');
+    expect(formatAge(now - 3 * 60 * 60_000, fallbackCopy, now)).toBe('3h ago');
+    expect(formatAge(now - 2 * 24 * 60 * 60_000, fallbackCopy, now)).toBe('2d ago');
+
+    const translatedCopy = (key: string, fallback: string) =>
+      key === 'com_ui_offline_cache_age_minutes'
+        ? '{{count}} मिनट पहले'
+        : key === 'com_ui_offline_cache_age_just_now'
+          ? 'अभी'
+          : fallback;
+    expect(formatAge(now - 10_000, translatedCopy, now)).toBe('अभी');
+    expect(formatAge(now - 5 * 60_000, translatedCopy, now)).toBe('5 मिनट पहले');
   });
 
   it('shows the network summary', () => {

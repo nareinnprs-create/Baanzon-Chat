@@ -255,3 +255,40 @@ describe('createNotificationsService', () => {
     ).resolves.toMatchObject({ id: 'new' });
   });
 });
+
+describe('createNotificationsService cursor pagination', () => {
+  it('forwards cursor and returns items + nextCursor for a full page', async () => {
+    const rows = Array.from({ length: 3 }, (_, i) =>
+      record({
+        _id: `507f1f77bcf86cd79943901${i}`,
+        createdAt: new Date(2024, 0, i + 1),
+      }),
+    );
+    const dataSource = makeDataSource({
+      listNotifications: jest.fn().mockResolvedValue(rows),
+    });
+    const service = createNotificationsService({ notifications: dataSource });
+
+    const page = await service.list('user-1', { limit: 2, cursor: 'opaque-cursor' });
+
+    expect(dataSource.listNotifications).toHaveBeenCalledWith('user-1', {
+      unreadOnly: undefined,
+      limit: 3,
+      cursor: 'opaque-cursor',
+    });
+    expect(page.notifications).toHaveLength(2);
+    expect(page.items).toEqual(page.notifications);
+    expect(page.hasMore).toBe(true);
+    expect(typeof page.nextCursor).toBe('string');
+  });
+
+  it('returns null nextCursor on the final cursor page', async () => {
+    const dataSource = makeDataSource({
+      listNotifications: jest.fn().mockResolvedValue([record()]),
+    });
+    const service = createNotificationsService({ notifications: dataSource });
+    const page = await service.list('user-1', { limit: 2, cursor: 'opaque-cursor' });
+    expect(page.hasMore).toBe(false);
+    expect(page.nextCursor).toBeNull();
+  });
+});

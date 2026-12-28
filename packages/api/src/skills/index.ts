@@ -12,3 +12,4 @@ export * from './management';
 export * from './tree';
 export * from './versions';
 export * from './runtimeTest';
+export * from './marketplace';

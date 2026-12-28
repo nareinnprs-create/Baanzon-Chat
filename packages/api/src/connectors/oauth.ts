@@ -402,7 +402,11 @@ export async function fetchAccountProfile(
         });
         break;
       default:
-        return null;
+        response = await fetchImpl(definition.userInfoUrl, {
+          method: 'GET',
+          headers: bearerHeaders(accessToken),
+        });
+        break;
     }
     if (!response.ok) {
       return null;
@@ -480,8 +484,25 @@ export async function fetchAccountProfile(
           accountEmail: asString(viewer.email),
         };
       }
-      default:
-        return null;
+      default: {
+        const root = asRecord(payload.data) ?? payload;
+        const email = asString(root.email) ?? asString(payload.email);
+        const label =
+          asString(root.name) ??
+          asString(root.display_name) ??
+          asString(root.login) ??
+          asString(root.username) ??
+          email;
+        const id = root.id != null ? String(root.id) : asString(root.sub);
+        if (!label && !email && !id) {
+          return null;
+        }
+        return {
+          accountId: id,
+          accountLabel: label,
+          accountEmail: email,
+        };
+      }
     }
   } catch {
     return null;
@@ -549,7 +570,19 @@ export async function revokeConnectorToken(
         });
         break;
       case 'notion':
+        break;
       default:
+        if (definition.revokeUrl) {
+          await fetchImpl(definition.revokeUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              token: accessToken,
+              ...(config.clientId ? { client_id: config.clientId } : {}),
+              ...(config.clientSecret ? { client_secret: config.clientSecret } : {}),
+            }).toString(),
+          });
+        }
         break;
     }
   } catch {

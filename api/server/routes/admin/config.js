@@ -1,5 +1,5 @@
 const express = require('express');
-const { createAdminConfigHandlers } = require('@librechat/api');
+const { createAdminConfigHandlers, createRouteAudit } = require('@librechat/api');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const {
   hasCapability,
@@ -9,12 +9,27 @@ const {
   getReadableConfigSections,
 } = require('~/server/middleware/roles/capabilities');
 const { getAppConfig, invalidateConfigCaches } = require('~/server/services/Config');
-const { requireJwtAuth } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa } = require('~/server/middleware');
 const db = require('~/models');
 
 const router = express.Router();
 
 const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
+const auditConfig = (action) =>
+  createRouteAudit({
+    recordAuditEntry: db.recordAuditEntry,
+    action,
+    target: (req) => ({
+      type: 'config',
+      id: `${req.params.principalType}:${req.params.principalId}`,
+      name: `${req.params.principalType}:${req.params.principalId}`,
+    }),
+    metadata: (req) => ({
+      principalType: req.params.principalType,
+      principalId: req.params.principalId,
+      ...(Array.isArray(req.body?.fields) ? { fields: req.body.fields.join(',').slice(0, 500) } : {}),
+    }),
+  });
 
 const handlers = createAdminConfigHandlers({
   listAllConfigs: db.listAllConfigs,
@@ -33,16 +48,40 @@ const handlers = createAdminConfigHandlers({
   invalidateConfigCaches,
 });
 
-router.use(requireJwtAuth, requireAdminAccess);
+router.use(requireJwtAuth, requireAdminAccess, requireAdminMfa);
 
 router.get('/', handlers.listConfigs);
 router.get('/base', handlers.getBaseConfig);
 router.get('/:principalType/:principalId', handlers.getConfig);
-router.put('/:principalType/:principalId', handlers.upsertConfigOverrides);
-router.patch('/:principalType/:principalId/fields', handlers.patchConfigField);
-router.post('/:principalType/:principalId/fields/tombstone', handlers.tombstoneConfigField);
-router.delete('/:principalType/:principalId/fields', handlers.deleteConfigField);
-router.delete('/:principalType/:principalId', handlers.deleteConfigOverrides);
-router.patch('/:principalType/:principalId/active', handlers.toggleConfig);
+router.put(
+  '/:principalType/:principalId',
+  auditConfig('admin.config_updated'),
+  handlers.upsertConfigOverrides,
+);
+router.patch(
+  '/:principalType/:principalId/fields',
+  auditConfig('admin.config_updated'),
+  handlers.patchConfigField,
+);
+router.post(
+  '/:principalType/:principalId/fields/tombstone',
+  auditConfig('admin.config_updated'),
+  handlers.tombstoneConfigField,
+);
+router.delete(
+  '/:principalType/:principalId/fields',
+  auditConfig('admin.config_updated'),
+  handlers.deleteConfigField,
+);
+router.delete(
+  '/:principalType/:principalId',
+  auditConfig('admin.config_deleted'),
+  handlers.deleteConfigOverrides,
+);
+router.patch(
+  '/:principalType/:principalId/active',
+  auditConfig('admin.config_updated'),
+  handlers.toggleConfig,
+);
 
 module.exports = router;

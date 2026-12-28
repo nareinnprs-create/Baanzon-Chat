@@ -11,7 +11,19 @@ export {
   DEFAULT_WORKFLOW_EVAL_TIMEOUT_MS,
 } from './invoker';
 export { evaluateAssertion, scoreCase, scoreCaseResults } from './scoring';
-export type { EvalCaseResult, EvalDatasetVerdict } from './scoring';
+export type { EvalCaseResult, EvalCaseScoreWithTrace, EvalDatasetVerdict } from './scoring';
+export {
+  compareEvalRuns,
+  evaluateRegressionGate,
+  findBaselineRun,
+} from './compare';
+export type {
+  EvalCaseDiff,
+  EvalComparison,
+  EvalGateThresholds,
+  EvalRunLike,
+  EvalScoreLike,
+} from './compare';
 export type {
   BuildEvalModelParams,
   CloudflareEvalModelOptions,
@@ -26,6 +38,7 @@ export type {
   EvalWorkflowRunRecord,
   LoadEvalAgentToolsParams,
 } from './invoker';
+export type { EvalTargetOutput, EvalTraceStep } from './types';
 export type {
   EvalHandlers,
   EvalHandlersDeps,

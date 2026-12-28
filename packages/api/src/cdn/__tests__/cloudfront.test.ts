@@ -34,6 +34,7 @@ describe('CloudFront CDN module', () => {
     mockInitializeS3.mockReturnValue({});
     delete process.env.CLOUDFRONT_KEY_PAIR_ID;
     delete process.env.CLOUDFRONT_PRIVATE_KEY;
+    delete process.env.CLOUDFRONT_IMAGE_SIGNING;
   });
 
   async function load() {
@@ -128,14 +129,34 @@ describe('CloudFront CDN module', () => {
       );
     });
 
-    it('warns when imageSigning is "url"', async () => {
-      const { initializeCloudFront } = await load();
-      initializeCloudFront(makeConfig({ imageSigning: 'url' }));
-      expect(mockLogger.warn).toHaveBeenCalledWith(
-        expect.stringContaining(
-          '[initializeCloudFront] imageSigning="url" is configured but not yet implemented',
-        ),
+    it('enables signed-URL image mode when imageSigning is "url" and keys are present', async () => {
+      process.env.CLOUDFRONT_KEY_PAIR_ID = 'K123';
+      process.env.CLOUDFRONT_PRIVATE_KEY = 'my-private-key';
+      const { initializeCloudFront, isCloudFrontUrlSigningEnabled } = await load();
+      expect(initializeCloudFront(makeConfig({ imageSigning: 'url' }))).toBe(true);
+      expect(mockLogger.info).toHaveBeenCalledWith(
+        expect.stringContaining('CloudFront signed-URL image mode enabled'),
       );
+      expect(isCloudFrontUrlSigningEnabled()).toBe(true);
+    });
+
+    it('rejects imageSigning "url" when signing keys are missing', async () => {
+      const { initializeCloudFront } = await load();
+      expect(initializeCloudFront(makeConfig({ imageSigning: 'url' }))).toBe(false);
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        expect.stringContaining('[initializeCloudFront] imageSigning="url" requires CLOUDFRONT_KEY_PAIR_ID'),
+      );
+    });
+
+    it('activates url signing from CLOUDFRONT_IMAGE_SIGNING env when config omits imageSigning', async () => {
+      process.env.CLOUDFRONT_KEY_PAIR_ID = 'K123';
+      process.env.CLOUDFRONT_PRIVATE_KEY = 'my-private-key';
+      process.env.CLOUDFRONT_IMAGE_SIGNING = 'url';
+      const { initializeCloudFront, isCloudFrontUrlSigningEnabled } = await load();
+      expect(
+        initializeCloudFront({ ...makeConfig(), imageSigning: undefined } as never),
+      ).toBe(true);
+      expect(isCloudFrontUrlSigningEnabled()).toBe(true);
     });
 
     describe('requireSignedAccess (strict mode)', () => {
@@ -181,17 +202,23 @@ describe('CloudFront CDN module', () => {
         );
       });
 
-      it('returns false when imageSigning is "url" even if keys are present', async () => {
+      it('accepts imageSigning "url" in strict mode when keys are present', async () => {
         process.env.CLOUDFRONT_KEY_PAIR_ID = 'K123';
         process.env.CLOUDFRONT_PRIVATE_KEY = 'my-private-key';
+        const { initializeCloudFront, isCloudFrontUrlSigningEnabled } = await load();
+        expect(
+          initializeCloudFront(makeConfig({ imageSigning: 'url', requireSignedAccess: true })),
+        ).toBe(true);
+        expect(isCloudFrontUrlSigningEnabled()).toBe(true);
+      });
+
+      it('rejects imageSigning "url" in strict mode when keys are missing', async () => {
         const { initializeCloudFront } = await load();
         expect(
           initializeCloudFront(makeConfig({ imageSigning: 'url', requireSignedAccess: true })),
         ).toBe(false);
         expect(mockLogger.error).toHaveBeenCalledWith(
-          expect.stringContaining(
-            'cloudfront.requireSignedAccess=true requires cloudfront.imageSigning="cookies"',
-          ),
+          expect.stringContaining('CLOUDFRONT_KEY_PAIR_ID'),
         );
       });
     });

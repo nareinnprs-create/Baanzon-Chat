@@ -1,11 +1,21 @@
+import fs from 'node:fs';
 import {
   analyzeMedia,
+  extractVideoFrames,
   parseAnalysisReply,
   resolveMediaType,
   sniffMediaMime,
   summarizeTranscript,
   MEDIA_ANALYSIS_LIMITS,
 } from './media';
+
+jest.mock(
+  '@librechat/data-schemas',
+  () => ({
+    logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+  }),
+  { virtual: true },
+);
 
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -83,6 +93,70 @@ describe('parseAnalysisReply and summarizeTranscript', () => {
     expect(summarizeTranscript(long, 45)).toBe('First sentence here. Second sentence follows.');
     expect(summarizeTranscript('Short text', 280)).toBe('Short text');
     expect(summarizeTranscript('')).toBe('');
+  });
+});
+
+describe('extractVideoFrames', () => {
+  it('runs ffmpeg with bounded frames and returns JPEG data URLs', async () => {
+    const calls: Array<{ file: string; args: string[] }> = [];
+    const runCommand = jest.fn(async (file: string, args: string[]) => {
+      calls.push({ file, args });
+      const outputPattern = args[args.length - 1];
+      for (const index of [1, 2, 3, 4]) {
+        const target = outputPattern.replace('%03d', String(index).padStart(3, '0'));
+        fs.writeFileSync(target, Buffer.from(`frame-${index}`));
+      }
+      return { stdout: '', stderr: '' };
+    });
+    const result = await extractVideoFrames(MP4, 'video/mp4', {
+      ffmpegPath: 'custom-ffmpeg',
+      maxFrames: 2,
+      runCommand: runCommand as never,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.frames).toHaveLength(2);
+      expect(result.frames[0]).toEqual({
+        dataUrl: `data:image/jpeg;base64,${Buffer.from('frame-1').toString('base64')}`,
+        timestampMs: 0,
+      });
+      expect(result.frames[1].timestampMs).toBe(1000);
+    }
+    expect(calls[0].file).toBe('custom-ffmpeg');
+    expect(calls[0].args).toEqual(
+      expect.arrayContaining(['-frames:v', '2', '-vf', "fps=1,scale='min(640,iw)':-2"]),
+    );
+    expect(calls[0].args[calls[0].args.length - 1]).toContain('frame_%03d.jpg');
+  });
+
+  it('reports ffmpeg_unavailable when the binary is missing', async () => {
+    const runCommand = jest.fn(async () => {
+      const error = new Error('spawn ffmpeg ENOENT') as NodeJS.ErrnoException;
+      error.code = 'ENOENT';
+      throw error;
+    });
+    const result = await extractVideoFrames(MP4, 'video/mp4', {
+      runCommand: runCommand as never,
+    });
+    expect(result).toMatchObject({ ok: false, reason: 'ffmpeg_unavailable' });
+  });
+
+  it('reports extraction_failed when ffmpeg exits non-zero or writes no frames', async () => {
+    const failing = jest.fn(async () => {
+      throw new Error('ffmpeg exited with code 1');
+    });
+    const failed = await extractVideoFrames(MP4, 'video/mp4', {
+      runCommand: failing as never,
+    });
+    expect(failed).toMatchObject({ ok: false, reason: 'extraction_failed' });
+
+    const empty = await extractVideoFrames(MP4, 'video/mp4', {
+      runCommand: jest.fn(async () => ({ stdout: '', stderr: '' })) as never,
+    });
+    expect(empty).toMatchObject({ ok: false, reason: 'empty' });
+
+    const emptyBuffer = await extractVideoFrames(Buffer.alloc(0), 'video/mp4');
+    expect(emptyBuffer).toMatchObject({ ok: false, reason: 'empty' });
   });
 });
 
@@ -278,6 +352,141 @@ describe('analyzeMedia', () => {
       },
     });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('extracts video frames and sends them to the vision model alongside transcription', async () => {
+    const fetchImpl = jest.fn(async (url: string) => {
+      if (url.endsWith('/audio/transcriptions')) {
+        return jsonResponse({
+          text: 'Welcome to the product demo.',
+          segments: [{ start: 0, end: 2, text: 'Welcome to the product demo.' }],
+        });
+      }
+      return jsonResponse({
+        choices: [
+          {
+            message: {
+              content:
+                '{"summary":"Dashboard walkthrough","transcript":"Revenue 42","segments":[]}',
+            },
+          },
+        ],
+      });
+    });
+    const extractFramesImpl = jest.fn(async () => ({
+      ok: true as const,
+      frames: [
+        { dataUrl: 'data:image/jpeg;base64,AAAA', timestampMs: 0 },
+        { dataUrl: 'data:image/jpeg;base64,BBBB', timestampMs: 1000 },
+      ],
+    }));
+    const result = await analyzeMedia({
+      buffer: MP4,
+      mimeType: 'video/mp4',
+      filename: 'demo.mp4',
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      visionModels: ['vision-a'],
+      audioModels: ['whisper-a'],
+      extractVideoFramesImpl: extractFramesImpl as never,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    expect(extractFramesImpl).toHaveBeenCalledWith(
+      MP4,
+      'video/mp4',
+      expect.objectContaining({ ffmpegPath: undefined }),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      analysis: {
+        kind: 'video',
+        transcript: 'Welcome to the product demo.',
+        summary: 'Dashboard walkthrough',
+        frameCount: 2,
+        frameAnalysis: 'completed',
+      },
+    });
+    const chatCall = (fetchImpl as jest.Mock).mock.calls.find(([url]: [string]) =>
+      url.endsWith('/chat/completions'),
+    ) as [string, RequestInit];
+    const sent = JSON.parse(String(chatCall[1].body));
+    expect(sent.model).toBe('vision-a');
+    expect(sent.messages[1].content).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          image_url: { url: 'data:image/jpeg;base64,AAAA', detail: 'auto' },
+        }),
+        expect.objectContaining({
+          image_url: { url: 'data:image/jpeg;base64,BBBB', detail: 'auto' },
+        }),
+      ]),
+    );
+  });
+
+  it('falls back to transcript-only with explicit frameAnalysis when ffmpeg is unavailable', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(
+      jsonResponse({
+        text: 'Spoken explanation.',
+        segments: [{ start: 0, end: 1, text: 'Spoken explanation.' }],
+      }),
+    );
+    const result = await analyzeMedia({
+      buffer: MP4,
+      mimeType: 'video/mp4',
+      filename: 'demo.mp4',
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      visionModels: ['vision-a'],
+      audioModels: ['whisper-a'],
+      extractVideoFramesImpl: jest.fn(async () => ({
+        ok: false as const,
+        reason: 'ffmpeg_unavailable' as const,
+        message: 'ffmpeg missing',
+      })) as never,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      analysis: {
+        kind: 'video',
+        transcript: 'Spoken explanation.',
+        frameCount: 0,
+        frameAnalysis: 'unavailable',
+      },
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips frame extraction when disabled and returns NOT_CONFIGURED without media creds', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(
+      jsonResponse({ text: 'Audio only.', segments: [] }),
+    );
+    const extractFramesImpl = jest.fn();
+    const result = await analyzeMedia({
+      buffer: MP4,
+      mimeType: 'video/mp4',
+      baseUrl: 'https://gateway.test/v1',
+      apiKey: 'key',
+      visionModels: ['vision-a'],
+      audioModels: ['whisper-a'],
+      videoFrameExtraction: false,
+      extractVideoFramesImpl: extractFramesImpl as never,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(extractFramesImpl).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      ok: true,
+      analysis: { kind: 'video', frameCount: 0, frameAnalysis: 'skipped' },
+    });
+
+    const noCreds = await analyzeMedia({
+      buffer: MP4,
+      mimeType: 'video/mp4',
+      visionModels: ['vision-a'],
+      fetchImpl: jest.fn() as unknown as typeof fetch,
+    });
+    expect(noCreds).toMatchObject({ ok: false, status: 503, error: 'NOT_CONFIGURED' });
   });
 
   it('uses the existing Workers AI audio chain when CF credentials are configured', async () => {

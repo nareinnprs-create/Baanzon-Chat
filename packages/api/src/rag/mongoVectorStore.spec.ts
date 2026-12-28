@@ -123,6 +123,67 @@ describe('MongoVectorStore', () => {
     expect((await second.semanticSearch('c1', 'durable', 5))[0].text).toBe('durable text');
   });
 
+  it('uses the inverted token index for candidates and supports listing chunks', async () => {
+    const { collection } = fakeCollection();
+    const store = new MongoVectorStore({ collection: () => collection });
+    await store.upsertChunks('c1', [
+      { collectionId: 'c1', documentId: 'd1', chunkIndex: 0, text: 'invoice total rupees' },
+      { collectionId: 'c1', documentId: 'd2', chunkIndex: 0, text: 'rainfall report' },
+    ]);
+
+    const upsertOps = (collection.bulkWrite as jest.Mock).mock.calls[0][0] as Array<{
+      updateOne: { update: { $set: { tokens: string[] } } };
+    }>;
+    expect(upsertOps[0].updateOne.update.$set.tokens).toEqual(
+      expect.arrayContaining(['invoice', 'total', 'rupees']),
+    );
+
+    (collection.find as jest.Mock).mockClear();
+    const hits = await store.semanticSearch('c1', 'invoice total', 5);
+    expect((collection.find as jest.Mock).mock.calls[0][0]).toEqual({
+      collectionId: 'c1',
+      tokens: { $in: expect.arrayContaining(['invoice', 'total']) },
+    });
+    expect(hits[0].text).toContain('invoice');
+
+    const listed = await store.listChunks('c1');
+    expect(listed).toHaveLength(2);
+    expect(listed[0].text).toContain('invoice');
+  });
+
+  it('falls back to legacy chunks without a tokens field when the index finds nothing', async () => {
+    const docs: MongoChunkDoc[] = [
+      { collectionId: 'c1', documentId: 'legacy', chunkIndex: 0, text: 'legacy invoice text' },
+    ];
+    const find = jest.fn((filter: Record<string, unknown>) => ({
+      toArray: async () =>
+        docs.filter((doc) => {
+          if (doc.collectionId !== filter.collectionId) return false;
+          if (filter.tokens && typeof filter.tokens === 'object') {
+            const tokensFilter = filter.tokens as { $in?: string[]; $exists?: boolean };
+            if (tokensFilter.$exists === false) {
+              return doc.tokens === undefined;
+            }
+            if (Array.isArray(tokensFilter.$in)) {
+              return (doc.tokens ?? []).some((token) => tokensFilter.$in?.includes(token));
+            }
+          }
+          return true;
+        }),
+    }));
+    const collection: MongoChunkCollection = {
+      createIndex: jest.fn().mockResolvedValue('ok'),
+      bulkWrite: jest.fn().mockResolvedValue({ ok: 1 }),
+      find,
+      deleteMany: jest.fn(),
+      countDocuments: jest.fn(async () => docs.length),
+    };
+    const store = new MongoVectorStore({ collection: () => collection });
+    const hits = await store.semanticSearch('c1', 'invoice', 5);
+    expect(hits[0].text).toContain('legacy invoice');
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses a write past the chunk ceiling', async () => {
     const { collection } = fakeCollection();
     const store = new MongoVectorStore({ collection: () => collection, maxChunks: 1 });

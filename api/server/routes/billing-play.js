@@ -15,11 +15,12 @@
  */
 const express = require('express');
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const usage = require('~/server/services/billing/usage');
 const studentService = require('~/server/services/billing/student');
-const { PLAY_PRODUCTS, resolvePlayProduct } = require('~/server/services/billing/catalog');
+const { PLAY_PRODUCTS, PACKS, resolvePlayProduct } = require('~/server/services/billing/catalog');
 const { BillingPayment } = require('~/db/models');
 
 require('~/models');
@@ -118,6 +119,102 @@ async function publisher(path, method = 'GET') {
   return { status: res.status, body };
 }
 
+function isDuplicateKeyError(err) {
+  return Boolean(err && (err.code === 11000 || err.code === 11001));
+}
+
+function hashPurchaseToken(purchaseToken) {
+  return crypto.createHash('sha256').update(purchaseToken).digest('hex');
+}
+
+function playResponse(payment, fallbackSku, { acknowledged, idempotent = false } = {}) {
+  const sku = resolvePlayProduct(payment.productId) || fallbackSku;
+  const credits =
+    sku?.credits ?? (payment.pack && PACKS[payment.pack] ? PACKS[payment.pack].credits : undefined);
+  return {
+    verified: true,
+    ...(idempotent ? { idempotent: true } : {}),
+    acknowledged: acknowledged ?? Boolean(payment.acknowledgedAt),
+    kind: payment.kind || sku?.kind,
+    tier: payment.tier ?? sku?.tier,
+    pack: payment.pack ?? sku?.pack,
+    ...(credits != null ? { credits } : {}),
+    orderId: payment.externalId,
+  };
+}
+
+function sameOwner(payment, userId) {
+  return !payment.userId || String(payment.userId) === String(userId);
+}
+
+async function findExistingPlayPayment(query) {
+  return BillingPayment.findOne({ source: 'play', ...query });
+}
+
+const GOOGLE_OIDC_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+let cachedGoogleCerts = null;
+
+async function googleOidcCerts(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && cachedGoogleCerts && cachedGoogleCerts.expiresAt > now) {
+    return cachedGoogleCerts.keys;
+  }
+  const res = await fetch(GOOGLE_OIDC_CERTS_URL);
+  if (!res.ok) {
+    throw new Error(`Google certs fetch failed (${res.status})`);
+  }
+  const body = await res.json();
+  const keys = {};
+  for (const jwk of body?.keys || []) {
+    if (jwk?.kid) keys[jwk.kid] = jwk;
+  }
+  const cacheControl = res.headers?.get?.('cache-control') || '';
+  const maxAge = Number(/max-age=(\d+)/i.exec(cacheControl)?.[1]) || 3600;
+  cachedGoogleCerts = {
+    keys,
+    expiresAt: now + Math.max(60, maxAge) * 1000,
+  };
+  return keys;
+}
+
+async function verifyRtdnOidc(req) {
+  const audience = process.env.PLAY_RTDN_OIDC_AUDIENCE;
+  const match = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '');
+  if (!audience || !match) return false;
+  const token = match[1].trim();
+  try {
+    const decoded = jwt.decode(token, { complete: true });
+    if (!decoded || decoded.header?.alg !== 'RS256' || !decoded.header?.kid) return false;
+    let keys = await googleOidcCerts(false);
+    let jwk = keys[decoded.header.kid];
+    if (!jwk) {
+      keys = await googleOidcCerts(true);
+      jwk = keys[decoded.header.kid];
+    }
+    if (!jwk) return false;
+    const publicKey = crypto
+      .createPublicKey({ key: jwk, format: 'jwk' })
+      .export({ type: 'spki', format: 'pem' });
+    const payload = jwt.verify(token, publicKey, {
+      algorithms: ['RS256'],
+      audience,
+      issuer: ['https://accounts.google.com', 'accounts.google.com'],
+    });
+    if (payload?.email_verified === false) return false;
+    const expectedEmail = process.env.PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
+    if (
+      expectedEmail &&
+      String(payload?.email || '').toLowerCase() !== expectedEmail.trim().toLowerCase()
+    ) {
+      return false;
+    }
+    return true;
+  } catch (err) {
+    logger.warn('[billing-play] RTDN OIDC verification failed:', err?.message || err);
+    return false;
+  }
+}
+
 /* Catalog for the Digital Goods API query (sku ids + kind; no money figures). */ router.get(
   '/products',
   authed,
@@ -156,6 +253,19 @@ router.post('/verify', authed, async (req, res) => {
 
     const userId = req.user?.id;
     const email = req.user?.email || '';
+    const tokenHash = hashPurchaseToken(purchaseToken);
+
+    // A replayed purchase token is already recorded: return the original grant.
+    const prior = await findExistingPlayPayment({ tokenHash });
+    if (prior) {
+      if (!sameOwner(prior, userId)) {
+        return res
+          .status(409)
+          .json({ message: 'Purchase token has already been used by another account' });
+      }
+      return res.json(playResponse(prior, sku, { idempotent: true }));
+    }
+
     let verified = false;
     let acknowledged = false;
     let orderId = '';
@@ -210,39 +320,67 @@ router.post('/verify', authed, async (req, res) => {
       return res.status(400).json({ message: 'The purchase is not active' });
     }
 
-    // Grant the entitlement exactly like the Dodo webhook does.
-    if (sku.kind === 'pack') {
-      await usage.grantPack(userId, sku.credits, sku.validDays || 30);
-    } else {
-      await usage.setSubscription(userId, sku.tier, 'active', sku.product);
+    const externalId = orderId || purchaseToken.slice(0, 64);
+
+    /**
+     * Reserve the unique payment row before granting anything. The unique
+     * (source, externalId) index makes concurrent/duplicate deliveries land on
+     * one row; losers return the existing result without granting again.
+     */
+    let payment;
+    try {
+      payment = await BillingPayment.create({
+        source: 'play',
+        userId,
+        email,
+        externalId,
+        productId,
+        product: sku.product,
+        tokenHash,
+        kind: sku.kind,
+        tier: sku.tier,
+        pack: sku.pack,
+        amount: sku.amountInr,
+        currency: 'INR',
+        status: 'paid',
+        acknowledgedAt: acknowledged ? new Date() : undefined,
+      });
+    } catch (err) {
+      if (!isDuplicateKeyError(err)) {
+        throw err;
+      }
+      const existing = await findExistingPlayPayment({
+        $or: [{ externalId }, { tokenHash }],
+      });
+      if (!existing) {
+        throw err;
+      }
+      if (!sameOwner(existing, userId)) {
+        return res
+          .status(409)
+          .json({ message: 'Purchase has already been recorded for another account' });
+      }
+      return res.json(playResponse(existing, sku, { idempotent: true }));
     }
 
-    const payment = await BillingPayment.create({
-      source: 'play',
-      userId,
-      email,
-      externalId: orderId || purchaseToken.slice(0, 64),
-      productId,
-      product: sku.product,
-      tokenHash: crypto.createHash('sha256').update(purchaseToken).digest('hex'),
-      kind: sku.kind,
-      tier: sku.tier,
-      pack: sku.pack,
-      amount: sku.amountInr,
-      currency: 'INR',
-      status: 'paid',
-      acknowledgedAt: acknowledged ? new Date() : undefined,
-    });
+    // Grant the entitlement exactly like the Dodo webhook does.
+    try {
+      if (sku.kind === 'pack') {
+        await usage.grantPack(userId, sku.credits, sku.validDays || 30);
+      } else {
+        await usage.setSubscription(userId, sku.tier, 'active', sku.product);
+      }
+    } catch (grantErr) {
+      // Remove the reservation so a retry can verify and grant cleanly.
+      try {
+        await BillingPayment.deleteOne({ _id: payment._id });
+      } catch (cleanupErr) {
+        logger.error('[billing-play] reservation cleanup failed:', cleanupErr);
+      }
+      throw grantErr;
+    }
 
-    return res.json({
-      verified: true,
-      acknowledged,
-      kind: sku.kind,
-      tier: sku.tier,
-      pack: sku.pack,
-      credits: sku.credits,
-      orderId: payment.externalId,
-    });
+    return res.json(playResponse(payment, sku, { acknowledged }));
   } catch (err) {
     logger.error('[billing-play] verify failed:', err);
     return res.status(500).json({ message: err.message || 'Verification failed' });
@@ -268,8 +406,8 @@ router.get('/purchases', authed, async (req, res) => {
  * Verify only runs at purchase, so cancellations, expiries, holds and voids
  * never reached us. Pub/Sub posts a base64 JSON message here; the token hash
  * identifies the buyer and the notification type drives the entitlement.
- * Auth is a shared secret in the header or query (Pub/Sub supports a query
- * string on the push endpoint). Fail closed when unset.
+ * Auth is Google OIDC when PLAY_RTDN_OIDC_AUDIENCE is configured; the legacy
+ * shared secret is accepted only outside production. Fail closed otherwise.
  */
 const RTDN_TYPES = {
   1: 'recovered',
@@ -293,13 +431,19 @@ const RTDN_ENDED = new Set([
 ]);
 
 router.post('/rtdn', async (req, res) => {
+  const oidcAudience = process.env.PLAY_RTDN_OIDC_AUDIENCE;
   const secret = process.env.PLAY_RTDN_TOKEN;
-  if (!secret) {
+  if (oidcAudience) {
+    if (!(await verifyRtdnOidc(req))) {
+      return res.status(401).json({ message: 'invalid RTDN OIDC token' });
+    }
+  } else if (process.env.NODE_ENV !== 'production' && secret) {
+    const provided = req.get('x-rtdn-token') || req.query.token;
+    if (provided !== secret) {
+      return res.status(401).json({ message: 'invalid RTDN token' });
+    }
+  } else {
     return res.status(503).json({ message: 'RTDN is not configured' });
-  }
-  const provided = req.get('x-rtdn-token') || req.query.token;
-  if (provided !== secret) {
-    return res.status(401).json({ message: 'invalid RTDN token' });
   }
 
   try {
@@ -320,7 +464,20 @@ router.post('/rtdn', async (req, res) => {
 
     const kind = voided ? 'voided' : RTDN_TYPES[notification?.notificationType];
     if (RTDN_ENDED.has(kind)) {
-      await usage.setSubscription(payment.userId, 'free', 'canceled');
+      if (payment.kind === 'pack') {
+        if (payment.status !== 'revoked') {
+          const sku = resolvePlayProduct(payment.productId || '');
+          const credits =
+            (payment.pack && PACKS[payment.pack] ? PACKS[payment.pack].credits : null) ??
+            sku?.credits ??
+            0;
+          if (credits > 0) {
+            await usage.revokePack(payment.userId, credits);
+          }
+        }
+      } else {
+        await usage.setSubscription(payment.userId, 'free', 'canceled');
+      }
       payment.status = 'revoked';
     } else if (payment.kind === 'subscription') {
       await usage.setSubscription(payment.userId, payment.tier, 'active', payment.product);

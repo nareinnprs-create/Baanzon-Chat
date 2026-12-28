@@ -3,7 +3,7 @@ import { useAtom } from 'jotai';
 import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Database, Plug, RefreshCw, ShieldCheck, Wrench, X } from 'lucide-react';
 import { Alert, Button, Chip, EmptyState, FilterInput, useToastContext } from '@librechat/client';
-import type { ConnectorCatalogEntry, ConnectorProviderId } from './types';
+import type { ConnectorCatalogEntry, ConnectorProviderId, ConnectorSyncJob } from './types';
 import type { ConnectorI18nKey } from './labels';
 import {
   connectorActiveTabAtom,
@@ -11,7 +11,13 @@ import {
   connectorSelectedOperationAtom,
   connectorSelectedProviderAtom,
 } from './state';
-import { disconnectConnector, listConnectors, startConnectorOAuth } from './api';
+import {
+  disconnectConnector,
+  listConnectorSyncJobs,
+  listConnectors,
+  startConnectorOAuth,
+  startConnectorSync,
+} from './api';
 import { WorkspaceShell } from '~/components/Workspace';
 import { useConnectorLocalize } from './labels';
 import { NotificationSeverity } from '~/common';
@@ -29,7 +35,28 @@ const CATEGORY_LABEL_KEYS: Record<ConnectorCatalogEntry['category'], ConnectorI1
   docs: 'com_ui_connectors_category_docs',
   code: 'com_ui_connectors_category_code',
   tasks: 'com_ui_connectors_category_tasks',
+  crm: 'com_ui_connectors_category_crm',
+  support: 'com_ui_connectors_category_support',
+  payments: 'com_ui_connectors_category_payments',
+  commerce: 'com_ui_connectors_category_commerce',
+  design: 'com_ui_connectors_category_design',
+  analytics: 'com_ui_connectors_category_analytics',
+  marketing: 'com_ui_connectors_category_marketing',
+  finance: 'com_ui_connectors_category_finance',
+  video: 'com_ui_connectors_category_video',
+  project: 'com_ui_connectors_category_project',
+  social: 'com_ui_connectors_category_social',
 };
+
+function latestJobsByProvider(jobs: ConnectorSyncJob[]): Record<string, ConnectorSyncJob> {
+  const result: Record<string, ConnectorSyncJob> = {};
+  for (const job of jobs) {
+    if (job && typeof job.provider === 'string' && !result[job.provider]) {
+      result[job.provider] = job;
+    }
+  }
+  return result;
+}
 
 function statusTone(
   status: ConnectorCatalogEntry['status'],
@@ -107,6 +134,8 @@ export default function ConnectorsView({ onNavigate }: ConnectorsViewProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busyProvider, setBusyProvider] = useState<ConnectorProviderId | null>(null);
   const [busyAction, setBusyAction] = useState<'connect' | 'disconnect' | null>(null);
+  const [syncJobs, setSyncJobs] = useState<Record<string, ConnectorSyncJob>>({});
+  const [busySync, setBusySync] = useState<ConnectorProviderId | null>(null);
   const callbackHandledRef = useRef(false);
   const tRef = useRef(t);
   tRef.current = t;
@@ -132,6 +161,14 @@ export default function ConnectorsView({ onNavigate }: ConnectorsViewProps) {
     try {
       const data = await listConnectors();
       setConnectors(data);
+      try {
+        const jobs = await listConnectorSyncJobs();
+        if (Array.isArray(jobs)) {
+          setSyncJobs((previous) => ({ ...previous, ...latestJobsByProvider(jobs) }));
+        }
+      } catch {
+        // Sync history is supplementary; the catalog still renders without it.
+      }
     } catch (caught) {
       setLoadError(
         caught instanceof Error && caught.message
@@ -258,6 +295,40 @@ export default function ConnectorsView({ onNavigate }: ConnectorsViewProps) {
       setActiveTab('browse');
     },
     [setActiveTab, setSelectedOperation, setSelectedProvider],
+  );
+
+  const handleSync = useCallback(
+    async (entry: ConnectorCatalogEntry) => {
+      setBusySync(entry.id);
+      setNotice(null);
+      try {
+        const job = await startConnectorSync(entry.id, entry.tools[0]?.operation);
+        setSyncJobs((previous) => ({ ...previous, [entry.id]: job }));
+        await load(true);
+        showToast({
+          message: t('com_ui_connectors_sync_completed', { provider: entry.name }),
+          severity: NotificationSeverity.SUCCESS,
+        });
+      } catch (caught) {
+        const message =
+          caught instanceof Error && caught.message
+            ? caught.message
+            : t('com_ui_connectors_sync_failed', { provider: entry.name });
+        setNotice({ tone: 'error', text: message });
+        showToast({ message, severity: NotificationSeverity.ERROR });
+        try {
+          const jobs = await listConnectorSyncJobs(entry.id);
+          if (Array.isArray(jobs) && jobs[0]) {
+            setSyncJobs((previous) => ({ ...previous, [entry.id]: jobs[0] }));
+          }
+        } catch {
+          // Keep the original sync error visible even if history refresh fails.
+        }
+      } finally {
+        setBusySync(null);
+      }
+    },
+    [load, showToast, t],
   );
 
   const tabs = useMemo(
@@ -414,6 +485,37 @@ export default function ConnectorsView({ onNavigate }: ConnectorsViewProps) {
                         <p className="text-xs text-status-error">{entry.connection.lastError}</p>
                       ) : null}
 
+                      {syncJobs[entry.id] ? (
+                        <dl className="grid grid-cols-[auto,1fr] gap-x-2 gap-y-1 text-xs">
+                          <dt className="text-text-secondary">
+                            {t('com_ui_connectors_sync_last')}
+                          </dt>
+                          <dd
+                            className={
+                              syncJobs[entry.id].status === 'failed'
+                                ? 'text-status-error'
+                                : 'text-text-primary'
+                            }
+                          >
+                            {t(
+                              syncJobs[entry.id].status === 'completed'
+                                ? 'com_ui_connectors_sync_status_completed'
+                                : 'com_ui_connectors_sync_status_failed',
+                            )}
+                            {' · '}
+                            {formatDate(
+                              syncJobs[entry.id].finishedAt,
+                              t('com_ui_connectors_sync_never'),
+                            )}
+                            {syncJobs[entry.id].resultCount != null
+                              ? ` · ${t('com_ui_connectors_sync_items', {
+                                  count: syncJobs[entry.id].resultCount ?? undefined,
+                                })}`
+                              : ''}
+                          </dd>
+                        </dl>
+                      ) : null}
+
                       <div>
                         <p className="flex items-center gap-1.5 text-xs font-semibold text-text-primary">
                           <ShieldCheck
@@ -454,16 +556,33 @@ export default function ConnectorsView({ onNavigate }: ConnectorsViewProps) {
 
                       <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
                         {isConnected ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleBrowse(entry)}
-                            disabled={isBusy}
-                          >
-                            <Database className="size-3.5" aria-hidden="true" />
-                            {t('com_ui_connectors_open_browse')}
-                          </Button>
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleBrowse(entry)}
+                              disabled={isBusy}
+                            >
+                              <Database className="size-3.5" aria-hidden="true" />
+                              {t('com_ui_connectors_open_browse')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void handleSync(entry)}
+                              disabled={isBusy || busySync === entry.id}
+                            >
+                              <RefreshCw
+                                className={cn('size-3.5', busySync === entry.id && 'animate-spin')}
+                                aria-hidden="true"
+                              />
+                              {busySync === entry.id
+                                ? t('com_ui_connectors_syncing')
+                                : t('com_ui_connectors_sync_now')}
+                            </Button>
+                          </>
                         ) : null}
                         {!isConnected && canConnect ? (
                           <Button

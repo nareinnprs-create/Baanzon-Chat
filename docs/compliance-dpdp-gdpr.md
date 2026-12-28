@@ -56,10 +56,17 @@ contacts; no separate end-customer consent capture is built.
 | Grievance / contact          | Privacy/terms pages served at `/privacy`, `/terms`, `/data-deletion`                                                                                                                                                                                                    | No grievance officer contact recorded in repo; operator must publish one.                                                                                                                                                                                                  |
 
 Retention controls: enterprise retention policies exist (`conversationDays`,
-`uploadDays`, `auditDays` via `/api/admin/enterprise/retention` and
-`getEnterpriseAuditRetention`); defaults depend on config. Backups rotate 7
-nightlies. No global automatic purge is documented for free-tier accounts;
-define and publish retention periods per data category.
+`uploadDays`, `auditDays`, plus optional `memoryDays`, `artifactDays`,
+`workflowDays`, `indiaRecordDays` via `/api/admin/enterprise/retention` and
+`getEnterpriseAuditRetention`); defaults depend on config. Purges now run
+automatically through a leader-guarded scheduler
+(`api/server/services/Retention/scheduler.js`, `RETENTION_SCHEDULER_INTERVAL_MS`
+default 6h, `0` disables) and cover conversations/messages, uploads (marks
+`expiredAt` for the storage sweep), audit prefix, memories, artifacts, workflow
+definitions (cascading triggers/runs), India records and best-effort Meilisearch
+cleanup. Backups rotate 7 nightlies. Policies are opt-in per tenant/user: no
+global default purge is configured for free-tier accounts until the operator
+creates policies and publishes retention periods per data category.
 
 ## 4. Consent and notices
 
@@ -123,7 +130,7 @@ publish the subprocessor list in the privacy notice.
 | Breach intimation                                                  | Gap     | Runbook exists; add notification template/owner and log of breach decisions                                                        |
 | Consent Manager / registration (if applicable)                     | Gap     | Not registered                                                                                                                     |
 | Cross-border transfer restrictions                                 | Gap     | Not enforced; see residency flag limit                                                                                             |
-| Retention / erasure                                                | Partial | Enterprise retention policies + 7-day backup rotation; define defaults, purge uploads/search/audit, document backup lag            |
+| Retention / erasure                                                | Partial | Enterprise retention policies + automatic leader-guarded purge scheduler (conversations/uploads/audit/memories/artifacts/workflows/India records/Meili best-effort) + 7-day backup rotation; define default policies and document backup lag |
 | Children's data                                                    | Gap     | No age gate/parental consent; restrict marketing to minors                                                                         |
 | Significant Data Fiduciary obligations (DPIA, audit, DPO in India) | Gap     | Not assessed; do DPIA if designated                                                                                                |
 

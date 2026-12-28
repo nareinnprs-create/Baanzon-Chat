@@ -89,6 +89,7 @@ export default function MemoryEditDialog({
   const [expiresInDays, setExpiresInDays] = useState('');
   const [clearExpiry, setClearExpiry] = useState(false);
   const [metadataText, setMetadataText] = useState('');
+  const [projectId, setProjectId] = useState('');
   const memoryAddress = memory ? getMemoryAddress(memory) : null;
   const requiresKey =
     memoryAddress == null || !('id' in memoryAddress) || memory?.key.trim() !== '';
@@ -112,6 +113,9 @@ export default function MemoryEditDialog({
         memory.metadata != null && Object.keys(memory.metadata).length > 0
           ? JSON.stringify(memory.metadata, null, 2)
           : '',
+      );
+      setProjectId(
+        typeof memory.metadata?.projectId === 'string' ? memory.metadata.projectId : '',
       );
     }
   }
@@ -162,11 +166,24 @@ export default function MemoryEditDialog({
       return;
     }
 
+    const patch = { ...metadataResult.patch };
+    const project = projectId.trim();
+    if (project) {
+      const base =
+        patch.metadata && typeof patch.metadata === 'object' && !Array.isArray(patch.metadata)
+          ? patch.metadata
+          : {};
+      patch.metadata = { ...base, projectId: project };
+    } else if (patch.metadata && typeof patch.metadata === 'object' && !Array.isArray(patch.metadata)) {
+      const { projectId: _removed, ...rest } = patch.metadata as Record<string, unknown>;
+      patch.metadata = Object.keys(rest).length > 0 ? rest : null;
+    }
+
     updateMemory({
       ...updateAddress,
       value: value.trim(),
       agentId: memory.agentId,
-      ...metadataResult.patch,
+      ...patch,
     });
   };
 
@@ -283,8 +300,10 @@ export default function MemoryEditDialog({
               confidence={confidence}
               expiresInDays={expiresInDays}
               metadataText={metadataText}
+              projectId={projectId}
               disabled={!hasUpdateAccess}
               clearExpiry={clearExpiry}
+              onProjectIdChange={setProjectId}
               onSourceChange={setSource}
               onConfidenceChange={setConfidence}
               onExpiresInDaysChange={(next) => {

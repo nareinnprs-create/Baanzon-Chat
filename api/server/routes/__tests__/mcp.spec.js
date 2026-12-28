@@ -4399,6 +4399,64 @@ describe('MCP Routes', () => {
     });
   });
 
+  describe('MCP catalog', () => {
+    it('lists the built-in catalog with installed state and recovered tool counts', async () => {
+      mockResolveAllMcpConfigs.mockResolvedValueOnce({ filesystem: { title: 'Filesystem' } });
+      mockLoadMCPServerCatalogs.mockResolvedValueOnce({
+        serverTools: new Map([['filesystem', { read_file: {}, write_file: {} }]]),
+        serversWithoutTools: [],
+      });
+
+      const response = await request(app).get('/api/mcp/catalog');
+
+      expect(response.status).toBe(200);
+      const filesystem = response.body.catalog.find((entry) => entry.id === 'filesystem');
+      expect(filesystem).toMatchObject({
+        id: 'filesystem',
+        installed: true,
+        installedServers: [{ serverName: 'filesystem', toolCount: 2 }],
+      });
+      const github = response.body.catalog.find((entry) => entry.id === 'github');
+      expect(github).toMatchObject({ id: 'github', installed: false, transport: 'streamable-http' });
+      expect(response.body.installedServers).toEqual([
+        expect.objectContaining({ serverName: 'filesystem', toolCount: 2 }),
+      ]);
+    });
+
+    it('installs a catalog entry through the create controller and rejects duplicates', async () => {
+      mockResolveAllMcpConfigs.mockResolvedValueOnce({});
+      mockRegistryInstance.addServer.mockResolvedValueOnce({
+        serverName: 'github',
+        config: { title: 'GitHub', type: 'streamable-http', url: 'https://api.githubcopilot.com/mcp/' },
+      });
+
+      const installed = await request(app).post('/api/mcp/catalog/github/install').send({});
+      expect(installed.status).toBe(201);
+      expect(installed.body.serverName).toBe('github');
+      expect(mockRegistryInstance.addServer).toHaveBeenCalledWith(
+        expect.stringContaining('temp_server_'),
+        expect.objectContaining({
+          type: 'streamable-http',
+          title: 'GitHub',
+          url: 'https://api.githubcopilot.com/mcp/',
+        }),
+        'DB',
+        'test-user-id',
+        expect.any(Array),
+      );
+
+      mockResolveAllMcpConfigs.mockResolvedValueOnce({
+        github: { title: 'GitHub', type: 'streamable-http' },
+      });
+      const duplicate = await request(app).post('/api/mcp/catalog/github/install').send({});
+      expect(duplicate.status).toBe(409);
+      expect(duplicate.body.error).toContain('already installed');
+
+      const unknown = await request(app).post('/api/mcp/catalog/not-real/install').send({});
+      expect(unknown.status).toBe(404);
+    });
+  });
+
   describe('DELETE /servers/:serverName', () => {
     it('should delete server successfully', async () => {
       mockRegistryInstance.removeServer.mockResolvedValue(undefined);

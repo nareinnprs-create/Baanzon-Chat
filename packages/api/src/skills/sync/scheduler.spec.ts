@@ -12,7 +12,7 @@ const source = {
   credentialKey: 'github-skills-prod',
 };
 
-function config(intervalMinutes: number, enabled = true): SkillSyncConfig {
+function config(intervalMinutes: number, enabled = true): NonNullable<SkillSyncConfig> {
   return {
     github: {
       enabled,
@@ -81,6 +81,48 @@ describe('startGitHubSkillSyncScheduler', () => {
 
     expect(skillRunner.runOnce).toHaveBeenCalledTimes(1);
     expect(setTimeoutSpy).toHaveBeenLastCalledWith(expect.any(Function), 10 * 60 * 1000);
+    scheduler.stop();
+  });
+
+  it('skips scheduled sync ticks on follower replicas and runs on the leader', async () => {
+    let leader = false;
+    const skillRunner = runner();
+    const scheduler = startGitHubSkillSyncScheduler({
+      getConfig: () => config(5),
+      runner: skillRunner,
+      isLeader: async () => leader,
+    });
+    await flushPromises();
+
+    await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+    await flushPromises();
+    expect(skillRunner.runOnce).not.toHaveBeenCalled();
+
+    leader = true;
+    await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+    await flushPromises();
+    expect(skillRunner.runOnce).toHaveBeenCalledTimes(1);
+    scheduler.stop();
+  });
+
+  it('gates the runOnStartup sync behind leadership', async () => {
+    const skillRunner = runner();
+    const base = config(5).github;
+    const scheduler = startGitHubSkillSyncScheduler({
+      getConfig: () => ({
+        github: {
+          enabled: base?.enabled ?? true,
+          intervalMinutes: base?.intervalMinutes ?? 5,
+          runOnStartup: true,
+          sources: base?.sources ?? [],
+        },
+      }),
+      runner: skillRunner,
+      isLeader: async () => false,
+    });
+    await flushPromises();
+    await flushPromises();
+    expect(skillRunner.runOnce).not.toHaveBeenCalled();
     scheduler.stop();
   });
 });

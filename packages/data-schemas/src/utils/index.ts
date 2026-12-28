@@ -1,4 +1,5 @@
 export * from './principal';
+export * from './cursor';
 export * from './string';
 export * from './tempChatRetention';
 export * from './retention';

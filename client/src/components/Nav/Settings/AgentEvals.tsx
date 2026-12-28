@@ -7,11 +7,46 @@ import { AlertTriangle, CheckCircle2, FlaskConical, RotateCcw, XCircle } from 'l
 import type { TEvalAssertion, TEvalCase, TEvalRun } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks';
+import type { EvalRunWithTrace, EvalScoreWithTrace } from './evalCompare';
 import { useEvalRuns } from '~/data-provider';
+import EvalComparePanel from './EvalComparePanel';
+import EvalRunDetails from './EvalRunDetails';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 const ASSERTION_PREFIX = /^([a-z_]+)\s*:\s*([\s\S]*)$/;
+const DATASET_STORAGE_KEY = 'baanzon.evalDatasets';
+
+type SavedEvalDataset = { name: string; casesText: string };
+
+function loadSavedDatasets(): SavedEvalDataset[] {
+  try {
+    const raw = window.localStorage.getItem(DATASET_STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is SavedEvalDataset =>
+        item != null &&
+        typeof item.name === 'string' &&
+        typeof item.casesText === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedDatasets(datasets: SavedEvalDataset[]): void {
+  try {
+    window.localStorage.setItem(DATASET_STORAGE_KEY, JSON.stringify(datasets));
+  } catch {
+    // Storage is best effort; the in-memory list still works for this session.
+  }
+}
 
 function parseAssertions(rawExpected: string): TEvalAssertion[] | null {
   const match = rawExpected.match(ASSERTION_PREFIX);
@@ -79,6 +114,10 @@ export default function AgentEvals() {
   const [datasetName, setDatasetName] = useState('Default');
   const [casesText, setCasesText] = useState('');
   const [lastRun, setLastRun] = useState<TEvalRun | null>(null);
+  const [savedDatasets, setSavedDatasets] = useState<SavedEvalDataset[]>(() =>
+    loadSavedDatasets(),
+  );
+  const [selectedDataset, setSelectedDataset] = useState('');
 
   const agents = useQuery({
     queryKey: ['evals-agents'],
@@ -195,6 +234,31 @@ export default function AgentEvals() {
     createRun.mutate();
   };
 
+  const selectSavedDataset = (name: string) => {
+    setSelectedDataset(name);
+    const saved = savedDatasets.find((item) => item.name === name);
+    if (!saved) {
+      return;
+    }
+    setDatasetName(saved.name);
+    setCasesText(saved.casesText);
+  };
+
+  const saveDataset = () => {
+    const name = datasetName.trim();
+    if (!name || parsedCases == null) {
+      showToast({ message: localize('com_ui_eval_invalid_input'), status: 'warning' });
+      return;
+    }
+    const next = [
+      ...savedDatasets.filter((item) => item.name !== name),
+      { name, casesText },
+    ];
+    setSavedDatasets(next);
+    persistSavedDatasets(next);
+    setSelectedDataset(name);
+  };
+
   const renderRun = (run: TEvalRun) => {
     const scores = run.scores ?? [];
     const passed = scores.filter((score) => score.passed).length;
@@ -230,24 +294,7 @@ export default function AgentEvals() {
             {run.error}
           </p>
         )}
-        {scores.some((score) => !score.passed) && (
-          <ul className="mt-2 space-y-1 rounded-lg border border-border-light bg-surface-secondary/40 p-2 text-xs text-text-secondary">
-            {scores
-              .filter((score) => !score.passed)
-              .map((score, index) => (
-                <li key={`${run.id}-${index}`} className="flex items-start gap-1.5">
-                  <XCircle
-                    className="mt-0.5 size-3 shrink-0 text-text-destructive"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    <span className="font-medium text-text-primary">{score.name}</span>:{' '}
-                    {score.failures.join('; ')}
-                  </span>
-                </li>
-              ))}
-          </ul>
-        )}
+        <EvalRunDetails scores={scores as EvalScoreWithTrace[]} />
       </li>
     );
   };
@@ -335,6 +382,37 @@ export default function AgentEvals() {
           </label>
         </div>
 
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-xs font-medium text-text-secondary">
+              {localize('com_ui_eval_saved_datasets' as TranslationKeys)}
+            </span>
+            <select
+              value={selectedDataset}
+              onChange={(event) => selectSavedDataset(event.target.value)}
+              data-testid="eval-saved-dataset-select"
+              className="w-full rounded-lg border border-border-medium bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+            >
+              <option value="">{localize('com_ui_eval_dataset_placeholder' as TranslationKeys)}</option>
+              {savedDatasets.map((dataset) => (
+                <option key={dataset.name} value={dataset.name}>
+                  {dataset.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1.5 px-3 text-xs"
+            onClick={saveDataset}
+            data-testid="eval-save-dataset-button"
+          >
+            {localize('com_ui_eval_save_dataset' as TranslationKeys)}
+          </Button>
+        </div>
+
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-text-secondary">
             {localize('com_ui_eval_cases')}
@@ -406,6 +484,10 @@ export default function AgentEvals() {
           </ul>
         </section>
       )}
+
+      <EvalComparePanel
+        runs={(runs.data?.runs ?? []) as unknown as EvalRunWithTrace[]}
+      />
 
       <section className="flex flex-col gap-2">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">

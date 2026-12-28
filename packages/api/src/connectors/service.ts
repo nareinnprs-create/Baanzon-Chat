@@ -10,6 +10,8 @@ import type {
   ConnectorProviderId,
   ConnectorStatusEntry,
   ConnectorStore,
+  ConnectorSyncJob,
+  ConnectorSyncLogEntry,
   ConnectorToolDefinition,
   ConnectorToolExecutionResult,
   OAuthStatePayload,
@@ -33,6 +35,7 @@ import {
   verifyOAuthState,
 } from './oauth';
 import { executeConnectorOperation } from './client';
+import { createConnectorSyncRegistry } from './sync';
 import { ConnectorError } from './types';
 
 export interface ConnectorServiceDeps {
@@ -69,6 +72,13 @@ export interface ConnectorService {
     operation: string,
     params: ConnectorParams,
   ): Promise<ConnectorToolExecutionResult>;
+  startSync(
+    userId: string,
+    provider: ConnectorProviderId,
+    input?: { operation?: string; params?: ConnectorParams },
+  ): Promise<ConnectorSyncJob>;
+  listSyncJobs(userId: string, provider?: ConnectorProviderId): Promise<ConnectorSyncJob[]>;
+  listSyncLogs(userId: string, provider?: ConnectorProviderId): Promise<ConnectorSyncLogEntry[]>;
 }
 
 const EXPIRY_SKEW_MS = 30_000;
@@ -128,9 +138,36 @@ function buildEntry(
   };
 }
 
+function countResultItems(result: unknown): number | null {
+  if (Array.isArray(result)) {
+    return result.length;
+  }
+  if (result == null || typeof result !== 'object') {
+    return null;
+  }
+  const record = result as Record<string, unknown>;
+  for (const key of [
+    'items',
+    'files',
+    'messages',
+    'issues',
+    'results',
+    'records',
+    'data',
+    'value',
+  ]) {
+    const value = record[key];
+    if (Array.isArray(value)) {
+      return value.length;
+    }
+  }
+  return null;
+}
+
 export function createConnectorService(deps: ConnectorServiceDeps): ConnectorService {
   const env = deps.env ?? process.env;
   const fetchImpl = getFetch(deps);
+  const syncRegistry = createConnectorSyncRegistry(() => getNow(deps));
 
   function configFor(provider: ConnectorProviderId) {
     return getConnectorOAuthConfig(provider, env);
@@ -481,6 +518,101 @@ export function createConnectorService(deps: ConnectorServiceDeps): ConnectorSer
     return { provider: definition.id, operation, mode: 'oauth', result };
   }
 
+  async function startSync(
+    userId: string,
+    provider: ConnectorProviderId,
+    input: { operation?: string; params?: ConnectorParams } = {},
+  ): Promise<ConnectorSyncJob> {
+    const definition = requireProvider(provider);
+    const operation =
+      typeof input.operation === 'string' && input.operation.trim() !== ''
+        ? input.operation.trim()
+        : definition.operations[0]?.operation;
+    if (!operation || !findConnectorToolByOperation(definition.id, operation)) {
+      throw new ConnectorError(
+        'unknown_operation',
+        `Unknown operation: ${provider}/${String(input.operation ?? '')}`,
+        404,
+      );
+    }
+    const params = input.params ?? {};
+    if (params == null || typeof params !== 'object' || Array.isArray(params)) {
+      throw new ConnectorError('invalid_params', 'Tool parameters must be an object', 400);
+    }
+    const startedAt = getNow(deps);
+    const startedMs = Date.now();
+    try {
+      const executed = await executeTool(userId, definition.id, operation, params);
+      const finishedAt = getNow(deps);
+      const job = syncRegistry.recordJob({
+        userId,
+        provider: definition.id,
+        operation,
+        mode: executed.mode,
+        status: 'completed',
+        startedAt: startedAt.toISOString(),
+        finishedAt: finishedAt.toISOString(),
+        durationMs: Math.max(0, Date.now() - startedMs),
+        resultCount: countResultItems(executed.result),
+        error: null,
+      });
+      syncRegistry.recordLog({
+        jobId: job.id,
+        userId,
+        provider: definition.id,
+        operation,
+        level: 'info',
+        message: `${definition.name} sync completed (${operation})`,
+      });
+      return job;
+    } catch (error) {
+      const finishedAt = getNow(deps);
+      const message = error instanceof Error ? error.message : 'Connector sync failed';
+      const job = syncRegistry.recordJob({
+        userId,
+        provider: definition.id,
+        operation,
+        mode: configFor(definition.id).mode === 'oauth' ? 'oauth' : 'mock',
+        status: 'failed',
+        startedAt: startedAt.toISOString(),
+        finishedAt: finishedAt.toISOString(),
+        durationMs: Math.max(0, Date.now() - startedMs),
+        resultCount: null,
+        error: message,
+      });
+      syncRegistry.recordLog({
+        jobId: job.id,
+        userId,
+        provider: definition.id,
+        operation,
+        level: 'error',
+        message: `${definition.name} sync failed (${operation}): ${message}`,
+      });
+      throw error;
+    }
+  }
+
+  function resolveProviderFilter(provider?: ConnectorProviderId): ConnectorProviderId | undefined {
+    if (provider == null || String(provider).trim() === '') {
+      return undefined;
+    }
+    return requireProvider(String(provider)).id;
+  }
+
+  async function listSyncJobs(
+    userId: string,
+    provider?: ConnectorProviderId,
+  ): Promise<ConnectorSyncJob[]> {
+    return syncRegistry.listJobs(userId, resolveProviderFilter(provider));
+  }
+
+  async function listSyncLogs(
+    userId: string,
+    provider?: ConnectorProviderId,
+  ): Promise<ConnectorSyncLogEntry[]> {
+    return syncRegistry.listLogs(userId, resolveProviderFilter(provider));
+  }
+
   return {
     getCatalog,
     getConnectorStatus,
@@ -490,6 +622,9 @@ export function createConnectorService(deps: ConnectorServiceDeps): ConnectorSer
     handleCallback,
     disconnect,
     executeTool,
+    startSync,
+    listSyncJobs,
+    listSyncLogs,
   };
 }
 

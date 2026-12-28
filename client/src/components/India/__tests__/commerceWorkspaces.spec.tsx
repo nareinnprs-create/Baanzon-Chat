@@ -325,6 +325,17 @@ describe('ExpertsWorkspace', () => {
           payoutStatus: 'approved',
           priceInr: 499,
         },
+        {
+          id: 'b5',
+          expertId: 'e1',
+          expertName: 'CA Meera',
+          topic: 'Bank rejected payout',
+          slot: null,
+          status: 'completed',
+          paymentStatus: 'paid',
+          payoutStatus: 'failed',
+          priceInr: 499,
+        },
       ],
     });
     api.updateBookingStatus.mockResolvedValue({ ok: true, booking: { id: 'b2' } });
@@ -436,6 +447,17 @@ describe('ExpertsWorkspace', () => {
     await waitFor(() =>
       expect(api.updateBookingPayoutStatus).toHaveBeenCalledWith('b4', {
         payoutStatus: 'failed',
+      }),
+    );
+
+    const failedPayoutCard = screen.getByRole('listitem', { name: 'Bank rejected payout booking' });
+    expect(within(failedPayoutCard).getByText('payout: failed')).toBeInTheDocument();
+    fireEvent.click(
+      within(failedPayoutCard).getByRole('button', { name: 'Retry payout (back to pending)' }),
+    );
+    await waitFor(() =>
+      expect(api.updateBookingPayoutStatus).toHaveBeenCalledWith('b5', {
+        payoutStatus: 'pending',
       }),
     );
   });

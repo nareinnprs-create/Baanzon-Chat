@@ -47,6 +47,7 @@ jest.mock('~/models', () => {
   const owned = (userId) => [...mockKeyStore.rows.values()].filter((row) => row.userId === userId);
 
   return {
+    recordAuditEntry: jest.fn(async () => null),
     getRoleByName: jest.fn(async () => mockRole),
     createAgentApiKey: jest.fn(async ({ userId, name, expiresAt }) => {
       const row = {
@@ -79,6 +80,15 @@ jest.mock('~/models', () => {
       }
       mockKeyStore.rows.delete(keyId);
       return true;
+    }),
+    revokeAgentApiKey: jest.fn(async (keyId, userId) => {
+      const row = mockKeyStore.rows.get(keyId);
+      if (row == null || row.userId !== userId) {
+        return null;
+      }
+      row.revoked = true;
+      const { userId: _userId, key: _key, ...rest } = row;
+      return rest;
     }),
   };
 });
@@ -227,6 +237,42 @@ describe('agent API key routes', () => {
 
       expect(response.status).toBe(404);
       expect(response.body).toEqual({ error: 'API key not found' });
+    });
+  });
+
+  describe('audit logging', () => {
+    it('records create, revoke and delete without leaking the key secret', async () => {
+      const { recordAuditEntry } = require('~/models');
+      recordAuditEntry.mockClear();
+
+      const created = await request(buildApp()).post('/api/api-keys').send({ name: 'audited' });
+      expect(created.status).toBe(201);
+      expect(recordAuditEntry).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: 'apikey.created',
+          outcome: 'success',
+          actor: expect.objectContaining({ type: 'user', id: 'user-1' }),
+          target: expect.objectContaining({ type: 'api_key', id: created.body.id, name: 'audited' }),
+        }),
+      );
+      const createdEntry = JSON.stringify(recordAuditEntry.mock.calls.at(-1)[0]);
+      expect(createdEntry).not.toContain(created.body.key);
+
+      await request(buildApp()).post(`/api/api-keys/${created.body.id}/revoke`).expect(200);
+      expect(recordAuditEntry).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: 'apikey.revoked',
+          target: expect.objectContaining({ type: 'api_key', id: created.body.id }),
+        }),
+      );
+
+      await request(buildApp()).delete(`/api/api-keys/${created.body.id}`).expect(204);
+      expect(recordAuditEntry).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: 'apikey.deleted',
+          target: expect.objectContaining({ type: 'api_key', id: created.body.id }),
+        }),
+      );
     });
   });
 });

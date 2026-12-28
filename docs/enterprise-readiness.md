@@ -1,8 +1,9 @@
 # Enterprise readiness (Batch 4, N1-N8)
 
-Status date: 2026-12-26. Scope: audit of what exists in this repository for the
-enterprise/admin surface, with honest gaps. Nothing in this document is a
-certification claim; see `docs/compliance-dpdp-gdpr.md` (status: not certified).
+Status date: 2026-12-28 (updated from 2026-12-26). Scope: audit of what exists
+in this repository for the enterprise/admin surface, with honest gaps. Nothing
+in this document is a certification claim; see `docs/compliance-dpdp-gdpr.md`
+(status: not certified).
 
 Legend: **done** = wired with UI/route/tests; **partial** = backend or UI exists
 with a documented gap; **external** = needs operator accounts, legal review or
@@ -20,6 +21,8 @@ third-party access; **gap** = not present in this repo.
 | N6  | Multi-tenancy        | partial            | `packages/api/src/organizations/*`, `middleware/tenant.ts`, `preAuthTenant.ts`, `TENANT_ISOLATION_STRICT`, tenant-scoped audit/retention                                   |
 | N7  | Support / onboarding | partial            | `api/server/routes/feedback.js`, `packages/api/src/feedback`, `ops-summary` / `ops-action`, role onboarding in chat-first                                                  |
 | N8  | SLA / reliability    | partial / external | `docs/reliability-runbook.md`, `scripts/uptime-monitor.sh`, `/livez`, `/readyz`, `/metrics`; no contractual SLA or hosted status page                                      |
+| E1  | IP allowlist         | done (code)        | `packages/api/src/enterprise/ipAllowlist.ts`, `api/server/middleware/ipAllowlist.js`, `api/server/routes/admin/enterprise.js` (`/api/admin/enterprise/ip-allowlist`), `EnterprisePolicy` model/methods; enforcement opt-in via `ENTERPRISE_IP_ALLOWLIST` / `ENTERPRISE_IP_ALLOWLIST_ENABLED=true` |
+| E2  | Data residency       | partial (policy)   | `packages/api/src/enterprise/residency.ts`, `/api/admin/enterprise/data-residency`; real constraint metadata + `residency_unavailable` evaluation, but deployment region/provider metadata and actual provider/storage pinning are operator/external |
 
 ## N1 - Admin console
 
@@ -328,6 +331,101 @@ third-party access; **gap** = not present in this repo.
   not checked there. Pen test (S2), SOC 2/ISO roadmap (S12) and real IdP
   verification (S11) are external.
 
+## E1 - IP allowlist (2026-12-28)
+
+**Exists**
+
+- Pure CIDR/IP engine in `packages/api/src/enterprise/ipAllowlist.ts`: IPv4 and
+  IPv6 parsing, IPv4-mapped IPv6 (`::ffff:a.b.c.d`), bracketed IPv6, bare IPs
+  (implicit `/32` or `/128`), prefix validation, `evaluateIpAllowlist`
+  precedence (enabled user policy > enabled workspace/tenant policy > global
+  env/config entries) and fail-closed behaviour on unparseable IPs, invalid
+  CIDRs, empty enabled lists or non-matching IPs.
+- Admin CRUD: `GET/POST /api/admin/enterprise/ip-allowlist` and
+  `DELETE /api/admin/enterprise/ip-allowlist/:id` (`api/server/routes/admin/enterprise.js`),
+  gated by `ACCESS_ADMIN` + `READ_CONFIGS` (reads) / `MANAGE_CONFIGS` (writes),
+  with audit entries `enterprise.ip_allowlist_updated` /
+  `enterprise.ip_allowlist_deleted`.
+- Persistence: `EnterprisePolicy` collection (`kind: 'ip_allowlist'`,
+  tenantId, scope `workspace|user`, targetId, enabled, cidrs) in
+  `packages/data-schemas/src/{schema,methods}/enterprisePolicy.ts`, wired as
+  `listEnterprisePolicies`, `upsertEnterprisePolicy`, `deleteEnterprisePolicy`.
+- Enforcement middleware `api/server/middleware/ipAllowlist.js`, chained from
+  `requireJwtAuth` after authentication so per-user/per-tenant policies resolve.
+  Denials return `403 { error: 'IP address is not allowed', code: 'ip_not_allowed' }`
+  and emit audit action `enterprise.ip_allowlist_denied` (actor, IP, route,
+  policy id, source); a policy lookup failure returns
+  `503 { code: 'ip_allowlist_unavailable' }` (fail closed). Policy lookups are
+  cached for 30 s and reset after local admin writes.
+- Configuration:
+  - `ENTERPRISE_IP_ALLOWLIST` — comma/space-separated global IP/CIDR list,
+    always enforced when set.
+  - `ENTERPRISE_IP_ALLOWLIST_ENABLED=true` — enables DB-backed per-user /
+    per-workspace policies (default off, so existing deployments behave as
+    before). `ENTERPRISE_IP_ALLOWLIST` still applies even when the flag is off.
+  - Global entries are env-only: `enterpriseConfigSchema` in
+    `packages/data-provider/src/config.ts` does not declare an
+    `enterprise.ipAllowlist` block, so the admin handler also reads
+    `req.config.enterprise.ipAllowlist.entries` only if a deployment adds it.
+- Tests: `packages/api/src/enterprise/ipAllowlist.spec.ts`,
+  `api/server/middleware/ipAllowlist.test.js`, and the route wiring/RBAC cases
+  in `api/server/routes/admin/enterprise.test.js`.
+
+**Gaps / limits**
+
+- Enforcement only covers JWT-authenticated routes that pass through
+  `requireJwtAuth`; API-key/public-API/SCIM/OAuth/health routes are not gated by
+  this middleware. `requireRumProxyAuth` and session-only routes are also not
+  covered.
+- An admin can lock themselves out by saving a policy that excludes their own
+  IP; recovery is via DB edit/delete of the `enterprisepolicies` document or
+  clearing the env allowlist. There is no self-service bypass token.
+- Cache invalidation is per-process (30 s TTL); multi-replica deployments may
+  take up to 30 s to see a policy change on other replicas.
+- No admin UI panel is included in this change (API + middleware only).
+
+## E2 - Data residency policy (2026-12-28)
+
+**Exists**
+
+- `packages/api/src/enterprise/residency.ts`: constraint validation
+  (`region`, optional `storageRegion`, optional `allowedProviders`),
+  `evaluateDataResidency(constraint, deployment)` returning per-dimension
+  checks and explicit `code: 'residency_unavailable'` whenever deployment
+  region, storage region or any allowed provider's region is missing or does
+  not match, `selectProviderForResidency` (hard stop instead of out-of-region
+  fallback), `resolveEffectiveResidencyPolicy` (user > workspace) and
+  `resolveResidencyDeployment` (reads `DEPLOYMENT_REGION`/`BAANZON_REGION`,
+  `STORAGE_REGION`, `PROVIDER_REGIONS` JSON map and `config.cloudfront.storageRegion`).
+- Admin CRUD: `GET/POST /api/admin/enterprise/data-residency`,
+  `DELETE /api/admin/enterprise/data-residency/:id` (`ACCESS_ADMIN` +
+  `READ_CONFIGS`/`MANAGE_CONFIGS`), persisted in `EnterprisePolicy`
+  (`kind: 'data_residency'`, `residency` metadata). `POST` evaluates the
+  constraint against the current deployment; if unsatisfied it returns
+  `409 { error: 'residency_unavailable', code: 'residency_unavailable', enforcement }`
+  and does not store the policy (audited as
+  `enterprise.data_residency_rejected`). `GET` returns each policy with its
+  live `enforcement` status and the deployment metadata actually observed.
+- The trust-settings `dataResidency` flag remains a stored preference only (see
+  `docs/compliance-dpdp-gdpr.md` §6); this policy layer is the enforceable
+  metadata/route check and does not by itself move MongoDB, object storage or
+  LLM provider traffic.
+- Tests: `packages/api/src/enterprise/residency.spec.ts`, route wiring in
+  `api/server/routes/admin/enterprise.test.js`.
+
+**Gaps / limits**
+
+- Physical residency depends on the operator: deploy the API/MongoDB/storage
+  in the target region and set `DEPLOYMENT_REGION`, `STORAGE_REGION` and
+  `PROVIDER_REGIONS` (or `cloudfront.storageRegion`). Without those values any
+  policy evaluates to `residency_unavailable` (by design).
+- Provider/storage routing is enforced only where the caller consults
+  `selectProviderForResidency`/`evaluateDataResidency`; model inference and
+  connector calls are not globally gated yet. There is no admin UI panel.
+- No per-tenant separate databases; residency is a deployment-wide fact plus
+  policy metadata. A multi-region deployment would need region-aware routing
+  and per-region deployment metadata first.
+
 ## Local verification (2026-12-26, wave 4)
 
 Focused checks run on branch `b1` (no deploy/Runpod changes):
@@ -348,3 +446,11 @@ Focused checks run on branch `b1` (no deploy/Runpod changes):
 - `api`: `npx jest server/routes/admin/status.test.js server/routes/admin/usage.test.js server/routes/admin/audit.test.js server/routes/india/commerce.test.js --runInBand --coverage=false`.
 - `client`: `npx jest src/components/Enterprise/__tests__/EnterprisePanels.spec.tsx --runInBand --coverage=false`.
 - `sdk/baanzon-chat`: `npm test` and `npm run pack:check` (packaging check only; no publish).
+
+## Local verification (2026-12-28, wave 2 agent 14)
+
+- `packages/api`: `npx jest src/enterprise/ipAllowlist.spec.ts src/enterprise/residency.spec.ts src/devices/handlers.spec.ts --runInBand --coverage=false` -> 3 suites, 37 tests passed.
+- `packages/data-schemas`: `npx tsc --noEmit` passed. `packages/data-schemas` and `packages/api` were rebuilt (programmatic tsdown, dts included) so `@librechat/api` exports `evaluateIpAllowlist`, `createIpAllowlistHandlers`, `createDataResidencyHandlers`, `resolveResidencyDeployment` and `@librechat/data-schemas` exposes `listEnterprisePolicies`/`upsertEnterprisePolicy`/`deleteEnterprisePolicy`.
+- `api`: `server/middleware/ipAllowlist.test.js` -> 5 tests passed; `server/routes/admin/enterprise.test.js` -> 38 tests passed in the combined run (new ip-allowlist/data-residency routes and RBAC cases). The middleware unit test uses injected evaluator/loader stubs so it does not depend on the built `@librechat/api` dist, which concurrent `npm run clean` rebuilds by other agents repeatedly removed mid-run. `server/middleware/__tests__/requireJwtAuth.spec.js` could not complete in that window because `packages/api/dist/credentials.cjs` was deleted by a concurrent rebuild; the only change to `requireJwtAuth.js` is chaining `checkIpAllowlist` after `tenantContextMiddleware` (and the middleware returns immediately when no allowlist is configured).
+- `packages/api`: `npx tsc --noEmit` was started but hit the 420 s timeout under concurrent build load; the tsdown build with declaration emit (`dts`) completed successfully.
+- `packages/data-provider` was not modified; `enterpriseConfigSchema` does not declare `enterprise.ipAllowlist` / `dataResidency` (global IP entries use `ENTERPRISE_IP_ALLOWLIST`).

@@ -1,5 +1,9 @@
 const express = require('express');
-const { createUserPreferencesHandler } = require('@librechat/api');
+const {
+  createUserPreferencesHandler,
+  createSessionHandlers,
+  createRouteAudit,
+} = require('@librechat/api');
 const {
   updateUserPluginsController,
   resendVerificationController,
@@ -24,7 +28,13 @@ const {
 } = require('~/server/middleware');
 
 const settings = require('./settings');
-const { updateUserStatefulCodeEnvironment } = require('~/models');
+const {
+  updateUserStatefulCodeEnvironment,
+  listActiveSessions,
+  deleteSessionForUser,
+  deleteAllUserSessions,
+  recordAuditEntry,
+} = require('~/models');
 
 const router = express.Router();
 
@@ -32,9 +42,39 @@ const updateUserPreferences = createUserPreferencesHandler({
   updateStatefulCodeEnvironment: updateUserStatefulCodeEnvironment,
 });
 
+const sessionHandlers = createSessionHandlers({
+  listActiveSessions,
+  deleteSessionForUser,
+  deleteAllUserSessions,
+});
+
+const auditSession = (action) =>
+  createRouteAudit({
+    recordAuditEntry,
+    action,
+    target: (req) => ({
+      type: 'session',
+      id: req.params.id,
+      name: req.params.id ? 'session' : 'all sessions',
+    }),
+  });
+
 router.use('/settings', settings);
 router.get('/', requireJwtAuth, getUserController);
 router.get('/export', requireJwtAuth, exportUserDataController);
+router.get('/sessions', requireJwtAuth, sessionHandlers.list);
+router.delete(
+  '/sessions',
+  requireJwtAuth,
+  auditSession('auth.session_revoked_all'),
+  sessionHandlers.revokeAll,
+);
+router.delete(
+  '/sessions/:id',
+  requireJwtAuth,
+  auditSession('auth.session_revoked'),
+  sessionHandlers.revoke,
+);
 router.patch('/preferences', requireJwtAuth, configMiddleware, updateUserPreferences);
 router.get('/terms', requireJwtAuth, getTermsStatusController);
 router.post('/terms/accept', requireJwtAuth, acceptTermsController);

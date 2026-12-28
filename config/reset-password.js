@@ -2,7 +2,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const readline = require('readline');
 const mongoose = require('mongoose');
-const { User } = require('@librechat/data-schemas').createModels(mongoose);
+const { User, Session } = require('@librechat/data-schemas').createModels(mongoose);
 require('module-alias')({ base: path.resolve(__dirname, '..', 'api') });
 const { askSilentQuestion } = require('./helpers');
 const connect = require('./connect');
@@ -59,9 +59,11 @@ const resetPassword = async () => {
       { email },
       {
         password: hashedPassword,
-        passwordVersion: Date.now(), // Invalidate old sessions
+        passwordVersion: Date.now(), // Invalidates access tokens minted before the reset
       },
     );
+    /** Revoke every refresh-token session so old cookies cannot mint new access tokens. */
+    await Session.deleteMany({ user: user._id });
 
     console.log('Password successfully reset!');
     process.exit(0);

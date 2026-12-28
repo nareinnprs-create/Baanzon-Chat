@@ -119,6 +119,7 @@ export * from './favorites';
 export * from './notifications';
 export * from './push';
 export * from './devices';
+export * from './sessions';
 export * from './subscriptions';
 export * from './usageRecords';
 export * from './feedback';
@@ -146,6 +147,7 @@ export * from './langfuse';
 export * from './insights';
 /* Cache */
 export * from './cache';
+export * from './cluster';
 /* Shared Links */
 export * from './shared-links/access';
 export * from './shared-links/password';

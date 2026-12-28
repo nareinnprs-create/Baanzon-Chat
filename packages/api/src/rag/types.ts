@@ -140,8 +140,17 @@ export interface VectorChunk {
 export interface VectorStore {
   /** Upsert one chunk (replace by documentId+chunkIndex). */
   upsertChunk(collectionId: string, chunk: VectorChunk): Promise<void>;
-  /** Bulk upsert. */
-  upsertChunks(collectionId: string, chunks: VectorChunk[]): Promise<void>;
+  /**
+   * Bulk upsert. `skipCapacity` is used by maintenance reindex, which replaces
+   * existing chunks rather than adding new ones.
+   */
+  upsertChunks(
+    collectionId: string,
+    chunks: VectorChunk[],
+    options?: { skipCapacity?: boolean },
+  ): Promise<void>;
+  /** Every stored chunk of one collection (reindex maintenance path). */
+  listChunks?(collectionId: string, limit?: number): Promise<VectorChunk[]>;
   /** Semantic search over one collection; returns chunks with best-match order. */
   semanticSearch(collectionId: string, query: string, limit: number): Promise<VectorChunk[]>;
   /**
@@ -240,6 +249,39 @@ export interface RetrieveParams {
   /** Hybrid balance override (0–1). */
   hybridAlpha?: number;
   topK?: number;
+}
+
+/** Re-embedding result for one collection. */
+export interface ReindexResult {
+  collectionId: string;
+  chunks: number;
+  embedded: number;
+  degraded?: string;
+}
+
+/** One connector item ready to be ingested into a knowledge collection. */
+export interface ConnectorSyncItem {
+  content: string;
+  source?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ConnectorSyncParams {
+  userId: string;
+  collectionId: string;
+  provider: string;
+  operation?: string;
+  params?: Record<string, unknown>;
+  limit?: number;
+}
+
+export interface ConnectorSyncResult {
+  collectionId: string;
+  provider: string;
+  operation: string;
+  documents: number;
+  chunks: number;
+  skipped: number;
 }
 
 /** A single retrieval result returned to the agent/caller. */

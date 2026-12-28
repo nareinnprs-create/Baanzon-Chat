@@ -58,6 +58,7 @@ const { getFileStrategy } = require('~/server/utils/getFileStrategy');
 const { checkCapability } = require('~/server/services/Config');
 const { LB_QueueAsyncCall } = require('~/server/utils/queue');
 const { getRetentionExpiry, getAgentFileRetentionExpiry } = require('./retention');
+const { runIfLeader } = require('~/server/services/leader');
 const { getStrategyFunctions } = require('./strategies');
 const { determineFileType } = require('~/server/utils');
 const { STTService } = require('./Audio/STTService');
@@ -366,7 +367,9 @@ async function sweepExpiredFiles(options = {}) {
 
 function startExpiredFileSweep(options = {}) {
   return startExpiredFileSweepWithDeps(options, {
-    sweepExpiredFiles,
+    // Leader-guarded so replicas do not sweep the same expired files concurrently.
+    sweepExpiredFiles: (sweepOptions) =>
+      runIfLeader('file-retention-sweep', () => sweepExpiredFiles(sweepOptions), { logger }),
     runAsSystem,
     logger,
   });

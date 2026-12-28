@@ -61,16 +61,24 @@ export function createEvalService(deps: EvalServiceDeps): EvalService {
 
     await store.updateEvalRunResult({ runId, status: 'running' });
 
-    const invoke = (input: string): Promise<{ output: string }> =>
+    const invoke = (input: string) =>
       kind === 'agent'
-        ? invokers.invokeAgent({ agentId: created.agentId as string, input })
+        ? invokers.invokeAgent({ agentId: created.agentId as string, input, includeTrace: true })
         : invokers.invokeWorkflow({ workflowId: created.workflowId as string, input });
 
     const results: EvalCaseResult[] = [];
     for (const evalCase of cases) {
+      const startedAt = Date.now();
       try {
-        const { output } = await invoke(evalCase.input);
-        results.push({ evalCase, output });
+        const { output, steps, durationMs } = await invoke(evalCase.input);
+        const hasTrace = Array.isArray(steps) && steps.length > 0;
+        const elapsed = durationMs ?? (hasTrace ? Date.now() - startedAt : undefined);
+        results.push({
+          evalCase,
+          output,
+          ...(hasTrace ? { steps } : {}),
+          ...(elapsed != null ? { durationMs: elapsed } : {}),
+        });
       } catch (error) {
         results.push({
           evalCase,

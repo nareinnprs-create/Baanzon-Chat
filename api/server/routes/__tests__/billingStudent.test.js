@@ -3,6 +3,19 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {
   next();
 });
 
+jest.mock('@librechat/data-schemas', () => ({
+  SystemCapabilities: { ACCESS_ADMIN: 'access:admin' },
+}));
+
+jest.mock('~/server/middleware/roles/capabilities', () => ({
+  requireCapability: () => (req, res, next) => {
+    if (req.user?.role !== 'ADMIN') {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+    return next();
+  },
+}));
+
 jest.mock('~/server/services/billing/student', () => ({
   status: jest.fn(),
   submit: jest.fn(),

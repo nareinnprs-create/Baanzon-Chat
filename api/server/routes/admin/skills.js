@@ -1,9 +1,13 @@
 const express = require('express');
-const { createAdminSkillsSyncAccess, createAdminSkillsSyncHandlers } = require('@librechat/api');
+const {
+  createAdminSkillsSyncAccess,
+  createAdminSkillsSyncHandlers,
+  createRouteAudit,
+} = require('@librechat/api');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const { hasCapability, requireCapability } = require('~/server/middleware/roles/capabilities');
-const { requireJwtAuth } = require('~/server/middleware');
-const { upsertSkillSyncCredential, deleteSkillSyncCredential } = require('~/models');
+const { requireJwtAuth, requireAdminMfa } = require('~/server/middleware');
+const { upsertSkillSyncCredential, deleteSkillSyncCredential, recordAuditEntry } = require('~/models');
 const { getGitHubSkillSyncRunnerForRequest } = require('~/server/services/Skills/sync');
 const { getAppConfig } = require('~/server/services/Config');
 const configMiddleware = require('~/server/middleware/config/app');
@@ -24,10 +28,22 @@ const handlers = createAdminSkillsSyncHandlers({
 
 router.use(
   requireJwtAuth,
+  requireAdminMfa,
   requireAdminAccess,
   configMiddleware,
   syncAccess.attachBaseSkillSyncConfig,
 );
+
+const auditSkills = (action) =>
+  createRouteAudit({
+    recordAuditEntry,
+    action,
+    target: (req) => ({
+      type: 'skill_sync',
+      id: req.params.credentialKey ?? 'sync',
+      name: req.params.credentialKey ?? 'skill sync',
+    }),
+  });
 
 router.get(
   '/sync/status',
@@ -35,15 +51,22 @@ router.get(
   syncAccess.attachCredentialReadAccess,
   handlers.getSyncStatus,
 );
-router.post('/sync/run', syncAccess.requireSyncRunCapability, handlers.runSync);
+router.post(
+  '/sync/run',
+  syncAccess.requireSyncRunCapability,
+  auditSkills('admin.skills_sync_run'),
+  handlers.runSync,
+);
 router.put(
   '/sync/credentials/:credentialKey',
   syncAccess.requirePlatformManageSkills,
+  auditSkills('admin.skills_credential_set'),
   handlers.setCredential,
 );
 router.delete(
   '/sync/credentials/:credentialKey',
   syncAccess.requirePlatformManageSkills,
+  auditSkills('admin.skills_credential_deleted'),
   handlers.deleteCredential,
 );
 

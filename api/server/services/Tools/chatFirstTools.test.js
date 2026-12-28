@@ -79,6 +79,7 @@ jest.mock('@librechat/api', () => ({
     sections: ['Scope', 'Findings', 'References'],
     guidance: '',
   })),
+  createDataLabPythonRunner: jest.fn(() => undefined),
   capToolResult: jest.fn((value) => (typeof value === 'string' ? value : JSON.stringify(value))),
   resolveCodeExecutionContext: jest.fn(() => ({
     baseUrl: 'http://code.test/v1',
@@ -141,6 +142,17 @@ jest.mock('~/models', () => ({
     user,
     kind,
     data,
+  })),
+  createArtifact: jest.fn(async (input) => ({
+    _id: 'artifact-1',
+    title: input.title,
+    type: input.type,
+  })),
+  createArtifactVersion: jest.fn(async (input) => ({
+    _id: 'version-1',
+    artifactId: input.artifactId,
+    version: 1,
+    content: input.content,
   })),
   listWorkflows: jest.fn(async () => [
     { _id: 'wf-1', name: 'Nightly digest', slug: 'nightly-digest', enabled: true },
@@ -343,6 +355,7 @@ describe('chatFirstTools', () => {
     expect(result.ok).toBe(true);
     expect(result.toolId).toBe('data-lab');
     expect(result.data.rows).toBe(2);
+    expect(result.data.engine).toBe('csv');
     expect(result.data.columns).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: 'score', type: 'number', mean: 85, sum: 170 }),
@@ -353,6 +366,42 @@ describe('chatFirstTools', () => {
     );
   });
 
+  it('uses the Python sandbox for data_lab_analyze when configured and falls back on failure', async () => {
+    const pythonRunner = jest.fn(async () => ({
+      stdout: '{"rows": 2, "columns": {"score": {"mean": 85}}}',
+      stderr: '',
+      exitCode: 0,
+    }));
+    api.createDataLabPythonRunner.mockReturnValueOnce(pythonRunner);
+    const result = await invoke(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze, {
+      text: 'name,score\nAsha,90\nRavi,80\n',
+    });
+    expect(result.ok).toBe(true);
+    expect(result.data.engine).toBe('python');
+    expect(result.data.pythonSummary).toEqual({ rows: 2, columns: { score: { mean: 85 } } });
+    expect(pythonRunner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        table: {
+          columns: ['name', 'score'],
+          rows: [
+            ['Asha', '90'],
+            ['Ravi', '80'],
+          ],
+        },
+      }),
+    );
+
+    api.createDataLabPythonRunner.mockReturnValueOnce(jest.fn(async () => {
+      throw new Error('sandbox down');
+    }));
+    const fallback = await invoke(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze, {
+      text: 'name,score\nAsha,90\n',
+    });
+    expect(fallback.ok).toBe(true);
+    expect(fallback.data.engine).toBe('csv');
+  });
+
   it('creates deep research plans, canvas drafts and voice guides', async () => {
     const plan = await invoke(CHAT_FIRST_TOOL_NAMES.deepResearchCreate, {
       topic: 'Solar cells',
@@ -361,23 +410,48 @@ describe('chatFirstTools', () => {
     expect(plan.ok).toBe(true);
     expect(plan.data.steps).toHaveLength(3);
     expect(plan.data.templateId).toBe('academic');
+    expect(plan.data.runId).toBe('draft-1');
+    expect(plan.data.status).toBe('plan_ready');
+    expect(plan.url).toBe('/deep-research?runId=draft-1');
+    expect(db.createIndiaRecord).toHaveBeenCalledWith(
+      'user-1',
+      'deep_research_run',
+      expect.objectContaining({
+        topic: 'Solar cells',
+        templateId: 'academic',
+        status: 'plan_ready',
+      }),
+    );
 
     const draft = await invoke(CHAT_FIRST_TOOL_NAMES.canvasCreateDraft, {
       prompt: 'Write a blog intro',
     });
     expect(draft.ok).toBe(true);
-    expect(draft.data.draftId).toBe('draft-1');
-    expect(draft.url).toBe('/canvas?draftId=draft-1');
-    expect(db.createIndiaRecord).toHaveBeenCalledWith(
-      'user-1',
-      'chat_first_canvas_draft',
-      expect.objectContaining({ prompt: 'Write a blog intro' }),
+    expect(draft.data.artifactId).toBe('artifact-1');
+    expect(draft.data.draftId).toBe('artifact-1');
+    expect(draft.url).toBe('/canvas?artifactId=artifact-1');
+    expect(db.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user: 'user-1',
+        type: 'document',
+        metadata: expect.objectContaining({ prompt: 'Write a blog intro' }),
+      }),
+    );
+    expect(db.createArtifactVersion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactId: 'artifact-1',
+        language: 'canvas',
+        createdBy: 'user-1',
+        expectedVersion: 0,
+      }),
     );
 
     const voice = await invoke(CHAT_FIRST_TOOL_NAMES.voiceOpenGuide, { topic: 'Physics' });
     expect(voice.ok).toBe(true);
     expect(voice.url).toBe('/voice');
     expect(voice.summary).toContain('Physics');
+    expect(voice.data.modes).toEqual(['voice-conversation']);
+    expect(voice.data.capabilities.length).toBeGreaterThan(0);
   });
 
   it('lists and creates workflows and developer resources', async () => {
@@ -509,6 +583,34 @@ describe('chatFirstTools', () => {
       { text: 'hi' },
       expect.objectContaining({ metadata: {}, configurable: expect.any(Object) }),
     );
+  });
+
+  it('returns OAuth handoff guidance when an MCP tool needs authorization', async () => {
+    const services = await actionServicesForTest();
+    mockResolveAllMcpConfigs.mockResolvedValueOnce({ demo: { url: 'http://mcp.test' } });
+    mcpService.createMCPTool.mockResolvedValueOnce({
+      invoke: jest.fn(async () => {
+        throw Object.assign(new Error('OAuth authentication required'), {
+          code: 'MCP_OAUTH_REQUIRED',
+        });
+      }),
+    });
+    const result = await services.runMcpTool({
+      userId: 'user-1',
+      serverName: 'demo',
+      toolName: 'echo',
+      args: {},
+      req,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'OAUTH_REQUIRED',
+      serverName: 'demo',
+      toolName: 'echo',
+      oauth_url: '/mcp?server=demo&connect=oauth',
+      action: 'open_mcp',
+    });
+    expect(result.summary).toContain('/mcp?server=demo&connect=oauth');
   });
 
   it('ignores unknown tool names', async () => {

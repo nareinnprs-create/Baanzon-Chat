@@ -53,6 +53,8 @@ export interface TaskJobsDeps {
   now?: () => Date;
   intervalMs?: number;
   logger?: TaskJobsLogger;
+  /** Leadership gate; when it resolves false the tick is skipped. Defaults to true. */
+  isLeader?: () => Promise<boolean>;
 }
 
 export interface TaskTickResult {
@@ -229,6 +231,17 @@ export function createTaskScheduler(deps: TaskJobsDeps): TaskScheduler {
   }
 
   async function executeTick(): Promise<TaskTickResult> {
+    if (deps.isLeader != null) {
+      let leader = false;
+      try {
+        leader = await deps.isLeader();
+      } catch (error) {
+        log.warn('[tasks] leadership check failed:', error);
+      }
+      if (!leader) {
+        return { remindersSent: 0, briefsGenerated: 0, digestsSent: 0 };
+      }
+    }
     const current = now();
     const [remindersSent, briefsGenerated, digestsSent] = await Promise.all([
       runReminders(current).catch((error) => {

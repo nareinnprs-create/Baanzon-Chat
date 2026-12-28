@@ -14,6 +14,23 @@ and launch-ready.
 | Harness                     | [`scripts/validate.mjs`](validation.md)                                           |
 | Local environment           | No Redis, no MongoDB, no `api/.env` (only an untracked local `api/.env.temp`)     |
 
+> **Update 2026-12-28 (branch `b1`).** Reliability/stubs batch landed on top of
+> the 2026-12-19 state: leader-guarded in-process timers (`api/server/services/leader.js`
+> wired into billing jobs, task scheduler, GitHub skill sync and the new
+> retention scheduler), versioned boot migration/index runner
+> (`runBootMigrations` + `scripts/run-migrations.js`) covering workflow
+> controls/triggers/runs/workflows, notifications, India records and artifacts
+> with tenant-index verification, deeper `/readyz` helper (Mongo critical;
+> Meili/Redis/LLM optional `degraded` checks), cursor pagination for
+> notifications/webhooks/India documents (backward-compatible `items` +
+> `nextCursor`), and stub closures (`maxRetries` retries, PDF document artifact,
+> CloudFront signed-URL image mode, BaseClient token usage hooks, storage
+> delete/encode coverage, conversation title fallback, HITL per-agent/skill
+> policy merge). Translation status: 58 locale bundles at 6,160 keys each
+> (parity verified), with English fallbacks still pending human translation
+> review. External items (dependency majors, device QA, native signing, Play
+> Console, human translation review, legal certifications) remain open.
+>
 > **Update 2026-12-19 (branch `b1`).** The body below is the 2026-10-18
 > snapshot; several of its open items have since shipped. Current head at the
 > last verified CI run is `29c2228d6` (full Validate/Build/Typecheck/Lint/Security
@@ -293,9 +310,10 @@ APK/IPA build).
    tool-calling loop over built-ins/MCP/action tools (max iterations, timeouts,
    disposal), but graph-only behaviors (subagents, HITL, background runs, skills,
    memory, PTC) are not reproduced.
-8. **Human native review of translations** (`I2`) — all 57/57 non-English
-   locales have native translations for the new keys, but human native review
-   remains external.
+8. **Human native review of translations** (`I2`) - all 58 locale bundles
+   (including `en`) are key-parity aligned at 6,160 keys, but new keys shipped
+   with English fallback values; human native translation/review remains
+   external (see `docs/translation-status.md`).
 
 ## What this report could not verify, and why
 

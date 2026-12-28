@@ -6,6 +6,8 @@ import { Pencil, Pin, User, Calendar, EarthIcon, Sparkles } from 'lucide-react';
 import type { TSkill } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize, useAuthContext } from '~/hooks';
+import PublishSkillButton from '../marketplace/PublishSkillButton';
+import { invocationModeOf } from '../utils/invocationMode';
 import DeleteSkill from '../dialogs/DeleteSkill';
 import SkillTools from '../buttons/SkillTools';
 import { ShareSkill } from '../buttons';
@@ -75,7 +77,7 @@ const SkillDetailHeader = ({ skill, showActions = true }: SkillDetailHeaderProps
           <span className="flex items-center gap-1">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
             {localize('com_ui_invoked_by')}:{' '}
-            {localize(invocationLabelMap[skill.invocationMode ?? InvocationMode.auto])}
+            {localize(invocationLabelMap[invocationModeOf(skill)])}
           </span>
           {formattedDate && (
             <time className="flex items-center gap-1" dateTime={skill.createdAt}>
@@ -89,6 +91,7 @@ const SkillDetailHeader = ({ skill, showActions = true }: SkillDetailHeaderProps
         <div className="flex shrink-0 items-center gap-2">
           <SkillTools skillId={skill._id} skill={skill} canRestore={isOwner} />
           <ShareSkill skill={skill} />
+          {isOwner && <PublishSkillButton skillId={skill._id} />}
           {isOwner && (
             <>
               <TooltipAnchor

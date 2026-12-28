@@ -1,9 +1,10 @@
 # Native / store release readiness (Batch 4, A1-A8)
 
-Status date: 2026-12-26. Repo-verifiable state of Android TWA, iOS/Expo mobile,
-Tauri desktop, PWA and browser extension, plus the items that are **external**
-(signing keys, store accounts, physical devices, store review). Nothing in this
-document was built, signed, uploaded or submitted in this batch.
+Status date: 2026-12-28 (updated from 2026-12-26). Repo-verifiable state of
+Android TWA, iOS/Expo mobile, Tauri desktop, PWA and browser extension, plus the
+items that are **external** (signing keys, store accounts, physical devices,
+store review). Nothing in this document was built, signed, uploaded or
+submitted in this batch; code-side seams/config were completed where noted.
 
 Legend: **ready** = artifact/config exists in repo; **partial** = scaffold or
 config exists but needs external credentials/accounts or native work;
@@ -12,9 +13,9 @@ config exists but needs external credentials/accounts or native work;
 | ID | Surface | Status | Notes |
 |---|---|---|---|
 | A1 | Android TWA (AAB vc7) | ready to upload / external store | Signed AAB + config exist; Play Console upload pending operator |
-| A2 | iOS / Expo mobile | partial / external | Expo WebView scaffold + `app.json`; no iOS project, signing, EAS config or APNs |
-| A3 | Tauri desktop | partial / external | Tauri v2 scaffold; updater pubkey placeholder, unsigned installers, no CI release lane |
-| A4 | PWA / offline | partial | Manifest/SW exist; see `docs/pwa-release-checklist.md` for `/share` route and offline cold-start gaps |
+| A2 | iOS / Expo mobile | partial / external | Expo WebView scaffold + `app.json`, `eas.json`, native push seam (`src/nativePush.ts`), Android share-text config plugin; `expo-notifications` package, FCM/APNs credentials, signing and store accounts remain external |
+| A3 | Tauri desktop | partial / external | Tauri v2 scaffold; updater now env-driven (no placeholder pubkey), explicit CSP, manual desktop release workflow, update manifest hosting documented; installers unsigned until certs/secrets provided |
+| A4 | PWA / offline | partial | Manifest/SW exist; `/share` route fixed; offline navigation serves cached `/offline.html` fallback via `sw-push.js` (not the full app shell); see `docs/pwa-release-checklist.md` |
 | A5 | Browser extension | partial / external | MV3 package + packaging script; Chrome Web Store account/listing external |
 | A6 | Signing keys & certificates | external | Upload key local to operator machine; Play App Signing, Apple certs, Tauri signer, Windows/macOS signing |
 | A7 | Store accounts & listings | external | Play Console, App Store Connect, Chrome Web Store, Microsoft Store/notarization accounts |
@@ -38,6 +39,17 @@ config exists but needs external credentials/accounts or native work;
   (rollout history/plan). CI lane `.github/workflows/android-release.yml` is
   manual `workflow_dispatch` only and needs `ANDROID_KEYSTORE_B64`,
   `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`.
+- `android-twa/app/src/main/res/raw/web_app_manifest.json` was synced on
+  2026-12-28 with the live manifest in `client/vite.config.ts`: `id: "/"`,
+  `display_override: ["standalone","minimal-ui"]`, `categories`
+  `["productivity","utilities"]`, four shortcuts (`/c/new`, `/voice`,
+  `/deep-research`, `/offline`), `share_target` (`/share` GET
+  title/text/url), `icon-512x512.png`, `theme_color: "#FFFFFF"`,
+  `background_color: "#F0F0E9"`, `start_url: "/c/new"`.
+  `android-twa/manifest-checksum.txt` now holds the SHA-256 of that file
+  (`1c915023dafdb342ff2f0c76dab6581beab93ccada0e33fef3f66cf64048c168`).
+  `twa-manifest.json` launcher shortcuts (Voice, Agent marketplace) still
+  describe the previously built vc7 AAB until the next rebuild/version bump.
 
 **Play Console steps (operator, external)**
 1. Confirm the web release with the policy/content-reporting fixes is live on
@@ -75,22 +87,43 @@ the Play policy response.
   Android package `com.opraiz.baanzonchat`, permissions (camera, mic, photo
   library, notifications), URL scheme `baanzonchat`, Android `ACTION_SEND`
   text intent filter.
-- Source: `App.tsx`, `src/{config,links,bridge,devices,push,safeArea,Overlay}.ts(x)`,
-  `scripts/selfcheck.ts`; docs in `mobile/README.md` (WebView bridge, device
-  registration, push probe, deep links, error overlay, `npm run selfcheck`,
-  `npx expo export`).
+- Source: `App.tsx`, `src/{config,links,bridge,devices,push,nativePush,safeArea,Overlay}.ts(x)`,
+  `scripts/selfcheck.ts`, `plugins/withAndroidShareText.js`, `eas.json`; docs in
+  `mobile/README.md` (WebView bridge, device registration, push probe, native
+  push seam, deep links, error overlay, `npm run selfcheck`, `npx expo export`).
+
+**Code-side done (2026-12-28)**
+- Native push seam: `src/nativePush.ts` detects the native modules
+  `expo-notifications` links (`ExpoPushTokenManager`,
+  `ExpoNotificationPermissionsModule`) on `globalThis.expo.modules` without a
+  static package import, requests permission, reads the FCM/APNs token (or an
+  Expo push token when an injected module/project id supplies one) and
+  `PATCH`es `/api/devices/:id` with `pushToken` + `pushProvider`. The devices
+  API/schema now store `pushToken` (select: false, never echoed) and
+  `pushProvider`; if the modules are absent or the server does not echo
+  `pushProvider`, the adapter returns `unavailable`/`unsupported` instead of
+  claiming success.
+- Android share text: local config plugin `plugins/withAndroidShareText.js`
+  patches Kotlin `MainActivity` (`onCreate`/`onNewIntent`) to rewrite
+  `ACTION_SEND` `EXTRA_TEXT` into `baanzonchat://share?text=...`, which reaches
+  the existing `/share` web route. It only applies on `expo prebuild`.
+- `eas.json` build/submit profiles (`development`, `preview`, `production`)
+  added; native credential files (`google-services.json`,
+  `GoogleService-Info.plist`, `*.p8`, `*.p12`) are gitignored.
 
 **Gaps / external**
 - No `ios/` or `android/` native project in repo (generated by `expo prebuild`,
-  gitignored); no `eas.json`; no EAS/Expo account build yet.
+  gitignored); no EAS/Expo account build yet; `eas.json` has no owner/projectId
+  until `eas init` is run by the operator.
 - iOS signing requires Apple Developer account, distribution certificate,
   provisioning profile, Push Notifications capability and APNs key (external).
-- Native push: WebView `PushManager` is normally unavailable; needs
-  `expo-notifications` + FCM (`google-services.json`) + APNs key and native
-  token registration in `src/push.ts` (not implemented).
-- Android share intent launches the app but `Intent.EXTRA_TEXT` is not read
-  (needs native module/config plugin); `/share` web route for share target is
-  still a blocker noted in `docs/pwa-release-checklist.md`.
+- `expo-notifications` is **not installed** (no dependency was added). The
+  native push seam stays dormant until the operator adds it with Expo's version
+  resolver, adds its config plugin, supplies FCM `google-services.json` / APNs
+  key or `GoogleService-Info.plist`, sets an Expo project id, and a server-side
+  native sender actually delivers notifications.
+- Android share-text forwarding needs a fresh `expo prebuild --platform android`
+  and real-device verification; it has not been compiled in this batch.
 - Store submission: 1024x1024 icons, screenshots, privacy policy, App Store
   Connect / Play data-safety answers, review accounts (external).
 
@@ -100,33 +133,56 @@ the Play policy response.
 - `desktop/` Tauri v2 client loading the live web app; config in
   `desktop/src-tauri/tauri.conf.json` (`productName Baanzon Chat`, version
   `1.0.0`, identifier `com.opraiz.baanzonchat`, window 1280x800, tray, deep link
-  scheme `baanzon`, updater endpoint, bundle targets all).
+  scheme `baanzon`, explicit CSP, bundle targets all; updater config is injected
+  at build time from `TAURI_UPDATER_PUBKEY`).
 - Features documented in `desktop/README.md`: tray/menu, single instance,
   global shortcut, navigation guard, notifications, file dialog, updater
   command, JS bridge `window.BaanzonDesktop`, deep-link mapping; Rust unit
   tests via `cargo test --manifest-path src-tauri/Cargo.toml`.
 
+**Code-side done (2026-12-28)**
+- Updater is env/config driven: base `tauri.conf.json` keeps a valid empty
+  updater block (`pubkey: ""`, `endpoints: []`) and `createUpdaterArtifacts:
+  false` (no placeholder pubkey; plugin still initialises).
+  `desktop/scripts/tauri-config.mjs` (run by `npm run build`, tested by
+  `npm run test:config`) writes a gitignored `tauri.release.conf.json` override:
+  empty without `TAURI_UPDATER_PUBKEY` (unsigned build, update checks report
+  "not configured"); with a real pubkey it injects `plugins.updater` and enables
+  updater artifacts (still requires `TAURI_SIGNING_PRIVATE_KEY`).
+- Explicit CSP set in `app.security.csp` (self + `https://baanzonchat.opraiz.com`,
+  no `object-src`, `frame-ancestors 'none'`); note it covers bundled/local
+  content, while the remote page also depends on server CSP headers.
+- Update manifest hosting documented in `desktop/updates/README.md` with
+  `manifest.example.json`; the updater endpoint
+  (`/desktop/updates/{{target}}/{{arch}}/{{current_version}}`) is static JSON
+  hosted by the operator.
+- `.github/workflows/desktop-release.yml` added: manual `workflow_dispatch`
+  build matrix (Windows/macOS/Linux), unsigned by default, optional
+  `updater=true` with `TAURI_UPDATER_PUBKEY`/`TAURI_SIGNING_PRIVATE_KEY`
+  secrets; uploads artifacts only.
+
 **Gaps / external**
-- Updater `pubkey` is placeholder `REPLACE_WITH_TAURI_SIGNER_PUBLIC_KEY`;
-  `tauri build` fails without `TAURI_SIGNING_PRIVATE_KEY` because
-  `createUpdaterArtifacts: true`; update manifest/artifacts hosting at
-  `/desktop/updates/...` is not present.
 - Installers are unsigned: Windows needs a code-signing certificate
   (`bundle.windows.certificateThumbprint`/`signCommand`), macOS needs Developer
   ID certificate + notarization and `icons/icon.icns`, Linux packages are
-  unsigned by default.
-- No desktop CI release workflow; builds must run on each target OS with
-  platform dependencies (WebView2/MSVC, Xcode, WebKitGTK).
-- `security.csp` is `null` in config; review before shipping.
+  unsigned by default. The desktop release workflow has not been run yet and
+  `cargo test` did not finish locally within the batch time limit.
+- Update hosting at `/desktop/updates/...` is documented but not deployed; no
+  release artifacts or manifest are published from this repo automatically.
+- Tauri signer keypair, platform code-signing certs and `TAURI_UPDATER_PUBKEY`
+  remain external operator secrets.
 
 ## A4 - PWA / offline (partial)
 
-- Covered in `docs/pwa-release-checklist.md`: manifest identity/icons/theme OK;
-  service worker precaches hashed assets with `navigateFallback: null` (no
-  offline cold navigation), `/clear-cache` wipes all CacheStorage including
-  precache, share target `/share` route blocker, camera-scan shortcut not in
-  manifest, install prompt only on Chromium (`beforeinstallprompt`), iOS needs
-  manual Add to Home Screen.
+- Covered in `docs/pwa-release-checklist.md`: manifest identity/icons/theme OK
+  (`theme_color: #FFFFFF`, `background_color: #F0F0E9`, `start_url: /c/new`);
+  service worker precaches hashed assets with `navigateFallback: null`, and
+  `sw-push.js` serves the cached `/offline.html` fallback for failed
+  navigations (not the full app shell), `/clear-cache` wipes all CacheStorage
+  including precache, `/share` route now exists (`ShareTargetRoute`), manifest
+  includes four shortcuts (the fourth, "Scan document", points at `/offline`),
+  install prompt only on Chromium (`beforeinstallprompt`), iOS needs manual Add
+  to Home Screen.
 - Manual checks (Lighthouse PWA, install prompt, SW update, shortcuts, offline
   behavior) require a browser/device; no automated manifest/SW test lane.
 
@@ -175,5 +231,7 @@ the Play policy response.
    `assetlinks.json` -> internal/closed testing -> staged production rollout.
 3. Desktop/mobile/extension builds only after web API is stable; complete
    signing and store accounts first (external, long lead time).
-4. Do not advertise share-target or native push until the `/share` route and
-   native push modules exist.
+4. Share-target (`/share` route + Android share plugin) is wired in code;
+   native push still needs `expo-notifications` + FCM/APNs credentials and a
+   native sender before advertising push delivery. Re-run `expo prebuild` and
+   verify both on physical devices.

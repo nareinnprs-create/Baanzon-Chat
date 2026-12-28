@@ -191,6 +191,41 @@ describe('createEvalService', () => {
     expect(run.status).toBe('failed');
     expect(run.scores?.[0].failures).toEqual(['transport down']);
   });
+
+  it('persists tool traces and timing from the invoker in the stored scores', async () => {
+    const store = memoryStore();
+    const invokeAgent = jest.fn().mockResolvedValue({
+      output: 'Hello',
+      durationMs: 25,
+      steps: [
+        { type: 'model', iteration: 0, durationMs: 5 },
+        { type: 'tool', name: 'calculator', args: { x: 1 }, result: '1', durationMs: 10 },
+      ],
+    });
+    const service = createEvalService({
+      store,
+      invokers: { invokeAgent, invokeWorkflow: jest.fn() },
+    });
+
+    const run = await service.startRun({ agentId: 'a1', datasetName: 'set', dataset });
+
+    expect(invokeAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'a1', input: 'hi', includeTrace: true }),
+    );
+    expect(run.scores?.[0]).toEqual(
+      expect.objectContaining({
+        name: 'greeting',
+        passed: true,
+        failures: [],
+        output: 'Hello',
+        durationMs: 25,
+        steps: [
+          { type: 'model', iteration: 0, durationMs: 5 },
+          { type: 'tool', name: 'calculator', args: { x: 1 }, result: '1', durationMs: 10 },
+        ],
+      }),
+    );
+  });
 });
 
 describe('createNoTransportEvalInvokers', () => {

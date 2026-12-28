@@ -148,6 +148,20 @@ describe('evals route wiring', () => {
     expect(mockCleanupMCPRequestContextForReq).toHaveBeenCalledWith(req);
   });
 
+  it('serves the model catalog with cost/latency metadata and gateway health', async () => {
+    const res = await request(app()).get('/catalog');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.models)).toBe(true);
+    expect(res.body.models.length).toBeGreaterThan(0);
+    expect(res.body.models[0]).toMatchObject({
+      slug: expect.any(String),
+      costTier: expect.any(String),
+      estimatedLatencyMs: expect.any(Number),
+      chain: expect.any(Array),
+    });
+    expect(res.body.health).toEqual(expect.any(Object));
+  });
+
   it('returns null from the tool loader when no tools load', async () => {
     mockCreateEvalInvokers.mockReturnValue({});
     await request(app())

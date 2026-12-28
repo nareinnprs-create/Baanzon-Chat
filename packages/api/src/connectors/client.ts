@@ -996,6 +996,74 @@ async function executeLinear(
   throw new ConnectorError('unknown_operation', `Unknown operation: linear/${operation}`, 404);
 }
 
+/* Generic REST adapter for providers without a bespoke client */
+
+async function executeGenericRest(
+  provider: ConnectorProviderDefinition,
+  operation: string,
+  params: ConnectorParams,
+  accessToken: string,
+  fetchImpl: ConnectorFetch,
+): Promise<unknown> {
+  const rest = provider.rest;
+  const spec = rest?.operations[operation];
+  if (!rest || !spec) {
+    throw new ConnectorError(
+      'unknown_operation',
+      `Unknown operation: ${provider.id}/${operation}`,
+      404,
+    );
+  }
+  let path = spec.path;
+  for (const [placeholder, paramName] of Object.entries(spec.pathParams ?? {})) {
+    const value = readStringParam(params, paramName, { required: true, maxLength: 256 })!;
+    path = path.replace(`{${placeholder}}`, encodeURIComponent(value));
+  }
+  if (path.includes('{')) {
+    throw new ConnectorError('invalid_params', 'Missing path parameter for connector request', 400);
+  }
+  let url: URL;
+  try {
+    url = new URL(`${rest.baseUrl}${path.startsWith('/') ? path : `/${path}`}`);
+  } catch {
+    throw new ConnectorError(
+      'unavailable',
+      `${provider.name} endpoint is not configured with a valid URL`,
+      503,
+    );
+  }
+  if (operation === 'search_items') {
+    readStringParam(params, 'query', { required: true, maxLength: 256 });
+  }
+  if (params.limit !== undefined && params.limit !== null && params.limit !== '') {
+    readIntParam(params, 'limit', { defaultValue: 25, min: 1, max: 100 });
+  }
+  for (const [paramName, queryKey] of Object.entries(spec.query ?? {})) {
+    const value = params[paramName];
+    if (value === undefined || value === null || value === '') {
+      continue;
+    }
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      url.searchParams.set(queryKey, String(value).trim());
+    } else {
+      throw new ConnectorError(
+        'invalid_params',
+        `Parameter "${paramName}" must be a primitive value`,
+        400,
+      );
+    }
+  }
+  const init: ProviderRequestInit = { headers: jsonHeaders(accessToken) };
+  if (spec.body === 'params') {
+    init.method = spec.method === 'GET' ? 'POST' : spec.method;
+    init.body = JSON.stringify(params ?? {});
+  } else {
+    init.method = spec.method;
+  }
+  const payload = await requestJson<unknown>(provider, fetchImpl, url.toString(), init);
+  return payload ?? {};
+}
+
 export async function executeConnectorOperation(input: {
   provider: ConnectorProviderDefinition;
   operation: string;
@@ -1037,6 +1105,9 @@ export async function executeConnectorOperation(input: {
     case 'linear':
       return executeLinear(provider, operation, params, input.accessToken, fetchImpl);
     default:
+      if (provider.rest) {
+        return executeGenericRest(provider, operation, params, input.accessToken, fetchImpl);
+      }
       throw new ConnectorError(
         'unknown_provider',
         `Unknown connector provider: ${provider.id}`,

@@ -42,8 +42,10 @@ const mockCreateIndiaCoreHandlers = jest.fn((...args) => {
   return mockHandlers;
 });
 
+const mockCreateIndiaCreditEnforcement = jest.fn(() => ({ env: process.env }));
 jest.mock('@librechat/api', () => ({
   createIndiaCoreHandlers: (...args) => mockCreateIndiaCoreHandlers(...args),
+  createIndiaCreditEnforcement: (...args) => mockCreateIndiaCreditEnforcement(...args),
 }));
 
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
@@ -74,8 +76,10 @@ describe('India core route wiring', () => {
     }
   });
 
-  it('constructs handlers with the shared db store', () => {
-    expect(mockFactoryArgs).toEqual([{ db: mockDb }]);
+  it('constructs handlers with the shared db store and credit enforcement', () => {
+    expect(mockFactoryArgs).toEqual([
+      { db: mockDb, enforcement: { env: process.env } },
+    ]);
     expect(typeof coreRouter).toBe('function');
   });
 

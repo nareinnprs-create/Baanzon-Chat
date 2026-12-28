@@ -31,7 +31,7 @@
       "showMenuOnRightClick": true
     },
     "security": {
-      "csp": null
+      "csp": "default-src 'self' https://baanzonchat.opraiz.com; script-src 'self' 'unsafe-inline' https://baanzonchat.opraiz.com; style-src 'self' 'unsafe-inline' https://baanzonchat.opraiz.com; img-src 'self' data: blob: https:; font-src 'self' data: https://baanzonchat.opraiz.com; connect-src 'self' https://baanzonchat.opraiz.com wss://baanzonchat.opraiz.com; media-src 'self' blob: https://baanzonchat.opraiz.com; worker-src 'self' blob:; frame-src 'self' https://baanzonchat.opraiz.com; object-src 'none'; base-uri 'self'; form-action 'self' https://baanzonchat.opraiz.com; frame-ancestors 'none'"
     }
   },
   "plugins": {
@@ -41,10 +41,8 @@
       }
     },
     "updater": {
-      "pubkey": "REPLACE_WITH_TAURI_SIGNER_PUBLIC_KEY",
-      "endpoints": [
-        "https://baanzonchat.opraiz.com/desktop/updates/{{target}}/{{arch}}/{{current_version}}"
-      ]
+      "pubkey": "",
+      "endpoints": []
     }
   },
   "bundle": {
@@ -53,7 +51,7 @@
     "category": "Productivity",
     "shortDescription": "Baanzon Chat desktop client",
     "longDescription": "Native desktop window for Baanzon Chat.",
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

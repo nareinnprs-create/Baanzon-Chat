@@ -37,6 +37,12 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
   deleteMemory: ({ userId, key, agentId }: t.DeleteMemoryParams) => Promise<t.MemoryResult>;
   setMemoryById: (params: t.SetMemoryByIdParams) => Promise<t.SetMemoryByIdResult>;
   setMemoryEmbedding: (params: t.SetMemoryEmbeddingParams) => Promise<t.SetMemoryEmbeddingResult>;
+  getMemoriesWithVectors: (
+    params: t.GetMemoriesWithVectorsParams,
+  ) => Promise<t.IMemoryEntryLean[]>;
+  getMemoriesMissingEmbeddings: (
+    params: t.GetMemoriesWithVectorsParams,
+  ) => Promise<t.IMemoryEntryLean[]>;
   deleteMemoryById: (params: t.MemoryByIdParams) => Promise<t.MemoryResult>;
   getAllUserMemories: (userId: string | Types.ObjectId) => Promise<t.IMemoryEntryLean[]>;
   getUserMemories: ({ userId, agentId }: t.GetUserMemoriesParams) => Promise<t.IMemoryEntryLean[]>;
@@ -122,7 +128,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
       }
 
       const MemoryEntry = mongoose.models.MemoryEntry;
-      const unset: Record<string, ''> = { embedding: '' };
+      const unset: Record<string, ''> = { embedding: '', embeddingVector: '' };
       if (expiresAt === null) unset.expiresAt = '';
       if (source === null) unset.source = '';
       if (confidence === null) unset.confidence = '';
@@ -219,7 +225,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
         }
       }
 
-      const unset: Record<string, ''> = { embedding: '' };
+      const unset: Record<string, ''> = { embedding: '', embeddingVector: '' };
       if (expiresAt === null) unset.expiresAt = '';
       if (source === null) unset.source = '';
       if (confidence === null) unset.confidence = '';
@@ -262,24 +268,36 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     vectorId,
     model,
     dimensions,
+    vector,
   }: t.SetMemoryEmbeddingParams): Promise<t.SetMemoryEmbeddingResult> {
     try {
       if (!mongoose.Types.ObjectId.isValid(id) || !vectorId) {
         return { ok: false };
       }
+      const usableVector =
+        Array.isArray(vector) &&
+        vector.length > 0 &&
+        vector.every((value) => typeof value === 'number' && Number.isFinite(value))
+          ? vector
+          : undefined;
 
       const embedding: t.MemoryEmbedding = { vectorId, embeddedAt: new Date() };
       if (model !== undefined) {
         embedding.model = model;
       }
-      if (dimensions !== undefined) {
-        embedding.dimensions = dimensions;
+      const resolvedDimensions = dimensions ?? usableVector?.length;
+      if (resolvedDimensions !== undefined) {
+        embedding.dimensions = resolvedDimensions;
       }
 
       const MemoryEntry = mongoose.models.MemoryEntry;
+      const update: Record<string, unknown> = { embedding };
+      if (usableVector) {
+        update.embeddingVector = usableVector;
+      }
       const updatedMemory = (await MemoryEntry.findOneAndUpdate(
         { _id: id, userId },
-        { $set: { embedding } },
+        usableVector ? { $set: update } : { $set: update, $unset: { embeddingVector: '' } },
         { new: true, runValidators: true },
       ).lean()) as t.IMemoryEntryLean | null;
 
@@ -287,6 +305,62 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     } catch (error) {
       throw new Error(
         `Failed to set memory embedding: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      );
+    }
+  }
+
+  /** Active memories that carry a persisted vector, newest first, bounded. */
+  async function getMemoriesWithVectors({
+    userId,
+    limit,
+  }: t.GetMemoriesWithVectorsParams): Promise<t.IMemoryEntryLean[]> {
+    try {
+      const MemoryEntry = mongoose.models.MemoryEntry;
+      const capped = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit as number), 1), 500) : 200;
+      return (await MemoryEntry.find({
+        userId,
+        embeddingVector: { $exists: true, $ne: [] },
+        ...activeMemoryFilter(),
+      })
+        .select('+embeddingVector')
+        .sort({ updated_at: -1, _id: -1 })
+        .limit(capped)
+        .lean()) as t.IMemoryEntryLean[];
+    } catch (error) {
+      throw new Error(
+        `Failed to get memories with vectors: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      );
+    }
+  }
+
+  /** Active memories still missing a persisted embedding vector (backfill queue). */
+  async function getMemoriesMissingEmbeddings({
+    userId,
+    limit,
+  }: t.GetMemoriesWithVectorsParams): Promise<t.IMemoryEntryLean[]> {
+    try {
+      const MemoryEntry = mongoose.models.MemoryEntry;
+      const capped = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit as number), 1), 200) : 50;
+      return (await MemoryEntry.find({
+        userId,
+        $and: [
+          activeMemoryFilter(),
+          {
+            $or: [
+              { 'embedding.vectorId': { $exists: false } },
+              { 'embedding.vectorId': null },
+              { embeddingVector: { $exists: false } },
+              { embeddingVector: { $size: 0 } },
+            ],
+          },
+        ],
+      })
+        .sort({ updated_at: -1, _id: -1 })
+        .limit(capped)
+        .lean()) as t.IMemoryEntryLean[];
+    } catch (error) {
+      throw new Error(
+        `Failed to get memories missing embeddings: ${error instanceof Error ? error.message : 'Unknown error'}`,
       );
     }
   }
@@ -477,6 +551,8 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
     deleteMemory,
     setMemoryById,
     setMemoryEmbedding,
+    getMemoriesWithVectors,
+    getMemoriesMissingEmbeddings,
     deleteMemoryById,
     getAllUserMemories,
     getUserMemories,

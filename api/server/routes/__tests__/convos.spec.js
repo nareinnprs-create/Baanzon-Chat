@@ -2164,6 +2164,62 @@ describe('Convos Routes', () => {
       expect(response.status).toBe(500);
     });
   });
+
+  describe('GET /api/convos/gen_title/:conversationId fallback', () => {
+    const mockConversationId = 'test-conversation-gen-title';
+    const getLogStores = require('~/cache/getLogStores');
+    let titleCache;
+
+    beforeEach(() => {
+      titleCache = {
+        get: jest.fn().mockResolvedValue(null),
+        delete: jest.fn().mockResolvedValue(undefined),
+      };
+      getLogStores.mockReturnValue(titleCache);
+    });
+
+    it('falls back to the stored conversation title when no generated title is cached', async () => {
+      getConvo.mockResolvedValueOnce({
+        conversationId: mockConversationId,
+        title: 'Stored fallback title',
+      });
+
+      const response = await request(app).get(`/api/convos/gen_title/${mockConversationId}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ title: 'Stored fallback title' });
+      expect(getConvo).toHaveBeenCalledWith('test-user-123', mockConversationId);
+    });
+
+    it('derives a title from the first message and persists it when the stored title is default', async () => {
+      const models = require('~/models');
+      getConvo.mockResolvedValueOnce({
+        conversationId: mockConversationId,
+        title: 'New Chat',
+      });
+      models.getMessages = jest
+        .fn()
+        .mockResolvedValueOnce([{ isCreatedByUser: true, text: 'Explain   GST  filing  for  small business' }]);
+
+      const response = await request(app).get(`/api/convos/gen_title/${mockConversationId}`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.title).toBe('Explain GST filing for small business');
+      expect(saveConvo).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'test-user-123' }),
+        { conversationId: mockConversationId, title: 'Explain GST filing for small business' },
+        expect.objectContaining({ noUpsert: true }),
+      );
+    });
+
+    it('returns 404 when the conversation does not exist', async () => {
+      getConvo.mockResolvedValueOnce(null);
+
+      const response = await request(app).get(`/api/convos/gen_title/${mockConversationId}`);
+
+      expect(response.status).toBe(404);
+    });
+  });
 });
 
 /**

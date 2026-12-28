@@ -774,4 +774,37 @@ describe('India credit ledger via payments', () => {
     expect(await listIndiaCreditGrants({ db: store, userId: USER_ID })).toHaveLength(1);
     expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(600);
   });
+
+  it('defines costs for the newly metered OCR/messaging/core/student/research actions', () => {
+    const actions = [
+      'document.ocr',
+      'messaging.send',
+      'trust.citations.verify',
+      'language.transform',
+      'student.medical.attempt',
+      'student.engineering.lab_report',
+      'student.engineering.viva',
+      'student.engineering.solve',
+      'student.placement.resume',
+      'student.placement.mock_interview',
+      'student.coding.practice',
+      'student.coding.judge',
+      'research.thesis.originality',
+      'research.thesis.format',
+      'research.dpr.generate',
+      'research.citation.lookup',
+    ] as const;
+    for (const action of actions) {
+      expect(DEFAULT_INDIA_ACTION_COSTS[action]).toBeGreaterThan(0);
+    }
+    const config = resolveIndiaEnforcementConfig({ env: {} as NodeJS.ProcessEnv });
+    expect(config.enabled).toBe(false);
+    expect(config.costs['document.ocr']).toBe(DEFAULT_INDIA_ACTION_COSTS['document.ocr']);
+    const overridden = resolveIndiaEnforcementConfig({
+      env: {} as NodeJS.ProcessEnv,
+      config: { enforcement: { enabled: true, costs: { 'document.ocr': 7 } } },
+    });
+    expect(overridden).toMatchObject({ enabled: true });
+    expect(overridden.costs['document.ocr']).toBe(7);
+  });
 });

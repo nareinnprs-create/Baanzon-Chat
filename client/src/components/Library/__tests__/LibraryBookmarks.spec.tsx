@@ -29,7 +29,7 @@ jest.mock('~/components/Bookmarks/EditBookmarkButton', () => ({
   },
 }));
 
-jest.mock('~/components/Bookmarks/DeleteBookmarkButton', () => ({
+jest.mock('../UndoDeleteBookmarkButton', () => ({
   __esModule: true,
   default: ({ bookmark }: { bookmark: string }) => {
     const React = jest.requireActual<typeof import('react')>('react');

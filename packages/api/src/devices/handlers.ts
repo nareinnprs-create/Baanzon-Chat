@@ -16,6 +16,8 @@ const createDeviceSchema = z.object({
   appVersion: z.string().trim().min(1).max(50).optional(),
   ipAddress: z.string().trim().min(1).max(64).optional(),
   userAgent: z.string().trim().min(1).max(1000).optional(),
+  pushToken: z.string().trim().min(1).max(4096).optional(),
+  pushProvider: z.enum(['fcm', 'apns', 'expo']).optional(),
   lastSeenAt: z.coerce.date().optional(),
   isActive: z.boolean().optional(),
 });
@@ -56,6 +58,7 @@ function serializeDevice(record: DeviceRecord): DeviceDTO {
     appVersion: record.appVersion,
     ipAddress: record.ipAddress,
     userAgent: record.userAgent,
+    pushProvider: record.pushProvider,
     lastSeenAt: toIso(record.lastSeenAt),
     isActive: record.isActive ?? true,
     tenantId: record.tenantId,
@@ -214,5 +217,31 @@ export function createDevicesHandlers(deps: DeviceDataSource): DevicesHandlers {
     }
   }
 
-  return { list, get, create, update, delete: remove };
+  /** Marks an owned device inactive (revoked) without deleting its audit row. */
+  async function revoke(req: ServerRequest, res: Response): Promise<Response> {
+    const actor = resolveActor(req, res);
+    if (!actor) {
+      return res;
+    }
+    const id = resolveId(req, res);
+    if (!id) {
+      return res;
+    }
+    try {
+      const existing = await deps.getDevice(id);
+      if (!existing || !isVisible(existing, actor)) {
+        return res.status(404).json({ error: 'Device not found' });
+      }
+      const updated = await deps.updateDevice(id, { isActive: false });
+      if (!updated) {
+        return res.status(404).json({ error: 'Device not found' });
+      }
+      return res.status(200).json(serializeDevice(updated));
+    } catch (error) {
+      logger.error('[devices] Error revoking device', error);
+      return res.status(500).json({ error: 'Error revoking device' });
+    }
+  }
+
+  return { list, get, create, update, revoke, delete: remove };
 }

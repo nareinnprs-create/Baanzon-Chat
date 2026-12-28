@@ -8,8 +8,10 @@ human review.
 ## Locale inventory
 
 - Locale bundles: **58** (`client/src/locales/<lang>/translation.json`).
-- Keys per bundle: **5,289** — every locale now has the same key set and count
-  as `client/src/locales/en/translation.json` (5,289).
+- Keys per bundle: **6,160** - every locale has the same key count as
+  `client/src/locales/en/translation.json` (6,160; verified 2026-12-28 with a
+  key-parity scan across all 58 bundles; the 5,289 figure above was the
+  2026-12-26 snapshot before later feature strings were added).
 - Existing locale keys are flat `com_ui_*` strings in each
   `translation.json`; existing translations and key order were preserved.
 
@@ -39,8 +41,11 @@ Script: `scripts/promote-missing-i18n-keys.mjs`.
 - **Translation status:** all 59 propagated values in non-English locales are
   English fallback strings. They are present (so `localize` no longer returns
   the raw key) but are **not translated**; human/LLM translation review is
-  pending. `--check` verifies key parity and that all literal `com_ui_*` keys
-  referenced by ChatFirst/Offline exist in `en`, not translation quality.
+  pending. Later feature waves added further strings (key parity now 6,160 per
+  bundle across all 58 locales), but newly added keys without a reviewed
+  translation remain English fallbacks. `--check` verifies key parity and that
+  all literal `com_ui_*` keys referenced by ChatFirst/Offline exist in `en`,
+  not translation quality.
 
 ### Fallback key audit (ChatFirst + Offline)
 

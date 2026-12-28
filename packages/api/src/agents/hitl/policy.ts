@@ -62,21 +62,85 @@ export interface ToolApprovalPolicyLayers {
  * mode. An explicit endpoint `enabled: false` remains the administrator emergency
  * override. `agent`/`skills` are accepted but not yet merged.
  */
+function uniquePatterns(...lists: Array<string[] | undefined>): string[] | undefined {
+  const merged = new Set<string>();
+  for (const list of lists) {
+    for (const pattern of list ?? []) {
+      if (typeof pattern === 'string' && pattern.length > 0) {
+        merged.add(pattern);
+      }
+    }
+  }
+  return merged.size > 0 ? Array.from(merged) : undefined;
+}
+
+function mergeAgentPolicy(
+  base: NonNullable<TToolApprovalPolicy>,
+  agent: TToolApprovalPolicy | undefined,
+): NonNullable<TToolApprovalPolicy> {
+  if (!agent) {
+    return base;
+  }
+  // Per-agent overrides refine mode/allow/deny/ask/reason only; `enabled` and
+  // `hooks` stay endpoint-owned so an agent cannot flip the global kill switch.
+  const merged: NonNullable<TToolApprovalPolicy> = { ...base };
+  if (agent.mode !== undefined) merged.mode = agent.mode;
+  if (agent.allow !== undefined) merged.allow = agent.allow;
+  if (agent.deny !== undefined) merged.deny = agent.deny;
+  if (agent.ask !== undefined) merged.ask = agent.ask;
+  if (agent.reason !== undefined) merged.reason = agent.reason;
+  return merged;
+}
+
+function mergeSkillPolicies(
+  base: NonNullable<TToolApprovalPolicy>,
+  skills: TToolApprovalPolicy[] | undefined,
+): NonNullable<TToolApprovalPolicy> {
+  if (!skills || skills.length === 0) {
+    return base;
+  }
+  // Skills may only TIGHTEN: contribute ask/deny entries. They can never grant
+  // bypass/dontAsk, widen allow, or change the mode/reason.
+  const ask = uniquePatterns(base.ask, ...skills.map((skill) => skill?.ask));
+  const deny = uniquePatterns(base.deny, ...skills.map((skill) => skill?.deny));
+  const unchangedAsk = (ask?.length ?? 0) === (base.ask?.length ?? 0);
+  const unchangedDeny = (deny?.length ?? 0) === (base.deny?.length ?? 0);
+  if (unchangedAsk && unchangedDeny) {
+    return base;
+  }
+  return {
+    ...base,
+    ...(ask ? { ask } : {}),
+    ...(deny ? { deny } : {}),
+  };
+}
+
 export function resolveToolApprovalPolicy(
   layers: ToolApprovalPolicyLayers,
 ): TToolApprovalPolicy | undefined {
+  let baseline = layers.endpoint;
   if (
     layers.attachedCodeEnvironment === true &&
-    layers.endpoint?.enabled !== true &&
-    layers.endpoint?.enabled !== false
+    baseline?.enabled !== true &&
+    baseline?.enabled !== false
   ) {
-    return {
-      ...layers.endpoint,
+    baseline = {
+      ...baseline,
       enabled: true,
       mode: 'bypass',
     };
   }
-  return layers.endpoint;
+  if (baseline == null) {
+    // The endpoint policy is the sole owner of the `enabled` kill switch;
+    // per-agent/skill layers cannot activate approval on their own.
+    return undefined;
+  }
+  if (baseline.enabled === false) {
+    // Administrator emergency override stays final for every layer.
+    return baseline;
+  }
+  const withAgent = mergeAgentPolicy(baseline, layers.agent);
+  return mergeSkillPolicies(withAgent, layers.skills);
 }
 
 /**

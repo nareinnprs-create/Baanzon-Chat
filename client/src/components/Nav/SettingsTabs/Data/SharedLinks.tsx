@@ -1,8 +1,8 @@
-import { useCallback, useState, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
 import { Trans } from 'react-i18next';
 import { useRecoilValue } from 'recoil';
 import { Link } from 'react-router-dom';
-import { TrashIcon, ExternalLink, MessageSquare, Lock } from 'lucide-react';
+import { TrashIcon, ExternalLink, MessageSquare, Lock, Pencil } from 'lucide-react';
 import {
   Label,
   Button,
@@ -12,6 +12,7 @@ import {
   OGDialogTitle,
   TooltipAnchor,
   OGDialogHeader,
+  OGDialogDescription,
   OGDialogTrigger,
   OGDialogContent,
   useToastContext,
@@ -21,13 +22,27 @@ import {
 import type { SharedLinkItem, SharedLinksListParams } from 'librechat-data-provider';
 import type { SortingState, Updater } from '@tanstack/react-table';
 import type { TableColumn } from '@librechat/client';
-import { useDeleteSharedLinkMutation, useSharedLinksQuery } from '~/data-provider';
+import type { TranslationKeys } from '~/hooks';
+import UndoToast from '~/components/Sharing/UndoToast';
+import {
+  useDeleteSharedLinkMutation,
+  useSharedLinksQuery,
+  useUpdateSharedLinkMutation,
+} from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
 import { formatDate } from '~/utils';
 import store from '~/store';
 
 const PAGE_SIZE = 25;
+const UNDO_WINDOW_MS = 5000;
+const EXPIRY_OPTIONS: ReadonlyArray<{ value: string; labelKey: TranslationKeys }> = [
+  { value: 'keep', labelKey: 'com_ui_shared_link_expiry_keep' },
+  { value: 'never', labelKey: 'com_ui_shared_link_expiry_never' },
+  { value: '24', labelKey: 'com_ui_shared_link_expiry_24h' },
+  { value: '168', labelKey: 'com_ui_shared_link_expiry_7d' },
+  { value: '720', labelKey: 'com_ui_shared_link_expiry_30d' },
+];
 
 const DEFAULT_PARAMS: SharedLinksListParams = {
   pageSize: PAGE_SIZE,
@@ -48,6 +63,13 @@ export default function SharedLinks() {
   const isSmallScreen = useMediaQuery('(max-width: 768px)');
   const [deleteRow, setDeleteRow] = useState<SharedLinkItem | null>(null);
   const [queryParams, setQueryParams] = useState<SharedLinksListParams>(DEFAULT_PARAMS);
+  const [pendingDelete, setPendingDelete] = useState<SharedLinkItem | null>(null);
+  const pendingDeleteRef = useRef<SharedLinkItem | null>(null);
+  const deleteTimerRef = useRef<number | null>(null);
+  const [editRow, setEditRow] = useState<SharedLinkItem | null>(null);
+  const [editExpiry, setEditExpiry] = useState('keep');
+  const [editPassword, setEditPassword] = useState('');
+  const [editRemovePassword, setEditRemovePassword] = useState(false);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, refetch, isLoading, isFetching } =
     useSharedLinksQuery(queryParams, {
@@ -81,8 +103,12 @@ export default function SharedLinks() {
       return [];
     }
 
-    return data.pages.flatMap((page) => page.links.filter(Boolean));
-  }, [data?.pages]);
+    const links = data.pages.flatMap((page) => page.links.filter(Boolean));
+    if (pendingDelete == null) {
+      return links;
+    }
+    return links.filter((link) => link.shareId !== pendingDelete.shareId);
+  }, [data?.pages, pendingDelete]);
 
   const sorting = useMemo<SortingState>(
     () => [
@@ -132,44 +158,128 @@ export default function SharedLinks() {
       });
     },
   });
+  const deleteMutationRef = useRef(deleteMutation);
+  deleteMutationRef.current = deleteMutation;
 
-  const handleDelete = useCallback(
-    async (selectedRows: SharedLinkItem[]) => {
-      const validRows = selectedRows.filter(
-        (row) => typeof row.shareId === 'string' && row.shareId.length > 0,
-      );
+  const updateMutation = useUpdateSharedLinkMutation({
+    onSuccess: async () => {
+      setEditRow(null);
+      await refetch();
+      showToast({
+        message: localize('com_ui_shared_link_updated'),
+        severity: NotificationSeverity.SUCCESS,
+      });
+    },
+    onError: (error) => {
+      console.error('Update shared link error:', error);
+      showToast({
+        message: localize('com_ui_shared_link_update_error'),
+        severity: NotificationSeverity.ERROR,
+      });
+    },
+  });
 
-      if (validRows.length === 0) {
-        showToast({
-          message: localize('com_ui_no_valid_items'),
-          severity: NotificationSeverity.WARNING,
-        });
+  const clearDeleteTimer = useCallback(() => {
+    if (deleteTimerRef.current != null) {
+      window.clearTimeout(deleteTimerRef.current);
+      deleteTimerRef.current = null;
+    }
+  }, []);
+
+  const commitPendingDelete = useCallback(async () => {
+    const row = pendingDeleteRef.current;
+    if (!row) {
+      return;
+    }
+    pendingDeleteRef.current = null;
+    clearDeleteTimer();
+    setPendingDelete(null);
+    try {
+      await deleteMutation.mutateAsync({ shareId: row.shareId });
+      showToast({
+        message: localize('com_ui_shared_link_delete_success'),
+        severity: NotificationSeverity.SUCCESS,
+      });
+    } catch (error) {
+      console.error('Failed to delete shared link:', error);
+    }
+  }, [clearDeleteTimer, deleteMutation, localize, showToast]);
+
+  const commitPendingDeleteRef = useRef(commitPendingDelete);
+  commitPendingDeleteRef.current = commitPendingDelete;
+
+  useEffect(
+    () => () => {
+      const row = pendingDeleteRef.current;
+      if (!row) {
         return;
       }
-
-      try {
-        for (const row of validRows) {
-          await deleteMutation.mutateAsync({ shareId: row.shareId });
-        }
-
-        showToast({
-          message: localize(
-            validRows.length === 1
-              ? 'com_ui_shared_link_delete_success'
-              : 'com_ui_shared_link_bulk_delete_success',
-          ),
-          severity: NotificationSeverity.SUCCESS,
-        });
-      } catch (error) {
-        console.error('Failed to delete shared links:', error);
-        showToast({
-          message: localize('com_ui_bulk_delete_error'),
-          severity: NotificationSeverity.ERROR,
-        });
+      pendingDeleteRef.current = null;
+      if (deleteTimerRef.current != null) {
+        window.clearTimeout(deleteTimerRef.current);
+        deleteTimerRef.current = null;
       }
+      void deleteMutationRef.current.mutateAsync({ shareId: row.shareId }).catch(() => {});
     },
-    [deleteMutation, showToast, localize],
+    [],
   );
+
+  const scheduleDelete = useCallback(
+    (row: SharedLinkItem) => {
+      if (typeof row.shareId !== 'string' || row.shareId.length === 0) {
+        return;
+      }
+      if (pendingDeleteRef.current != null) {
+        void commitPendingDelete();
+      }
+      pendingDeleteRef.current = row;
+      setPendingDelete(row);
+      clearDeleteTimer();
+      deleteTimerRef.current = window.setTimeout(() => {
+        void commitPendingDeleteRef.current();
+      }, UNDO_WINDOW_MS);
+    },
+    [clearDeleteTimer, commitPendingDelete],
+  );
+
+  const undoDelete = useCallback(() => {
+    pendingDeleteRef.current = null;
+    clearDeleteTimer();
+    setPendingDelete(null);
+    showToast({
+      message: localize('com_ui_shared_link_restored'),
+      severity: NotificationSeverity.SUCCESS,
+    });
+  }, [clearDeleteTimer, localize, showToast]);
+
+  const openEdit = useCallback((row: SharedLinkItem) => {
+    setEditRow(row);
+    setEditExpiry('keep');
+    setEditPassword('');
+    setEditRemovePassword(false);
+  }, []);
+
+  const saveEdit = useCallback(async () => {
+    if (!editRow) {
+      return;
+    }
+    const payload: { shareId: string; expiresInHours?: number | null; password?: string | null } = {
+      shareId: editRow.shareId,
+    };
+    if (editExpiry !== 'keep') {
+      payload.expiresInHours = editExpiry === 'never' ? null : Number(editExpiry);
+    }
+    if (editRemovePassword) {
+      payload.password = null;
+    } else if (editPassword.trim() !== '') {
+      payload.password = editPassword;
+    }
+    try {
+      await updateMutation.mutateAsync(payload);
+    } catch {
+      /* onError shows the toast */
+    }
+  }, [editExpiry, editPassword, editRemovePassword, editRow, updateMutation]);
 
   const handleFetchNextPage = useCallback(async () => {
     if (hasNextPage !== true || isFetchingNextPage) {
@@ -178,11 +288,15 @@ export default function SharedLinks() {
     await fetchNextPage();
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
-  const confirmDelete = useCallback(async () => {
-    if (deleteRow) {
-      await handleDelete([deleteRow]);
+  const confirmDelete = useCallback(() => {
+    if (!deleteRow) {
+      return;
     }
-  }, [deleteRow, handleDelete]);
+    const row = deleteRow;
+    setIsDeleteOpen(false);
+    setDeleteRow(null);
+    scheduleDelete(row);
+  }, [deleteRow, scheduleDelete]);
 
   const columns = useMemo<TableColumn<SharedLinkRow, unknown>[]>(
     () => [
@@ -242,11 +356,39 @@ export default function SharedLinks() {
         },
       },
       {
+        accessorKey: 'expiredAt',
+        header: localize('com_ui_shared_link_expiry_column'),
+        enableSorting: false,
+        cell: ({ row }) => {
+          const expiredAt = row.original.expiredAt;
+          if (!expiredAt) {
+            return (
+              <span className="text-text-secondary">
+                {localize('com_ui_shared_link_no_expiry')}
+              </span>
+            );
+          }
+          const date = new Date(expiredAt);
+          const expired = !Number.isNaN(date.getTime()) && date.getTime() <= Date.now();
+          return (
+            <span className={expired ? 'text-status-error' : 'text-text-secondary'}>
+              {expired
+                ? localize('com_ui_shared_link_expired')
+                : formatDate(expiredAt, isSmallScreen)}
+            </span>
+          );
+        },
+        meta: {
+          width: 20,
+          desktopOnly: true,
+        },
+      },
+      {
         id: 'actions',
         header: localize('com_assistants_actions'),
         enableSorting: false,
         meta: {
-          width: 20,
+          width: 24,
         },
         cell: ({ row }) => (
           <div className="flex items-center gap-2">
@@ -264,6 +406,20 @@ export default function SharedLinks() {
                   >
                     <MessageSquare className="size-4" aria-hidden="true" />
                   </a>
+                </Button>
+              }
+            />
+            <TooltipAnchor
+              description={localize('com_ui_shared_link_edit')}
+              render={
+                <Button
+                  variant="row-action"
+                  size="icon-sm"
+                  onClick={() => openEdit(row.original)}
+                  aria-label={localize('com_ui_shared_link_edit')}
+                  aria-haspopup="dialog"
+                >
+                  <Pencil className="size-4" aria-hidden="true" />
                 </Button>
               }
             />
@@ -291,7 +447,7 @@ export default function SharedLinks() {
         ),
       },
     ],
-    [isSmallScreen, localize],
+    [isSmallScreen, localize, openEdit],
   );
 
   return (
@@ -368,6 +524,104 @@ export default function SharedLinks() {
           }}
         />
       </OGDialog>
+
+      <OGDialog open={editRow != null} onOpenChange={(open) => !open && setEditRow(null)}>
+        <OGDialogContent
+          className="w-11/12 max-w-md"
+          showCloseButton={false}
+          data-testid="shared-link-edit-dialog"
+        >
+          <OGDialogHeader>
+            <OGDialogTitle>{localize('com_ui_shared_link_edit_title')}</OGDialogTitle>
+            <OGDialogDescription className="text-sm text-text-secondary">
+              {localize('com_ui_shared_link_edit_description')}
+            </OGDialogDescription>
+          </OGDialogHeader>
+          <div className="mt-4 flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="shared-link-edit-expiry" className="text-sm font-medium">
+                {localize('com_ui_share_expiry')}
+              </Label>
+              <select
+                id="shared-link-edit-expiry"
+                value={editExpiry}
+                onChange={(event) => setEditExpiry(event.target.value)}
+                className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              >
+                {EXPIRY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {localize(option.labelKey)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="shared-link-edit-password" className="text-sm font-medium">
+                {localize('com_ui_shared_link_password')}
+              </Label>
+              <input
+                id="shared-link-edit-password"
+                type="password"
+                autoComplete="new-password"
+                value={editPassword}
+                disabled={editRemovePassword}
+                onChange={(event) => setEditPassword(event.target.value)}
+                placeholder={
+                  editRow?.passwordProtected === true
+                    ? localize('com_ui_shared_link_password_keep')
+                    : localize('com_ui_shared_link_password_placeholder')
+                }
+                className="w-full rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary disabled:opacity-50"
+              />
+              {editRow?.passwordProtected === true && (
+                <label className="flex items-center gap-2 text-xs text-text-secondary">
+                  <input
+                    type="checkbox"
+                    checked={editRemovePassword}
+                    onChange={(event) => setEditRemovePassword(event.target.checked)}
+                  />
+                  {localize('com_ui_shared_link_password_remove')}
+                </label>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditRow(null)}
+                disabled={updateMutation.isLoading}
+              >
+                {localize('com_ui_cancel')}
+              </Button>
+              <Button
+                type="button"
+                variant="submit"
+                onClick={() => void saveEdit()}
+                disabled={updateMutation.isLoading}
+                data-testid="shared-link-edit-save"
+              >
+                {updateMutation.isLoading ? (
+                  <Spinner className="size-4" />
+                ) : (
+                  localize('com_ui_shared_link_save')
+                )}
+              </Button>
+            </div>
+          </div>
+        </OGDialogContent>
+      </OGDialog>
+
+      {pendingDelete != null && (
+        <UndoToast
+          message={localize('com_ui_shared_link_deleted_undo', {
+            title: pendingDelete.title || localize('com_ui_untitled'),
+          })}
+          undoLabel={localize('com_ui_shared_link_undo')}
+          onUndo={undoDelete}
+          onDismiss={() => void commitPendingDelete()}
+          testId="shared-link-undo-toast"
+        />
+      )}
     </div>
   );
 }

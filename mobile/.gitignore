@@ -9,3 +9,9 @@ ios/
 *.mobileprovision
 *.orig.*
 .selfcheck/
+# Native push credentials are injected by EAS secrets / the operator, never committed.
+google-services.json
+GoogleService-Info.plist
+*.p8
+*.p12
+credentials.json

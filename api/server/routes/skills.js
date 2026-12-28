@@ -16,6 +16,7 @@ const {
   snapshotToUpdate,
   SkillSampleUnavailableError,
   SKILL_SAMPLE_MAX_LENGTH,
+  createMarketplaceHandlers,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const {
@@ -340,6 +341,37 @@ async function uploadFileHandler(req, res) {
 }
 
 // ---------------------------------------------------------------------------
+// Marketplace (publish/install/reviews/moderation/analytics)
+// ---------------------------------------------------------------------------
+const skillMarketplace = createMarketplaceHandlers({
+  kind: 'skill',
+  collections: () => ({
+    listings: mongoose.connection.db.collection('skill_marketplace_listings'),
+    installs: mongoose.connection.db.collection('skill_marketplace_installs'),
+    reviews: mongoose.connection.db.collection('skill_marketplace_reviews'),
+  }),
+});
+
+const withSkillMarketplaceSource = (req, res, next) => {
+  const skill = req.resourceAccess?.resourceInfo;
+  if (!skill) {
+    return res.status(404).json({ error: 'Skill not found' });
+  }
+  req.marketplaceSource = {
+    resourceId: String(skill._id),
+    name: skill.name,
+    displayTitle: skill.displayTitle,
+    description: skill.description,
+    category: skill.category,
+    authorId: skill.author?.toString?.() ?? String(skill.author ?? ''),
+    authorName: skill.authorName,
+    tenantId: skill.tenantId ?? null,
+    version: skill.version,
+  };
+  return next();
+};
+
+// ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
 async function maybeStartRequestSkillSync(req, _res, next) {
@@ -360,6 +392,34 @@ router.post(
   skillUpload,
   restoreTenantContextFromReq,
   snapshotOnCreate(importHandler),
+);
+
+router.get('/marketplace', skillMarketplace.list);
+router.get('/marketplace/installed', skillMarketplace.installed);
+router.get('/marketplace/analytics', skillMarketplace.analytics);
+router.get('/marketplace/moderation', skillMarketplace.moderationQueue);
+router.post('/marketplace/moderation/:listingId', skillMarketplace.moderate);
+router.post('/marketplace/moderation/:listingId/verify', skillMarketplace.verify);
+router.get('/marketplace/listings/:listingId', skillMarketplace.get);
+router.post('/marketplace/listings/:listingId/install', skillMarketplace.install);
+router.patch('/marketplace/listings/:listingId/install', skillMarketplace.setInstallEnabled);
+router.get('/marketplace/listings/:listingId/reviews', skillMarketplace.listReviews);
+router.post('/marketplace/listings/:listingId/reviews', skillMarketplace.submitReview);
+router.get('/marketplace/listings/:listingId/analytics', skillMarketplace.analytics);
+
+router.post(
+  '/:id/publish',
+  checkSkillCreate,
+  canAccessSkillResource({ requiredPermission: PermissionBits.EDIT }),
+  withSkillMarketplaceSource,
+  skillMarketplace.publish,
+);
+router.post(
+  '/:id/unpublish',
+  checkSkillCreate,
+  canAccessSkillResource({ requiredPermission: PermissionBits.EDIT }),
+  withSkillMarketplaceSource,
+  skillMarketplace.unpublish,
 );
 
 router.get('/', maybeStartRequestSkillSync, handlers.list);

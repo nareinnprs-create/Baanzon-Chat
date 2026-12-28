@@ -20,6 +20,8 @@ export interface IWebhookDelivery {
   tenantId?: string;
   event: string;
   eventId: string;
+  /** Optional caller-supplied dedupe key; repeated deliveries with the same key reuse the row. */
+  idempotencyKey?: string;
   status: 'pending' | 'delivered' | 'failed';
   attempts: number;
   responseStatus?: number;
@@ -54,6 +56,7 @@ const webhookDeliverySchema: Schema<IWebhookDelivery> = new Schema(
     tenantId: { type: String, index: true },
     event: { type: String, required: true },
     eventId: { type: String, required: true },
+    idempotencyKey: { type: String },
     status: {
       type: String,
       enum: ['pending', 'delivered', 'failed'],
@@ -72,6 +75,11 @@ const webhookDeliverySchema: Schema<IWebhookDelivery> = new Schema(
 );
 
 webhookDeliverySchema.index({ webhookId: 1, createdAt: -1 });
+/** Sparse so historical rows without a key stay valid; new deliveries dedupe on the key. */
+webhookDeliverySchema.index(
+  { webhookId: 1, idempotencyKey: 1 },
+  { unique: true, sparse: true },
+);
 
 export { webhookSchema, webhookDeliverySchema };
 export default webhookSchema;

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Info, Search } from 'lucide-react';
+import { AlertCircle, Download, Info, Search } from 'lucide-react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -24,6 +24,7 @@ import type {
 } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { clearAgentFilters, shouldRecoverAgentFilters } from './agentFilters';
+import { buildInsightsUsersCsv, downloadCsv } from './exportInsights';
 import { useGetStartupConfig, useInsightsQuery } from '~/data-provider';
 import { useAuthContext, useDocumentTitle, useLocalize } from '~/hooks';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
@@ -301,10 +302,12 @@ function TopUsersTable({
   rows,
   localize,
   locale,
+  onSelectUser,
 }: {
   rows: TInsightsUser[];
   localize: Localize;
   locale: string;
+  onSelectUser?: (user: TInsightsUser) => void;
 }) {
   return (
     <TablePanel title={localize('com_insights_top_users')}>
@@ -322,6 +325,7 @@ function TopUsersTable({
                 <th className="px-2 py-2 text-right font-medium">
                   {localize('com_insights_chats')}
                 </th>
+                {onSelectUser && <th className="px-2 py-2 font-medium" aria-hidden="true" />}
               </tr>
             </thead>
             <tbody className="divide-y divide-border-light">
@@ -336,6 +340,22 @@ function TopUsersTable({
                   <td className="px-2 py-3 text-right tabular-nums">
                     {formatExactValue(entry.conversations, locale)}
                   </td>
+                  {onSelectUser && (
+                    <td className="px-2 py-3 text-right">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid={`insights-view-chats-${entry.userId}`}
+                        aria-label={localize('com_insights_view_chats_for' as TranslationKeys, {
+                          name: entry.name || entry.email,
+                        })}
+                        onClick={() => onSelectUser(entry)}
+                      >
+                        {localize('com_insights_view_chats' as TranslationKeys)}
+                      </Button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -801,6 +821,25 @@ export default function InsightsView() {
               </Button>
             ))}
           </div>
+          {data && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5"
+              data-testid="insights-export-csv"
+              onClick={() => {
+                const stamp = new Date().toISOString().slice(0, 10);
+                downloadCsv(
+                  `insights-users-${stamp}.csv`,
+                  buildInsightsUsersCsv(data),
+                );
+              }}
+            >
+              <Download className="size-3.5" aria-hidden="true" />
+              {localize('com_insights_export_csv' as TranslationKeys)}
+            </Button>
+          )}
           <div className="w-full min-w-0 sm:w-[340px]">
             <LocalizedDateRangePicker
               endDate={displayDateRange.endDate}
@@ -847,7 +886,15 @@ export default function InsightsView() {
                 ))}
               </div>
               <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,580px),1fr))] gap-3">
-                <TopUsersTable rows={data.topUsers} localize={localize} locale={locale} />
+                <TopUsersTable
+                  rows={data.topUsers}
+                  localize={localize}
+                  locale={locale}
+                  onSelectUser={(selected) => {
+                    setSearchInput(selected.email || selected.name || selected.userId);
+                    setPage(1);
+                  }}
+                />
                 <ChurnedUsersTable rows={data.churnedUsers} localize={localize} locale={locale} />
               </div>
               <LatestConversations

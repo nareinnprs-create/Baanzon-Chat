@@ -42,6 +42,7 @@ import type {
   AgentSubagentGraph,
   ReasoningResponseKey,
   SummarizationConfig,
+  TToolApprovalPolicy,
 } from 'librechat-data-provider';
 import type { AppConfig, IAgentFadingTier, IUser } from '@librechat/data-schemas';
 import type { CallbackHandlerMethods } from '@langchain/core/callbacks/base';
@@ -2141,8 +2142,24 @@ export async function createRun({
    */
   // Resolve the effective policy through the single seam so BYOM defaults and
   // future persisted per-agent / per-skill sources do not leak into this call site.
+  // Per-agent overrides ride the initialized agent record when present; skill
+  // policies ride the request's `skillToolApprovalPolicies` array (both optional
+  // and strictly tightening/refining - see resolveToolApprovalPolicy).
+  const primaryAgentToolApproval = (
+    agents[0] as { toolApproval?: TToolApprovalPolicy } | undefined
+  )?.toolApproval;
+  const rawSkillApprovalPolicies = (requestBody as Record<string, unknown> | undefined)
+    ?.skillToolApprovalPolicies;
+  const skillToolApprovalPolicies = Array.isArray(rawSkillApprovalPolicies)
+    ? (rawSkillApprovalPolicies.filter(
+        (policy): policy is TToolApprovalPolicy =>
+          policy != null && typeof policy === 'object' && !Array.isArray(policy),
+      ) as TToolApprovalPolicy[])
+    : undefined;
   const toolApprovalPolicy = resolveToolApprovalPolicy({
     endpoint: agentsEndpointConfig?.toolApproval,
+    agent: primaryAgentToolApproval,
+    skills: skillToolApprovalPolicies,
     attachedCodeEnvironment: attachedCodeEnvironmentAgentIds.size > 0,
   });
   // Gate HITL to callers that actually implement the pause/resume lifecycle. The

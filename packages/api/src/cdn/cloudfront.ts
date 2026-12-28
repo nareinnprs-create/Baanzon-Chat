@@ -29,14 +29,20 @@ export function initializeCloudFront(config: CloudFrontConfig): boolean {
   const keyPairId = process.env.CLOUDFRONT_KEY_PAIR_ID ?? null;
   const privateKey = process.env.CLOUDFRONT_PRIVATE_KEY ?? null;
 
+  // Env-gated URL mode: CLOUDFRONT_IMAGE_SIGNING=url (or cookies) activates
+  // signing when the YAML config leaves imageSigning unset.
+  const envSigning = process.env.CLOUDFRONT_IMAGE_SIGNING;
+  const imageSigning: NonNullable<CloudFrontConfig>['imageSigning'] =
+    config?.imageSigning ??
+    (envSigning === 'url' || envSigning === 'cookies' ? envSigning : 'none');
   const requireSignedAccess = config.requireSignedAccess === true;
 
   if (requireSignedAccess) {
     logger.info('[initializeCloudFront] Strict signed CloudFront access enabled at startup.');
 
-    if (config.imageSigning !== 'cookies') {
+    if (imageSigning !== 'cookies' && imageSigning !== 'url') {
       logger.error(
-        `[initializeCloudFront] Strict startup failure: cloudfront.requireSignedAccess=true requires cloudfront.imageSigning="cookies" (got "${config.imageSigning ?? 'none'}"); signed URL mode is not yet implemented.`,
+        `[initializeCloudFront] Strict startup failure: cloudfront.requireSignedAccess=true requires cloudfront.imageSigning="cookies" or "url" (got "${imageSigning}").`,
       );
       return false;
     }
@@ -49,22 +55,22 @@ export function initializeCloudFront(config: CloudFrontConfig): boolean {
     }
   }
 
-  if (config.imageSigning === 'cookies' && (!keyPairId || !privateKey)) {
+  if ((imageSigning === 'cookies' || imageSigning === 'url') && (!keyPairId || !privateKey)) {
     logger.error(
-      '[initializeCloudFront] imageSigning="cookies" requires CLOUDFRONT_KEY_PAIR_ID and CLOUDFRONT_PRIVATE_KEY env vars.',
+      `[initializeCloudFront] imageSigning="${imageSigning}" requires CLOUDFRONT_KEY_PAIR_ID and CLOUDFRONT_PRIVATE_KEY env vars.`,
     );
     return false;
   }
 
-  cloudFrontConfig = { ...config, privateKey, keyPairId };
+  cloudFrontConfig = { ...config, imageSigning, privateKey, keyPairId };
 
-  if (config.imageSigning === 'cookies' && !requireSignedAccess) {
+  if (imageSigning === 'cookies' && !requireSignedAccess) {
     logger.info(
       '[initializeCloudFront] CloudFront cookie signing enabled. Cookies will be set during auth.',
     );
-  } else if (config.imageSigning === 'url') {
-    logger.warn(
-      '[initializeCloudFront] imageSigning="url" is configured but not yet implemented for images.',
+  } else if (imageSigning === 'url' && !requireSignedAccess) {
+    logger.info(
+      '[initializeCloudFront] CloudFront signed-URL image mode enabled. Image URLs will be signed with CLOUDFRONT_KEY_PAIR_ID.',
     );
   }
 
@@ -83,4 +89,16 @@ export function initializeCloudFront(config: CloudFrontConfig): boolean {
 
 export function getCloudFrontConfig(): Readonly<CloudFrontFullConfig> | null {
   return cloudFrontConfig;
+}
+
+/**
+ * True when signed-URL image mode is active and signing keys are available.
+ * Storage strategies pass `sign: true` to CloudFront URL builders when set.
+ */
+export function isCloudFrontUrlSigningEnabled(): boolean {
+  return (
+    cloudFrontConfig?.imageSigning === 'url' &&
+    Boolean(cloudFrontConfig.privateKey) &&
+    Boolean(cloudFrontConfig.keyPairId)
+  );
 }

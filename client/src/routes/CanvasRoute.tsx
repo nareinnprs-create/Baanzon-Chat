@@ -1,12 +1,12 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Provider } from 'jotai';
 import { dataService } from 'librechat-data-provider';
 import type { CanvasDocument, CanvasVersion } from '~/components/Canvas';
 import {
   CanvasWorkspace,
+  createCanvasArtifactActions,
   createInMemoryEditSelection,
   createSampleDocument,
-  documentExportFilename,
   parseCanvasDocument,
   serializeCanvasDocument,
 } from '~/components/Canvas';
@@ -67,22 +67,26 @@ function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageK
     },
     [artifactId],
   );
+  const artifactActions = useMemo(
+    () => createCanvasArtifactActions(artifactId, () => remoteVersionRef.current),
+    [artifactId],
+  );
   const handleRestoreVersion = useCallback(
     async (version: CanvasVersion) => {
       if (version.remoteVersion == null) {
         return;
       }
-      const result = await dataService.restoreArtifactVersion(artifactId, version.remoteVersion);
-      remoteVersionRef.current = result.version.version;
+      const result = await artifactActions.restore(version.remoteVersion);
+      remoteVersionRef.current = result.version;
     },
-    [artifactId],
+    [artifactActions],
   );
   const handleDeleteVersion = useCallback(
     async (version: CanvasVersion) => {
       if (version.remoteVersion == null) {
         return;
       }
-      await dataService.deleteArtifactVersion(artifactId, version.remoteVersion);
+      await artifactActions.removeVersion(version.remoteVersion);
       try {
         const result = await dataService.getArtifact(artifactId);
         const current = result.latestVersion?.version ?? result.artifact.currentVersion ?? null;
@@ -92,29 +96,23 @@ function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageK
         remoteVersionRef.current = null;
       }
     },
-    [artifactId],
+    [artifactActions, artifactId],
   );
   const handleCompareVersion = useCallback(
     async (version: CanvasVersion) => {
       if (version.remoteVersion == null) {
         return null;
       }
-      return dataService.compareArtifactVersions(artifactId, {
-        from: version.remoteVersion,
-        ...(remoteVersionRef.current != null ? { to: remoteVersionRef.current } : {}),
-      });
+      return artifactActions.compare(
+        version.remoteVersion,
+        remoteVersionRef.current ?? version.remoteVersion,
+      );
     },
-    [artifactId],
+    [artifactActions],
   );
   const handleExportDocument = useCallback(
-    async (document: CanvasDocument) => {
-      const content = await dataService.exportArtifact(artifactId, {
-        format: 'md',
-        ...(remoteVersionRef.current != null ? { version: remoteVersionRef.current } : {}),
-      });
-      return { content, filename: documentExportFilename(document.title) };
-    },
-    [artifactId],
+    async (document: CanvasDocument) => artifactActions.exportMarkdown(document),
+    [artifactActions],
   );
   return (
     <CanvasWorkspace

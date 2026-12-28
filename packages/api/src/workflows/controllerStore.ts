@@ -55,6 +55,15 @@ export interface WorkflowControlDurableStore {
     runId: string,
   ): Promise<WorkflowControlRecord | null> | WorkflowControlRecord | null;
   delete?(userId: string, runId: string): Promise<void> | void;
+  /**
+   * Atomically clears `requestedAction` when its `at` still matches and returns
+   * the pre-claim record. Backends without CAS may omit it.
+   */
+  claimAction?(
+    userId: string,
+    runId: string,
+    requestedAt: string,
+  ): Promise<WorkflowControlRecord | null> | WorkflowControlRecord | null;
 }
 
 export interface WorkflowControlStatePatch {
@@ -104,6 +113,15 @@ export interface WorkflowControllerStore {
   getState(
     userId: string,
     runId: string,
+  ): Promise<WorkflowControlRecord | null> | WorkflowControlRecord | null;
+  /**
+   * Atomically claims the current `requestedAction` for recovery, clearing it
+   * so concurrent recovery workers apply it once. Returns the pre-claim record.
+   */
+  claimRequestedAction?(
+    userId: string,
+    runId: string,
+    requestedAt: string,
   ): Promise<WorkflowControlRecord | null> | WorkflowControlRecord | null;
   /**
    * Re-attaches a controller for a run (e.g. on a replacement replica) and
@@ -268,8 +286,24 @@ function applyStatePatch(
   return next;
 }
 
-/** Single-replica controller store preserving the original in-process Map behavior. */
-export function createInMemoryWorkflowControllerStore(): WorkflowControllerStore {
+export interface InMemoryWorkflowControllerStoreOptions {
+  /**
+   * Optional durable record/checkpoint persistence (e.g. MongoDB). When set,
+   * records survive process restarts and control requests for runs with no
+   * local owner are persisted as `requestedAction` for the recovery runner.
+   */
+  durableStore?: WorkflowControlDurableStore;
+}
+
+/**
+ * Single-process controller store. With no durable store it preserves the
+ * original in-process Map behavior; with one it mirrors records to durable
+ * storage and records orphan control requests instead of dropping them.
+ */
+export function createInMemoryWorkflowControllerStore(
+  options: InMemoryWorkflowControllerStoreOptions = {},
+): WorkflowControllerStore {
+  const durable = options.durableStore;
   const controllers = new Map<string, WorkflowControllableRun>();
   const records = new Map<string, WorkflowControlRecord>();
 
@@ -277,12 +311,36 @@ export function createInMemoryWorkflowControllerStore(): WorkflowControllerStore
     return controllers.get(controlKey(userId, runId));
   }
 
-  function recordFor(userId: string, runId: string): WorkflowControlRecord {
+  async function readRecord(
+    userId: string,
+    runId: string,
+  ): Promise<WorkflowControlRecord | null> {
     const key = controlKey(userId, runId);
-    const existing = records.get(key);
+    const cached = records.get(key);
+    if (cached != null) {
+      return cached;
+    }
+    if (durable == null) {
+      return null;
+    }
+    try {
+      const stored = await durable.get(userId, runId);
+      if (stored != null) {
+        records.set(key, stored);
+        return stored;
+      }
+    } catch (error) {
+      logger.warn('[workflows] Failed to read durable workflow control record', error);
+    }
+    return null;
+  }
+
+  async function recordFor(userId: string, runId: string): Promise<WorkflowControlRecord> {
+    const existing = await readRecord(userId, runId);
     if (existing != null) {
       return existing;
     }
+    const key = controlKey(userId, runId);
     const created: WorkflowControlRecord = {
       userId,
       runId,
@@ -293,109 +351,148 @@ export function createInMemoryWorkflowControllerStore(): WorkflowControllerStore
     return created;
   }
 
-  function save(record: WorkflowControlRecord): void {
+  async function save(record: WorkflowControlRecord): Promise<void> {
     records.set(controlKey(record.userId, record.runId), record);
+    if (durable == null) {
+      return;
+    }
+    try {
+      await durable.save(record);
+    } catch (error) {
+      logger.warn('[workflows] Failed to persist durable workflow control record', error);
+    }
+  }
+
+  async function control(
+    userId: string,
+    runId: string,
+    action: WorkflowControlAction,
+    reason?: string,
+  ): Promise<boolean> {
+    const key = controlKey(userId, runId);
+    const controller = controllers.get(key);
+    if (controller != null) {
+      if (action === 'cancel') {
+        controllers.delete(key);
+      }
+      const applied = applyAction(controller, action, reason);
+      if (applied) {
+        const record = await recordFor(userId, runId);
+        await save(patchForAppliedAction(record, action));
+      }
+      return applied;
+    }
+    if (durable == null) {
+      return false;
+    }
+    // No live owner on this replica: persist the request so the recovery
+    // runner (or the owning replica) can apply it.
+    const existing = await readRecord(userId, runId);
+    if (existing == null || isTerminalState(existing.state)) {
+      return false;
+    }
+    const next: WorkflowControlRecord = {
+      ...existing,
+      updatedAt: nowIso(),
+      requestedAction: {
+        action,
+        ...(reason !== undefined ? { reason } : {}),
+        at: nowIso(),
+      },
+    };
+    if (action === 'cancel') {
+      next.state = 'cancelled';
+      delete next.pendingApproval;
+    }
+    await save(next);
+    return true;
   }
 
   return {
-    register(userId, runId, controller) {
+    async register(userId, runId, controller) {
       const key = controlKey(userId, runId);
       controllers.set(key, controller);
-      let record = recordFor(userId, runId);
+      let record = await recordFor(userId, runId);
       record = applyRecordedAction(controller, record);
-      save({ ...record, ownerId: 'in-memory', updatedAt: nowIso() });
+      await save({ ...record, ownerId: 'in-memory', updatedAt: nowIso() });
     },
-    release(userId, runId) {
+    async release(userId, runId) {
       controllers.delete(controlKey(userId, runId));
-      const existing = records.get(controlKey(userId, runId));
+      const existing = await readRecord(userId, runId);
       if (existing != null) {
         const next = { ...existing, updatedAt: nowIso() };
         delete next.ownerId;
-        save(next);
+        await save(next);
       }
     },
-    pause(userId, runId) {
-      const controller = lookup(userId, runId);
-      if (controller == null) {
-        return false;
-      }
-      const applied = applyAction(controller, 'pause');
-      if (applied) {
-        save(patchForAppliedAction(recordFor(userId, runId), 'pause'));
-      }
-      return applied;
-    },
-    resume(userId, runId) {
-      const controller = lookup(userId, runId);
-      if (controller == null) {
-        return false;
-      }
-      const applied = applyAction(controller, 'resume');
-      if (applied) {
-        save(patchForAppliedAction(recordFor(userId, runId), 'resume'));
-      }
-      return applied;
-    },
-    cancel(userId, runId, reason) {
-      const key = controlKey(userId, runId);
-      const controller = controllers.get(key);
-      if (controller == null) {
-        return false;
-      }
-      controllers.delete(key);
-      const applied = applyAction(controller, 'cancel', reason);
-      if (applied) {
-        save(patchForAppliedAction(recordFor(userId, runId), 'cancel'));
-      }
-      return applied;
-    },
-    approve(userId, runId) {
-      const controller = lookup(userId, runId);
-      if (controller == null) {
-        return false;
-      }
-      const applied = applyAction(controller, 'approve');
-      if (applied) {
-        save(patchForAppliedAction(recordFor(userId, runId), 'approve'));
-      }
-      return applied;
-    },
-    reject(userId, runId, reason) {
-      const controller = lookup(userId, runId);
-      if (controller == null) {
-        return false;
-      }
-      const applied = applyAction(controller, 'reject', reason);
-      if (applied) {
-        save(patchForAppliedAction(recordFor(userId, runId), 'reject'));
-      }
-      return applied;
-    },
+    pause: (userId, runId) => control(userId, runId, 'pause'),
+    resume: (userId, runId) => control(userId, runId, 'resume'),
+    cancel: (userId, runId, reason) => control(userId, runId, 'cancel', reason),
+    approve: (userId, runId) => control(userId, runId, 'approve'),
+    reject: (userId, runId, reason) => control(userId, runId, 'reject', reason),
     hasLocal(userId, runId) {
       return controllers.has(controlKey(userId, runId));
     },
-    saveState(userId, runId, patch) {
-      save(applyStatePatch(recordFor(userId, runId), patch));
+    async saveState(userId, runId, patch) {
+      const record = await recordFor(userId, runId);
+      await save(applyStatePatch(record, patch));
     },
-    saveCheckpoint(userId, runId, checkpoint) {
-      const record = recordFor(userId, runId);
-      save({
+    async saveCheckpoint(userId, runId, checkpoint) {
+      const record = await recordFor(userId, runId);
+      await save({
         ...record,
         checkpoint: mergeCheckpoint(record.checkpoint, checkpoint),
         updatedAt: nowIso(),
       });
     },
     getState(userId, runId) {
-      return records.get(controlKey(userId, runId)) ?? null;
+      return readRecord(userId, runId);
     },
-    recover(userId, runId, controller) {
+    async claimRequestedAction(userId, runId, requestedAt) {
+      if (durable?.claimAction != null) {
+        const claimed = await durable.claimAction(userId, runId, requestedAt);
+        if (claimed == null) {
+          return null;
+        }
+        const key = controlKey(userId, runId);
+        const cached = records.get(key);
+        if (cached != null) {
+          const next = { ...cached, updatedAt: nowIso() };
+          delete next.requestedAction;
+          records.set(key, next);
+        }
+        return claimed;
+      }
+      const loaded = await readRecord(userId, runId);
+      if (loaded == null) {
+        return null;
+      }
+      const key = controlKey(userId, runId);
+      const current = records.get(key) ?? loaded;
+      if (current.requestedAction?.at !== requestedAt) {
+        return null;
+      }
+      const next = { ...current, updatedAt: nowIso() };
+      delete next.requestedAction;
+      records.set(key, next);
+      if (durable != null) {
+        try {
+          await durable.save(next);
+        } catch (error) {
+          logger.warn('[workflows] Failed to persist claimed workflow control record', error);
+        }
+      }
+      return current;
+    },
+    async recover(userId, runId, controller) {
       const key = controlKey(userId, runId);
       controllers.set(key, controller);
-      const record = applyRecordedAction(controller, recordFor(userId, runId));
-      save({ ...record, ownerId: 'in-memory', updatedAt: nowIso() });
-      return records.get(key) ?? null;
+      const existing = await recordFor(userId, runId);
+      const record = applyRecordedAction(controller, existing);
+      await save({ ...record, ownerId: 'in-memory', updatedAt: nowIso() });
+      return await readRecord(userId, runId);
     },
-    close() {
+    async close() {
       controllers.clear();
       records.clear();
     },
@@ -847,6 +944,19 @@ export function createRedisWorkflowControllerStore(
     getState(userId, runId) {
       return readRecord(userId, runId);
     },
+    async claimRequestedAction(userId, runId, requestedAt) {
+      if (durable.claimAction != null) {
+        return await durable.claimAction(userId, runId, requestedAt);
+      }
+      const existing = await readRecord(userId, runId);
+      if (existing == null || existing.requestedAction?.at !== requestedAt) {
+        return null;
+      }
+      const next = { ...existing, updatedAt: nowIso() };
+      delete next.requestedAction;
+      await writeRecord(next);
+      return existing;
+    },
     async recover(userId, runId, controller) {
       await registerController(userId, runId, controller);
       return readRecord(userId, runId);
@@ -892,5 +1002,5 @@ export function createWorkflowControllerStore(options?: {
       durableStore: options.durableStore,
     });
   }
-  return createInMemoryWorkflowControllerStore();
+  return createInMemoryWorkflowControllerStore({ durableStore: options?.durableStore });
 }

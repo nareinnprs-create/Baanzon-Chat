@@ -15,6 +15,9 @@ import type {
   KnowledgeCollectionListing,
   RetrievedSnippet,
   RetrieveParams,
+  ReindexResult,
+  ConnectorSyncParams,
+  ConnectorSyncResult,
 } from './types';
 import type { AddDocumentResult, RagService } from './service';
 import type { RagActor } from './authorization';
@@ -58,6 +61,11 @@ export interface RagHandlers {
     documentId: string,
   ): Promise<HandlerResult<boolean>>;
   retrieve(params: RetrieveParams): Promise<HandlerResult<RetrievedSnippet[]>>;
+  reindexCollection(
+    userId: string,
+    collectionId: string,
+  ): Promise<HandlerResult<ReindexResult>>;
+  syncConnector(params: ConnectorSyncParams): Promise<HandlerResult<ConnectorSyncResult>>;
 }
 
 const missing = (message = 'Not Found'): HandlerResult<never> => ({
@@ -162,6 +170,36 @@ export function createRagHandlers(service: RagService): RagHandlers {
           return missing();
         }
         return { ok: true, data: snippets };
+      } catch (err) {
+        return mapThrown(err);
+      }
+    },
+
+    async reindexCollection(userId, collectionId) {
+      try {
+        if (typeof service.reindexCollection !== 'function') {
+          return { ok: false, status: 503, message: 'Reindex is not supported' };
+        }
+        const result = await service.reindexCollection(userId, collectionId);
+        if (result == null) {
+          return missing();
+        }
+        return { ok: true, data: result };
+      } catch (err) {
+        return mapThrown(err);
+      }
+    },
+
+    async syncConnector(params) {
+      try {
+        if (typeof service.syncConnector !== 'function') {
+          return { ok: false, status: 503, message: 'Connector sync is not configured' };
+        }
+        const result = await service.syncConnector(params);
+        if (result == null) {
+          return missing();
+        }
+        return { ok: true, data: result };
       } catch (err) {
         return mapThrown(err);
       }

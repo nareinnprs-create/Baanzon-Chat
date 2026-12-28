@@ -12,6 +12,7 @@ import type {
   DeepResearchRunInput,
   DeepResearchRunner,
   DeepResearchRunnerDeps,
+  DeepResearchPageReader,
   DeepResearchSearchResult,
 } from './types';
 import { DeepResearchUnsupportedError } from './types';
@@ -19,6 +20,52 @@ import { resolveResearchTemplate } from './templates';
 
 /** A step reads at most this many sources before synthesis; bounded on purpose. */
 const MAX_SOURCES = 8;
+/** Page reads in flight per step; bounds fan-out to the scraper/fetch. */
+const MAX_PAGE_READ_CONCURRENCY = 3;
+
+async function readSourcePages(
+  sources: DeepResearchSearchResult[],
+  pageReader: DeepResearchPageReader,
+  signal: AbortSignal,
+): Promise<DeepResearchSearchResult[]> {
+  const results = [...sources];
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = next;
+      next += 1;
+      if (index >= results.length) {
+        return;
+      }
+      if (signal.aborted) {
+        throw abortError();
+      }
+      const source = results[index];
+      if (!source.url) {
+        continue;
+      }
+      try {
+        const page = await pageReader.read(source.url, signal);
+        if (page?.text && page.text.trim()) {
+          results[index] = {
+            ...source,
+            ...(source.title ? {} : page.title ? { title: page.title } : {}),
+            content: page.text.trim(),
+          };
+        }
+      } catch (caught) {
+        if (signal.aborted || (caught instanceof Error && caught.name === 'AbortError')) {
+          throw abortError();
+        }
+        // A failed page read keeps the search snippet for this source.
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(MAX_PAGE_READ_CONCURRENCY, results.length) }, () => worker()),
+  );
+  return results;
+}
 
 const RUNNING_STATUS: TDeepResearchStatus = 'running';
 
@@ -31,7 +78,7 @@ const RUNNING_STATUS: TDeepResearchStatus = 'running';
  * usable instead of dead-ending when a backend is up but unconfigured.
  */
 export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepResearchRunner {
-  const { searchProvider, llm } = deps;
+  const { searchProvider, llm, pageReader } = deps;
 
   async function createPlan(input: DeepResearchPlanInput, signal: AbortSignal) {
     const { topic } = input;
@@ -84,6 +131,9 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
       try {
         const results = await searchProvider.search(step.query, signal);
         sources = (Array.isArray(results) ? results : []).slice(0, MAX_SOURCES);
+        if (pageReader != null && sources.length > 0) {
+          sources = await readSourcePages(sources, pageReader, signal);
+        }
         emit(
           progress(0.6, `Read ${sources.length} source${sources.length === 1 ? '' : 's'}`, {
             code: 'sources_read',
@@ -119,7 +169,7 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
         ...sources.map(
           (source, index) =>
             `[${index + 1}] ${source.title}${source.url ? ` (${source.url})` : ''}\n${
-              source.snippet ?? ''
+              source.content ?? source.snippet ?? ''
             }`,
         ),
         'Write a concise summary of the findings for this step.',
@@ -348,12 +398,15 @@ function progress(
 }
 
 function toCitations(sources: DeepResearchSearchResult[]) {
-  return sources.map((source, index) => ({
-    id: `citation-${index + 1}`,
-    title: source.title,
-    ...(source.url !== undefined ? { url: source.url } : {}),
-    ...(source.snippet !== undefined ? { snippet: source.snippet } : {}),
-  }));
+  return sources.map((source, index) => {
+    const snippet = source.snippet ?? source.content?.slice(0, 500);
+    return {
+      id: `citation-${index + 1}`,
+      title: source.title,
+      ...(source.url !== undefined ? { url: source.url } : {}),
+      ...(snippet !== undefined ? { snippet } : {}),
+    };
+  });
 }
 
 function assembleDetail(

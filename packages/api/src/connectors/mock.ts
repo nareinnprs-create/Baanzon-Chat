@@ -443,6 +443,48 @@ export function executeMockConnectorOperation(
     default:
       break;
   }
+  if (operation === 'list_items' || operation === 'search_items') {
+    const query =
+      operation === 'search_items' ? readStringParam(params, 'query', { required: true })! : '';
+    const limit = readIntParam(params, 'limit', { defaultValue: 10, min: 1, max: 100 });
+    const items = [
+      {
+        id: `mock-${provider}-1`,
+        title: `${provider} demo record`,
+        description:
+          'Demo connector data; connect the provider with OAuth credentials for live records.',
+      },
+      {
+        id: `mock-${provider}-2`,
+        title: `${provider} sample item`,
+        description: 'Second deterministic demo record.',
+      },
+    ].filter(
+      (item) =>
+        !query ||
+        item.title.toLowerCase().includes(query.toLowerCase()) ||
+        item.description.toLowerCase().includes(query.toLowerCase()),
+    );
+    return { items: items.slice(0, limit), demo: true };
+  }
+  if (operation === 'get_item') {
+    const id = readStringParam(params, 'id', { required: true })!;
+    return {
+      id,
+      title: `${provider} demo record`,
+      description:
+        'Demo connector data; connect the provider with OAuth credentials for live records.',
+      demo: true,
+    };
+  }
+  if (operation === 'create_item') {
+    return {
+      id: `mock-${provider}-created`,
+      created: true,
+      params,
+      demo: true,
+    };
+  }
   throw new ConnectorError(
     'unknown_operation',
     `Unknown connector operation: ${provider}/${operation}`,

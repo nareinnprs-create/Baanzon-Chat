@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PushNotificationsToggle from '../PushNotificationsToggle';
 
 const mockGetPushConfig = jest.fn();
+const mockGetPushSubscription = jest.fn();
 const mockSubscribe = jest.fn();
 const mockUnsubscribe = jest.fn();
 const mockShowToast = jest.fn();
@@ -13,6 +14,7 @@ jest.mock('~/data-provider', () => ({
 }));
 
 jest.mock('~/lib/webPush', () => ({
+  getPushSubscription: () => mockGetPushSubscription(),
   subscribeToPush: (publicKey: string) => mockSubscribe(publicKey),
   unsubscribeFromPush: () => mockUnsubscribe(),
 }));
@@ -36,6 +38,7 @@ function config(enabled: boolean) {
 describe('PushNotificationsToggle', () => {
   beforeEach(() => {
     mockGetPushConfig.mockReset().mockReturnValue(config(true));
+    mockGetPushSubscription.mockReset().mockResolvedValue(null);
     mockSubscribe.mockReset().mockResolvedValue(undefined);
     mockUnsubscribe.mockReset().mockResolvedValue(undefined);
     mockShowToast.mockReset();
@@ -57,6 +60,21 @@ describe('PushNotificationsToggle', () => {
   it('shows the switch with the localized label when enabled', () => {
     render(<PushNotificationsToggle />);
     expect(screen.getByRole('switch', { name: 'com_ui_push_notifications' })).toBeInTheDocument();
+  });
+
+  it('reflects an existing browser subscription on mount', async () => {
+    mockGetPushSubscription.mockResolvedValue({ endpoint: 'https://push.example/abc' });
+    render(<PushNotificationsToggle />);
+
+    await waitFor(() => expect(screen.getByRole('switch')).toBeChecked());
+    expect(mockGetPushSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays off when no browser subscription exists', async () => {
+    render(<PushNotificationsToggle />);
+
+    await waitFor(() => expect(mockGetPushSubscription).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('switch')).not.toBeChecked();
   });
 
   it('subscribes with the served VAPID key and toasts success on enable', async () => {

@@ -401,5 +401,7 @@ router.developer = developerRouter;
 router.emitWebhookEvent = emitWebhookEvent;
 router.webhookDispatcher = webhookDispatcher;
 router.batchProcessor = batchProcessor;
+/** Boot hook: resumes validating/in-progress batches left by a restart (wire in server startup). */
+router.resumePendingBatches = () => batchProcessor.resumePendingBatches();
 
 module.exports = router;

@@ -1,5 +1,6 @@
 const { FileContext } = require('librechat-data-provider');
 const {
+  isLeader,
   getStorageMetadata,
   createGitHubSkillSyncRunner,
   createSkillSyncTriggerOrchestrator,
@@ -188,6 +189,7 @@ function initializeGitHubSkillSync(appConfig) {
   scheduler = startGitHubSkillSyncScheduler({
     getConfig: getSyncConfig,
     runner,
+    isLeader: typeof isLeader === 'function' ? isLeader : undefined,
   });
   return { runner, scheduler };
 }

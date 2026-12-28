@@ -403,4 +403,56 @@ describe('knowledge routes', () => {
       expect(response.body.snippets[0].text).toContain('rag service chunks');
     });
   });
+
+  describe('maintenance routes', () => {
+    const createCollection = async (name) => {
+      const response = await request(buildApp()).post('/api/knowledge').send({ name });
+      expect(response.status).toBe(201);
+      return response.body.id;
+    };
+
+    it('POST reindex answers 404 for a missing collection and 409 when no embedder is configured', async () => {
+      const missing = await request(buildApp()).post(
+        `/api/knowledge/${MISSING_COLLECTION}/reindex`,
+      );
+      expect(missing.status).toBe(404);
+
+      const id = await createCollection('reindex-target');
+      const response = await request(buildApp()).post(`/api/knowledge/${id}/reindex`);
+      expect([200, 409]).toContain(response.status);
+      if (response.status === 409) {
+        expect(response.body.error).toContain('Embedding provider is not configured');
+      } else {
+        expect(response.body).toMatchObject({ reindexed: true, collectionId: id, chunks: 0 });
+      }
+    });
+
+    it('POST sync validates the provider and collection before calling connectors', async () => {
+      const id = await createCollection('sync-target');
+      const noProvider = await request(buildApp())
+        .post(`/api/knowledge/${id}/sync`)
+        .send({});
+      expect(noProvider.status).toBe(400);
+      expect(noProvider.body.error).toBe('provider is required');
+
+      const missing = await request(buildApp())
+        .post(`/api/knowledge/${MISSING_COLLECTION}/sync`)
+        .send({ provider: 'slack' });
+      expect(missing.status).toBe(404);
+
+      const unknownProvider = await request(buildApp())
+        .post(`/api/knowledge/${id}/sync`)
+        .send({ provider: 'not-a-provider', operation: 'search' });
+      expect([400, 404]).toContain(unknownProvider.status);
+      expect(typeof unknownProvider.body.error).toBe('string');
+    });
+
+    it('applies the rag.disabled kill switch to maintenance routes', async () => {
+      mockAppConfig = { rag: { disabled: true } };
+      const response = await request(buildApp()).post(
+        `/api/knowledge/${MISSING_COLLECTION}/reindex`,
+      );
+      expect(response.status).toBe(503);
+    });
+  });
 });

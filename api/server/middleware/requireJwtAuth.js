@@ -1,5 +1,7 @@
 const cookies = require('cookie');
+const jwt = require('jsonwebtoken');
 const passport = require('passport');
+const checkIpAllowlist = require('./ipAllowlist');
 const { logger } = require('@librechat/data-schemas');
 const {
   isEnabled,
@@ -64,6 +66,28 @@ const getRumProxyEndpoint = (req) => {
 
 const isOpenIdReuseUser = (strategy, user, openIdReuseUserId) =>
   strategy !== 'openidJwt' || getAuthenticatedUserId(user) === openIdReuseUserId;
+
+/**
+ * Rejects access tokens minted before a password reset. `generateToken` stamps
+ * the user's `passwordVersion` as `pv`; only enforced once a version exists so
+ * accounts that never reset keep working with existing tokens.
+ */
+const isPasswordVersionCurrent = (req, user, strategy) => {
+  if (strategy !== 'jwt' || user?.passwordVersion == null) {
+    return true;
+  }
+  const authorization = req.headers?.authorization;
+  const value = Array.isArray(authorization) ? authorization[0] : authorization;
+  if (typeof value !== 'string' || !/^Bearer\s+/i.test(value)) {
+    return false;
+  }
+  try {
+    const payload = jwt.decode(value.replace(/^Bearer\s+/i, ''));
+    return payload != null && typeof payload === 'object' && payload.pv === user.passwordVersion;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Custom Middleware to handle JWT authentication, with support for OpenID token reuse.
@@ -185,6 +209,12 @@ const requireJwtAuth = (req, res, next) => {
       if (user.scimActive === false) {
         return res.status(403).json({ message: 'Account is inactive', code: 'ACCOUNT_INACTIVE' });
       }
+      if (!isPasswordVersionCurrent(req, user, strategy)) {
+        return res.status(401).json({
+          message: 'Session has been revoked',
+          code: 'SESSION_REVOKED',
+        });
+      }
       req.user = user;
       req.authStrategy = strategy;
       logFallbackSuccess(strategy);
@@ -192,7 +222,12 @@ const requireJwtAuth = (req, res, next) => {
         if (tenantErr) {
           return next(tenantErr);
         }
-        refreshCloudFrontCookies(req, res, next);
+        checkIpAllowlist(req, res, (ipErr) => {
+          if (ipErr) {
+            return next(ipErr);
+          }
+          refreshCloudFrontCookies(req, res, next);
+        });
       });
     })(req, res, next);
   };

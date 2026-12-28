@@ -1,12 +1,22 @@
 #!/usr/bin/env node
 /**
- * Promotes ChatFirst/Offline fallback keys into every locale bundle.
+ * Promotes missing `com_ui_*` keys into `client/src/locales/en/translation.json`
+ * and propagates every `en` key to all locale bundles using the English string
+ * as fallback.
  *
- * Default mode appends any key present in client/src/locales/en/translation.json
- * but missing from another locale, using the English string as fallback. Existing
- * translations and key order are never touched; new keys are appended in `en` order.
- * `--check` verifies key parity across all 58 locales and that every literal
- * com_ui_* key referenced by ChatFirst/Offline exists in `en`.
+ * Sources for English fallback values, in order of preference:
+ *   1. PROMOTED_KEYS below (audited copy with exact expected values)
+ *   2. feature-local `i18n.json` files under `client/src/components/**`
+ *   3. inline fallbacks (`localizeOrFallback(..., 'key', 'Fallback')`,
+ *      `copy('key', 'Fallback')`, `l('key', 'Fallback')`, `tr('key', 'Fallback')`)
+ *   4. a humanized form of the key suffix for anything still missing
+ *
+ * Default mode appends any key present in `en` but missing from another locale
+ * using the English string as fallback. Existing translations and key order are
+ * never touched; new keys are appended in `en` order.
+ * `--check` verifies key parity across all locales and that every literal
+ * `com_ui_*` key referenced anywhere in `client/src` (non-test source) or in a
+ * feature `i18n.json` exists in `en`.
  *
  * Usage:
  *   node scripts/promote-missing-i18n-keys.mjs [--check] [--root <repo-root>]
@@ -17,8 +27,11 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 44 keys from the D12 audit, in the order documented in docs/translation-status.md. */
+/** Audited keys with exact English copy. */
 export const PROMOTED_KEYS = {
+  com_ui_marketplace_agent_id_label: 'Agent ID',
+  com_ui_marketplace_publish_agent: 'Publish agent',
+  com_ui_marketplace_publish_agent_failed: 'Publish agent failed',
   com_ui_chat_activity: 'Chat activity',
   com_ui_chat_activity_desc: 'Recent chat-first slash commands and tool runs for your account.',
   com_ui_chat_activity_empty: 'No activity yet',
@@ -57,6 +70,12 @@ export const PROMOTED_KEYS = {
   com_ui_offline_cache_cleared: 'Cached workspace data cleared.',
   com_ui_offline_cache_empty: 'No cached workspace data yet.',
   com_ui_offline_cache_stale: 'stale',
+  com_ui_offline_cache_age_just_now: 'just now',
+  com_ui_offline_cache_age_minutes: '{{count}}m ago',
+  com_ui_offline_cache_age_hours: '{{count}}h ago',
+  com_ui_offline_cache_age_days: '{{count}}d ago',
+  com_ui_offline_route_description: 'Offline & low-data',
+  com_ui_offline_scan_hint: 'Scan a document to extract text',
   com_ui_offline_settings: 'Offline and low-data',
   com_ui_offline_settings_cleared: 'Cleared {{count}} error(s); queued for retry.',
   com_ui_offline_settings_queue:
@@ -71,6 +90,10 @@ export const PROMOTED_KEYS = {
   com_ui_share_use_in_chat: 'Use in new chat',
   com_ui_sync_now: 'Sync now',
 };
+
+const KEY_PATTERN = /com_ui_[a-z0-9_]+/g;
+const SOURCE_EXT = /\.(tsx?|jsx?)$/;
+const TEST_FILE = /(__tests__|\.(test|spec)\.(tsx?|jsx?)$)/;
 
 function parseArgs(argv) {
   const args = { check: false, root: REPO_ROOT };
@@ -104,23 +127,102 @@ function walk(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
+    if (entry.name === 'node_modules') return [];
     return entry.isDirectory() ? walk(full) : [full];
   });
 }
 
-function referencedKeys(root) {
-  const keys = new Set();
-  const roots = ['client/src/components/ChatFirst', 'client/src/components/Offline'];
-  for (const dir of roots) {
-    for (const file of walk(path.join(root, dir))) {
-      if (!/\.tsx?$/.test(file) || file.includes('__tests__')) continue;
-      const source = fs.readFileSync(file, 'utf8');
-      for (const match of source.matchAll(/['"](com_ui_[a-z0-9_]+)['"]/g)) {
-        keys.add(match[1]);
+function sourceFiles(root) {
+  const srcRoot = path.join(root, 'client/src');
+  return walk(srcRoot).filter((file) => {
+    const rel = file.slice(srcRoot.length + 1).replace(/\\/g, '/');
+    if (rel.startsWith('locales/')) return false;
+    if (!SOURCE_EXT.test(file)) return false;
+    return !TEST_FILE.test(file);
+  });
+}
+
+function featureI18nFiles(root) {
+  const srcRoot = path.join(root, 'client/src');
+  return walk(srcRoot).filter((file) => file.endsWith(`${path.sep}i18n.json`));
+}
+
+/** English fallbacks declared inline in source, e.g. copy('key', 'Fallback'). */
+function collectInlineFallbacks(root) {
+  const hints = new Map();
+  const pattern =
+    /(?:localizeOrFallback|copy|l|tr)\(\s*(?:localize\s*,\s*)?['"`](com_ui_[a-z0-9_]+)['"`]\s*,\s*['"`]([^'"`\n]+)['"`]/g;
+  for (const file of sourceFiles(root)) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const match of source.matchAll(pattern)) {
+      const [, key, fallback] = match;
+      if (!hints.has(key) && fallback && !fallback.includes('${')) {
+        hints.set(key, fallback);
       }
     }
   }
+  return hints;
+}
+
+/** Values from feature-local i18n.json bundles. */
+function collectFeatureBundles(root) {
+  const values = new Map();
+  for (const file of featureI18nFiles(root)) {
+    let bundle;
+    try {
+      bundle = readJson(file);
+    } catch {
+      continue;
+    }
+    for (const [key, value] of Object.entries(bundle)) {
+      if (!values.has(key) && typeof value === 'string') {
+        values.set(key, value);
+      }
+    }
+  }
+  return values;
+}
+
+function referencedKeys(root) {
+  const keys = new Set();
+  for (const file of sourceFiles(root)) {
+    const source = fs.readFileSync(file, 'utf8');
+    for (const match of source.matchAll(/['"`](com_ui_[a-z0-9_]+)['"`]/g)) {
+      keys.add(match[1]);
+    }
+  }
   return keys;
+}
+
+const WORD_CASE = {
+  '2fa': '2FA',
+  api: 'API',
+  csv: 'CSV',
+  dpa: 'DPA',
+  id: 'ID',
+  json: 'JSON',
+  oauth: 'OAuth',
+  oidc: 'OIDC',
+  ok: 'OK',
+  pdf: 'PDF',
+  scim: 'SCIM',
+  sla: 'SLA',
+  sso: 'SSO',
+  stt: 'STT',
+  tts: 'TTS',
+  ui: 'UI',
+  upi: 'UPI',
+  url: 'URL',
+};
+
+/** Readable English fallback derived from a key suffix when no copy exists. */
+function humanizeKey(key) {
+  const suffix = key.replace(/^com_ui_/, '');
+  const words = suffix.split('_').filter(Boolean);
+  const text = words
+    .map((word, index) => WORD_CASE[word] ?? (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word))
+    .join(' ');
+  return text || key;
 }
 
 function main() {
@@ -129,12 +231,39 @@ function main() {
   const localesRoot = path.join(root, 'client/src/locales');
   const enPath = path.join(localesRoot, 'en/translation.json');
 
+  const featureBundles = collectFeatureBundles(root);
+  const inlineFallbacks = collectInlineFallbacks(root);
+  const referenced = referencedKeys(root);
+
   if (!check) {
     const en = readJson(enPath);
+    const stats = { promoted: 0, bundle: 0, inline: 0, humanized: 0 };
     for (const [key, value] of Object.entries(PROMOTED_KEYS)) {
-      if (!(key in en)) en[key] = value;
+      if (!(key in en)) {
+        en[key] = value;
+        stats.promoted += 1;
+      }
+    }
+    for (const [key, value] of featureBundles) {
+      if (!(key in en)) {
+        en[key] = value;
+        stats.bundle += 1;
+      }
+    }
+    for (const key of [...referenced].sort()) {
+      if (key in en) continue;
+      if (inlineFallbacks.has(key)) {
+        en[key] = inlineFallbacks.get(key);
+        stats.inline += 1;
+      } else {
+        en[key] = humanizeKey(key);
+        stats.humanized += 1;
+      }
     }
     writeJsonPreservingEol(enPath, en);
+    console.log(
+      `en: +${stats.promoted} audited, +${stats.bundle} feature-bundle, +${stats.inline} inline-fallback, +${stats.humanized} humanized = ${Object.keys(en).length} keys`,
+    );
 
     const summary = [];
     for (const dir of dirs) {
@@ -154,7 +283,8 @@ function main() {
     console.log(
       `Promoted keys to ${changed.length}/${dirs.length} locale bundles (${summary[0]?.total ?? 0} keys each).`,
     );
-    for (const entry of changed) console.log(`  ${entry.dir}: +${entry.added}`);
+    for (const entry of changed.slice(0, 8)) console.log(`  ${entry.dir}: +${entry.added}`);
+    if (changed.length > 8) console.log(`  ... ${changed.length - 8} more locales updated`);
   }
 
   const en = readJson(enPath);
@@ -174,16 +304,20 @@ function main() {
       problems.push(`${dir}: key count ${Object.keys(bundle).length} != ${enKeys.length}`);
     }
   }
-  for (const key of [...referencedKeys(root)].sort()) {
+  for (const key of [...referenced].sort()) {
     if (!(key in en)) problems.push(`referenced key missing from en: ${key}`);
   }
+  for (const key of [...featureBundles.keys()].sort()) {
+    if (!(key in en)) problems.push(`feature i18n.json key missing from en: ${key}`);
+  }
+
   if (problems.length > 0) {
     console.error(`i18n check failed (${problems.length}):`);
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(1);
   }
   console.log(
-    `i18n check passed: ${dirs.length} locales x ${enKeys.length} keys, ${Object.keys(PROMOTED_KEYS).length} promoted keys present, all referenced keys in en.`,
+    `i18n check passed: ${dirs.length} locales x ${enKeys.length} keys, ${Object.keys(PROMOTED_KEYS).length} audited keys present, ${referenced.size} referenced keys and ${featureBundles.size} feature-bundle keys in en.`,
   );
 }
 

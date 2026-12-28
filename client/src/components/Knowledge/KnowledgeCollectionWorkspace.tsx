@@ -55,8 +55,10 @@ import {
 } from './state';
 import { getKnowledgeScopeLabel } from './KnowledgeCreateDialog';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
+import KnowledgeMaintenance from './KnowledgeMaintenance';
 import KnowledgeDeleteDialog from './KnowledgeDeleteDialog';
 import KnowledgeEditDialog from './KnowledgeEditDialog';
+import { useAuthToken } from '~/hooks/AuthContext';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { getKnowledgeErrorMessage } from './errors';
 import { isNotFoundError } from '~/utils/errors';
@@ -144,7 +146,8 @@ export default function KnowledgeCollectionWorkspace() {
     knowledgeIngestedDocumentsFamily(collectionId),
   );
 
-  const { data, isLoading, isError, error } = useKnowledgeCollectionQuery(collectionId);
+  const token = useAuthToken();
+  const { data, isLoading, isError, error, refetch } = useKnowledgeCollectionQuery(collectionId);
   const collection = data?.collection;
   /**
    * How much room the deployment's vector index has left, from the one route that
@@ -531,6 +534,14 @@ export default function KnowledgeCollectionWorkspace() {
             onOpenChange={setIsDeleteOpen}
             collection={collection}
             triggerRef={deleteButtonRef}
+          />
+        ) : null}
+
+        {canWrite ? (
+          <KnowledgeMaintenance
+            collectionId={collectionId}
+            token={token}
+            onChanged={() => refetch()}
           />
         ) : null}
 

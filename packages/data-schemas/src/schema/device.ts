@@ -48,6 +48,16 @@ const deviceSchema: Schema<IDeviceDocument> = new Schema<IDeviceDocument>(
       trim: true,
       maxlength: 1000,
     },
+    pushToken: {
+      type: String,
+      trim: true,
+      maxlength: 4096,
+      select: false,
+    },
+    pushProvider: {
+      type: String,
+      enum: ['fcm', 'apns', 'expo'],
+    },
     lastSeenAt: {
       type: Date,
     },

@@ -6,6 +6,8 @@ import { QueryKeys, dataService, PermissionTypes, Permissions } from 'librechat-
 import type t from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { useGetEndpointsQuery, useGetAgentCategoriesQuery } from '~/data-provider';
+import { MARKETPLACE_LABELS } from '~/components/Skills/marketplace/labels';
+import AgentMarketplacePanel from './AgentMarketplacePanel';
 import { useDocumentTitle, useHasAccess, useLocalize } from '~/hooks';
 import MarketplaceAdminSettings from './MarketplaceAdminSettings';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
@@ -44,6 +46,7 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
   const [nextCategory, setNextCategory] = useState<string | null>(null);
   const [isTransitioning, setIsTransitioning] = useState<boolean>(false);
   const [animationDirection, setAnimationDirection] = useState<Direction>('right');
+  const [showManager, setShowManager] = useState(false);
 
   // Ref for the scrollable container to enable infinite scroll
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -306,6 +309,14 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
                   )}
                 >
                   <SearchBar value={searchQuery} onSearch={handleSearch} />
+                  <button
+                    type="button"
+                    onClick={() => setShowManager((visible) => !visible)}
+                    aria-expanded={showManager}
+                    className="shrink-0 rounded-xl border border-border-medium px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                  >
+                    {localize(MARKETPLACE_LABELS.manage)}
+                  </button>
                   {/* TODO: Remove this once we have a better way to handle admin settings */}
                   {!isSmallScreen && <MarketplaceAdminSettings />}
                 </div>
@@ -319,6 +330,7 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
                 />
               </div>
             </div>
+            {showManager ? <AgentMarketplacePanel /> : null}
             {/* Scrollable content area */}
             <div className="container mx-auto max-w-4xl px-4 pb-10">
               {/* Two-pane animated container wrapping category header + grid */}

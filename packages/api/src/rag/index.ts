@@ -37,6 +37,12 @@ export type {
   MongoChunkDoc,
 } from './mongoVectorStore';
 
+export { createKnowledgeConnectorSync, extractConnectorItems } from './connectorSync';
+export type {
+  ConnectorToolExecutor,
+  KnowledgeConnectorSyncOptions,
+  ConnectorSyncFetchResult,
+} from './connectorSync';
 export { createSemanticSearchService, cosineSimilarity } from './semanticSearch';
 export type {
   SemanticSearchService,

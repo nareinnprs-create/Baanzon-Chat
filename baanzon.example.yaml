@@ -1448,3 +1448,40 @@ voice:
   maxContextTurns: 12
   eotThreshold: 0.7
   eotTimeoutMs: 2500
+
+# India pack configuration (optional; defaults keep current free behaviour).
+# Env overrides: INDIA_ENFORCEMENT_ENABLED, INDIA_ENFORCEMENT_ALLOWED_PLANS.
+# india:
+#   enforcement:
+#     enabled: false
+#     # Per-action credit costs; unlisted actions use DEFAULT_INDIA_ACTION_COSTS.
+#     costs:
+#       invoice.create: 5
+#       expense.from_bill: 5
+#       whatsapp.copilot: 2
+#       udhaar.reminder: 1
+#       connector.execute: 2
+#       template.apply: 1
+#       document.ocr: 3
+#       messaging.send: 1
+#       trust.citations.verify: 1
+#       language.transform: 1
+#       student.exam.generate: 3
+#       student.exam.attempt: 1
+#       student.medical.attempt: 1
+#       student.engineering.lab_report: 3
+#       student.engineering.viva: 1
+#       student.engineering.solve: 3
+#       student.placement.resume: 2
+#       student.placement.mock_interview: 2
+#       student.coding.practice: 2
+#       student.coding.judge: 1
+#       research.paper.create: 2
+#       research.business_plan: 5
+#       research.thesis.originality: 3
+#       research.thesis.format: 2
+#       research.dpr.generate: 5
+#       research.citation.lookup: 1
+#       marketplace.booking: 5
+#     # Lowercase plan tiers allowed to use India features (omit for all plans).
+#     allowedPlans: [pro, enterprise]

@@ -5,8 +5,10 @@
   "description": "Tauri v2 desktop wrapper for Baanzon Chat",
   "scripts": {
     "dev": "tauri dev",
-    "build": "tauri build",
-    "tauri": "tauri"
+    "config": "node scripts/tauri-config.mjs",
+    "build": "node scripts/tauri-config.mjs && tauri build --config src-tauri/tauri.release.conf.json",
+    "tauri": "tauri",
+    "test:config": "node --test scripts/tauri-config.test.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1"

@@ -23,13 +23,30 @@ const listCacheEntries = (): CacheSummary[] => {
     .filter((entry): entry is CacheSummary => entry != null);
 };
 
-const formatAge = (updatedAt: number, now: number = Date.now()): string => {
+export const formatAge = (
+  updatedAt: number,
+  copy: (key: string, fallback: string) => string,
+  now: number = Date.now(),
+): string => {
   const minutes = Math.floor(Math.max(0, now - updatedAt) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return copy('com_ui_offline_cache_age_just_now', 'just now');
+  if (minutes < 60) {
+    return copy('com_ui_offline_cache_age_minutes', '{{count}}m ago').replace(
+      '{{count}}',
+      String(minutes),
+    );
+  }
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+  if (hours < 24) {
+    return copy('com_ui_offline_cache_age_hours', '{{count}}h ago').replace(
+      '{{count}}',
+      String(hours),
+    );
+  }
+  return copy('com_ui_offline_cache_age_days', '{{count}}d ago').replace(
+    '{{count}}',
+    String(Math.floor(hours / 24)),
+  );
 };
 
 const buttonClass = cn(
@@ -200,7 +217,7 @@ export default function OfflineSettings({ className }: { className?: string }) {
           <ul data-testid="offline-cache-list" className="flex flex-col gap-1 text-xs">
             {cacheEntries.map((entry) => (
               <li key={entry.key} data-testid={`offline-cache-${entry.key}`}>
-                {entry.key} · {formatAge(entry.updatedAt)}
+                {entry.key} · {formatAge(entry.updatedAt, copy)}
                 {entry.stale && ` · ${copy('com_ui_offline_cache_stale', 'stale')}`}
               </li>
             ))}

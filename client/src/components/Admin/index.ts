@@ -4,6 +4,7 @@ export { default as AdminHeader } from './AdminHeader';
 export type { AdminHeaderProps } from './AdminHeader';
 export { default as AdminToolbar } from './AdminToolbar';
 export type { AdminToolbarProps } from './AdminToolbar';
+export { default as AdminConsole } from './AdminConsole';
 export { default as AdminLayout } from './AdminLayout';
 export type { AdminLayoutProps } from './AdminLayout';
 export { default as AdminDataTable } from './AdminDataTable';

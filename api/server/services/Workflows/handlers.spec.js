@@ -4,6 +4,15 @@ jest.mock('~/models', () => ({
   listWorkflows: jest.fn(),
   getWorkflow: jest.fn(),
   listWorkflowApprovalAudits: jest.fn(),
+  listWorkflowRunsForUser: jest.fn(),
+  listWorkflowTriggers: jest.fn(),
+  getWorkflowTrigger: jest.fn(),
+  createWorkflowTrigger: jest.fn(),
+  updateWorkflowTrigger: jest.fn(),
+  deleteWorkflowTrigger: jest.fn(),
+  claimWebhookWorkflowTrigger: jest.fn(),
+  recordWorkflowTriggerResult: jest.fn(),
+  listPendingWorkflowApprovalsForUser: jest.fn(),
 }));
 
 jest.mock('./engine', () => ({
@@ -21,7 +30,113 @@ jest.mock('~/server/services/billing/entitlements', () => ({
   configForRequest: jest.fn(() => ({})),
 }));
 
-const { getWorkflow, listWorkflowApprovalAudits } = require('~/models');
+jest.mock('@librechat/api', () => {
+  const crypto = require('crypto');
+  const hash = (token) => crypto.createHash('sha256').update(token).digest('hex');
+  return {
+    normalizeWorkflowTriggerConfig: (raw) => {
+      if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('Trigger config must be an object');
+      }
+      const type = raw.type;
+      if (!['once', 'interval', 'cron', 'webhook'].includes(type)) {
+        throw new Error('Unsupported trigger type');
+      }
+      const config = { type };
+      if (raw.name !== undefined) {
+        if (typeof raw.name !== 'string') {
+          throw new Error('Trigger name must be a string');
+        }
+        const name = raw.name.trim();
+        if (name !== '') {
+          config.name = name;
+        }
+      }
+      if (type === 'once') {
+        const date = new Date(raw.at);
+        if (Number.isNaN(date.getTime())) {
+          throw new Error('A valid at date is required');
+        }
+        config.at = date.toISOString();
+      } else if (type === 'interval') {
+        if (typeof raw.everyMs !== 'number' || !(raw.everyMs > 0)) {
+          throw new Error('An interval trigger requires a positive everyMs');
+        }
+        config.everyMs = Math.floor(raw.everyMs);
+        if (raw.anchor != null) {
+          const date = raw.anchor instanceof Date ? raw.anchor : new Date(raw.anchor);
+          if (Number.isNaN(date.getTime())) {
+            throw new Error('A valid anchor date is required');
+          }
+          config.anchor = date.toISOString();
+        }
+      } else if (type === 'cron') {
+        const expression = typeof raw.expression === 'string' ? raw.expression.trim() : '';
+        const parts = expression.split(/\s+/);
+        if (
+          !expression ||
+          parts.length !== 5 ||
+          /[^0-9*,\/\s-]/.test(expression) ||
+          parts[0] === '99'
+        ) {
+          throw new Error('Invalid cron expression or timezone');
+        }
+        config.expression = expression;
+        if (raw.timezone) {
+          config.timezone = String(raw.timezone).trim();
+        }
+      }
+      return config;
+    },
+    scheduleWorkflowTrigger: (config, now) => {
+      if (config.type === 'webhook') {
+        return { nextRunAt: null };
+      }
+      if (config.type === 'once') {
+        return { nextRunAt: new Date(config.at) };
+      }
+      if (config.type === 'interval') {
+        const anchor = config.anchor ?? now.toISOString();
+        const base = new Date(anchor).getTime();
+        const next =
+          base > now.getTime()
+            ? base
+            : base +
+              (Math.floor((now.getTime() - base) / config.everyMs) + 1) * config.everyMs;
+        return { anchor, nextRunAt: new Date(next) };
+      }
+      return { nextRunAt: new Date(now.getTime() + 3_600_000) };
+    },
+    generateWorkflowWebhookToken: () => crypto.randomBytes(32).toString('hex'),
+    hashWorkflowWebhookToken: hash,
+    verifyWorkflowWebhookToken: (token, expectedHash) =>
+      typeof token === 'string' &&
+      token.length > 0 &&
+      typeof expectedHash === 'string' &&
+      hash(token) === expectedHash,
+    sanitizeWorkflowTrigger: (trigger) => {
+      const { webhookTokenHash: _hidden, ...rest } = trigger;
+      return rest;
+    },
+    nextCronOccurrence: (_expression, after) => new Date(after.getTime() + 3_600_000),
+  };
+});
+
+const {
+  getWorkflow,
+  getWorkflowRun,
+  listWorkflowApprovalAudits,
+  listWorkflowRunsForUser,
+  listWorkflowTriggers,
+  getWorkflowTrigger,
+  createWorkflowTrigger,
+  updateWorkflowTrigger,
+  deleteWorkflowTrigger,
+  claimWebhookWorkflowTrigger,
+  recordWorkflowTriggerResult,
+  listPendingWorkflowApprovalsForUser,
+} = require('~/models');
+const { hashWorkflowWebhookToken } = require('@librechat/api');
 const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
 const {
   startDetachedRun,
@@ -215,5 +330,345 @@ describe('workflow pause/resume handlers', () => {
     const missing = mockRes();
     await handlers.listRunApprovals({ user: { _id: userId }, params: {}, query: {} }, missing);
     expect(missing.status).toHaveBeenCalledWith(400);
+  });
+
+  it('lists the user persisted runs with optional status/limit filters', async () => {
+    const runs = [{ runId: 'run-1', status: 'succeeded' }];
+    listWorkflowRunsForUser.mockResolvedValueOnce(runs);
+    const res = mockRes();
+    await handlers.listRuns(
+      { user: { _id: userId }, query: { status: 'succeeded', limit: '10' } },
+      res,
+    );
+    expect(listWorkflowRunsForUser).toHaveBeenCalledWith(userId, { status: 'succeeded', limit: 10 });
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({ runs });
+
+    listWorkflowRunsForUser.mockResolvedValueOnce([]);
+    const invalid = mockRes();
+    await handlers.listRuns({ user: { _id: userId }, query: { status: 'bogus' } }, invalid);
+    expect(listWorkflowRunsForUser).toHaveBeenCalledWith(userId, {});
+    expect(invalid.status).toHaveBeenCalledWith(200);
+
+    const unauth = mockRes();
+    await handlers.listRuns({ query: {} }, unauth);
+    expect(unauth.status).toHaveBeenCalledWith(401);
+  });
+
+  it('lists pending approvals across runs for the inbox', async () => {
+    listPendingWorkflowApprovalsForUser.mockResolvedValueOnce([
+      {
+        runId: 'run-1',
+        state: 'awaiting_approval',
+        pendingApproval: { stepId: 'gate', prompt: 'Ship?', requestedAt: '2026-01-01T00:00:00Z' },
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    getWorkflowRun.mockResolvedValueOnce({ runId: 'run-1', workflowId: { toString: () => 'wf-1' } });
+    getWorkflow.mockResolvedValueOnce({ _id: 'wf-1', name: 'Release' });
+    const res = mockRes();
+    await handlers.listPendingApprovals({ user: { _id: userId }, query: { limit: '5' } }, res);
+    expect(listPendingWorkflowApprovalsForUser).toHaveBeenCalledWith(userId, { limit: 5 });
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      approvals: [
+        {
+          runId: 'run-1',
+          workflowId: 'wf-1',
+          workflowName: 'Release',
+          stepId: 'gate',
+          prompt: 'Ship?',
+          requestedAt: '2026-01-01T00:00:00Z',
+          state: 'awaiting_approval',
+        },
+      ],
+    });
+
+    const unauth = mockRes();
+    await handlers.listPendingApprovals({}, unauth);
+    expect(unauth.status).toHaveBeenCalledWith(401);
+  });
+
+  it('lists triggers without exposing the webhook token hash', async () => {
+    listWorkflowTriggers.mockResolvedValueOnce([
+      { _id: 't1', type: 'webhook', webhookTokenHash: 'secret-hash', enabled: true },
+    ]);
+    const res = mockRes();
+    await handlers.listTriggers(
+      { user: { _id: userId }, query: { workflowId: 'wf-1', limit: '5' } },
+      res,
+    );
+    expect(listWorkflowTriggers).toHaveBeenCalledWith(userId, { workflowId: 'wf-1', limit: 5 });
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      triggers: [{ _id: 't1', type: 'webhook', enabled: true }],
+    });
+
+    const unauth = mockRes();
+    await handlers.listTriggers({ query: {} }, unauth);
+    expect(unauth.status).toHaveBeenCalledWith(401);
+  });
+
+  it('creates schedule and webhook triggers with validation', async () => {
+    createWorkflowTrigger.mockImplementation(async (input) => ({
+      _id: 't1',
+      ...input,
+      webhookTokenHash: input.webhookTokenHash,
+    }));
+    const onceRes = mockRes();
+    await handlers.createTrigger(
+      {
+        user: { _id: userId },
+        params: { id: 'wf-1' },
+        body: { type: 'once', at: '2026-01-01T05:00:00Z' },
+      },
+      onceRes,
+    );
+    expect(createWorkflowTrigger).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workflowId: 'wf-1',
+        createdBy: userId,
+        type: 'once',
+        at: '2026-01-01T05:00:00.000Z',
+        nextRunAt: new Date('2026-01-01T05:00:00.000Z'),
+      }),
+    );
+    expect(onceRes.status).toHaveBeenCalledWith(201);
+    expect(onceRes.json.mock.calls[0][0].trigger.webhookTokenHash).toBeUndefined();
+    expect(onceRes.json.mock.calls[0][0].token).toBeUndefined();
+
+    const intervalRes = mockRes();
+    await handlers.createTrigger(
+      { user: { _id: userId }, params: { id: 'wf-1' }, body: { type: 'interval', everyMs: 60000 } },
+      intervalRes,
+    );
+    const intervalInput = createWorkflowTrigger.mock.calls[1][0];
+    expect(intervalInput.anchor).toBeDefined();
+    expect(intervalInput.nextRunAt).toBeInstanceOf(Date);
+
+    const cronRes = mockRes();
+    await handlers.createTrigger(
+      {
+        user: { _id: userId },
+        params: { id: 'wf-1' },
+        body: { type: 'cron', expression: '0 9 * * *', timezone: 'UTC' },
+      },
+      cronRes,
+    );
+    expect(cronRes.status).toHaveBeenCalledWith(201);
+
+    const webhookRes = mockRes();
+    await handlers.createTrigger(
+      { user: { _id: userId }, params: { id: 'wf-1' }, body: { type: 'webhook', name: 'Hook' } },
+      webhookRes,
+    );
+    const webhookBody = webhookRes.json.mock.calls[0][0];
+    expect(webhookBody.token).toMatch(/^[a-f0-9]{64}$/);
+    expect(webhookBody.webhookPath).toBe('/api/workflows/hooks/t1');
+    expect(webhookBody.trigger.webhookTokenHash).toBeUndefined();
+    expect(createWorkflowTrigger.mock.calls[3][0].webhookTokenHash).toBe(
+      hashWorkflowWebhookToken(webhookBody.token),
+    );
+
+    const invalidRes = mockRes();
+    await handlers.createTrigger(
+      { user: { _id: userId }, params: { id: 'wf-1' }, body: { type: 'cron', expression: 'bad' } },
+      invalidRes,
+    );
+    expect(invalidRes.status).toHaveBeenCalledWith(400);
+
+    getWorkflow.mockResolvedValueOnce(null);
+    const missingWf = mockRes();
+    await handlers.createTrigger(
+      { user: { _id: userId }, params: { id: 'missing' }, body: { type: 'webhook' } },
+      missingWf,
+    );
+    expect(missingWf.status).toHaveBeenCalledWith(404);
+  });
+
+  it('updates and deletes triggers with ownership checks', async () => {
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't1',
+      createdBy: { toString: () => userId },
+      type: 'interval',
+      everyMs: 60000,
+      enabled: true,
+    });
+    updateWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't1',
+      type: 'interval',
+      everyMs: 120000,
+      enabled: false,
+      webhookTokenHash: 'hidden',
+    });
+    const res = mockRes();
+    await handlers.updateTrigger(
+      {
+        user: { _id: userId },
+        params: { triggerId: 't1' },
+        body: { enabled: false, everyMs: 120000 },
+      },
+      res,
+    );
+    expect(updateWorkflowTrigger).toHaveBeenCalledWith(
+      't1',
+      userId,
+      expect.objectContaining({ enabled: false, everyMs: 120000 }),
+    );
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0].trigger.webhookTokenHash).toBeUndefined();
+
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't2',
+      createdBy: { toString: () => 'someone-else' },
+      type: 'webhook',
+      enabled: true,
+    });
+    const notOwner = mockRes();
+    await handlers.updateTrigger(
+      { user: { _id: userId }, params: { triggerId: 't2' }, body: { enabled: true } },
+      notOwner,
+    );
+    expect(notOwner.status).toHaveBeenCalledWith(404);
+
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't3',
+      createdBy: { toString: () => userId },
+      type: 'webhook',
+      enabled: true,
+    });
+    updateWorkflowTrigger.mockResolvedValueOnce({ _id: 't3', type: 'webhook', enabled: true });
+    const rotate = mockRes();
+    await handlers.updateTrigger(
+      { user: { _id: userId }, params: { triggerId: 't3' }, body: { rotateToken: true } },
+      rotate,
+    );
+    expect(rotate.json.mock.calls[0][0].token).toMatch(/^[a-f0-9]{64}$/);
+
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't4',
+      createdBy: { toString: () => userId },
+      type: 'once',
+      at: new Date('2026-01-01T00:00:00Z'),
+      enabled: false,
+      nextRunAt: null,
+    });
+    updateWorkflowTrigger.mockResolvedValueOnce({ _id: 't4', enabled: true });
+    const reenable = mockRes();
+    await handlers.updateTrigger(
+      { user: { _id: userId }, params: { triggerId: 't4' }, body: { enabled: true } },
+      reenable,
+    );
+    expect(updateWorkflowTrigger).toHaveBeenLastCalledWith(
+      't4',
+      userId,
+      expect.objectContaining({ enabled: true, nextRunAt: new Date('2026-01-01T00:00:00Z') }),
+    );
+
+    deleteWorkflowTrigger.mockResolvedValueOnce(true);
+    const deleted = mockRes();
+    await handlers.deleteTrigger(
+      { user: { _id: userId }, params: { triggerId: 't1' } },
+      deleted,
+    );
+    expect(deleted.status).toHaveBeenCalledWith(200);
+    deleteWorkflowTrigger.mockResolvedValueOnce(false);
+    const missing = mockRes();
+    await handlers.deleteTrigger(
+      { user: { _id: userId }, params: { triggerId: 'nope' } },
+      missing,
+    );
+    expect(missing.status).toHaveBeenCalledWith(404);
+  });
+
+  it('verifies webhook tokens before starting a run', async () => {
+    const token = 'a'.repeat(64);
+    const hash = hashWorkflowWebhookToken(token);
+    getWorkflowTrigger.mockResolvedValue({
+      _id: 't1',
+      workflowId: { toString: () => 'wf-1' },
+      type: 'webhook',
+      enabled: true,
+      webhookTokenHash: hash,
+    });
+    getWorkflow.mockResolvedValue({
+      _id: 'wf-1',
+      enabled: true,
+      createdBy: { toString: () => userId },
+    });
+    claimWebhookWorkflowTrigger.mockResolvedValue({ _id: 't1' });
+    newRunId.mockReturnValue('run-hook');
+
+    const missingToken = mockRes();
+    await handlers.webhookTrigger({ params: { triggerId: 't1' }, headers: {} }, missingToken);
+    expect(missingToken.status).toHaveBeenCalledWith(401);
+
+    const badToken = mockRes();
+    await handlers.webhookTrigger(
+      { params: { triggerId: 't1' }, headers: { 'x-workflow-trigger-token': 'wrong' } },
+      badToken,
+    );
+    expect(badToken.status).toHaveBeenCalledWith(401);
+    expect(startDetachedRun).not.toHaveBeenCalled();
+
+    const ok = mockRes();
+    await handlers.webhookTrigger(
+      {
+        params: { triggerId: 't1' },
+        headers: { authorization: `Bearer ${token}` },
+        body: { variables: { x: 1 } },
+      },
+      ok,
+    );
+    expect(claimWebhookWorkflowTrigger).toHaveBeenCalledWith('t1', {
+      now: expect.any(Date),
+      runId: 'run-hook',
+    });
+    expect(startDetachedRun).toHaveBeenCalledWith({
+      runId: 'run-hook',
+      workflowId: 'wf-1',
+      userId,
+      variables: { x: 1 },
+      metadata: { triggeredBy: 'webhook', triggerId: 't1' },
+    });
+    expect(ok.status).toHaveBeenCalledWith(202);
+    expect(ok.json).toHaveBeenCalledWith({ runId: 'run-hook' });
+
+    // Disabled workflow is rejected before claiming.
+    getWorkflow.mockResolvedValueOnce({ _id: 'wf-1', enabled: false });
+    const disabledWf = mockRes();
+    await handlers.webhookTrigger(
+      { params: { triggerId: 't1' }, headers: { 'x-workflow-trigger-token': token } },
+      disabledWf,
+    );
+    expect(disabledWf.status).toHaveBeenCalledWith(409);
+
+    // Missing/disabled trigger returns 404.
+    getWorkflowTrigger.mockResolvedValueOnce({ _id: 't1', type: 'webhook', enabled: false });
+    const disabledTrigger = mockRes();
+    await handlers.webhookTrigger(
+      { params: { triggerId: 't1' }, headers: { 'x-workflow-trigger-token': token } },
+      disabledTrigger,
+    );
+    expect(disabledTrigger.status).toHaveBeenCalledWith(404);
+
+    // Entitlement cap blocks the run.
+    enforcer.check.mockResolvedValueOnce({ allowed: false });
+    const capped = mockRes();
+    await handlers.webhookTrigger(
+      { params: { triggerId: 't1' }, headers: { 'x-workflow-trigger-token': token } },
+      capped,
+    );
+    expect(capped.status).toHaveBeenCalledWith(402);
+
+    // Start failure records the trigger error.
+    startDetachedRun.mockRejectedValueOnce(new Error('engine down'));
+    const failed = mockRes();
+    await handlers.webhookTrigger(
+      { params: { triggerId: 't1' }, headers: { 'x-workflow-trigger-token': token } },
+      failed,
+    );
+    expect(failed.status).toHaveBeenCalledWith(500);
+    expect(recordWorkflowTriggerResult).toHaveBeenCalledWith('t1', { error: 'engine down' });
   });
 });

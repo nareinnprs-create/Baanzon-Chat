@@ -165,6 +165,22 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       if (!uploadDays.ok) return res.status(400).json({ error: uploadDays.error });
       const auditDays = parseDays(body.auditDays ?? defaults.auditDays, 'auditDays');
       if (!auditDays.ok) return res.status(400).json({ error: auditDays.error });
+      const extendedDays = {} as {
+        memoryDays?: number | null;
+        artifactDays?: number | null;
+        workflowDays?: number | null;
+        indiaRecordDays?: number | null;
+      };
+      for (const key of [
+        'memoryDays',
+        'artifactDays',
+        'workflowDays',
+        'indiaRecordDays',
+      ] as const) {
+        const parsed = parseDays(body[key], key);
+        if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+        if (parsed.value !== undefined) extendedDays[key] = parsed.value;
+      }
       if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
         return res.status(400).json({ error: 'enabled must be a boolean' });
       }
@@ -174,6 +190,7 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
         conversationDays: conversationDays.value ?? null,
         uploadDays: uploadDays.value ?? null,
         auditDays: auditDays.value ?? null,
+        ...extendedDays,
         enabled: body.enabled !== false,
         updatedBy: caller.userId,
       };
@@ -225,6 +242,16 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       const auditDays = parseDays(body.auditDays, 'auditDays');
       if (!auditDays.ok) return res.status(400).json({ error: auditDays.error });
       if (auditDays.value !== undefined) patch.auditDays = auditDays.value;
+      for (const key of [
+        'memoryDays',
+        'artifactDays',
+        'workflowDays',
+        'indiaRecordDays',
+      ] as const) {
+        const parsed = parseDays(body[key], key);
+        if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+        if (parsed.value !== undefined) patch[key] = parsed.value;
+      }
       if (body.enabled !== undefined) {
         if (typeof body.enabled !== 'boolean') {
           return res.status(400).json({ error: 'enabled must be a boolean' });
@@ -290,6 +317,12 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
     let conversationDays: number | null | undefined;
     let uploadDays: number | null | undefined;
     let auditDays: number | null | undefined;
+    const extended: {
+      memoryDays?: number | null;
+      artifactDays?: number | null;
+      workflowDays?: number | null;
+      indiaRecordDays?: number | null;
+    } = {};
     let policy: RetentionPolicy | null = null;
     if (policyId) {
       policy = await deps.getPolicy(caller.tenantId, policyId);
@@ -302,6 +335,14 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       conversationDays = policy.conversationDays;
       uploadDays = policy.uploadDays;
       auditDays = policy.auditDays;
+      for (const key of [
+        'memoryDays',
+        'artifactDays',
+        'workflowDays',
+        'indiaRecordDays',
+      ] as const) {
+        if (policy[key] !== undefined) extended[key] = policy[key];
+      }
     } else {
       scope = parseScope(body.scope);
       targetId = typeof body.targetId === 'string' ? body.targetId.trim() : undefined;
@@ -317,6 +358,16 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       conversationDays = parsedConversation.value;
       uploadDays = parsedUpload.value;
       auditDays = parsedAudit.value;
+      for (const key of [
+        'memoryDays',
+        'artifactDays',
+        'workflowDays',
+        'indiaRecordDays',
+      ] as const) {
+        const parsed = parseDays(body[key], key);
+        if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+        if (parsed.value !== undefined) extended[key] = parsed.value;
+      }
     }
     if (!scope || !targetId) {
       return res.status(400).json({ error: 'Provide a policy id or scope and targetId' });
@@ -327,6 +378,7 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       conversationDays: conversationDays ?? null,
       uploadDays: uploadDays ?? null,
       auditDays: auditDays ?? null,
+      ...extended,
     };
     const report = dryRun
       ? await job.dryRun(caller.tenantId, input)

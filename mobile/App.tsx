@@ -9,6 +9,7 @@ import { AppSafeArea } from './src/safeArea';
 import { ErrorOverlay, LoadingOverlay } from './src/Overlay';
 import { syncDevice } from './src/devices';
 import { fetchPushConfig, registerPushSubscription } from './src/push';
+import { syncNativePush } from './src/nativePush';
 import { BRIDGE_SCRIPT, bridgeCall, parseBridgeMessage, tokenNeedsRefresh } from './src/bridge';
 import type { BridgeMessage } from './src/bridge';
 import { isHandledScheme, isInlineLoadableUrl, mapAppLink, resolveDeepLink } from './src/links';
@@ -49,6 +50,7 @@ export default function App() {
   const deviceSyncedKeyRef = useRef<string | null>(null);
   const authRetriedForTokenRef = useRef<string | null>(null);
   const pushSyncedTokenRef = useRef<string | null>(null);
+  const nativePushSyncedKeyRef = useRef<string | null>(null);
 
   const inject = useCallback((script: string) => {
     webViewRef.current?.injectJavaScript(script);
@@ -206,6 +208,42 @@ export default function App() {
     void runPushSync(token);
   }, [token, bridgeState, pushSupported, runPushSync]);
 
+  const runNativePushSync = useCallback(
+    async (currentToken: string, state: BridgeState) => {
+      if (!state.rowId) {
+        return;
+      }
+      const key = `${currentToken}:${state.rowId}`;
+      if (nativePushSyncedKeyRef.current === key) {
+        return;
+      }
+      nativePushSyncedKeyRef.current = key;
+      const result = await syncNativePush({
+        token: currentToken,
+        rowId: state.rowId,
+        platform: PLATFORM,
+        appVersion: APP_VERSION,
+        userAgent: state.userAgent,
+      });
+      if (result.status === 'ok') {
+        return;
+      }
+      nativePushSyncedKeyRef.current = null;
+      if (result.status === 'unauthorized' && authRetriedForTokenRef.current !== currentToken) {
+        authRetriedForTokenRef.current = currentToken;
+        inject(bridgeCall('refreshToken', ['nativePush']));
+      }
+    },
+    [inject],
+  );
+
+  useEffect(() => {
+    if (!token || !bridgeState || !bridgeState.rowId) {
+      return;
+    }
+    void runNativePushSync(token, bridgeState);
+  }, [token, bridgeState, runNativePushSync]);
+
   const handleForeground = useCallback(() => {
     const currentToken = tokenRef.current;
     if (!currentToken || tokenNeedsRefresh(currentToken)) {
@@ -218,7 +256,11 @@ export default function App() {
     if (currentToken && pushSupportedRef.current === true) {
       void runPushSync(currentToken);
     }
-  }, [inject, runDeviceSync, runPushSync]);
+    nativePushSyncedKeyRef.current = null;
+    if (currentToken && bridgeRef.current?.rowId) {
+      void runNativePushSync(currentToken, bridgeRef.current);
+    }
+  }, [inject, runDeviceSync, runPushSync, runNativePushSync]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {

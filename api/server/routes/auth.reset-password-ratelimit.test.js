@@ -7,6 +7,7 @@ const mockValidatePasswordReset = jest.fn((req, res, next) => next());
 const mockResetPasswordController = jest.fn((req, res) => res.status(204).end());
 
 jest.mock('@librechat/api', () => ({
+  createRouteAudit: jest.fn(() => (req, res, next) => next()),
   createSetBalanceConfig: jest.fn(() => (req, res, next) => next()),
   forceRefreshCloudFrontAuthCookies: jest.fn(),
 }));
@@ -40,6 +41,7 @@ jest.mock('~/server/controllers/auth/LoginController', () => ({
 }));
 
 jest.mock('~/models', () => ({
+  recordAuditEntry: jest.fn(),
   findBalanceByUser: jest.fn(),
   upsertBalanceFields: jest.fn(),
 }));

@@ -6,7 +6,7 @@ import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { ClientOptions, GraphTools } from '@librechat/agents';
 import type { AppConfig } from '@librechat/data-schemas';
 import type { EndpointDbMethods, ServerRequest } from '~/types';
-import type { EvalTargetInvokers } from './types';
+import type { EvalTargetInvokers, EvalTraceStep } from './types';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { omitTitleOptions } from '~/agents/client';
 
@@ -34,6 +34,12 @@ export interface EvalAgentRecord {
   tools?: string[] | null;
   tool_options?: Record<string, unknown> | null;
   tool_resources?: Record<string, unknown> | null;
+  skills?: unknown[] | null;
+  skills_enabled?: boolean | null;
+  memory?: boolean | null;
+  subagents?: unknown;
+  run_in_background?: boolean | null;
+  ask_user_question?: boolean | null;
 }
 
 export interface EvalWorkflowRecord {
@@ -243,6 +249,39 @@ export interface EvalInvokerDeps {
   buildModel?: (params: BuildEvalModelParams) => Promise<{ run: EvalModelRunner }>;
   /** Loads an agent's configured built-in/MCP tools; wired by the eval route. */
   loadAgentTools?: EvalLoadAgentTools;
+  /** Optional capability hooks (skills, memory, HITL, background/subagent graph). */
+  loadAgentSkills?: (params: {
+    req: ServerRequest;
+    agentId: string;
+    agent: EvalAgentRecord;
+    signal: AbortSignal;
+  }) => Promise<Array<{ name: string; instructions: string }> | null>;
+  loadAgentMemories?: (params: {
+    req: ServerRequest;
+    agentId: string;
+    agent: EvalAgentRecord;
+    signal: AbortSignal;
+  }) => Promise<string | Array<{ content?: string; text?: string }> | null>;
+  resolveHitl?: (params: {
+    req: ServerRequest;
+    agentId: string;
+    toolName: string;
+    args: Record<string, unknown>;
+    signal: AbortSignal;
+  }) => Promise<{ approved?: boolean; answer?: string } | null>;
+  runBackgroundTask?: (params: {
+    req: ServerRequest;
+    agentId: string;
+    toolName: string;
+    args: Record<string, unknown>;
+    signal: AbortSignal;
+  }) => Promise<unknown>;
+  runAgentGraph?: (params: {
+    req: ServerRequest;
+    agentId: string;
+    input: string;
+    signal: AbortSignal;
+  }) => Promise<{ output: string; steps?: EvalTraceStep[] }>;
   /** Maximum tool-call rounds before failing the invocation (default 5). */
   maxToolIterations?: number;
   agentTimeoutMs?: number;
@@ -386,11 +425,63 @@ function extractWorkflowOutput(run: EvalWorkflowRunRecord): string {
   return JSON.stringify(variables);
 }
 
+function hasConfiguredSubagents(agent: EvalAgentRecord): boolean {
+  const raw = agent.subagents as unknown;
+  if (!raw) {
+    return false;
+  }
+  if (Array.isArray(raw)) {
+    return raw.length > 0;
+  }
+  if (isRecord(raw)) {
+    if (raw.enabled === false) {
+      return false;
+    }
+    return (
+      raw.enabled === true ||
+      (Array.isArray(raw.agent_ids) && raw.agent_ids.length > 0) ||
+      raw.allowSelf === true
+    );
+  }
+  return false;
+}
+
+function formatMemoryContext(memories: unknown): string {
+  if (!memories) {
+    return '';
+  }
+  if (typeof memories === 'string') {
+    return memories.trim();
+  }
+  if (!Array.isArray(memories)) {
+    return '';
+  }
+  return memories
+    .map((item) => {
+      if (typeof item === 'string') {
+        return item;
+      }
+      if (isRecord(item)) {
+        if (typeof item.content === 'string') return item.content;
+        if (typeof item.text === 'string') return item.text;
+      }
+      return '';
+    })
+    .filter((part) => part.trim() !== '')
+    .join('\n');
+}
+
+function traceResult(result: unknown): string {
+  return stringifyEvalToolResult(result).slice(0, 2000);
+}
+
 /**
  * Creates the agent/workflow transports for one eval request. Agents run on
  * their configured provider/model with their instructions as the system
  * message and, when the agent has configured tools, a bounded tool-calling
- * loop over the agent's loaded built-in/MCP tools. An agent with no provider
+ * loop over the agent's loaded built-in/MCP tools. Skills, memory, HITL and
+ * background/subagent capabilities go through optional injected hooks and
+ * fail explicitly when configured but not wired. An agent with no provider
  * configured falls back to the deployment's Cloudflare text model; a configured
  * provider or toolset that cannot be resolved fails explicitly instead of
  * silently swapping models or faking tool results.
@@ -414,7 +505,7 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
       : DEFAULT_EVAL_MAX_TOOL_ITERATIONS;
 
   return {
-    async invokeAgent({ agentId, input }) {
+    async invokeAgent({ agentId, input, includeTrace }) {
       const agent = await deps.db.getAgent({ id: agentId });
       if (!agent) {
         throw new Error(`agent not found: ${agentId}`);
@@ -428,6 +519,129 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
           )
         : [];
       const hasConfiguredTools = configuredTools.length > 0;
+      const configuredSkills = Array.isArray(agent.skills)
+        ? agent.skills.filter(
+            (skill) =>
+              (typeof skill === 'string' && skill.trim() !== '') ||
+              (isRecord(skill) && typeof skill.name === 'string' && skill.name.trim() !== ''),
+          )
+        : [];
+      const hasConfiguredSkills =
+        configuredSkills.length > 0 && agent.skills_enabled !== false;
+      const wantsMemory = agent.memory === true;
+      const hasSubagents = hasConfiguredSubagents(agent);
+      const wantsBackground = agent.run_in_background === true;
+
+      const loadCapabilities = async (
+        signal: AbortSignal,
+        deadline: number,
+        timeoutMessage: string,
+      ): Promise<{ parts: string[]; steps: EvalTraceStep[] }> => {
+        const parts: string[] = [];
+        const steps: EvalTraceStep[] = [];
+        if (hasConfiguredSkills) {
+          const loadAgentSkills = deps.loadAgentSkills;
+          if (!loadAgentSkills) {
+            throw new Error(
+              `agent ${agentId} configures skills but skill loading is not wired for evals`,
+            );
+          }
+          const started = now();
+          let loadedSkills: Array<{ name: string; instructions: string }> | null = null;
+          try {
+            loadedSkills = await raceWithTimeout(
+              Promise.resolve(loadAgentSkills({ req: deps.req, agentId, agent, signal })),
+              deadline - now(),
+              timeoutMessage,
+            );
+          } catch (error) {
+            if (signal.aborted || (error instanceof Error && error.message === timeoutMessage)) {
+              throw new Error(timeoutMessage);
+            }
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(`agent skills are not available for agent ${agentId}: ${reason}`);
+          }
+          const skills = Array.isArray(loadedSkills) ? loadedSkills : [];
+          if (skills.length === 0) {
+            throw new Error(`agent ${agentId} configures skills but none are available`);
+          }
+          const durationMs = now() - started;
+          for (const skill of skills) {
+            if (skill && typeof skill.instructions === 'string' && skill.instructions.trim()) {
+              parts.push(`Skill: ${skill.name || 'unnamed'}\n${skill.instructions}`);
+            }
+            steps.push({
+              type: 'skill',
+              name: skill?.name,
+              durationMs,
+            });
+          }
+        }
+        if (wantsMemory) {
+          const loadAgentMemories = deps.loadAgentMemories;
+          if (!loadAgentMemories) {
+            throw new Error(
+              `agent ${agentId} has memory enabled but memory loading is not wired for evals`,
+            );
+          }
+          const started = now();
+          let memories: string | Array<{ content?: string; text?: string }> | null = null;
+          try {
+            memories = await raceWithTimeout(
+              Promise.resolve(loadAgentMemories({ req: deps.req, agentId, agent, signal })),
+              deadline - now(),
+              timeoutMessage,
+            );
+          } catch (error) {
+            if (signal.aborted || (error instanceof Error && error.message === timeoutMessage)) {
+              throw new Error(timeoutMessage);
+            }
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new Error(`agent memories are not available for agent ${agentId}: ${reason}`);
+          }
+          const memoryText = formatMemoryContext(memories);
+          if (memoryText) {
+            parts.push(`Memory:\n${memoryText}`);
+          }
+          steps.push({
+            type: 'memory',
+            result: memoryText.slice(0, 2000),
+            durationMs: now() - started,
+          });
+        }
+        return { parts, steps };
+      };
+
+      if (hasSubagents || wantsBackground) {
+        const runAgentGraph = deps.runAgentGraph;
+        if (!runAgentGraph) {
+          throw new Error(
+            `agent ${agentId} requires graph execution (${hasSubagents ? 'subagents' : 'background tasks'}) but graph transport is not wired for evals`,
+          );
+        }
+        const signal = AbortSignal.timeout(agentTimeoutMs);
+        const timeoutMessage = `agent eval timed out after ${agentTimeoutMs}ms`;
+        const started = now();
+        let graph: { output: string; steps?: EvalTraceStep[] };
+        try {
+          graph = await raceWithTimeout(
+            Promise.resolve(runAgentGraph({ req: deps.req, agentId, input, signal })),
+            agentTimeoutMs,
+            timeoutMessage,
+          );
+        } catch (error) {
+          if (signal.aborted || (error instanceof Error && error.message === timeoutMessage)) {
+            throw new Error(timeoutMessage);
+          }
+          throw error;
+        }
+        const steps = Array.isArray(graph.steps) && graph.steps.length > 0 ? graph.steps : [];
+        return {
+          output: graph.output,
+          ...(includeTrace && steps.length > 0 ? { steps } : {}),
+          ...(includeTrace ? { durationMs: now() - started } : {}),
+        };
+      }
 
       if (provider || model) {
         if (!provider || !model) {
@@ -436,8 +650,13 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
         const signal = AbortSignal.timeout(agentTimeoutMs);
         const deadline = now() + agentTimeoutMs;
         const timeoutMessage = `agent eval timed out after ${agentTimeoutMs}ms`;
+        const trace: EvalTraceStep[] = [];
         let loaded: EvalAgentToolset | null = null;
         try {
+          const capability = await loadCapabilities(signal, deadline, timeoutMessage);
+          const systemParts = capability.parts;
+          trace.push(...capability.steps);
+
           if (hasConfiguredTools) {
             if (!deps.loadAgentTools) {
               throw new Error(
@@ -483,13 +702,18 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
             throw new Error(`agent provider "${provider}" is not available: ${reason}`);
           }
 
-          const messages: BaseMessage[] =
-            instructions.trim().length > 0
-              ? [new SystemMessage(instructions), new HumanMessage(input)]
-              : [new HumanMessage(input)];
+          const systemMessages: BaseMessage[] = [];
+          for (const part of systemParts) {
+            systemMessages.push(new SystemMessage(part));
+          }
+          if (instructions.trim().length > 0) {
+            systemMessages.push(new SystemMessage(instructions));
+          }
+          const messages: BaseMessage[] = [...systemMessages, new HumanMessage(input)];
 
           for (let iteration = 0; iteration <= maxToolIterations; iteration++) {
             let response: unknown;
+            const modelStarted = now();
             try {
               response = await raceWithTimeout(
                 run.invoke(messages, { signal }),
@@ -502,12 +726,20 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
               }
               throw error;
             }
+            trace.push({ type: 'model', iteration, durationMs: now() - modelStarted });
 
             const toolCalls = extractToolCalls(response);
             if (toolCalls.length === 0) {
-              return { output: extractEvalOutput(response) };
+              return {
+                output: extractEvalOutput(response),
+                ...(includeTrace && trace.length > 0 ? { steps: trace } : {}),
+              };
             }
-            if (!loaded) {
+            const virtualTool = (name: string) =>
+              (/^ask_user/i.test(name) &&
+                (Boolean(deps.resolveHitl) || agent.ask_user_question === true)) ||
+              (/background/i.test(name) && Boolean(deps.runBackgroundTask));
+            if (!loaded && !toolCalls.every((call) => virtualTool(call.name))) {
               throw new Error(
                 `agent model requested tool "${toolCalls[0].name}" but no tools are available`,
               );
@@ -533,20 +765,88 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
             );
 
             for (const call of toolCalls) {
+              const toolStarted = now();
+              const isHitlTool = /^ask_user/i.test(call.name);
+              const isBackgroundTool = /background/i.test(call.name);
+              const resolveHitl = deps.resolveHitl;
+              const runBackgroundTask = deps.runBackgroundTask;
+              if (isHitlTool && !resolveHitl && agent.ask_user_question === true) {
+                throw new Error(
+                  `agent ${agentId} requested human input via "${call.name}" but HITL resolution is not wired for evals`,
+                );
+              }
               let result: unknown;
               try {
-                result = await raceWithTimeout(
-                  Promise.resolve(
-                    loaded.execute({
-                      id: call.id,
-                      name: call.name,
-                      args: call.args,
-                      signal,
-                    }),
-                  ),
-                  deadline - now(),
-                  timeoutMessage,
-                );
+                if (isHitlTool && resolveHitl) {
+                  const hitl = await raceWithTimeout(
+                    Promise.resolve(
+                      resolveHitl({
+                        req: deps.req,
+                        agentId,
+                        toolName: call.name,
+                        args: call.args,
+                        signal,
+                      }),
+                    ),
+                    deadline - now(),
+                    timeoutMessage,
+                  );
+                  result = hitl?.answer ?? JSON.stringify({ approved: hitl?.approved ?? false });
+                  trace.push({
+                    type: 'hitl',
+                    name: call.name,
+                    args: call.args,
+                    result: traceResult(result),
+                    durationMs: now() - toolStarted,
+                    iteration,
+                  });
+                } else if (isBackgroundTool && runBackgroundTask) {
+                  result = await raceWithTimeout(
+                    Promise.resolve(
+                      runBackgroundTask({
+                        req: deps.req,
+                        agentId,
+                        toolName: call.name,
+                        args: call.args,
+                        signal,
+                      }),
+                    ),
+                    deadline - now(),
+                    timeoutMessage,
+                  );
+                  trace.push({
+                    type: 'background',
+                    name: call.name,
+                    args: call.args,
+                    result: traceResult(result),
+                    durationMs: now() - toolStarted,
+                    iteration,
+                  });
+                } else {
+                  if (!loaded) {
+                    throw new Error(`tool "${call.name}" is not available`);
+                  }
+                  result = await raceWithTimeout(
+                    Promise.resolve(
+                      loaded.execute({
+                        id: call.id,
+                        name: call.name,
+                        args: call.args,
+                        signal,
+                      }),
+                    ),
+                    deadline - now(),
+                    timeoutMessage,
+                  );
+                  trace.push({
+                    type: 'tool',
+                    name: call.name,
+                    args: call.args,
+                    result: traceResult(result),
+                    durationMs: now() - toolStarted,
+                    iteration,
+                  });
+                }
               } catch (error) {
                 if (
                   signal.aborted ||
@@ -584,11 +884,25 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
         );
       }
 
+      const fallbackSignal = AbortSignal.timeout(agentTimeoutMs);
+      const fallbackDeadline = now() + agentTimeoutMs;
+      const fallbackTimeoutMessage = `agent eval timed out after ${agentTimeoutMs}ms`;
+      const capability = await loadCapabilities(
+        fallbackSignal,
+        fallbackDeadline,
+        fallbackTimeoutMessage,
+      );
+      const systemText = [...capability.parts, instructions].filter((part) => part.trim() !== '');
+      const started = now();
+      const output = await callCloudflareEvalModel(
+        { system: systemText.length > 0 ? systemText.join('\n\n') : undefined, input },
+        { env, fetchImpl: deps.fetchImpl, timeoutMs: agentTimeoutMs },
+      );
       return {
-        output: await callCloudflareEvalModel(
-          { system: instructions || undefined, input },
-          { env, fetchImpl: deps.fetchImpl, timeoutMs: agentTimeoutMs },
-        ),
+        output,
+        ...(includeTrace && capability.steps.length > 0
+          ? { steps: capability.steps, durationMs: now() - started }
+          : {}),
       };
     },
 

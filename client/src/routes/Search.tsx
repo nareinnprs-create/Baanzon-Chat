@@ -1,18 +1,65 @@
-import { memo, useCallback, useEffect, useMemo, useRef, type FC } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { useAtomValue } from 'jotai';
 import throttle from 'lodash/throttle';
 import { useRecoilValue } from 'recoil';
+import { Link } from 'react-router-dom';
+import { Bot, FileText, MessageSquare, Search as SearchIcon } from 'lucide-react';
 import { Spinner, useToastContext } from '@librechat/client';
 import { List, CellMeasurer, CellMeasurerCache } from 'react-virtualized';
 import type { Index, ListRowProps } from 'react-virtualized';
-import type { TMessage } from 'librechat-data-provider';
+import type { TMessage, TSearchAllRecordType } from 'librechat-data-provider';
+import type { TranslationKeys } from '~/hooks';
 import { useElementSize, useLocalize, useAuthContext } from '~/hooks';
 import SearchMessage from '~/components/Chat/Messages/SearchMessage';
-import { useMessagesInfiniteQuery } from '~/data-provider';
-import { useFileMapContext } from '~/Providers';
+import { useCrossEntitySearch, useMessagesInfiniteQuery } from '~/data-provider';
+import { useAgentsMapContext, useFileMapContext } from '~/Providers';
 import { fontSizeAtom } from '~/store/fontSize';
 import { cn } from '~/utils';
 import store from '~/store';
+
+type SearchTab = 'messages' | 'chats' | 'files' | 'agents';
+
+const ENTITY_TYPE_BY_TAB: Partial<Record<SearchTab, TSearchAllRecordType>> = {
+  chats: 'conversation',
+  files: 'file',
+};
+
+const TAB_LABEL_KEYS: Record<Exclude<SearchTab, 'messages'>, TranslationKeys> = {
+  chats: 'com_ui_chats',
+  files: 'com_ui_files',
+  agents: 'com_ui_agents',
+};
+
+/** Splits text on case-insensitive query matches and wraps each hit in `<mark>`. */
+function HighlightMatch({ text, query }: { text: string; query: string }) {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') {
+    return <>{text}</>;
+  }
+  const lower = text.toLowerCase();
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  let match = lower.indexOf(needle);
+  while (match !== -1) {
+    if (match > cursor) {
+      parts.push(text.slice(cursor, match));
+    }
+    parts.push(
+      <mark
+        key={`${match}-${parts.length}`}
+        className="rounded-sm bg-accent-primary/15 px-0.5 text-text-primary"
+      >
+        {text.slice(match, match + needle.length)}
+      </mark>,
+    );
+    cursor = match + needle.length;
+    match = lower.indexOf(needle, cursor);
+  }
+  if (cursor < text.length) {
+    parts.push(text.slice(cursor));
+  }
+  return <>{parts}</>;
+}
 
 type MeasuredCellParent = {
   invalidateCellSizeAfterRender?: (cell: { columnIndex: number; rowIndex: number }) => void;
@@ -82,11 +129,17 @@ MeasuredRow.displayName = 'SearchMeasuredRow';
 export default function Search() {
   const localize = useLocalize();
   const fileMap = useFileMapContext();
+  const agentsMap = useAgentsMapContext();
   const { showToast } = useToastContext();
   const { isAuthenticated } = useAuthContext();
   const search = useRecoilValue(store.search);
   const fontSize = useAtomValue(fontSizeAtom);
   const searchQuery = search.debouncedQuery;
+  const [tab, setTab] = useState<SearchTab>('messages');
+  const copy = (key: string, fallback: string): string => {
+    const value = localize(key as TranslationKeys);
+    return value === key ? fallback : value;
+  };
 
   const {
     data: searchMessages,
@@ -100,6 +153,30 @@ export default function Search() {
     { search: searchQuery || undefined },
     { enabled: isAuthenticated && !!searchQuery, staleTime: 30000, cacheTime: 300000 },
   );
+
+  const crossSearch = useCrossEntitySearch(searchQuery);
+  const entityResults = useMemo(() => {
+    const records = crossSearch.data?.results ?? [];
+    const type = ENTITY_TYPE_BY_TAB[tab];
+    return type == null ? [] : records.filter((record) => record.type === type);
+  }, [crossSearch.data, tab]);
+
+  const agentResults = useMemo(() => {
+    if (tab !== 'agents') {
+      return [];
+    }
+    const needle = searchQuery.trim().toLowerCase();
+    if (needle === '') {
+      return [];
+    }
+    return Object.values(agentsMap ?? {}).flatMap((agent) => {
+      if (agent == null) {
+        return [];
+      }
+      const haystack = `${agent.name ?? ''} ${agent.description ?? ''}`.toLowerCase();
+      return haystack.includes(needle) ? [agent] : [];
+    });
+  }, [agentsMap, searchQuery, tab]);
 
   /** Stale-results window: `isTyping` clears the moment the debounce publishes
    *  the new `debouncedQuery`, but `keepPreviousData` keeps the OLD pages mounted
@@ -264,9 +341,9 @@ export default function Search() {
 
   useEffect(() => {
     if (isError && searchQuery) {
-      showToast({ message: 'An error occurred during search', status: 'error' });
+      showToast({ message: localize('com_ui_error_connection'), status: 'error' });
     }
-  }, [isError, searchQuery, showToast]);
+  }, [isError, searchQuery, showToast, localize]);
 
   const resultsCount = messages.length;
   const resultsAnnouncement = useMemo(() => {
@@ -288,7 +365,139 @@ export default function Search() {
   if (!searchQuery) {
     /** A fresh query is typed but its debounce hasn't fired yet: show loading
      *  rather than a blank route during that first delay. */
-    return search.query && search.isTyping ? loadingSpinner : null;
+    if (search.query && search.isTyping) {
+      return loadingSpinner;
+    }
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-presentation p-6 text-center">
+        <SearchIcon className="size-8 text-text-secondary" aria-hidden="true" />
+        <h2 className="text-lg font-medium text-text-primary">
+          {localize('com_nav_search_placeholder')}
+        </h2>
+        <p className="max-w-md text-sm text-text-secondary">
+          {localize('com_ui_recall_search')}
+        </p>
+      </div>
+    );
+  }
+
+  const tabs: Array<{ id: SearchTab; label: string; Icon: typeof MessageSquare }> = [
+    { id: 'messages', label: copy('com_ui_search_tab_messages', 'Messages'), Icon: MessageSquare },
+    { id: 'chats', label: localize(TAB_LABEL_KEYS.chats), Icon: MessageSquare },
+    { id: 'files', label: localize(TAB_LABEL_KEYS.files), Icon: FileText },
+    { id: 'agents', label: localize(TAB_LABEL_KEYS.agents), Icon: Bot },
+  ];
+
+  const tabsBar = (
+    <div
+      role="tablist"
+      aria-label={localize('com_ui_search')}
+      className="flex flex-wrap items-center gap-1.5 border-b border-border-light px-4 pb-2"
+    >
+      {tabs.map(({ id, label, Icon }) => {
+        const active = tab === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => setTab(id)}
+            className={cn(
+              'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
+              active
+                ? 'border-accent-primary bg-accent-primary text-text-inverted'
+                : 'border-border-light bg-surface-primary text-text-secondary hover:bg-surface-hover hover:text-text-primary',
+            )}
+          >
+            <Icon className="size-3.5" aria-hidden="true" />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const emptyState = (
+    <div className="flex flex-1 items-center justify-center p-6">
+      <div className="rounded-lg bg-surface-secondary p-6 text-lg text-text-secondary">
+        {localize('com_ui_nothing_found')}
+      </div>
+    </div>
+  );
+
+  if (tab !== 'messages') {
+    const entityLoading =
+      tab !== 'agents' &&
+      (crossSearch.isLoading || (crossSearch.isFetching && entityResults.length === 0));
+    let entityBody: React.ReactNode;
+    if (entityLoading) {
+      entityBody = loadingSpinner;
+    } else if (tab === 'agents') {
+      entityBody =
+        agentResults.length === 0 ? (
+          emptyState
+        ) : (
+          <ul className="divide-y divide-border-light">
+            {agentResults.map((agent) => (
+              <li key={agent.id}>
+                <Link
+                  to="/agents"
+                  className="block rounded-lg px-4 py-3 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                >
+                  <span className="block truncate font-medium text-text-primary">
+                    <HighlightMatch text={agent.name ?? agent.id} query={searchQuery} />
+                  </span>
+                  {agent.description != null && agent.description !== '' && (
+                    <span className="mt-0.5 block truncate text-xs text-text-secondary">
+                      <HighlightMatch text={agent.description} query={searchQuery} />
+                    </span>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        );
+    } else {
+      const typeLabel = localize(TAB_LABEL_KEYS[tab]);
+      entityBody =
+        entityResults.length === 0 ? (
+          emptyState
+        ) : (
+          <ul className="divide-y divide-border-light">
+            {entityResults.map((record) => (
+              <li key={`${record.type}:${record.id}`}>
+                <Link
+                  to={record.href}
+                  className="block rounded-lg px-4 py-3 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                >
+                  <span className="block truncate font-medium text-text-primary">
+                    <HighlightMatch text={record.title ?? record.id} query={searchQuery} />
+                  </span>
+                  <span className="mt-0.5 block text-xs text-text-secondary">
+                    {typeLabel}
+                    {record.updatedAt != null
+                      ? ` · ${new Date(record.updatedAt).toLocaleString()}`
+                      : ''}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        );
+    }
+    return (
+      <div className="relative flex h-full w-full flex-col bg-presentation pt-4">
+        {tabsBar}
+        <div
+          role="tabpanel"
+          aria-label={localize(TAB_LABEL_KEYS[tab])}
+          className="relative min-h-0 flex-1 overflow-y-auto"
+        >
+          {entityBody}
+        </div>
+      </div>
+    );
   }
 
   const hasResults = resultsCount > 0;
@@ -298,21 +507,23 @@ export default function Search() {
    *  search was empty and `keepPreviousData` holds those empty pages during the
    *  new request, which would otherwise flash a false "nothing found". */
   if ((isLoading || showingStale) && !hasResults) {
-    return loadingSpinner;
+    return (
+      <div className="relative flex h-full w-full flex-col bg-presentation pt-4">
+        {tabsBar}
+        <div className="relative min-h-0 flex-1">{loadingSpinner}</div>
+      </div>
+    );
   }
 
   if (!hasResults) {
     return (
-      <>
+      <div className="relative flex h-full w-full flex-col bg-presentation pt-4">
         <div className="sr-only" role="alert" aria-atomic="true">
           {resultsAnnouncement}
         </div>
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="rounded-lg bg-surface-secondary p-6 text-lg text-text-secondary">
-            {localize('com_ui_nothing_found')}
-          </div>
-        </div>
-      </>
+        {tabsBar}
+        {emptyState}
+      </div>
     );
   }
 
@@ -321,6 +532,7 @@ export default function Search() {
       <div className="sr-only" role="alert" aria-atomic="true">
         {resultsAnnouncement}
       </div>
+      {tabsBar}
       <div ref={listContainerRef} className="min-h-0 flex-1">
         <List
           ref={listRef}

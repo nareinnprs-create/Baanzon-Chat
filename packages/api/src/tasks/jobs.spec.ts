@@ -362,4 +362,27 @@ describe('task scheduler digest delivery hook', () => {
 
     expect(result.digestsSent).toBe(0);
   });
+
+  it('skips the whole tick on follower replicas and runs it on the leader', async () => {
+    const now = new Date('2026-12-21T14:00:00.000Z');
+    const fake = createFakeMethods();
+    const runDue = jest.fn(async () => ({ sent: 1 }));
+    let leader = false;
+    const scheduler = createTaskScheduler({
+      methods: fake.methods,
+      service: createTasksService({ methods: fake.methods, now: () => now }),
+      digestDelivery: { runDue },
+      now: () => now,
+      isLeader: async () => leader,
+    });
+
+    const follower = await scheduler.runTick();
+    expect(follower).toEqual({ remindersSent: 0, briefsGenerated: 0, digestsSent: 0 });
+    expect(runDue).not.toHaveBeenCalled();
+
+    leader = true;
+    const leaderResult = await scheduler.runTick();
+    expect(leaderResult.digestsSent).toBe(1);
+    expect(runDue).toHaveBeenCalledWith(now);
+  });
 });

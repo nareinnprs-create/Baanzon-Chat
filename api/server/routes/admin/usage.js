@@ -2,7 +2,7 @@ const express = require('express');
 const { createAdminUsageHandlers } = require('@librechat/api');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
-const { requireJwtAuth } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa } = require('~/server/middleware');
 const db = require('~/models');
 
 const router = express.Router();
@@ -14,7 +14,7 @@ const handlers = createAdminUsageHandlers({
   summarizeUsageRecords: db.summarizeUsageRecords,
 });
 
-router.use(requireJwtAuth, requireAdminAccess, requireUsageRead);
+router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess, requireUsageRead);
 
 router.get('/', handlers.getUsageRollup);
 

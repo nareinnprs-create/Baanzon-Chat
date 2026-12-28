@@ -33,6 +33,10 @@ interface RagBody {
   hybridAlpha?: number;
   topK?: number;
   metadata?: Record<string, unknown>;
+  provider?: string;
+  operation?: string;
+  params?: Record<string, unknown>;
+  limit?: number;
 }
 
 type RagRequest = Request<Record<string, string>, object, RagBody, Record<string, string>> & {
@@ -335,6 +339,59 @@ export function createRagRoutes(deps: RagRuntimeDeps) {
           topK,
         }),
         (data) => ({ snippets: data }),
+      );
+    },
+
+    async reindexCollection(req: RagRequest, res: Response): Promise<Response | undefined> {
+      if (!(await gate(req, res))) {
+        return undefined;
+      }
+      return reply(
+        res,
+        await call(req).reindexCollection(userId(req), req.params.collectionId ?? ''),
+        (data) => ({ reindexed: true, ...data }),
+      );
+    },
+
+    async syncConnector(req: RagRequest, res: Response): Promise<Response | undefined> {
+      if (!(await gate(req, res))) {
+        return undefined;
+      }
+      const body = req.body ?? {};
+      const provider = typeof body.provider === 'string' ? body.provider.trim() : '';
+      if (!provider || provider.length > 64) {
+        return res.status(400).json({ error: 'provider is required' });
+      }
+      const operation =
+        typeof body.operation === 'string' && body.operation.trim()
+          ? body.operation.trim().slice(0, 80)
+          : undefined;
+      if (body.operation !== undefined && typeof body.operation !== 'string') {
+        return res.status(400).json({ error: 'operation must be a string' });
+      }
+      if (
+        body.params !== undefined &&
+        (body.params == null || typeof body.params !== 'object' || Array.isArray(body.params))
+      ) {
+        return res.status(400).json({ error: 'params must be an object' });
+      }
+      if (
+        body.limit !== undefined &&
+        (typeof body.limit !== 'number' || !Number.isFinite(body.limit) || body.limit <= 0)
+      ) {
+        return res.status(400).json({ error: 'limit must be a positive number' });
+      }
+      return reply(
+        res,
+        await call(req).syncConnector({
+          userId: userId(req),
+          collectionId: req.params.collectionId ?? '',
+          provider,
+          ...(operation ? { operation } : {}),
+          ...(body.params ? { params: body.params } : {}),
+          ...(body.limit !== undefined ? { limit: Math.min(Math.floor(body.limit), 50) } : {}),
+        }),
+        (data) => ({ synced: true, ...data }),
       );
     },
   };

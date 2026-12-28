@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAtom, useSetAtom } from 'jotai';
 import { useRecoilState } from 'recoil';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Upload, X } from 'lucide-react';
+import { CHAT_FIRST_ROLE_PRESETS, type ChatFirstRoleId } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { LANGUAGE_CHOICES, rememberLanguage } from '~/components/Chat/LanguageFirst';
+import {
+  chatFirstRoleAtom,
+  completeRoleOnboardingAtom,
+} from '~/components/ChatFirst/state';
+import { getChatFirstIcon, localizeOrFallback } from '~/components/ChatFirst/utils';
 import languageStore from '~/store/language';
 import { useLocalize } from '~/hooks';
 
@@ -92,6 +99,8 @@ export default function OnboardingFlow({
   const [visible, setVisible] = useState(() => !hasCompletedOnboarding());
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<OnboardingMode>(getOnboardingMode);
+  const [role, setRole] = useAtom(chatFirstRoleAtom);
+  const completeRoleOnboarding = useSetAtom(completeRoleOnboardingAtom);
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = 'onboarding-title';
 
@@ -165,6 +174,11 @@ export default function OnboardingFlow({
     writeStorage(ONBOARDING_TASK_KEY, text);
     onTaskSelect?.(text);
     finish();
+  };
+
+  const chooseRole = (id: ChatFirstRoleId) => {
+    setRole(id);
+    completeRoleOnboarding({ role: id });
   };
 
   /**
@@ -253,39 +267,73 @@ export default function OnboardingFlow({
           )}
 
           {step === 1 && (
-            <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {MODE_OPTIONS.map(({ id, title, hint }) => {
-                const active = mode === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => chooseMode(id)}
-                    aria-pressed={active}
-                    data-testid={`onboarding-mode-${id}`}
-                    className={`min-h-11 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary ${
-                      active
-                        ? 'border-accent-primary bg-surface-tertiary'
-                        : 'border-border-light bg-surface-secondary hover:border-border-medium hover:bg-surface-tertiary'
-                    }`}
-                  >
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-text-primary">
-                        {localize(title)}
+            <>
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                {MODE_OPTIONS.map(({ id, title, hint }) => {
+                  const active = mode === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => chooseMode(id)}
+                      aria-pressed={active}
+                      data-testid={`onboarding-mode-${id}`}
+                      className={`min-h-11 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary ${
+                        active
+                          ? 'border-accent-primary bg-surface-tertiary'
+                          : 'border-border-light bg-surface-secondary hover:border-border-medium hover:bg-surface-tertiary'
+                      }`}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-text-primary">
+                          {localize(title)}
+                        </span>
+                        {active && (
+                          <Check
+                            className="size-4 shrink-0 text-accent-primary"
+                            aria-hidden="true"
+                          />
+                        )}
                       </span>
-                      {active && (
-                        <Check className="size-4 shrink-0 text-accent-primary" aria-hidden="true" />
+                      {hint && (
+                        <span className="mt-1 block text-xs leading-5 text-text-secondary">
+                          {localize(hint)}
+                        </span>
                       )}
-                    </span>
-                    {hint && (
-                      <span className="mt-1 block text-xs leading-5 text-text-secondary">
-                        {localize(hint)}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-4">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-text-secondary">
+                  {localize('com_ui_onboarding_role_title')}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {CHAT_FIRST_ROLE_PRESETS.map((preset) => {
+                    const Icon = getChatFirstIcon(preset.icon);
+                    const active = role === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => chooseRole(preset.id as ChatFirstRoleId)}
+                        aria-pressed={active}
+                        data-testid={`onboarding-role-${preset.id}`}
+                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary ${
+                          active
+                            ? 'border-accent-primary bg-surface-tertiary text-text-primary'
+                            : 'border-border-light bg-surface-secondary text-text-secondary hover:border-border-medium hover:text-text-primary'
+                        }`}
+                      >
+                        <Icon className="size-3.5" aria-hidden="true" />
+                        {localizeOrFallback(localize, preset.titleKey, preset.fallbackTitle)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
           )}
 
           {step === 2 && (
@@ -302,6 +350,18 @@ export default function OnboardingFlow({
                   <ArrowRight className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
                 </button>
               ))}
+              <a
+                href="/onboarding#import"
+                onClick={finish}
+                data-testid="onboarding-import-open"
+                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-dashed border-border-medium bg-surface-primary px-4 py-3 text-left text-sm font-medium text-text-primary transition-colors hover:bg-surface-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              >
+                <span className="flex items-center gap-2">
+                  <Upload className="size-4 text-text-secondary" aria-hidden="true" />
+                  {localize('com_ui_import_wizard_embedded_open')}
+                </span>
+                <ArrowRight className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+              </a>
             </div>
           )}
         </div>

@@ -35,6 +35,7 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
+  createRouteAudit: jest.fn(() => (req, res, next) => next()),
   createAdminSkillsSyncAccess: jest.fn(() => mockSyncAccess),
   createAdminSkillsSyncHandlers: jest.fn(() => mockHandlers),
 }));
@@ -45,6 +46,7 @@ jest.mock('~/server/middleware/roles/capabilities', () => ({
 }));
 
 jest.mock('~/server/middleware', () => ({
+  requireAdminMfa: (req, res, next) => next(),
   requireJwtAuth: mockRequireJwtAuth,
 }));
 

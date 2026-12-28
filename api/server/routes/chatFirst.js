@@ -68,6 +68,15 @@ function normalizeResult(parsed, plan) {
   } else if (raw.approval) {
     approval = raw.approval;
   }
+  const oauthRequired = raw.code === 'OAUTH_REQUIRED' || typeof raw.oauth_url === 'string' || typeof raw.oauthUrl === 'string';
+  const oauthUrl =
+    typeof raw.oauth_url === 'string'
+      ? raw.oauth_url
+      : typeof raw.oauthUrl === 'string'
+        ? raw.oauthUrl
+        : oauthRequired
+          ? '/mcp'
+          : undefined;
   return {
     ok: !failed,
     toolId,
@@ -80,9 +89,14 @@ function normalizeResult(parsed, plan) {
     ...(error ? { error } : {}),
     ...(typeof raw.code === 'string' ? { code: raw.code } : {}),
     ...(data !== undefined ? { data } : {}),
-    ...(raw.clientAction !== undefined ? { clientAction: raw.clientAction } : {}),
+    ...(raw.clientAction !== undefined
+      ? { clientAction: raw.clientAction }
+      : oauthRequired
+        ? { clientAction: { type: 'open_mcp', url: oauthUrl } }
+        : {}),
+    ...(oauthUrl ? { oauth_url: oauthUrl } : {}),
     ...(raw.pendingApproval === true ? { pendingApproval: true } : {}),
-    url: raw.url || meta?.route || null,
+    url: raw.url || oauthUrl || meta?.route || null,
     ...(approval ? { approval } : {}),
   };
 }

@@ -11,12 +11,13 @@ import {
 } from './types';
 import { streamChat, type VoiceChatMessage } from './providers/llmOpraiz';
 import { openNovaStt, type NovaSttOptions } from './providers/sttNova';
-import { detectLanguage, sttWhisper } from './providers/sttWhisper';
+import { detectLanguage, encodeWav, sttWhisper } from './providers/sttWhisper';
 import { openFluxStt, type FluxStt } from './providers/sttFlux';
 import { openAuraTts, type AuraTts } from './providers/ttsAura';
 import { createSentenceSplitter } from './providers/sentences';
+import type { BhashiniSttResult, BhashiniTtsResult } from './providers/bhashini';
 import { normalizeTier, remainingSeconds } from './caps';
-import { resolveVoiceLang } from './transcript';
+import { normalizeVoiceLang, resolveVoiceLang } from './transcript';
 
 /**
  * Voice turn orchestrator: one pod-side state machine per connected client.
@@ -76,6 +77,14 @@ export interface VoiceGatewayDeps {
    * voice is ever involved.
    */
   synthesize?: (text: string, lang: string) => Promise<{ buffer: Buffer; mime: string }>;
+  /** Env-gated Bhashini ULCA ASR; receives WAV bytes and a pinned language. */
+  bhashiniStt?: (opts: {
+    audio: Buffer;
+    language: string;
+    sampleRate: number;
+  }) => Promise<BhashiniSttResult>;
+  /** Env-gated Bhashini ULCA TTS fallback when `synthesize` is absent. */
+  bhashiniTts?: (opts: { text: string; language: string }) => Promise<BhashiniTtsResult>;
   chat?: typeof streamChat;
   whisper?: typeof sttWhisper;
   now?: () => number;
@@ -444,17 +453,62 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
       // streams English and its guess for foreign audio arrives as Latin-script
       // garbage no heuristic can catch, so it keeps the re-decode. Operators
       // serving English-only traffic set `sttLanguage: 'en'` to skip it too.
+      const pinnedRaw =
+        deps.config.sttLanguage && deps.config.sttLanguage !== 'auto'
+          ? (normalizeVoiceLang(deps.config.sttLanguage) ?? deps.config.sttLanguage)
+          : undefined;
       const skipDecode = deps.config.sttLanguage === 'en' || (novaSafe && text.trim().length > 0);
       if (pcm.length > 0 && !skipDecode) {
-        const decoded = await whisper({
-          accountId: deps.cf.accountId,
-          token: deps.cf.token,
-          audio: pcm,
-          sampleRate: CLIENT_SAMPLE_RATE,
-        });
-        if (decoded && decoded.text) {
-          text = decoded.text;
-          turnLang = decoded.language;
+        let decodedText = '';
+        let decodedLang = '';
+        let usedBhashini = false;
+        let bhashiniAttempted = false;
+        // Pinned Indic/Urdu turns prefer Bhashini ULCA when configured; Whisper
+        // auto-detect mislabels short Urdu/Tamil/Marathi clips.
+        if (deps.bhashiniStt && pinnedRaw && pinnedRaw !== 'en') {
+          bhashiniAttempted = true;
+          const bhashini = await deps.bhashiniStt({
+            audio: encodeWav(pcm, CLIENT_SAMPLE_RATE),
+            language: pinnedRaw,
+            sampleRate: CLIENT_SAMPLE_RATE,
+          });
+          if (bhashini.ok && bhashini.text.trim()) {
+            decodedText = bhashini.text.trim();
+            decodedLang = normalizeVoiceLang(bhashini.language) ?? pinnedRaw;
+            usedBhashini = true;
+          }
+        }
+        if (!usedBhashini) {
+          const decoded = await whisper({
+            accountId: deps.cf.accountId,
+            token: deps.cf.token,
+            audio: pcm,
+            sampleRate: CLIENT_SAMPLE_RATE,
+            ...(pinnedRaw && pinnedRaw !== 'en' ? { language: pinnedRaw } : {}),
+          });
+          if (decoded && decoded.text) {
+            decodedText = decoded.text;
+            decodedLang = decoded.language;
+            if (
+              !bhashiniAttempted &&
+              deps.bhashiniStt &&
+              normalizeVoiceLang(decoded.language) === 'ur'
+            ) {
+              const bhashini = await deps.bhashiniStt({
+                audio: encodeWav(pcm, CLIENT_SAMPLE_RATE),
+                language: 'ur',
+                sampleRate: CLIENT_SAMPLE_RATE,
+              });
+              if (bhashini.ok && bhashini.text.trim()) {
+                decodedText = bhashini.text.trim();
+                decodedLang = 'ur';
+              }
+            }
+          }
+        }
+        if (decodedText) {
+          text = decodedText;
+          turnLang = decodedLang;
         } else {
           // Whisper failed: keep the streamed text, but attribute the language
           // so a non-Latin transcript still reaches the client-TTS path.
@@ -511,11 +565,24 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
           return;
         }
         speechQueue = speechQueue.then(async () => {
-          if (closed || turnInterrupted || !deps.synthesize) {
+          if (closed || turnInterrupted || (!deps.synthesize && !deps.bhashiniTts)) {
             return;
           }
           try {
-            const audio = await deps.synthesize(sentence, turnLang);
+            let audio: { buffer: Buffer; mime: string } | null = null;
+            if (deps.synthesize) {
+              audio = await deps.synthesize(sentence, turnLang);
+            } else if (deps.bhashiniTts) {
+              const result = await deps.bhashiniTts({ text: sentence, language: turnLang });
+              if (result.ok) {
+                audio = { buffer: result.buffer, mime: result.mime };
+              } else {
+                throw new Error(result.message);
+              }
+            }
+            if (!audio) {
+              return;
+            }
             const pcm = toPlaybackPcm(audio.buffer);
             if (pcm && !closed && !turnInterrupted && state() === 'speaking') {
               lastTtsAudio = now();

@@ -685,6 +685,7 @@ export function createUserMethods(
         username: user.username,
         provider: user.provider,
         email: user.email,
+        pv: user.passwordVersion ?? null,
       },
       secret: process.env.JWT_SECRET,
       expirationTime: expires / 1000,

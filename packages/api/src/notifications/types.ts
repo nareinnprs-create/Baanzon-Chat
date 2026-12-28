@@ -32,6 +32,8 @@ export interface NotificationListOptions {
   limit?: number;
   /** Rows to skip before the first returned row (offset paging). */
   skip?: number;
+  /** Opaque cursor returned by a previous page (`nextCursor`). */
+  cursor?: string;
 }
 
 /** The subset of `packages/data-schemas` notification methods the service depends on. */

@@ -4,6 +4,7 @@ const {
   createLocalWorkflowExecutor,
   createWorkflowMcpToolHandler,
   createWorkflowControllerStore,
+  parseWorkflowDefinition,
   cacheConfig,
   ioredisClient,
   duplicateIoRedisClient,
@@ -11,6 +12,7 @@ const {
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { createWorkflowMcpRuntime } = require('./mcpRuntime');
+const { createMongoWorkflowDurableStore } = require('./mongoControlStore');
 const {
   getWorkflow,
   startWorkflowRun,
@@ -20,6 +22,11 @@ const {
   completeWorkflowRun,
   recordWorkflowRunStep,
   recordWorkflowApprovalAudit,
+  markWorkflowRunRecoveryRequired,
+  saveWorkflowControlRecord,
+  getWorkflowControlRecord,
+  claimWorkflowControlAction,
+  deleteWorkflowControlRecord,
 } = require('~/models');
 
 /**
@@ -224,6 +231,12 @@ function getEngine() {
 }
 
 function buildControllerStore() {
+  const durableStore = createMongoWorkflowDurableStore({
+    saveWorkflowControlRecord,
+    getWorkflowControlRecord,
+    claimWorkflowControlAction,
+    deleteWorkflowControlRecord,
+  });
   if (
     cacheConfig?.USE_REDIS &&
     ioredisClient != null &&
@@ -240,21 +253,23 @@ function buildControllerStore() {
       subscriber,
       channel: `${prefix}workflow:control`,
       disconnectOnClose: true,
+      ...(durableStore != null ? { durableStore } : {}),
     });
   }
-  return createWorkflowControllerStore();
+  return createWorkflowControllerStore(durableStore != null ? { durableStore } : undefined);
 }
 
 const controllerStore = buildControllerStore();
 
 /** Starts a detached run and returns its handle for cancellation. */
-async function startDetachedRun({ runId, workflowId, userId, variables, metadata }) {
+async function startDetachedRun({ runId, workflowId, userId, variables, metadata, resume }) {
   const handle = getEngine().start({
     runId,
     workflowId,
     userId,
     variables,
     metadata,
+    ...(resume != null ? { resume } : {}),
   });
   await controllerStore.register(userId, runId, handle.controller);
   const release = () => {
@@ -309,15 +324,190 @@ async function cancelDetachedRun(userId, runId, reason) {
   return cancelled;
 }
 
+function approvalStepResult(stepId, approved, reason, at) {
+  return {
+    stepId,
+    status: approved ? 'succeeded' : 'failed',
+    ...(approved
+      ? { output: { approved: true, stepId } }
+      : { error: `approval_rejected: ${reason ?? 'rejected'}` }),
+    attempts: 1,
+    startedAt: at,
+    finishedAt: at,
+    durationMs: 0,
+  };
+}
+
+async function recordRecoveryAudit({ userId, runId, workflowId, stepId, decision, reason, at }) {
+  if (typeof recordWorkflowApprovalAudit !== 'function' || !stepId) {
+    return;
+  }
+  try {
+    await recordWorkflowApprovalAudit({
+      user: userId,
+      runId,
+      ...(workflowId != null ? { workflowId } : {}),
+      stepId,
+      decision,
+      ...(reason !== undefined ? { reason } : {}),
+      at,
+    });
+  } catch (error) {
+    logger.warn('[workflows] Failed to record recovery approval audit', error);
+  }
+}
+
+async function markRecoveryRequired(userId, runId, { action, error }) {
+  const at = new Date().toISOString();
+  if (typeof markWorkflowRunRecoveryRequired === 'function') {
+    await markWorkflowRunRecoveryRequired(userId, runId, { action, error, at });
+  } else if (typeof markWorkflowRunPaused === 'function') {
+    await markWorkflowRunPaused(userId, runId);
+  }
+  await controllerStore.saveState(userId, runId, {
+    state: 'paused',
+    pendingApproval: null,
+    requestedAction: null,
+  });
+}
+
+async function recoverApprovalDecision(userId, runId, record, approved, requested) {
+  const pending = record.pendingApproval;
+  if (pending == null) {
+    return false;
+  }
+  const at = new Date().toISOString();
+  const reason = requested.reason;
+  const run = typeof getWorkflowRun === 'function' ? await getWorkflowRun(userId, runId) : null;
+  const workflowId = run?.workflowId?.toString?.() ?? undefined;
+  const stepId = pending.stepId || record.checkpoint?.nextStepId || run?.nextStepId || '';
+  await recordRecoveryAudit({
+    userId,
+    runId,
+    workflowId,
+    stepId,
+    decision: approved ? 'approved' : 'rejected',
+    ...(approved ? {} : { reason: reason ?? 'rejected' }),
+    at,
+  });
+
+  if (run == null) {
+    await markRecoveryRequired(userId, runId, {
+      action: approved ? 'approve' : 'reject',
+      error: `recovery_required: run record missing for approval step "${stepId}"`,
+    });
+    return true;
+  }
+
+  if (run.status === 'succeeded' || run.status === 'failed' || run.status === 'cancelled') {
+    const settledState =
+      run.status === 'succeeded' ? 'completed' : run.status === 'failed' ? 'failed' : 'cancelled';
+    await controllerStore.saveState(userId, runId, {
+      state: settledState,
+      pendingApproval: null,
+      requestedAction: null,
+    });
+    return true;
+  }
+
+  const steps = { ...(record.checkpoint?.steps ?? run.steps ?? {}) };
+  if (!approved) {
+    const error = `approval_rejected: ${reason ?? 'rejected'}`;
+    if (stepId) {
+      steps[stepId] = approvalStepResult(stepId, false, reason, at);
+    }
+    await completeWorkflowRun(userId, runId, { status: 'failed', error, steps });
+    await controllerStore.saveState(userId, runId, {
+      state: 'failed',
+      pendingApproval: null,
+      requestedAction: null,
+    });
+    return true;
+  }
+
+  const workflow = typeof getWorkflow === 'function' ? await getWorkflow(workflowId) : null;
+  let definition = null;
+  if (workflow?.definition != null && typeof parseWorkflowDefinition === 'function') {
+    try {
+      definition = parseWorkflowDefinition(workflow.definition);
+    } catch (error) {
+      logger.warn('[workflows] Failed to parse workflow during approval recovery', error);
+    }
+  }
+  if (definition == null) {
+    await markRecoveryRequired(userId, runId, {
+      action: 'approve',
+      error: `recovery_required: approval approved for step "${stepId}" but the workflow definition is unavailable`,
+    });
+    return true;
+  }
+  const index = definition.steps.findIndex((step) => step.id === stepId);
+  if (index < 0) {
+    await markRecoveryRequired(userId, runId, {
+      action: 'approve',
+      error: `recovery_required: approval step "${stepId}" not found in workflow definition`,
+    });
+    return true;
+  }
+  const approvalStep = definition.steps[index];
+  const nextStepId = approvalStep.next ?? definition.steps[index + 1]?.id ?? null;
+  if (stepId) {
+    steps[stepId] = approvalStepResult(stepId, true, undefined, at);
+  }
+  if (nextStepId == null) {
+    await completeWorkflowRun(userId, runId, { status: 'succeeded', steps });
+    await controllerStore.saveState(userId, runId, {
+      state: 'completed',
+      pendingApproval: null,
+      requestedAction: null,
+    });
+    return true;
+  }
+  try {
+    const variables = record.checkpoint?.variables;
+    await controllerStore.saveState(userId, runId, {
+      state: 'running',
+      pendingApproval: null,
+      requestedAction: null,
+    });
+    await startDetachedRun({
+      runId,
+      workflowId,
+      userId,
+      variables,
+      resume: { startAtStepId: nextStepId, steps, variables },
+      metadata: { triggeredBy: 'recovery', recoveredFromApprovalStep: stepId },
+    });
+    return true;
+  } catch (error) {
+    await markRecoveryRequired(userId, runId, {
+      action: 'approve',
+      error: `recovery_required: failed to relaunch run after approval: ${
+        error?.message ?? String(error)
+      }`,
+    });
+    return true;
+  }
+}
+
 /**
  * Applies a durable control request recorded while no owner replica was live
- * (e.g. after the owning replica crashed and its liveness key expired).
+ * (e.g. after the owning replica crashed and its liveness key expired). The
+ * request is claimed atomically first so concurrent recovery workers apply it
+ * exactly once.
  */
 async function recoverDetachedRun(userId, runId) {
-  const record = await controllerStore.getState(userId, runId);
+  let record = await controllerStore.getState(userId, runId);
   const requested = record?.requestedAction;
   if (record == null || requested == null) {
     return false;
+  }
+  if (typeof controllerStore.claimRequestedAction === 'function') {
+    const claimed = await controllerStore.claimRequestedAction(userId, runId, requested.at);
+    if (claimed == null) {
+      return false;
+    }
+    record = claimed;
   }
   if (requested.action === 'cancel') {
     await completeWorkflowRun(userId, runId, {
@@ -337,9 +527,23 @@ async function recoverDetachedRun(userId, runId) {
     return true;
   }
   if (requested.action === 'resume') {
+    if (record.pendingApproval != null) {
+      // A resume must not bypass a pending approval gate.
+      await controllerStore.saveState(userId, runId, {
+        state: 'awaiting_approval',
+        requestedAction: null,
+      });
+      return true;
+    }
     await markWorkflowRunRunning(userId, runId);
     await controllerStore.saveState(userId, runId, { state: 'running', requestedAction: null });
     return true;
+  }
+  if (requested.action === 'approve') {
+    return recoverApprovalDecision(userId, runId, record, true, requested);
+  }
+  if (requested.action === 'reject') {
+    return recoverApprovalDecision(userId, runId, record, false, requested);
   }
   return false;
 }

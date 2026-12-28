@@ -1,10 +1,13 @@
 const express = require('express');
-const { createIndiaCoreHandlers } = require('@librechat/api');
+const { createIndiaCoreHandlers, createIndiaCreditEnforcement } = require('@librechat/api');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const db = require('~/models');
 
 const router = express.Router();
-const handlers = createIndiaCoreHandlers({ db });
+const handlers = createIndiaCoreHandlers({
+  db,
+  enforcement: createIndiaCreditEnforcement({ db, env: process.env }),
+});
 
 router.get('/messaging/:channel/webhook', handlers.messagingWebhookVerify);
 router.post('/messaging/:channel/webhook', handlers.messagingWebhook);

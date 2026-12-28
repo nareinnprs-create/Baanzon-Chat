@@ -13,7 +13,11 @@ import { createMessageModel } from '~/models/message';
 import { createGroupModel } from '~/models/group';
 import { createFileModel } from '~/models/file';
 import { createUserModel } from '~/models/user';
+import { createMemoryModel } from '~/models/memory';
+import { createArtifactModel } from '~/models/artifact';
+import { createWorkflowModel } from '~/models/workflow';
 import { createScimMethods } from './scim';
+import { createIndiaRecordMethods } from './india';
 
 const hashScimToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -319,6 +323,11 @@ describe('retention policy methods and purge', () => {
       messages: 1,
       files: 1,
       auditEntries: 1,
+      memories: 0,
+      artifacts: 0,
+      workflows: 0,
+      indiaRecords: 0,
+      meiliDocuments: 0,
     });
     expect(await Conversation.countDocuments({})).toBe(2);
     expect(await FileModel.countDocuments({ expiredAt: { $exists: true } })).toBe(0);
@@ -329,6 +338,11 @@ describe('retention policy methods and purge', () => {
       messages: 1,
       files: 1,
       auditEntries: 1,
+      memories: 0,
+      artifacts: 0,
+      workflows: 0,
+      indiaRecords: 0,
+      meiliDocuments: 0,
     });
     expect(await Conversation.countDocuments({})).toBe(1);
     expect(await Message.countDocuments({})).toBe(0);
@@ -388,6 +402,129 @@ describe('retention policy methods and purge', () => {
     });
     expect(report.counts).toMatchObject({ conversations: 1, messages: 1, files: 1 });
     expect(await Conversation.countDocuments({})).toBe(1);
+  });
+
+  it('purges extended categories (memories, artifacts, workflows, India records) and calls the Meili hook', async () => {
+    const methods = retention();
+    const MemoryEntry = createMemoryModel(mongoose);
+    const Artifact = createArtifactModel(mongoose);
+    const Workflow = createWorkflowModel(mongoose);
+    const india = createIndiaRecordMethods(mongoose);
+    const WorkflowTrigger = mongoose.models.WorkflowTrigger
+      ? mongoose.models.WorkflowTrigger
+      : mongoose.model(
+          'WorkflowTrigger',
+          new mongoose.Schema({
+            workflowId: mongoose.Schema.Types.ObjectId,
+            tenantId: String,
+          }),
+          'workflow_triggers',
+        );
+
+    const user = new Types.ObjectId();
+    const otherUser = new Types.ObjectId();
+    const userId = user.toString();
+    await MemoryEntry.create({
+      userId: user,
+      key: 'stale_memory',
+      value: 'old',
+      updated_at: OLD,
+      tenantId: 'tenant-a',
+    });
+    await MemoryEntry.create({
+      userId: otherUser,
+      key: 'fresh_memory',
+      value: 'new',
+      tenantId: 'tenant-a',
+    });
+    await Artifact.create({ title: 'old artifact', type: 'code', user, tenantId: 'tenant-a' });
+    const workflow = await Workflow.create({
+      name: 'Old flow',
+      slug: 'old-flow',
+      createdBy: user,
+      tenantId: 'tenant-a',
+    });
+    await (WorkflowTrigger as mongoose.Model<any>).create({
+      workflowId: workflow._id,
+      createdBy: user,
+      tenantId: 'tenant-a',
+    });
+    await india.createIndiaRecord(userId, 'invoice', { total: 1 });
+    await mongoose.connection
+      .collection('memoryentries')
+      .updateMany({ tenantId: 'tenant-a' }, { $set: { updated_at: OLD } });
+    await mongoose.connection
+      .collection('artifacts')
+      .updateMany({ tenantId: 'tenant-a' }, { $set: { updatedAt: OLD, createdAt: OLD } });
+    await mongoose.connection
+      .collection('workflows')
+      .updateMany({ tenantId: 'tenant-a' }, { $set: { updatedAt: OLD, createdAt: OLD } });
+    await mongoose.connection
+      .collection('indiarecords')
+      .updateMany({}, { $set: { updatedAt: OLD, createdAt: OLD } });
+
+    // Conversation purge candidate for the Meili hook.
+    await Conversation.create({
+      conversationId: 'old-conv',
+      title: 'Old',
+      endpoint: 'openAI',
+      user: userId,
+      tenantId: 'tenant-a',
+    });
+    await mongoose.connection
+      .collection('conversations')
+      .updateMany({ conversationId: 'old-conv' }, { $set: { updatedAt: OLD } });
+
+    const meiliDelete = jest.fn(async () => 2);
+    const now = new Date('2025-06-01T00:00:00.000Z');
+    const dry = await methods.runRetentionPurge('tenant-a', {
+      scope: 'user',
+      targetId: userId,
+      conversationDays: 30,
+      memoryDays: 30,
+      artifactDays: 30,
+      workflowDays: 30,
+      indiaRecordDays: 30,
+      dryRun: true,
+      now,
+      meiliDelete,
+    });
+    expect(dry.counts).toMatchObject({
+      conversations: 1,
+      memories: 1,
+      artifacts: 1,
+      workflows: 1,
+      indiaRecords: 1,
+      meiliDocuments: 0,
+    });
+    expect(meiliDelete).not.toHaveBeenCalled();
+
+    const live = await methods.runRetentionPurge('tenant-a', {
+      scope: 'user',
+      targetId: userId,
+      conversationDays: 30,
+      memoryDays: 30,
+      artifactDays: 30,
+      workflowDays: 30,
+      indiaRecordDays: 30,
+      dryRun: false,
+      now,
+      meiliDelete,
+    });
+    expect(live.counts).toMatchObject({
+      conversations: 1,
+      memories: 1,
+      artifacts: 1,
+      workflows: 1,
+      indiaRecords: 1,
+      meiliDocuments: 2,
+    });
+    expect(meiliDelete).toHaveBeenCalledWith(['old-conv']);
+    expect(await MemoryEntry.countDocuments({ tenantId: 'tenant-a' })).toBe(1);
+    expect(await Artifact.countDocuments({ tenantId: 'tenant-a' })).toBe(0);
+    expect(await Workflow.countDocuments({ tenantId: 'tenant-a' })).toBe(0);
+    expect(await WorkflowTrigger.countDocuments({})).toBe(0);
+    expect(await mongoose.models.IndiaRecord.countDocuments({ user: userId })).toBe(0);
   });
 });
 

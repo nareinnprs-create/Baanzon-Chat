@@ -94,8 +94,11 @@ router.post('/research/thesis/chapters', handlers.createChapter);
 router.patch('/research/thesis/chapters/:id', handlers.updateChapter);
 router.delete('/research/thesis/chapters/:id', handlers.deleteChapter);
 router.post('/research/thesis/chapters/:id/comments', handlers.addComment);
-router.post('/research/thesis/originality', handlers.checkOriginality);
-router.post('/research/thesis/format', handlers.formatThesis);
+router.post(
+  '/research/thesis/originality',
+  creditedHandler('research.thesis.originality', handlers.checkOriginality),
+);
+router.post('/research/thesis/format', creditedHandler('research.thesis.format', handlers.formatThesis));
 
 router.post('/founder/validate', handlers.validateIdea);
 router.post(
@@ -104,10 +107,13 @@ router.post(
 );
 router.post('/founder/schemes/match', handlers.matchSchemes);
 router.get('/founder/schemes', handlers.listSchemes);
-router.post('/research/citations/lookup', handlers.lookupCitation);
-router.post('/research/thesis/originality/provider', handlers.checkOriginalityExternal);
+router.post('/research/citations/lookup', creditedHandler('research.citation.lookup', handlers.lookupCitation));
+router.post(
+  '/research/thesis/originality/provider',
+  creditedHandler('research.thesis.originality', handlers.checkOriginalityExternal),
+);
 router.get('/founder/dpr/templates', handlers.listBankDprTemplates);
-router.post('/founder/dpr', handlers.generateBankDpr);
+router.post('/founder/dpr', creditedHandler('research.dpr.generate', handlers.generateBankDpr));
 router.post('/founder/financials/export', handlers.exportFinancialModel);
 
 module.exports = router;

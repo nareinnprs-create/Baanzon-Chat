@@ -17,8 +17,9 @@ The remote URL is configured directly in `src-tauri/tauri.conf.json`
 | Navigation guard | In-window navigation is allowed only for the app origin and `about:blank`. Other `http(s)`, `mailto:` and `tel:` URLs open in the system default application via `tauri-plugin-opener`; every other scheme is denied. |
 | Notifications | `tauri-plugin-notification`; used by the `notify` command and by **Check for Updates...** from the menu/tray. |
 | File dialog | `tauri-plugin-dialog`; used by the `open_file_dialog` command. |
-| Updater | `tauri-plugin-updater`; `check_for_updates` command and the menu entry report whether a newer version exists. Placeholders must be replaced before release (see below). |
+| Updater | `tauri-plugin-updater`; `check_for_updates` command and the menu entry report whether a newer version exists. The base config keeps an empty updater pubkey/endpoint list, so plain builds stay unsigned and report "Automatic updates are not configured in this build"; a real pubkey is injected from `TAURI_UPDATER_PUBKEY` at build time (see Updater below). |
 | JS bridge | `src-tauri/src/bridge.js` is injected before page scripts run on the main frame and exposes `window.BaanzonDesktop`. |
+| CSP | `app.security.csp` is an explicit restrictive policy (self + `https://baanzonchat.opraiz.com`, no `object-src`, `frame-ancestors 'none'`). It applies to bundled/local content; the remote page loaded in the WebView also relies on the server's own CSP/security headers. |
 
 ## `window.BaanzonDesktop` bridge
 
@@ -30,7 +31,7 @@ await window.BaanzonDesktop.notify("Title", "Body"); // native notification; tit
 await window.BaanzonDesktop.openFileDialog({ multiple: false }); // -> string[] of selected paths ([] if cancelled)
 await window.BaanzonDesktop.checkForUpdates();
 // -> { available, currentVersion, version, body, date }
-// rejects with "Automatic updates are not configured in this build" while the updater pubkey is a placeholder
+// rejects with "Automatic updates are not configured in this build" when no updater pubkey was injected at build time
 ```
 
 The bridge calls three app commands registered in `src-tauri/src/main.rs`
@@ -61,31 +62,42 @@ also register the scheme under the current user (the NSIS installer registers
 it for installed builds). On macOS the scheme is added to `Info.plist` by the
 plugin at build time.
 
-## Updater (placeholders)
+## Updater (env/config driven)
 
-`tauri.conf.json` ships placeholders under `plugins.updater` and
-`bundle.createUpdaterArtifacts: true`:
+The base `tauri.conf.json` ships a valid-but-empty updater block
+(`"updater": { "pubkey": "", "endpoints": [] }`) and
+`bundle.createUpdaterArtifacts: false`, so the updater plugin still initialises
+while `check_for_updates` refuses to run. `npm run build` first runs
+`scripts/tauri-config.mjs`, which writes the gitignored
+`src-tauri/tauri.release.conf.json` and passes it to `tauri build --config`:
 
-```json
-"updater": {
-  "pubkey": "REPLACE_WITH_TAURI_SIGNER_PUBLIC_KEY",
-  "endpoints": ["https://baanzonchat.opraiz.com/desktop/updates/{{target}}/{{arch}}/{{current_version}}"]
-}
-```
+- `TAURI_UPDATER_PUBKEY` unset (or still starting with `REPLACE_WITH`): override
+  is `{}` -> unsigned build, no updater artifacts, and `check_for_updates`
+  returns "Automatic updates are not configured in this build" without a
+  network request.
+- `TAURI_UPDATER_PUBKEY` set: override adds `plugins.updater.pubkey` and
+  `endpoints` (default
+  `https://baanzonchat.opraiz.com/desktop/updates/{{target}}/{{arch}}/{{current_version}}`,
+  overridable with an https `TAURI_UPDATER_ENDPOINT`) and sets
+  `createUpdaterArtifacts: true`.
+- With updater artifacts enabled you must also provide
+  `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if set);
+  `tauri build` fails clearly if it is missing.
 
-Before shipping updates:
+Steps to ship updates:
 
 1. Generate a signing key: `npx tauri signer generate -w ~/.tauri/baanzon.key`.
-2. Put the generated public key into `plugins.updater.pubkey`.
-3. Set `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if
-   set) in the release environment. `tauri build` fails without it because
-   `createUpdaterArtifacts` is enabled.
-4. Publish the signed update artifacts and a JSON manifest at the configured
-   endpoint.
+2. Set repository secrets/vars `TAURI_UPDATER_PUBKEY`, `TAURI_SIGNING_PRIVATE_KEY`
+   (and optional password / `TAURI_UPDATER_ENDPOINT`) and run the manual
+   `.github/workflows/desktop-release.yml` workflow with `updater=true`.
+3. Host signed update artifacts and the static JSON manifest as documented in
+   `updates/README.md` (template: `updates/manifest.example.json`). The base
+   config does not ship a placeholder pubkey anymore, so an unsigned build can
+   never accidentally trust a placeholder key.
 
-Until the pubkey is replaced, `check_for_updates` returns the "not configured"
-error without making a network request, and the menu/tray entry shows that
-message as a notification.
+Until the pubkey is supplied at build time, `check_for_updates` returns the
+"not configured" error without making a network request, and the menu/tray
+entry shows that message as a notification.
 
 ## Requirements
 
@@ -103,8 +115,9 @@ message as a notification.
 ```bash
 cd desktop
 npm install
-npm run dev      # cargo run + tauri dev (opens the live site)
-npm run build    # release binary + platform installer/bundle
+npm run dev          # cargo run + tauri dev (opens the live site)
+npm run test:config  # asserts updater override generation
+npm run build        # unsigned bundle; add TAURI_UPDATER_PUBKEY + signer key for updater artifacts
 ```
 
 Useful direct commands:
@@ -112,7 +125,7 @@ Useful direct commands:
 ```bash
 npx tauri info
 npx tauri build --debug --no-bundle   # compile without producing installers
-npx tauri build                        # platform installers (needs signing key, see Updater)
+npx tauri build                        # unsigned installers, no updater artifacts
 cargo test --manifest-path src-tauri/Cargo.toml   # pure-function unit tests
 ```
 
@@ -130,16 +143,19 @@ Expected outputs (paths relative to `desktop/`):
 - Linux: `src-tauri/target/release/bundle/deb/*.deb`,
   `bundle/appimage/*.AppImage`, `bundle/rpm/*.rpm`
 
-## Signing / release (not configured)
+## Signing / release (external credentials)
 
+- `.github/workflows/desktop-release.yml` is manual `workflow_dispatch` only and
+  builds on Windows, macOS and Linux; it uploads bundles as artifacts and does
+  not publish them.
 - Windows installers are unsigned unless configured under
   `bundle.windows.certificateThumbprint` / `signCommand` (or env vars).
 - macOS needs an Apple Developer ID certificate and notarization; add an
   `icons/icon.icns` (for example via `npx tauri icon <1024px-png>`) before
   bundling on macOS.
 - Linux packages are unsigned by default.
-- Update artifacts are signed with the Tauri signer key (see Updater); the
-  updater pubkey and endpoint are placeholders until replaced.
+- Update artifacts are signed with the Tauri signer key (see Updater); nothing
+  is signed or published until the operator supplies the signer secrets.
 
 ## Icons
 

@@ -19,6 +19,8 @@ import {
 import type { TSkill, TSkillWarning, TUpdateSkillPayload } from 'librechat-data-provider';
 import { useGetSkillQuery, useUpdateSkillMutation } from '~/data-provider';
 import { useLocalize, useSkillPermissions } from '~/hooks';
+import { invocationModeFrontmatter, invocationModeOf } from '../utils/invocationMode';
+import InvocationModePicker from './InvocationModePicker';
 import SkillContentEditor from './SkillContentEditor';
 import CategorySelector from './CategorySelector';
 import DeleteSkill from '../dialogs/DeleteSkill';
@@ -46,10 +48,7 @@ function toValues(skill: TSkill | undefined): SkillFormValues | undefined {
     description: skill.description,
     body: skill.body ?? '',
     category: skill.category ?? '',
-    // Phase 1: backend doesn't persist invocationMode yet — default to `auto`
-    // so the picker has a selection. UI state only; discarded on save until
-    // the backend lands the column.
-    invocationMode: skill.invocationMode ?? InvocationMode.auto,
+    invocationMode: invocationModeOf(skill),
   };
 }
 
@@ -131,9 +130,10 @@ export default function SkillForm({ skillId }: SkillFormProps) {
       description: data.description.trim(),
       body: data.body,
       category: data.category || undefined,
-      // `invocationMode` is deliberately NOT forwarded to the backend: the
-      // column doesn't exist yet. Phase 2 will promote it to a first-class
-      // payload field.
+      frontmatter: {
+        ...(skill.frontmatter ?? {}),
+        ...invocationModeFrontmatter(data.invocationMode),
+      },
     };
     updateSkill.mutate({
       id: skill._id,
@@ -285,6 +285,20 @@ export default function SkillForm({ skillId }: SkillFormProps) {
             <Settings2 className="size-3.5" aria-hidden="true" />
             {localize('com_ui_details')}
           </div>
+          <Controller
+            name="invocationMode"
+            control={control}
+            render={({ field }) => (
+              <InvocationModePicker
+                value={field.value}
+                onChange={(mode) => {
+                  if (!readOnly) {
+                    field.onChange(mode);
+                  }
+                }}
+              />
+            )}
+          />
           <Controller
             name="description"
             control={control}

@@ -5,7 +5,11 @@ import {
   DEEP_RESEARCH_STREAM_EVENT,
   DEEP_RESEARCH_UNAVAILABLE_CODE,
 } from 'librechat-data-provider';
-import type { TDeepResearchReport, TDeepResearchScope } from 'librechat-data-provider';
+import type {
+  TDeepResearchPlan,
+  TDeepResearchReport,
+  TDeepResearchScope,
+} from 'librechat-data-provider';
 import type { Response } from 'express';
 import type {
   DeepResearchEmittedEvent,
@@ -127,6 +131,48 @@ const exportRequestSchema = z.object({
     generatedAt: z.string().max(100).optional(),
   }),
 });
+
+const reportPayloadSchema = z.object({
+  planId: z.string().max(200).optional(),
+  title: z.string().trim().min(1).max(500),
+  summary: z.string().max(20000).optional(),
+  sections: z
+    .array(
+      z.object({
+        id: z.string().max(200),
+        heading: z.string().max(500),
+        body: z.string().max(100000),
+        citations: citationSchema.array().max(200).optional(),
+      }),
+    )
+    .max(64),
+  citations: citationSchema.array().max(500).optional(),
+  generatedAt: z.string().max(100).optional(),
+});
+
+const saveRunSchema = z.object({
+  topic: topicSchema,
+  templateId: z.string().trim().max(40).optional(),
+  scope: z
+    .object({
+      region: z.string().trim().max(40).optional(),
+      dateRange: z.enum(['any', 'year', 'month']).optional(),
+      depth: z.enum(['quick', 'standard', 'deep']).optional(),
+      language: z.string().trim().max(20).optional(),
+    })
+    .optional(),
+  status: z.string().trim().max(40).optional(),
+  plan: z
+    .object({
+      id: z.string().min(1).max(200).optional(),
+      topic: topicSchema,
+      steps: reportStepSchema.array().min(1).max(64),
+    })
+    .optional(),
+  report: reportPayloadSchema.optional(),
+});
+
+const RUN_HISTORY_UNAVAILABLE = 'Deep research run history is not configured';
 
 function resolveUserId(req: ServerRequest): string | null {
   const user = req.user;
@@ -310,6 +356,21 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
       const plan = { ...parsed.data.plan, id: parsed.data.plan.id ?? randomUUID() };
       const report = await runner.buildReport(plan, controller.signal);
       notifyCitationIssues(report);
+      if (deps.runStore != null) {
+        try {
+          const userId = resolveUserId(req);
+          if (userId) {
+            await deps.runStore.save(userId, {
+              topic: plan.topic,
+              status: 'completed',
+              plan: plan as TDeepResearchPlan,
+              report,
+            });
+          }
+        } catch (saveError) {
+          logger.warn('[deepResearch] Failed to persist completed run', saveError);
+        }
+      }
       return res.status(200).json(report);
     } catch (error) {
       if (isAbortError(error)) {
@@ -407,5 +468,174 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
     return res.status(200).send(body);
   }
 
-  return { createPlan, runStep, buildReport, askReport, exportReport };
+  async function saveRun(req: ServerRequest, res: Response): Promise<Response> {
+    if (!gate(req, res)) {
+      return res;
+    }
+    if (deps.runStore == null) {
+      return res.status(503).json({ error: RUN_HISTORY_UNAVAILABLE });
+    }
+    const parsed = saveRunSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid run payload' });
+    }
+    const userId = resolveUserId(req) as string;
+    try {
+      const data = parsed.data;
+      const plan = data.plan
+        ? ({ ...data.plan, id: data.plan.id ?? randomUUID() } as TDeepResearchPlan)
+        : undefined;
+      const report = data.report
+        ? ({
+            planId: data.report.planId ?? plan?.id ?? '',
+            title: data.report.title,
+            summary: data.report.summary ?? '',
+            sections: data.report.sections.map((section) => ({
+              id: section.id,
+              heading: section.heading,
+              body: section.body,
+              citations: section.citations ?? [],
+            })),
+            citations: data.report.citations ?? [],
+            generatedAt: data.report.generatedAt ?? new Date().toISOString(),
+          } as TDeepResearchReport)
+        : undefined;
+      const run = await deps.runStore.save(userId, {
+        topic: data.topic,
+        ...(data.templateId ? { templateId: data.templateId } : {}),
+        ...(data.scope ? { scope: data.scope as TDeepResearchScope } : {}),
+        status: data.status ?? (report ? 'completed' : plan ? 'plan_ready' : 'saved'),
+        ...(plan ? { plan } : {}),
+        ...(report ? { report } : {}),
+      });
+      return res.status(201).json({ run });
+    } catch (error) {
+      logger.error('[deepResearch] Error saving run', error);
+      return res.status(500).json({ error: 'Error saving run' });
+    }
+  }
+
+  async function listRuns(req: ServerRequest, res: Response): Promise<Response> {
+    if (!gate(req, res)) {
+      return res;
+    }
+    if (deps.runStore == null) {
+      return res.status(503).json({ error: RUN_HISTORY_UNAVAILABLE });
+    }
+    const query = (req.query ?? {}) as Record<string, unknown>;
+    const rawLimit = Number(query.limit);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 20;
+    try {
+      const runs = await deps.runStore.list(resolveUserId(req) as string, limit);
+      return res.status(200).json({ runs });
+    } catch (error) {
+      logger.error('[deepResearch] Error listing runs', error);
+      return res.status(500).json({ error: 'Error listing runs' });
+    }
+  }
+
+  async function getRun(req: ServerRequest, res: Response): Promise<Response> {
+    if (!gate(req, res)) {
+      return res;
+    }
+    if (deps.runStore == null) {
+      return res.status(503).json({ error: RUN_HISTORY_UNAVAILABLE });
+    }
+    const runId = String((req.params as Record<string, string> | undefined)?.runId ?? '').trim();
+    if (!runId) {
+      return res.status(400).json({ error: 'runId is required' });
+    }
+    try {
+      const run = await deps.runStore.get(resolveUserId(req) as string, runId);
+      if (!run) {
+        return res.status(404).json({ error: 'Run not found' });
+      }
+      return res.status(200).json({ run });
+    } catch (error) {
+      logger.error('[deepResearch] Error loading run', error);
+      return res.status(500).json({ error: 'Error loading run' });
+    }
+  }
+
+  async function deleteRun(req: ServerRequest, res: Response): Promise<Response> {
+    if (!gate(req, res)) {
+      return res;
+    }
+    if (deps.runStore == null) {
+      return res.status(503).json({ error: RUN_HISTORY_UNAVAILABLE });
+    }
+    const runId = String((req.params as Record<string, string> | undefined)?.runId ?? '').trim();
+    if (!runId) {
+      return res.status(400).json({ error: 'runId is required' });
+    }
+    try {
+      const deleted = await deps.runStore.remove(resolveUserId(req) as string, runId);
+      if (!deleted) {
+        return res.status(404).json({ error: 'Run not found' });
+      }
+      return res.status(200).json({ deleted: true });
+    } catch (error) {
+      logger.error('[deepResearch] Error deleting run', error);
+      return res.status(500).json({ error: 'Error deleting run' });
+    }
+  }
+
+  async function exportRun(req: ServerRequest, res: Response): Promise<Response> {
+    if (!gate(req, res)) {
+      return res;
+    }
+    if (deps.runStore == null) {
+      return res.status(503).json({ error: RUN_HISTORY_UNAVAILABLE });
+    }
+    const runId = String((req.params as Record<string, string> | undefined)?.runId ?? '').trim();
+    if (!runId) {
+      return res.status(400).json({ error: 'runId is required' });
+    }
+    try {
+      const run = await deps.runStore.get(resolveUserId(req) as string, runId);
+      if (!run?.report) {
+        return res.status(404).json({ error: 'Run not found' });
+      }
+      const query = (req.query ?? {}) as Record<string, unknown>;
+      const format = String(query.format ?? '').toLowerCase() === 'json' ? 'json' : 'markdown';
+      const strict = query.strict === true || query.strict === 'true' || query.strict === '1';
+      const issues = notifyCitationIssues(run.report);
+      if (strict && issues.length > 0) {
+        res.setHeader('X-Research-Citation-Issues', String(issues.length));
+        return res.status(422).json({
+          error: 'Report has citation issues and strict export is enabled',
+          code: 'CITATION_VALIDATION_FAILED',
+          issues,
+        });
+      }
+      const extension = format === 'json' ? 'json' : 'md';
+      const contentType =
+        format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8';
+      const body = format === 'json' ? reportToJson(run.report) : reportToMarkdown(run.report);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="research-run-${runId}.${extension}"`);
+      res.setHeader('Content-Length', String(Buffer.byteLength(body, 'utf8')));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Research-Export-Format', format);
+      res.setHeader('X-Research-Citation-Issues', String(issues.length));
+      return res.status(200).send(body);
+    } catch (error) {
+      logger.error('[deepResearch] Error exporting run', error);
+      return res.status(500).json({ error: 'Error exporting run' });
+    }
+  }
+
+  return {
+    createPlan,
+    runStep,
+    buildReport,
+    askReport,
+    exportReport,
+    saveRun,
+    listRuns,
+    getRun,
+    deleteRun,
+    exportRun,
+  };
 }

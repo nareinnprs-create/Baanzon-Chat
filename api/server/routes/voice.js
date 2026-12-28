@@ -27,6 +27,8 @@ const {
   normalizeVoiceLang,
   resolveVoiceLang,
   VOICE_TIER_MINUTES,
+  transcribeWithBhashini,
+  isBhashiniConfigured,
 } = require('@librechat/api');
 const { cfRun, synthesize } = require('~/server/services/Voice/ttsLadder');
 const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
@@ -49,6 +51,36 @@ const SCRIPT_LANG = [
   [/[\u0C80-\u0CFF]/, 'kn'],
   [/[\u0D00-\u0D7F]/, 'ml'],
 ];
+
+function isBhashiniReady() {
+  return typeof isBhashiniConfigured === 'function' && isBhashiniConfigured(process.env);
+}
+
+/** Container hint for Bhashini ULCA audioFormat. */
+function detectAudioFormat(bytes) {
+  if (bytes.length >= 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF') {
+    return 'wav';
+  }
+  if (bytes.length >= 4 && bytes.subarray(0, 4).toString('ascii') === 'OggS') {
+    return 'ogg';
+  }
+  if (bytes.length >= 3 && bytes.subarray(0, 3).toString('ascii') === 'ID3') {
+    return 'mp3';
+  }
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    return 'webm';
+  }
+  if (bytes.length >= 12 && bytes.subarray(4, 8).toString('ascii') === 'ftyp') {
+    return 'm4a';
+  }
+  return 'wav';
+}
 
 /** Detects the language of a reply by its script; Latin text stays English. */
 function detectLang(text, fallback = 'en') {
@@ -251,6 +283,35 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
     // A broken counter must not block speech in; metering still applies.
   }
   const startedAt = Date.now();
+  // Pinned Indic/Urdu clips prefer Bhashini ULCA when configured; Whisper's
+  // auto-detect mislabels short Urdu/Tamil/Marathi clips.
+  if (hint && isBhashiniReady() && typeof transcribeWithBhashini === 'function') {
+    try {
+      const bhashini = await transcribeWithBhashini({
+        audio: bytes,
+        language: hint,
+        audioFormat: detectAudioFormat(bytes),
+        env: process.env,
+      });
+      if (bhashini.ok) {
+        const text = bhashini.text.trim();
+        if (!text || isLikelyHallucination(text)) {
+          return res.status(422).json({ error: 'no speech detected' });
+        }
+        const language = resolveVoiceLang(bhashini.language ?? hint, text) ?? hint;
+        chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
+        logger.debug(
+          `[voice] stt ok lang=${language} engine=bhashini bytes=${bytes.length} ms=${
+            Date.now() - startedAt
+          }`,
+        );
+        return res.json({ text, language });
+      }
+      logger.warn(`[voice] bhashini stt unavailable: ${bhashini.message}`);
+    } catch (error) {
+      logger.warn(`[voice] bhashini stt failed: ${error.message}`);
+    }
+  }
   try {
     // Whisper takes the container bytes as base64 and detects the format itself;
     // an array of ints is only for raw PCM and is rejected for compressed audio.
@@ -289,6 +350,76 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
   } catch (error) {
     logger.warn(`[voice] stt failed: ${error.message}`);
     return res.status(502).json({ error: 'transcription failed' });
+  }
+});
+
+/**
+ * Dedicated Urdu speech-in route. Whisper auto-detect mislabels short Urdu
+ * clips; this route uses Bhashini ULCA pinned to `ur` and fails closed with
+ * 503 `unconfigured` when Bhashini credentials are absent.
+ */
+router.post('/stt/urdu', requireJwtAuth, configMiddleware, voiceLimiter, async (req, res) => {
+  const { audio, purpose } = req.body ?? {};
+  const isScribe = purpose === 'scribe';
+  if (typeof audio !== 'string' || audio.length === 0) {
+    return res.status(400).json({ error: 'audio is required (base64)' });
+  }
+  if (!isBhashiniReady() || typeof transcribeWithBhashini !== 'function') {
+    return res.status(503).json({
+      error: 'Urdu speech recognition is not configured on this server',
+      code: 'unconfigured',
+    });
+  }
+  let bytes;
+  try {
+    bytes = Buffer.from(audio, 'base64');
+  } catch {
+    return res.status(400).json({ error: 'audio is not valid base64' });
+  }
+  if (bytes.length === 0 || bytes.length > MAX_AUDIO_BYTES) {
+    return res.status(413).json({ error: 'audio size out of range' });
+  }
+  try {
+    const voiceConfig = buildVoiceConfig(req?.config?.voice ?? null);
+    const remaining = isScribe
+      ? await scribeRemaining(req.user.id, voiceConfig)
+      : await voiceRemaining(req.user.id, voiceConfig, req);
+    if (remaining <= 0) {
+      return res
+        .status(429)
+        .json({ error: isScribe ? 'scribe_quota_exhausted' : 'voice_quota_exhausted' });
+    }
+  } catch {
+    // A broken counter must not block speech in; metering still applies.
+  }
+  const startedAt = Date.now();
+  try {
+    const result = await transcribeWithBhashini({
+      audio: bytes,
+      language: 'ur',
+      audioFormat: detectAudioFormat(bytes),
+      env: process.env,
+    });
+    if (!result.ok) {
+      if (result.code === 'unconfigured') {
+        return res.status(503).json({ error: result.message, code: 'unconfigured' });
+      }
+      logger.warn(`[voice] urdu stt failed: ${result.message}`);
+      return res.status(502).json({ error: 'transcription failed', code: 'provider_failed' });
+    }
+    const text = result.text.trim();
+    if (!text || isLikelyHallucination(text)) {
+      return res.status(422).json({ error: 'no speech detected' });
+    }
+    const language = resolveVoiceLang('ur', text) ?? 'ur';
+    chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
+    logger.debug(
+      `[voice] urdu stt ok lang=${language} bytes=${bytes.length} ms=${Date.now() - startedAt}`,
+    );
+    return res.json({ text, language });
+  } catch (error) {
+    logger.warn(`[voice] urdu stt failed: ${error.message}`);
+    return res.status(502).json({ error: 'transcription failed', code: 'provider_failed' });
   }
 });
 
@@ -333,9 +464,17 @@ router.post('/tts', requireJwtAuth, ttsLimiter, async (req, res) => {
     return res.send(audio.buffer);
   } catch (error) {
     logger.warn(`[voice] tts failed for ${lang}: ${error.message} ${error.details || ''}`);
+    if (error?.code === 'unconfigured') {
+      return res.status(503).json({
+        error: error.message || 'speech synthesis is not configured',
+        code: 'unconfigured',
+        lang,
+      });
+    }
     return res.status(502).json({ error: 'speech synthesis failed', lang });
   }
 });
 
 module.exports = router;
 module.exports.detectLang = detectLang;
+module.exports.detectAudioFormat = detectAudioFormat;

@@ -897,3 +897,54 @@ describe('requireRumProxyAuth', () => {
     expect(res.end).toHaveBeenCalled();
   });
 });
+
+describe('requireJwtAuth passwordVersion enforcement', () => {
+  function runWithToken(user, token) {
+    return new Promise((resolve) => {
+      const req = mockReq(user, {
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+      const res = mockRes();
+      requireJwtAuth(req, res, () => resolve({ next: true, res }));
+      setImmediate(() => resolve({ next: false, res }));
+    });
+  }
+
+  it('accepts a token whose pv claim matches the user passwordVersion', async () => {
+    const token = jwt.sign({ id: 'user-1', pv: 1700000000000 }, 'unused');
+    const result = await runWithToken(
+      { id: 'user-1', passwordVersion: 1700000000000, tenantId: 'tenant-a' },
+      token,
+    );
+    expect(result.next).toBe(true);
+    expect(result.res.status).not.toHaveBeenCalled();
+  });
+
+  it('rejects tokens minted before a password reset with 401 SESSION_REVOKED', async () => {
+    const staleToken = jwt.sign({ id: 'user-1', pv: null }, 'unused');
+    const result = await runWithToken(
+      { id: 'user-1', passwordVersion: 1700000000000, tenantId: 'tenant-a' },
+      staleToken,
+    );
+    expect(result.next).toBe(false);
+    expect(result.res.status).toHaveBeenCalledWith(401);
+    expect(result.res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'SESSION_REVOKED' }),
+    );
+  });
+
+  it('rejects a missing bearer token once a passwordVersion exists', async () => {
+    const result = await runWithToken(
+      { id: 'user-1', passwordVersion: 1700000000000, tenantId: 'tenant-a' },
+      null,
+    );
+    expect(result.next).toBe(false);
+    expect(result.res.status).toHaveBeenCalledWith(401);
+  });
+
+  it('keeps legacy users without a passwordVersion working', async () => {
+    const token = jwt.sign({ id: 'user-2', pv: null }, 'unused');
+    const result = await runWithToken({ id: 'user-2', tenantId: 'tenant-a' }, token);
+    expect(result.next).toBe(true);
+  });
+});

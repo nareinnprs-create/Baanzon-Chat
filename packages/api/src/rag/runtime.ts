@@ -65,6 +65,8 @@ export interface RagRuntimeDeps {
    * `semantic` and `embedder`, which is what it now is.
    */
   reranker?: SnippetReranker;
+  /** Connector document fetcher for knowledge collection sync. */
+  connectorSync?: import('./service').RagServiceDeps['connectorSync'];
 }
 
 export interface RagRuntime {
@@ -158,6 +160,7 @@ export function createRagRuntime(deps: RagRuntimeDeps, appConfig?: RagRuntimeCon
     ...(deps.semantic && config.semanticEnabled ? { semantic: deps.semantic } : {}),
     ...(deps.embedder ? { embedder: deps.embedder } : {}),
     ...(deps.reranker ? { reranker: deps.reranker } : {}),
+    ...(deps.connectorSync ? { connectorSync: deps.connectorSync } : {}),
   });
 
   return {

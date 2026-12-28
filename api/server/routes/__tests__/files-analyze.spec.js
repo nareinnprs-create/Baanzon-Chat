@@ -62,6 +62,7 @@ jest.mock('~/server/utils/files', () => ({
 
 jest.mock('~/server/utils/magicBytes', () => ({
   validateMagicBytes: jest.fn(),
+  assertSafeUpload: jest.fn().mockResolvedValue({ safe: true, scanner: 'skipped' }),
 }));
 
 jest.mock('~/cache', () => ({

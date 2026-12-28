@@ -109,6 +109,23 @@ describe('webhook methods', () => {
     expect(done?.status).toBe('delivered');
     expect(await methods.updateWebhookDelivery('not-an-id', { status: 'failed' })).toBeNull();
 
+    const firstDeduped = await methods.createWebhookDelivery({
+      webhookId: id,
+      userId: user,
+      event: 'chat.completion.completed',
+      eventId: 'evt-2',
+      idempotencyKey: 'idem-2',
+    });
+    const secondDeduped = await methods.createWebhookDelivery({
+      webhookId: id,
+      userId: user,
+      event: 'chat.completion.completed',
+      eventId: 'evt-2',
+      idempotencyKey: 'idem-2',
+    });
+    expect(String(secondDeduped._id)).toBe(String(firstDeduped._id));
+    expect(await methods.listWebhookDeliveries(id, user)).toHaveLength(2);
+
     expect(await methods.deleteWebhook(id, user)).toBe(true);
     expect(await methods.deleteWebhook(id, user)).toBe(false);
     expect(await methods.deleteWebhook('not-an-id', user)).toBe(false);

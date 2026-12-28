@@ -144,7 +144,7 @@ describe('createConnectorService in mock mode', () => {
     });
 
     const catalog = await service.getCatalog('user-1');
-    expect(catalog).toHaveLength(8);
+    expect(catalog.length).toBeGreaterThanOrEqual(60);
     expect(catalog.every((entry) => entry.mode === 'mock')).toBe(true);
     expect(catalog.every((entry) => entry.status === 'disconnected')).toBe(true);
 
@@ -209,6 +209,68 @@ describe('createConnectorService in mock mode', () => {
         redirectUri: REDIRECT_URI,
       }),
     ).rejects.toMatchObject({ code: 'oauth_state_invalid' });
+  });
+
+  it('runs sync jobs for generic providers and records bounded job/log history', async () => {
+    const { store } = createFakeStore();
+    const service = createConnectorService({
+      store,
+      env: { NODE_ENV: 'test', CONNECTORS_STATE_SECRET: 'test-secret' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const redirectUri = 'https://app.example/api/connectors/jira/oauth/callback';
+    const started = await service.startOAuth('user-1', 'jira', { redirectUri });
+    const state = new URL(started.authorizationUrl).searchParams.get('state') ?? '';
+    await service.handleCallback({ provider: 'jira', code: 'mock_jira', state, redirectUri });
+
+    const executed = await service.executeTool('user-1', 'jira', 'search_items', {
+      query: 'demo',
+      limit: 5,
+    });
+    expect(executed.result).toMatchObject({ items: expect.any(Array), demo: true });
+
+    const job = await service.startSync('user-1', 'jira');
+    expect(job).toMatchObject({
+      provider: 'jira',
+      operation: 'list_items',
+      status: 'completed',
+      mode: 'mock',
+      resultCount: 2,
+      error: null,
+    });
+    const jobs = await service.listSyncJobs('user-1', 'jira');
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].id).toBe(job.id);
+    expect(await service.listSyncJobs('user-1', 'slack')).toEqual([]);
+    const logs = await service.listSyncLogs('user-1', 'jira');
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ jobId: job.id, level: 'info' });
+    expect(await service.listSyncLogs('user-1')).toHaveLength(1);
+
+    await expect(service.startSync('user-1', 'notion')).rejects.toMatchObject({
+      code: 'not_connected',
+    });
+    const failedJobs = await service.listSyncJobs('user-1', 'notion');
+    expect(failedJobs).toHaveLength(1);
+    expect(failedJobs[0]).toMatchObject({ status: 'failed', resultCount: null });
+    const failedLogs = await service.listSyncLogs('user-1', 'notion');
+    expect(failedLogs[0]).toMatchObject({ level: 'error' });
+  });
+
+  it('rejects unknown operations on sync without recording a job', async () => {
+    const { store } = createFakeStore();
+    const service = createConnectorService({
+      store,
+      env: { NODE_ENV: 'test', CONNECTORS_STATE_SECRET: 'test-secret' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    await expect(
+      service.startSync('user-1', 'jira', { operation: 'drop_database' }),
+    ).rejects.toMatchObject({ code: 'unknown_operation' });
+    expect(await service.listSyncJobs('user-1')).toEqual([]);
+    await expect(
+      service.listSyncJobs('user-1', 'myspace' as ConnectorProviderId),
+    ).rejects.toMatchObject({ code: 'unknown_provider' });
   });
 
   it('reports unavailable when credentials are missing in production', async () => {

@@ -51,6 +51,7 @@ jest.mock('~/server/services/Files/process', () => ({
 }));
 jest.mock('~/server/utils/magicBytes', () => ({
   validateMagicBytes: jest.fn(),
+  assertSafeUpload: jest.fn().mockResolvedValue({ safe: true, scanner: 'skipped' }),
 }));
 
 const fs = require('fs').promises;

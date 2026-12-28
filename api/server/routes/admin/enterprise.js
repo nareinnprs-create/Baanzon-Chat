@@ -8,10 +8,14 @@ const {
   createSystemDnsTxtResolver,
   DEFAULT_DOMAIN_TXT_LABEL,
   DEFAULT_DOMAIN_TXT_PREFIX,
+  createIpAllowlistHandlers,
+  createDataResidencyHandlers,
+  resolveResidencyDeployment,
 } = require('@librechat/api');
 const { SystemCapabilities, logger } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
-const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa, configMiddleware } = require('~/server/middleware');
+const { resetIpAllowlistCache } = require('~/server/middleware/ipAllowlist');
 const db = require('~/models');
 
 const router = express.Router();
@@ -111,7 +115,43 @@ const complianceHandlers = createComplianceHandlers({
   logger,
 });
 
-router.use(requireJwtAuth, requireAdminAccess, configMiddleware);
+const ipAllowlistHandlers = createIpAllowlistHandlers({
+  listPolicies: (tenantId) => db.listEnterprisePolicies('ip_allowlist', tenantId),
+  upsertPolicy: (tenantId, input) =>
+    db.upsertEnterprisePolicy(tenantId, { ...input, kind: 'ip_allowlist' }),
+  deletePolicy: (tenantId, id) => db.deleteEnterprisePolicy(tenantId, 'ip_allowlist', id),
+  getGlobal: (req) => {
+    const configEntries = req.config?.enterprise?.ipAllowlist?.entries;
+    return {
+      entries: [
+        process.env.ENTERPRISE_IP_ALLOWLIST || '',
+        Array.isArray(configEntries) ? configEntries.join(',') : '',
+      ]
+        .filter(Boolean)
+        .join(','),
+    };
+  },
+  isEnforcementEnabled: () => process.env.ENTERPRISE_IP_ALLOWLIST_ENABLED === 'true',
+  audit: auditEntry,
+  logger,
+});
+
+const dataResidencyHandlers = createDataResidencyHandlers({
+  listPolicies: (tenantId) => db.listEnterprisePolicies('data_residency', tenantId),
+  upsertPolicy: (tenantId, input) =>
+    db.upsertEnterprisePolicy(tenantId, { ...input, kind: 'data_residency' }),
+  deletePolicy: (tenantId, id) => db.deleteEnterprisePolicy(tenantId, 'data_residency', id),
+  getDeployment: (req) => resolveResidencyDeployment(req.config, process.env),
+  audit: auditEntry,
+  logger,
+});
+
+function resetAllowlistCacheOnFinish(_req, res, next) {
+  res.on('finish', () => resetIpAllowlistCache());
+  next();
+}
+
+router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess, configMiddleware);
 
 /* SCIM tokens & status */
 router.get('/scim/status', requireReadUsers, scimTokenHandlers.getStatus);
@@ -165,5 +205,25 @@ router.get(
   requireAuditLogRead,
   complianceHandlers.getComplianceExport,
 );
+
+/* IP allowlist policies */
+router.get('/ip-allowlist', requireReadConfigs, ipAllowlistHandlers.listPolicies);
+router.post(
+  '/ip-allowlist',
+  requireManageConfigs,
+  resetAllowlistCacheOnFinish,
+  ipAllowlistHandlers.upsertPolicy,
+);
+router.delete(
+  '/ip-allowlist/:id',
+  requireManageConfigs,
+  resetAllowlistCacheOnFinish,
+  ipAllowlistHandlers.deletePolicy,
+);
+
+/* Data residency policies */
+router.get('/data-residency', requireReadConfigs, dataResidencyHandlers.listPolicies);
+router.post('/data-residency', requireManageConfigs, dataResidencyHandlers.upsertPolicy);
+router.delete('/data-residency/:id', requireManageConfigs, dataResidencyHandlers.deletePolicy);
 
 module.exports = router;

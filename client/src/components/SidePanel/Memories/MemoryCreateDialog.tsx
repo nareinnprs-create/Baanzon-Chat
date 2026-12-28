@@ -70,6 +70,7 @@ export default function MemoryCreateDialog({
   const [confidence, setConfidence] = useState('');
   const [expiresInDays, setExpiresInDays] = useState('');
   const [metadataText, setMetadataText] = useState('');
+  const [projectId, setProjectId] = useState('');
   const [touched, setTouched] = useState({ key: false, value: false });
   const [prevOpen, setPrevOpen] = useState(open);
 
@@ -80,6 +81,7 @@ export default function MemoryCreateDialog({
     setConfidence('');
     setExpiresInDays('');
     setMetadataText('');
+    setProjectId('');
     setTouched({ key: false, value: false });
   }
 
@@ -118,10 +120,25 @@ export default function MemoryCreateDialog({
       return;
     }
 
+    const project = projectId.trim();
+    const patch = {
+      ...metadataResult.patch,
+      ...(project
+        ? {
+            metadata: {
+              ...(metadataResult.patch.metadata &&
+              typeof metadataResult.patch.metadata === 'object'
+                ? metadataResult.patch.metadata
+                : {}),
+              projectId: project,
+            },
+          }
+        : {}),
+    };
     createMemory({
       key: key.trim(),
       value: value.trim(),
-      ...metadataResult.patch,
+      ...patch,
     });
   };
 
@@ -189,10 +206,12 @@ export default function MemoryCreateDialog({
               confidence={confidence}
               expiresInDays={expiresInDays}
               metadataText={metadataText}
+              projectId={projectId}
               onSourceChange={setSource}
               onConfidenceChange={setConfidence}
               onExpiresInDaysChange={setExpiresInDays}
               onMetadataTextChange={setMetadataText}
+              onProjectIdChange={setProjectId}
             />
           </div>
         }

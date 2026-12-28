@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { TModelSpec } from 'librechat-data-provider';
 import type { Endpoint, SelectedValues } from '~/common';
 
@@ -208,5 +208,34 @@ describe('ModelSelector', () => {
       />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows the auto-route lane badge and fallback chain for a Baanzon model', () => {
+    const baanzonSpec: TModelSpec = {
+      name: 'baanzon-reasoning',
+      label: 'Baanzon Deep Reasoning',
+      preset: { endpoint: 'Opraiz', model: 'baanzon-reasoning' },
+    };
+    mockContext = makeContext({
+      modelSpecs: [baanzonSpec],
+      selectedValues: { endpoint: 'Opraiz', model: 'baanzon-reasoning', modelSpec: 'baanzon-reasoning' },
+    });
+    render(<ModelSelector startupConfig={startupConfig} />);
+
+    const badge = screen.getByTestId('auto-route-badge');
+    expect(badge).toHaveAttribute('data-lane', 'reasoning');
+    expect(badge).toHaveTextContent('Reasoning');
+    const indicator = screen.getByTestId('route-indicator');
+    expect(indicator).toHaveTextContent('Baanzon Deep Reasoning → Baanzon Intelligence');
+  });
+
+  it('offers auto/low/medium/high thinking effort and updates the trigger state', () => {
+    render(<ModelSelector startupConfig={startupConfig} />);
+
+    expect(screen.getByTestId('model-effort-auto')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('model-effort-high'));
+    expect(screen.getByTestId('model-effort-high')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('model-effort-auto')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('model-selector-button')).toHaveAttribute('data-effort', 'high');
   });
 });

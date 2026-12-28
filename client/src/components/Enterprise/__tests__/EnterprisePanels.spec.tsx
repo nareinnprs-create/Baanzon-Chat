@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/extend-expect';
 import { Provider, createStore } from 'jotai';
+import { MemoryRouter } from 'react-router-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import DomainVerificationPanel from '../DomainVerificationPanel';
@@ -74,7 +75,11 @@ jest.mock('@librechat/client', () => ({
 
 function renderWithStore(ui: ReactElement) {
   const store = createStore();
-  return render(<Provider store={store}>{ui}</Provider>);
+  return render(
+    <MemoryRouter>
+      <Provider store={store}>{ui}</Provider>
+    </MemoryRouter>,
+  );
 }
 
 const token = {
@@ -228,6 +233,10 @@ describe('EnterpriseRoute', () => {
   it('renders tabs and switches panels', () => {
     renderWithStore(<EnterpriseRoute />);
     expect(screen.getByRole('heading', { name: 'com_ui_enterprise_title' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'com_ui_enterprise_tab_flags' })).toHaveAttribute(
+      'href',
+      '/admin/flags',
+    );
     expect(
       screen.getByRole('heading', { name: 'com_ui_enterprise_scim_title' }),
     ).toBeInTheDocument();
@@ -462,6 +471,12 @@ describe('UsageAnalyticsPanel', () => {
     expect(screen.getByText('agentCompute')).toBeInTheDocument();
     expect(screen.getByText('42')).toBeInTheDocument();
     expect(mockUsageQuery).toHaveBeenCalledWith({}, true);
+    expect(
+      screen.getByRole('option', { name: 'com_ui_enterprise_scope_organization' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('option', { name: 'com_ui_enterprise_scope_workspace' }),
+    ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('com_ui_enterprise_usage_key'), {
       target: { value: 'india.invoice.create' },

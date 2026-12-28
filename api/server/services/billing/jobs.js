@@ -7,6 +7,7 @@
  */
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
+const { startLeaderTimer } = require('~/server/services/leader');
 const student = require('./student');
 
 const DODO_BASE = process.env.DODO_BASE_URL || 'https://live.dodopayments.com';
@@ -88,8 +89,9 @@ async function remindExpiringStudents() {
 }
 
 let started = false;
+let timers = [];
 
-function startBillingJobs() {
+function startBillingJobs({ isLeader, runOnStart = false } = {}) {
   if (started) return;
   started = true;
 
@@ -113,16 +115,42 @@ function startBillingJobs() {
     }
   };
 
-  const expireTimer = setInterval(expire, EXPIRE_INTERVAL_MS);
-  const cleanupTimer = setInterval(cleanup, CLEANUP_INTERVAL_MS);
+  /** Housekeeping jobs are leader-guarded so replicas never double-cancel/remind. */
+  timers = [
+    startLeaderTimer({
+      name: 'billing-student-expiry',
+      intervalMs: EXPIRE_INTERVAL_MS,
+      run: expire,
+      isLeader,
+      runOnStart,
+    }),
+    startLeaderTimer({
+      name: 'billing-student-image-cleanup',
+      intervalMs: CLEANUP_INTERVAL_MS,
+      run: cleanup,
+      isLeader,
+      runOnStart,
+    }),
+  ];
   /** Other slots write assignments; converge this process within a minute. */
   const assignmentTimer = setInterval(() => {
     void require('./modelRouter').loadModelAssignments();
   }, ASSIGNMENT_REFRESH_MS);
-  expireTimer.unref();
-  cleanupTimer.unref();
   assignmentTimer.unref();
   void require('./modelRouter').loadModelAssignments();
 }
 
-module.exports = { startBillingJobs, cancelLapsedStudentPlans, remindExpiringStudents };
+function stopBillingJobs() {
+  for (const timer of timers) {
+    timer.stop();
+  }
+  timers = [];
+  started = false;
+}
+
+module.exports = {
+  startBillingJobs,
+  stopBillingJobs,
+  cancelLapsedStudentPlans,
+  remindExpiringStudents,
+};

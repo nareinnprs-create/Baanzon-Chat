@@ -8,6 +8,8 @@ import { createKnowledgeCollectionModel } from './knowledgeCollection';
 import { createStudySessionModel, createStudySetModel } from './study';
 import { createAgentTriggerUserPurgeModel } from './triggerUserPurge';
 import { createWorkflowApprovalAuditModel } from './workflowApproval';
+import { createWorkflowTriggerModel } from './workflowTrigger';
+import { createWorkflowControlModel } from './workflowControl';
 import { createRefreshTokenBridgeModel } from './refreshTokenBridge';
 import { createAgentTriggerDeliveryModel } from './triggerDelivery';
 import { createPushSubscriptionModel } from './pushSubscription';
@@ -150,6 +152,8 @@ export function createModels(mongoose: typeof import('mongoose')): {
   Workflow: ReturnType<typeof createWorkflowModel>;
   WorkflowRun: ReturnType<typeof createWorkflowRunModel>;
   WorkflowApprovalAudit: ReturnType<typeof createWorkflowApprovalAuditModel>;
+  WorkflowTrigger: ReturnType<typeof createWorkflowTriggerModel>;
+  WorkflowControl: ReturnType<typeof createWorkflowControlModel>;
   Device: ReturnType<typeof createDeviceModel>;
   Subscription: ReturnType<typeof createSubscriptionModel>;
   UsageRecord: ReturnType<typeof createUsageRecordModel>;
@@ -236,6 +240,8 @@ export function createModels(mongoose: typeof import('mongoose')): {
     Workflow: createWorkflowModel(mongoose),
     WorkflowRun: createWorkflowRunModel(mongoose),
     WorkflowApprovalAudit: createWorkflowApprovalAuditModel(mongoose),
+    WorkflowTrigger: createWorkflowTriggerModel(mongoose),
+    WorkflowControl: createWorkflowControlModel(mongoose),
     Device: createDeviceModel(mongoose),
     Subscription: createSubscriptionModel(mongoose),
     UsageRecord: createUsageRecordModel(mongoose),

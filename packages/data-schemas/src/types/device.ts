@@ -3,6 +3,9 @@ import type { Document, Types } from 'mongoose';
 /** The operating-system family a device reports. */
 export type DevicePlatform = 'windows' | 'macos' | 'linux' | 'android' | 'ios' | 'web' | 'other';
 
+/** Native push token transport reported by the mobile wrapper. */
+export type DevicePushProvider = 'fcm' | 'apns' | 'expo';
+
 /**
  * A device a user has signed in from (blueprint §45 `devices`).
  *
@@ -20,6 +23,8 @@ export interface IDevice {
   appVersion?: string;
   ipAddress?: string;
   userAgent?: string;
+  pushToken?: string;
+  pushProvider?: DevicePushProvider;
   lastSeenAt?: Date;
   isActive?: boolean;
   tenantId?: string;
@@ -39,6 +44,8 @@ export interface CreateDeviceInput {
   appVersion?: string;
   ipAddress?: string;
   userAgent?: string;
+  pushToken?: string;
+  pushProvider?: DevicePushProvider;
   lastSeenAt?: Date;
   isActive?: boolean;
   tenantId?: string;
@@ -52,6 +59,8 @@ export interface UpdateDeviceInput {
   appVersion?: string;
   ipAddress?: string;
   userAgent?: string;
+  pushToken?: string;
+  pushProvider?: DevicePushProvider;
   lastSeenAt?: Date;
   isActive?: boolean;
 }

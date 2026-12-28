@@ -1,0 +1,21 @@
+{
+  "com_ui_command_palette_nav_library": "Library",
+  "com_ui_command_palette_nav_files": "Files",
+  "com_ui_command_palette_nav_artifacts": "Artifacts",
+  "com_ui_command_palette_nav_chat_first_audit": "Chat activity audit",
+  "com_ui_command_palette_nav_admin_enterprise": "Enterprise controls",
+  "com_ui_command_palette_nav_admin_console": "Admin console",
+  "com_ui_command_palette_nav_admin_flags": "Feature flags",
+  "com_ui_command_palette_nav_offline": "Offline & low-data",
+  "com_ui_command_palette_nav_pricing": "Pricing",
+  "com_ui_command_palette_nav_help": "Help Center",
+  "com_ui_command_palette_nav_docs": "API documentation",
+  "com_ui_command_palette_nav_status": "Service status",
+  "com_ui_command_palette_nav_changelog": "What's new",
+  "com_ui_command_palette_nav_notifications": "Notifications",
+  "com_ui_command_palette_nav_developer": "Developer",
+  "com_ui_command_palette_nav_trust_center": "Trust Center",
+  "com_ui_command_palette_nav_support": "Support",
+  "com_ui_command_palette_nav_sla": "SLA",
+  "com_ui_command_palette_nav_onboarding": "Getting started"
+}

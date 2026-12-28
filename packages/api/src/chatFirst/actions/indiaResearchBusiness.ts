@@ -6,6 +6,11 @@ import type {
 } from './types';
 import { createIndiaResearchHandlers } from '~/india/research';
 import { createBusinessHandlers } from '~/india/business';
+import {
+  createIndiaCreditEnforcement,
+  runIndiaCreditedAction,
+  type IndiaUsageAction,
+} from '~/india/commerce/credits';
 
 const MAX_EXPORT_CHARS = 50_000;
 
@@ -189,6 +194,7 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
   businessName?: string;
 }): ChatFirstActionHandlerMap {
   const research = createIndiaResearchHandlers({ db: deps.db, llm: deps.llm });
+  const enforcement = createIndiaCreditEnforcement({ db: deps.db, env: deps.env });
   const business = createBusinessHandlers({
     store: {
       createIndiaRecord: deps.db.createIndiaRecord,
@@ -201,7 +207,40 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
     ocr: deps.ocr,
     upiVpa: deps.upiVpa ?? deps.env?.UPI_VPA,
     businessName: deps.businessName ?? deps.env?.BUSINESS_NAME,
+    env: deps.env,
+    enforcement,
   });
+
+  const creditedAction =
+    (action: IndiaUsageAction, run: ActionFn): ActionFn =>
+    async (input, ctx) => {
+      try {
+        return await runIndiaCreditedAction({
+          db: deps.db,
+          userId: ctx.userId,
+          action,
+          enforcement,
+          metadata: {},
+          execute: () => run(input, ctx),
+        });
+      } catch (error) {
+        const err = error as {
+          status?: number;
+          code?: string;
+          message?: string;
+          details?: Record<string, unknown>;
+        };
+        const details = isRecord(err?.details) ? err.details : {};
+        return {
+          ok: false,
+          code:
+            str(details.code) ||
+            str(err?.code) ||
+            (err?.status === 402 ? 'INSUFFICIENT_CREDITS' : 'VALIDATION'),
+          summary: str(err?.message) || `Action '${action}' failed.`,
+        };
+      }
+    };
 
   const researchActions: Record<string, ActionFn> = {
     paper_list: async (input, ctx) => {
@@ -219,7 +258,7 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
         url: '/research',
       };
     },
-    paper_add: async (input, ctx) => {
+    paper_add: creditedAction('research.paper.create', async (input, ctx) => {
       const outcome = await invokeHandler(research.createPaper, ctx.userId, {
         body: omitAction(input),
       });
@@ -233,7 +272,7 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
         data: { paper },
         url: '/research',
       };
-    },
+    }),
     paper_update: async (input, ctx) => {
       const outcome = await invokeHandler(research.updatePaper, ctx.userId, {
         params: { id: str(input.paperId) },
@@ -405,7 +444,7 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
         url: '/research',
       };
     },
-    originality: async (input, ctx) => {
+    originality: creditedAction('research.thesis.originality', async (input, ctx) => {
       const outcome = await invokeHandler(research.checkOriginality, ctx.userId, {
         body: omitAction(input),
       });
@@ -420,8 +459,8 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
         data: result,
         url: '/research',
       };
-    },
-    thesis_format: async (input, ctx) => {
+    }),
+    thesis_format: creditedAction('research.thesis.format', async (input, ctx) => {
       const outcome = await invokeHandler(research.formatThesis, ctx.userId, {
         body: omitAction(input),
       });
@@ -436,7 +475,7 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
         data: result,
         url: '/research',
       };
-    },
+    }),
   };
 
   const founderActions: Record<string, ActionFn> = {
@@ -457,7 +496,7 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
         url: '/founder',
       };
     },
-    business_plan: async (input, ctx) => {
+    business_plan: creditedAction('research.business_plan', async (input, ctx) => {
       const outcome = await invokeHandler(research.createBusinessPlan, ctx.userId, {
         body: omitAction(input),
       });
@@ -471,7 +510,7 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
         data: result,
         url: '/founder',
       };
-    },
+    }),
     scheme_match: async (input, ctx) => {
       const profile = isRecord(input.profile) ? input.profile : omitAction(input);
       const outcome = await invokeHandler(research.matchSchemes, ctx.userId, {
@@ -793,6 +832,54 @@ export function createIndiaResearchBusinessActionHandlers(deps: {
         title: 'Business reports',
         summary: `Sales ${Number(sales.total ?? 0)}, outstanding ${Number(outstanding.total ?? 0)}.`,
         data: { report },
+        url: '/business',
+      };
+    },
+    gst_report: async (input, ctx) => {
+      const query = queryStrings(input, ['from', 'to']);
+      const outcome = await invokeHandler(business.exportGstCsv, ctx.userId, { query });
+      const failed = failure(outcome, 'Failed to export GST report.');
+      if (failed) return failed;
+      const content = typeof outcome.text === 'string' ? outcome.text : '';
+      return {
+        ok: true,
+        title: 'GST report',
+        summary: `Exported GSTR summary CSV (${content.split('\n').length - 1} row(s)).`,
+        data: {
+          format: 'csv',
+          content: content.length > MAX_EXPORT_CHARS ? content.slice(0, MAX_EXPORT_CHARS) : content,
+        },
+        url: '/business',
+      };
+    },
+    accounting_report: async (input, ctx) => {
+      const query = queryStrings(input, ['from', 'to']);
+      const outcome = await invokeHandler(business.exportAccountingCsv, ctx.userId, { query });
+      const failed = failure(outcome, 'Failed to export accounting report.');
+      if (failed) return failed;
+      const content = typeof outcome.text === 'string' ? outcome.text : '';
+      return {
+        ok: true,
+        title: 'Accounting export',
+        summary: `Exported accounting CSV (${content.split('\n').length - 1} row(s)).`,
+        data: {
+          format: 'csv',
+          content: content.length > MAX_EXPORT_CHARS ? content.slice(0, MAX_EXPORT_CHARS) : content,
+        },
+        url: '/business',
+      };
+    },
+    invoice_sync_accounting: async (input, ctx) => {
+      const outcome = await invokeHandler(business.syncInvoiceAccounting, ctx.userId, {
+        params: { id: str(input.invoiceId) },
+      });
+      const failed = failure(outcome, 'Failed to sync invoice to accounting.');
+      if (failed) return failed;
+      return {
+        ok: true,
+        title: 'Invoice synced',
+        summary: `Synced invoice ${str(input.invoiceId)} to ${str(outcome.body?.provider) || 'accounting'}.`,
+        data: asRecord(outcome.body),
         url: '/business',
       };
     },

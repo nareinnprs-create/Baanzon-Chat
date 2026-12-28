@@ -1,4 +1,5 @@
 import type { EvidenceSource } from 'librechat-data-provider';
+import { sanitizeUntrustedContent } from '../protection/promptInjection';
 import type { RetrievedSnippet } from './types';
 
 const stringMetadata = (
@@ -22,7 +23,8 @@ export function snippetsToEvidenceSources(snippets: RetrievedSnippet[]): Evidenc
       type: 'private_document',
       ...(source ? { title: source } : {}),
       ...(uri ? { uri } : {}),
-      excerpt: snippet.text,
+      /** Retrieved document text is untrusted: neutralize prompt-injection spans before it reaches the model. */
+      excerpt: sanitizeUntrustedContent(snippet.text),
       ...(updatedAt ? { updatedAt } : {}),
       confidence: Math.max(0, Math.min(1, snippet.score)),
       citation: source ? `${source} · section ${snippet.chunkIndex + 1}` : id,

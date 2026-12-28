@@ -11,7 +11,15 @@ export interface IndiaRecordListOptionsLike {
   limit?: number;
   filter?: Record<string, unknown>;
   sort?: 'asc' | 'desc';
+  cursor?: string;
 }
+
+export interface IndiaRecordPageLike<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+import type { IndiaCreditEnforcementDeps } from '../commerce/credits';
 
 export interface IndiaCoreDb {
   createIndiaRecord(
@@ -24,6 +32,11 @@ export interface IndiaCoreDb {
     kind: string,
     options?: IndiaRecordListOptionsLike,
   ): Promise<IndiaRecordLike[]>;
+  listIndiaRecordsPage?(
+    userId: string,
+    kind: string,
+    options?: IndiaRecordListOptionsLike,
+  ): Promise<IndiaRecordPageLike<IndiaRecordLike>>;
   getIndiaRecord(userId: string, kind: string, id: string): Promise<IndiaRecordLike | null>;
   updateIndiaRecord(
     userId: string,

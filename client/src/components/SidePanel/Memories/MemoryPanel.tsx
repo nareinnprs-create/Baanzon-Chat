@@ -30,6 +30,9 @@ import { cn } from '~/utils';
 /** Partition filter sentinels; any other value is an agent id */
 const PARTITION_ALL = 'all';
 const PARTITION_PERSONAL = 'personal';
+const PROJECT_ALL = 'all';
+
+type MemoryWithProject = TUserMemory & { excludeTemporaryChats?: boolean };
 
 export default function MemoryPanel() {
   const localize = useLocalize();
@@ -40,8 +43,11 @@ export default function MemoryPanel() {
   const { showToast } = useToastContext();
   const [searchQuery, setSearchQuery] = useState('');
   const [partitionFilter, setPartitionFilter] = useState(PARTITION_ALL);
+  const [projectFilter, setProjectFilter] = useState(PROJECT_ALL);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [referenceSavedMemories, setReferenceSavedMemories] = useState(true);
+  const [excludeTemporaryChats, setExcludeTemporaryChats] = useState(true);
+  const [isSavingTempPref, setIsSavingTempPref] = useState(false);
 
   const updateMemoryPreferencesMutation = useUpdateMemoryPreferencesMutation({
     onSuccess: () => {
@@ -64,6 +70,48 @@ export default function MemoryPanel() {
       setReferenceSavedMemories(userData.personalization.memories);
     }
   }, [userData?.personalization?.memories]);
+
+  const storedExcludeTemporaryChats = (memData as MemoryWithProject | undefined)
+    ?.excludeTemporaryChats;
+  useEffect(() => {
+    if (typeof storedExcludeTemporaryChats === 'boolean') {
+      setExcludeTemporaryChats(storedExcludeTemporaryChats);
+    }
+  }, [storedExcludeTemporaryChats]);
+
+  const tempExclusionLabelKey = localize('com_ui_memory_exclude_temporary');
+  const tempExclusionLabel =
+    tempExclusionLabelKey === 'com_ui_memory_exclude_temporary'
+      ? 'Exclude from temporary chats'
+      : tempExclusionLabelKey;
+
+  const handleTempExclusionToggle = useCallback(
+    async (next: boolean) => {
+      const previous = excludeTemporaryChats;
+      setExcludeTemporaryChats(next);
+      setIsSavingTempPref(true);
+      try {
+        const response = await fetch('/api/memories/preferences', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ excludeTemporaryChats: next }),
+        });
+        if (!response.ok) {
+          throw new Error(`preferences failed (${response.status})`);
+        }
+        showToast({ message: localize('com_ui_preferences_updated'), status: 'success' });
+      } catch {
+        setExcludeTemporaryChats(previous);
+        showToast({ message: localize('com_ui_error_updating_preferences'), status: 'error' });
+      } finally {
+        setIsSavingTempPref(false);
+      }
+    },
+    [excludeTemporaryChats, localize, showToast, token],
+  );
 
   const handleMemoryToggle = (checked: boolean) => {
     setReferenceSavedMemories(checked);
@@ -145,6 +193,32 @@ export default function MemoryPanel() {
       : PARTITION_ALL;
   }, [partitionOptions, partitionFilter]);
 
+  const projectOptions = useMemo(() => {
+    const projects = new Set<string>();
+    for (const memory of memories) {
+      const projectId = memory.metadata?.projectId;
+      if (typeof projectId === 'string' && projectId.trim() !== '') {
+        projects.add(projectId.trim());
+      }
+    }
+    if (projects.size === 0) {
+      return null;
+    }
+    return [
+      { value: PROJECT_ALL, label: localize('com_ui_all_projects') },
+      ...[...projects].sort().map((projectId) => ({ value: projectId, label: projectId })),
+    ];
+  }, [memories, localize]);
+
+  const activeProject = useMemo(() => {
+    if (projectFilter === PROJECT_ALL) {
+      return PROJECT_ALL;
+    }
+    return projectOptions?.some((option) => option.value === projectFilter)
+      ? projectFilter
+      : PROJECT_ALL;
+  }, [projectOptions, projectFilter]);
+
   const filteredMemories = useMemo(() => {
     const partitionMemories =
       activePartition === PARTITION_ALL
@@ -154,10 +228,16 @@ export default function MemoryPanel() {
               ? memory.agentId == null
               : memory.agentId === activePartition,
           );
-    return matchSorter(partitionMemories, searchQuery, {
+    const projectMemories =
+      activeProject === PROJECT_ALL
+        ? partitionMemories
+        : partitionMemories.filter(
+            (memory) => memory.metadata?.projectId === activeProject,
+          );
+    return matchSorter(projectMemories, searchQuery, {
       keys: ['key', 'value'],
     });
-  }, [memories, searchQuery, activePartition]);
+  }, [memories, searchQuery, activePartition, activeProject]);
 
   if (!hasReadAccess) {
     return (
@@ -243,6 +323,19 @@ export default function MemoryPanel() {
           />
         )}
 
+        {/* Project filter (only when project-scoped memories exist) */}
+        {projectOptions && (
+          <Dropdown
+            value={activeProject}
+            onChange={setProjectFilter}
+            options={projectOptions}
+            className="w-full"
+            triggerClassName="w-full"
+            ariaLabel="Project filter"
+            testId="memory-project-filter"
+          />
+        )}
+
         {expiringSoon.length > 0 && (
           <section
             aria-label="Expiring soon"
@@ -307,6 +400,32 @@ export default function MemoryPanel() {
               </Button>
             )}
           </div>
+        )}
+
+        {/* Temporary chat exclusion toggle */}
+        {hasOptOutAccess && (
+          <Button
+            size="sm"
+            variant="outline"
+            className={cn(
+              'w-full',
+              excludeTemporaryChats && 'bg-surface-hover hover:bg-surface-hover',
+            )}
+            onClick={() => void handleTempExclusionToggle(!excludeTemporaryChats)}
+            aria-label={tempExclusionLabel}
+            aria-pressed={excludeTemporaryChats}
+            disabled={isSavingTempPref}
+            data-testid="memory-temp-exclusion-toggle"
+          >
+            <Checkbox
+              checked={excludeTemporaryChats}
+              tabIndex={-1}
+              aria-hidden="true"
+              aria-label={tempExclusionLabel}
+              className="pointer-events-none"
+            />
+            {tempExclusionLabel}
+          </Button>
         )}
       </div>
 

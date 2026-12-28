@@ -1,5 +1,7 @@
 const express = require('express');
+const { SystemCapabilities } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const configMiddleware = require('~/server/middleware/config/app');
 const db = require('~/models');
 const {
@@ -30,10 +32,48 @@ const {
   runIndiaPlanRenewals,
   reverseIndiaPaymentCredits,
   reverseIndiaCreditGrant,
+  listIndiaPlanSeats,
+  allocateIndiaPlanSeats,
+  releaseIndiaPlanSeat,
+  calculateIndiaPlanProration,
+  generateIndiaPlanInvoice,
+  listIndiaPlanInvoices,
 } = require('@librechat/api');
 
 const router = express.Router();
 router.use(requireJwtAuth, configMiddleware);
+
+const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
+
+/**
+ * Global payment-reference lookup for UTR uniqueness across accounts. The
+ * India store is user-scoped; this adapter lets verify reject a reference
+ * already recorded on another account.
+ */
+if (typeof db.findIndiaRecordsByFilter !== 'function') {
+  db.findIndiaRecordsByFilter = async (kind, filter) => {
+    const mongoose = require('mongoose');
+    const query = { kind };
+    for (const [key, value] of Object.entries(filter || {})) {
+      if (value !== undefined) {
+        query[`data.${key}`] = value;
+      }
+    }
+    const docs = await mongoose.connection.db
+      .collection('indiarecords')
+      .find(query)
+      .limit(50)
+      .toArray();
+    return docs.map((doc) => ({
+      id: String(doc._id),
+      user: String(doc.user),
+      kind: doc.kind,
+      data: doc.data || {},
+      createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : undefined,
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
+    }));
+  };
+}
 
 const route = (handler) => async (req, res) => {
   try {
@@ -117,6 +157,7 @@ router.get(
 
 router.post(
   '/payments/subscriptions',
+  requireAdminAccess,
   route(async (req) =>
     enrollIndiaPlanSubscription({
       db,
@@ -141,6 +182,7 @@ router.post(
 
 router.post(
   '/payments/renewals/run',
+  requireAdminAccess,
   route(async (req) =>
     runIndiaPlanRenewals({
       db,
@@ -153,6 +195,7 @@ router.post(
 
 router.post(
   '/payments/refunds',
+  requireAdminAccess,
   route(async (req) =>
     reverseIndiaPaymentCredits({
       db,
@@ -166,12 +209,90 @@ router.post(
 
 router.post(
   '/payments/grants/:id/reverse',
+  requireAdminAccess,
   route(async (req) =>
     reverseIndiaCreditGrant({
       db,
       userId: req.user.id,
       grantId: req.params.id,
       reason: req.body?.reason,
+      now: new Date(),
+    }),
+  ),
+);
+
+/* Group/college/SME plan seats, proration and plan-level GST invoices */
+router.get(
+  '/payments/subscriptions/seats',
+  route(async (req) =>
+    listIndiaPlanSeats({
+      db,
+      userId: req.user.id,
+      planId: typeof req.query.planId === 'string' ? req.query.planId : undefined,
+      includeReleased: req.query.includeReleased === 'true',
+    }),
+  ),
+);
+
+router.post(
+  '/payments/subscriptions/seats',
+  route(async (req) =>
+    allocateIndiaPlanSeats({
+      db,
+      userId: req.user.id,
+      planId: req.body?.planId,
+      seats: req.body?.seats,
+      referenceId: req.body?.referenceId,
+      now: new Date(),
+    }),
+  ),
+);
+
+router.post(
+  '/payments/subscriptions/seats/:id/release',
+  route(async (req) =>
+    releaseIndiaPlanSeat({
+      db,
+      userId: req.user.id,
+      seatId: req.params.id,
+      now: new Date(),
+    }),
+  ),
+);
+
+router.post(
+  '/payments/subscriptions/proration',
+  route(async (req) =>
+    calculateIndiaPlanProration({
+      planId: req.body?.planId,
+      periodStart: req.body?.periodStart,
+      periodEnd: req.body?.periodEnd,
+      changeAt: req.body?.changeAt,
+      seats: req.body?.seats,
+    }),
+  ),
+);
+
+router.get(
+  '/payments/subscriptions/invoices',
+  route(async (req) => listIndiaPlanInvoices({ db, userId: req.user.id })),
+);
+
+router.post(
+  '/payments/subscriptions/invoices',
+  requireAdminAccess,
+  route(async (req) =>
+    generateIndiaPlanInvoice({
+      db,
+      userId: req.user.id,
+      planId: req.body?.planId,
+      amountInr: req.body?.amountInr,
+      referenceId: req.body?.referenceId,
+      subscriptionId: req.body?.subscriptionId,
+      buyerState: req.body?.buyerState,
+      sellerState: req.body?.sellerState,
+      buyerGstin: req.body?.buyerGstin,
+      sellerGstin: req.body?.sellerGstin,
       now: new Date(),
     }),
   ),

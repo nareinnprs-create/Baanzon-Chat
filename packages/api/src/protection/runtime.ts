@@ -32,6 +32,18 @@ import {
 import { isLegacyPiiFragment } from './legacy';
 import { recordAuditFinding } from './audit';
 
+export {
+  detectPromptInjection,
+  sanitizePromptInjection,
+  sanitizeUntrustedContent,
+  PROMPT_INJECTION_REDACTION,
+} from './promptInjection';
+export type {
+  PromptInjectionFinding,
+  SanitizePromptInjectionOptions,
+  SanitizePromptInjectionResult,
+} from './promptInjection';
+
 interface CompiledFilter {
   readonly detectorId: string;
   readonly action: FilterPiiAction;

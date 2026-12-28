@@ -1,4 +1,5 @@
 const {
+  isLeader,
   createTaskBriefLlmSummarizer,
   createTasksService,
   getAppConfigOptionsFromUser,
@@ -64,6 +65,9 @@ function initializeTaskScheduler() {
     digestDelivery: {
       runDue: (now) => digestDelivery.runDueDigests({ now }),
     },
+    // With Redis enabled only the elected leader runs reminder/brief/digest ticks;
+    // without Redis isLeader() resolves true (single-process behavior).
+    isLeader: typeof isLeader === 'function' ? isLeader : undefined,
   });
 }
 

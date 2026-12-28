@@ -93,6 +93,10 @@ function mapPolicy(doc: IRetentionPolicy & { _id?: { toString(): string } }): Re
     conversationDays: doc.conversationDays ?? null,
     uploadDays: doc.uploadDays ?? null,
     auditDays: doc.auditDays ?? null,
+    ...(doc.memoryDays !== undefined ? { memoryDays: doc.memoryDays ?? null } : {}),
+    ...(doc.artifactDays !== undefined ? { artifactDays: doc.artifactDays ?? null } : {}),
+    ...(doc.workflowDays !== undefined ? { workflowDays: doc.workflowDays ?? null } : {}),
+    ...(doc.indiaRecordDays !== undefined ? { indiaRecordDays: doc.indiaRecordDays ?? null } : {}),
     enabled: doc.enabled !== false,
     ...(doc.updatedBy ? { updatedBy: doc.updatedBy } : {}),
     ...(doc.createdAt ? { createdAt: doc.createdAt } : {}),
@@ -145,6 +149,10 @@ export function createRetentionPolicyMethods(
     const conversationDays = normalizeDays(input.conversationDays, 'conversationDays');
     const uploadDays = normalizeDays(input.uploadDays, 'uploadDays');
     const auditDays = normalizeDays(input.auditDays, 'auditDays');
+    const memoryDays = normalizeDays(input.memoryDays, 'memoryDays');
+    const artifactDays = normalizeDays(input.artifactDays, 'artifactDays');
+    const workflowDays = normalizeDays(input.workflowDays, 'workflowDays');
+    const indiaRecordDays = normalizeDays(input.indiaRecordDays, 'indiaRecordDays');
     return runInTenant(tenantId, async () => {
       const doc = await RetentionPolicyModel.create({
         ...(tenantId ? { tenantId } : {}),
@@ -153,6 +161,10 @@ export function createRetentionPolicyMethods(
         conversationDays,
         uploadDays,
         auditDays,
+        ...(input.memoryDays !== undefined ? { memoryDays } : {}),
+        ...(input.artifactDays !== undefined ? { artifactDays } : {}),
+        ...(input.workflowDays !== undefined ? { workflowDays } : {}),
+        ...(input.indiaRecordDays !== undefined ? { indiaRecordDays } : {}),
         enabled: input.enabled !== false,
         ...(input.updatedBy ? { updatedBy: input.updatedBy } : {}),
       });
@@ -176,6 +188,18 @@ export function createRetentionPolicyMethods(
     }
     if (patch.auditDays !== undefined) {
       update.auditDays = normalizeDays(patch.auditDays, 'auditDays');
+    }
+    if (patch.memoryDays !== undefined) {
+      update.memoryDays = normalizeDays(patch.memoryDays, 'memoryDays');
+    }
+    if (patch.artifactDays !== undefined) {
+      update.artifactDays = normalizeDays(patch.artifactDays, 'artifactDays');
+    }
+    if (patch.workflowDays !== undefined) {
+      update.workflowDays = normalizeDays(patch.workflowDays, 'workflowDays');
+    }
+    if (patch.indiaRecordDays !== undefined) {
+      update.indiaRecordDays = normalizeDays(patch.indiaRecordDays, 'indiaRecordDays');
     }
     if (patch.enabled !== undefined) {
       if (typeof patch.enabled !== 'boolean') throw new Error('enabled must be a boolean');
@@ -224,6 +248,10 @@ export function createRetentionPolicyMethods(
     const conversationCutoff = cutoffFor(conversationDays);
     const uploadCutoff = cutoffFor(uploadDays);
     const auditCutoff = cutoffFor(auditDays);
+    const memoryCutoff = cutoffFor(normalizeDays(input.memoryDays, 'memoryDays'));
+    const artifactCutoff = cutoffFor(normalizeDays(input.artifactDays, 'artifactDays'));
+    const workflowCutoff = cutoffFor(normalizeDays(input.workflowDays, 'workflowDays'));
+    const indiaRecordCutoff = cutoffFor(normalizeDays(input.indiaRecordDays, 'indiaRecordDays'));
 
     return runInTenant(tenantId, async () => {
       const Conversation = mongoose.models.Conversation as Model<IConversation>;
@@ -236,14 +264,21 @@ export function createRetentionPolicyMethods(
 
       const scopeFilter: FilterQuery<unknown> = { ...tenantMatch(tenantId) };
       const projectIds: string[] = [];
+      const workspaceUserIds: string[] = [];
       if (scope === 'workspace') {
         const projects = await ChatProject.find({
           ...scopeFilter,
           workspaceId: targetId,
         })
-          .select('_id')
-          .lean<Array<{ _id: { toString(): string } }>>();
+          .select('_id user')
+          .lean<Array<{ _id: { toString(): string }; user?: unknown }>>();
         projectIds.push(...projects.map((p) => p._id.toString()));
+        for (const project of projects) {
+          const owner = project.user != null ? String(project.user) : '';
+          if (owner && !workspaceUserIds.includes(owner)) {
+            workspaceUserIds.push(owner);
+          }
+        }
       }
 
       // Conversations: user scope matches the owner string; workspace scope
@@ -264,6 +299,7 @@ export function createRetentionPolicyMethods(
 
       let conversationsCount = 0;
       let messagesCount = 0;
+      let purgedConversationIds: string[] = [];
       if (conversationCutoff) {
         const retentionFilter: FilterQuery<IConversation> = {
           ...conversationBase,
@@ -272,11 +308,13 @@ export function createRetentionPolicyMethods(
         if (dryRun) {
           conversationsCount = await Conversation.countDocuments(retentionFilter);
           const ids = await Conversation.distinct('conversationId', retentionFilter);
+          purgedConversationIds = ids as string[];
           messagesCount = ids.length
             ? await Message.countDocuments({ conversationId: { $in: ids as string[] } })
             : 0;
         } else {
           const ids = (await Conversation.distinct('conversationId', retentionFilter)) as string[];
+          purgedConversationIds = ids;
           if (ids.length > 0) {
             const messageResult = await Message.deleteMany({
               conversationId: { $in: ids },
@@ -324,6 +362,116 @@ export function createRetentionPolicyMethods(
         } else {
           const result = await File.updateMany(fileFilter, { $set: { expiredAt: now } });
           filesCount = result.modifiedCount ?? 0;
+        }
+      }
+
+      const contentOwnerIds = scope === 'user' ? [targetId] : workspaceUserIds;
+      const ownerFilter = (field: string): Record<string, unknown> =>
+        contentOwnerIds.length > 0
+          ? { [field]: { $in: contentOwnerIds } }
+          : { _id: { $in: [] } };
+
+      // Memories (extended coverage): purge stale entries owned by the target user(s).
+      let memoriesCount = 0;
+      if (memoryCutoff) {
+        const MemoryEntry = mongoose.models.MemoryEntry as Model<Record<string, unknown>> | undefined;
+        if (MemoryEntry) {
+          const filter: FilterQuery<Record<string, unknown>> = {
+            ...tenantMatch(tenantId),
+            ...ownerFilter('userId'),
+            updated_at: { $lt: memoryCutoff },
+          };
+          if (dryRun) {
+            memoriesCount = await MemoryEntry.countDocuments(filter);
+          } else {
+            const result = await MemoryEntry.deleteMany(filter);
+            memoriesCount = result.deletedCount ?? 0;
+          }
+        }
+      }
+
+      // Artifacts (extended coverage).
+      let artifactsCount = 0;
+      if (artifactCutoff) {
+        const Artifact = mongoose.models.Artifact as Model<Record<string, unknown>> | undefined;
+        if (Artifact) {
+          const filter: FilterQuery<Record<string, unknown>> = {
+            ...tenantMatch(tenantId),
+            ...ownerFilter('user'),
+            updatedAt: { $lt: artifactCutoff },
+          };
+          if (dryRun) {
+            artifactsCount = await Artifact.countDocuments(filter);
+          } else {
+            const result = await Artifact.deleteMany(filter);
+            artifactsCount = result.deletedCount ?? 0;
+          }
+        }
+      }
+
+      // Workflows (extended coverage): remove stale definitions; triggers/runs
+      // cascade by workflowId so no orphaned scheduler rows remain.
+      let workflowsCount = 0;
+      if (workflowCutoff) {
+        const Workflow = mongoose.models.Workflow as Model<Record<string, unknown>> | undefined;
+        if (Workflow) {
+          const filter: FilterQuery<Record<string, unknown>> = {
+            ...tenantMatch(tenantId),
+            ...ownerFilter('createdBy'),
+            updatedAt: { $lt: workflowCutoff },
+          };
+          const stale = await Workflow.find(filter)
+            .select('_id')
+            .lean<Array<{ _id: unknown }>>();
+          const staleIds = stale.map((row) => row._id);
+          if (dryRun) {
+            workflowsCount = staleIds.length;
+          } else {
+            if (staleIds.length > 0) {
+              const Trigger = mongoose.models.WorkflowTrigger as
+                | Model<Record<string, unknown>>
+                | undefined;
+              const Run = mongoose.models.WorkflowRun as
+                | Model<Record<string, unknown>>
+                | undefined;
+              await Trigger?.deleteMany({ ...tenantMatch(tenantId), workflowId: { $in: staleIds } });
+              await Run?.deleteMany({ ...tenantMatch(tenantId), workflowId: { $in: staleIds } });
+            }
+            const result = await Workflow.deleteMany({ _id: { $in: staleIds } });
+            workflowsCount = result.deletedCount ?? 0;
+          }
+        }
+      }
+
+      // India records (extended coverage): generic per-kind documents.
+      let indiaRecordsCount = 0;
+      if (indiaRecordCutoff) {
+        const IndiaRecord = mongoose.models.IndiaRecord as
+          | Model<Record<string, unknown>>
+          | undefined;
+        if (IndiaRecord) {
+          // IndiaRecord documents have no tenantId field (user ids are globally
+          // unique), so scope by owner only instead of an impossible tenant match.
+          const filter: FilterQuery<Record<string, unknown>> = {
+            ...ownerFilter('user'),
+            updatedAt: { $lt: indiaRecordCutoff },
+          };
+          if (dryRun) {
+            indiaRecordsCount = await IndiaRecord.countDocuments(filter);
+          } else {
+            const result = await IndiaRecord.deleteMany(filter);
+            indiaRecordsCount = result.deletedCount ?? 0;
+          }
+        }
+      }
+
+      // Search index cleanup: only on live runs, through the API-supplied hook.
+      let meiliDocuments = 0;
+      if (!dryRun && input.meiliDelete && purgedConversationIds.length > 0) {
+        try {
+          meiliDocuments = await input.meiliDelete(purgedConversationIds);
+        } catch {
+          meiliDocuments = 0;
         }
       }
 
@@ -376,12 +524,21 @@ export function createRetentionPolicyMethods(
           ...(conversationCutoff ? { conversations: conversationCutoff.toISOString() } : {}),
           ...(uploadCutoff ? { uploads: uploadCutoff.toISOString() } : {}),
           ...(safeAuditCutoff ? { audit: safeAuditCutoff.toISOString() } : {}),
+          ...(memoryCutoff ? { memories: memoryCutoff.toISOString() } : {}),
+          ...(artifactCutoff ? { artifacts: artifactCutoff.toISOString() } : {}),
+          ...(workflowCutoff ? { workflows: workflowCutoff.toISOString() } : {}),
+          ...(indiaRecordCutoff ? { indiaRecords: indiaRecordCutoff.toISOString() } : {}),
         },
         counts: {
           conversations: conversationsCount,
           messages: messagesCount,
           files: filesCount,
           auditEntries,
+          memories: memoriesCount,
+          artifacts: artifactsCount,
+          workflows: workflowsCount,
+          indiaRecords: indiaRecordsCount,
+          meiliDocuments,
         },
         ...(auditCheckpoint ? { auditCheckpoint } : {}),
       };

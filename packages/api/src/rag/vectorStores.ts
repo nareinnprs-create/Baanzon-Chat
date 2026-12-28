@@ -161,6 +161,23 @@ export class InMemoryVectorStore implements VectorStore {
       .map((s) => s.chunk);
   }
 
+  async listChunks(collectionId: string, limit?: number): Promise<VectorChunk[]> {
+    const map = this.stores.get(collectionId);
+    if (!map) {
+      return [];
+    }
+    const chunks: VectorChunk[] = [];
+    for (const list of map.values()) {
+      for (const chunk of list) {
+        chunks.push(chunk);
+        if (limit != null && chunks.length >= limit) {
+          return chunks;
+        }
+      }
+    }
+    return chunks;
+  }
+
   async deleteDocument(collectionId: string, documentId: string): Promise<number> {
     const map = this.stores.get(collectionId);
     const chunks = map?.get(documentId);

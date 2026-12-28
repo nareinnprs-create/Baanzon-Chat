@@ -113,6 +113,7 @@ export default defineConfig(({ command }) => ({
           '**/*.map',
           'index.html',
           'sw-heal.js',
+          'sw-push.js',
           'assets/rum.*.js',
           'assets/locale-*.js',
           'assets/query-devtools*.js',
@@ -131,7 +132,7 @@ export default defineConfig(({ command }) => ({
         /** Reloads window clients that cannot answer a ping after activation —
          * pages stuck on a previous build's purged precache (stale index.html)
          * have no working code of their own to recover with. */
-        importScripts: ['sw-heal.js'],
+        importScripts: ['sw-heal.js', 'sw-push.js'],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => /\/assets\/locale-[^/]+\.js$/.test(url.pathname),
@@ -168,6 +169,7 @@ export default defineConfig(({ command }) => ({
           { name: 'New chat', short_name: 'New chat', url: '/c/new' },
           { name: 'Talk to Diya', short_name: 'Diya', url: '/voice' },
           { name: 'Deep research', short_name: 'Research', url: '/deep-research' },
+          { name: 'Scan document', short_name: 'Scan', url: '/offline' },
         ],
         share_target: {
           action: '/share',
@@ -529,22 +531,61 @@ export function sourcemapExclude(opts?: SourcemapExclude): Plugin {
   };
 }
 
+const OFFLINE_I18N_KEYS = {
+  offline: 'com_ui_offline',
+  body: 'com_ui_offline_banner_body',
+  retry: 'com_ui_retry',
+} as const;
+
+/** Builds the small per-language string table embedded into dist/offline.html from
+ *  the existing locale files; languages without a key fall back to the English
+ *  markup already in offline.html. */
+export function buildOfflineTranslations(
+  localesDir: string,
+): Record<string, Record<string, string>> {
+  const translations: Record<string, Record<string, string>> = {};
+  for (const entry of fs.readdirSync(localesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    try {
+      const json = JSON.parse(
+        fs.readFileSync(path.join(localesDir, entry.name, 'translation.json'), 'utf8'),
+      ) as Record<string, unknown>;
+      const strings: Record<string, string> = {};
+      for (const [field, key] of Object.entries(OFFLINE_I18N_KEYS)) {
+        if (typeof json[key] === 'string' && json[key] !== '') {
+          strings[field] = json[key] as string;
+        }
+      }
+      if (Object.keys(strings).length > 0) {
+        translations[entry.name] = strings;
+      }
+    } catch {
+      // Missing or malformed locale file: English fallback stays.
+    }
+  }
+  return translations;
+}
+
 /**
  * Production builds set `publicDir: false`, so nothing under public/ reaches dist on its
  * own. This copies what the server actually has to serve: all of public/assets (the PWA
- * icons plus the endpoint, tool and language logos referenced at runtime) and robots.txt.
- * public/fonts is deliberately left out, since fonts are emitted as bundle assets through
- * the `$fonts` alias.
+ * icons plus the endpoint, tool and language logos referenced at runtime), robots.txt,
+ * offline.html (with its locale strings embedded) and sw-push.js (imported by the
+ * generated Workbox sw.js). public/fonts is deliberately left out, since fonts are
+ * emitted as bundle assets through the `$fonts` alias.
  *
  * The copy MUST happen inside the build. vite-plugin-pwa globs dist/ for
  * `workbox.globPatterns` from its `closeBundle` hook, which runs after every plugin's
- * `writeBundle`, so copying here is what lets the `assets/*.png` icon patterns match. An
- * `npm run build && node scripts/post-build.cjs` chain cannot: it runs after the service
- * worker has already been generated, so the icons were silently absent from the precache
- * manifest.
+ * `writeBundle`, so copying here is what lets the `assets/*.png` icon patterns and
+ * offline.html match. An `npm run build && node scripts/post-build.cjs` chain cannot:
+ * it runs after the service worker has already been generated, so the icons and offline
+ * page were silently absent from the precache manifest.
  */
 export function copyPublicAssets(): Plugin {
   const publicDir = path.resolve(import.meta.dirname, 'public');
+  const localesDir = path.resolve(import.meta.dirname, 'src/locales');
   let outDir = path.resolve(import.meta.dirname, 'dist');
   return {
     name: 'copy-public-assets',
@@ -563,6 +604,19 @@ export function copyPublicAssets(): Plugin {
       await fs.promises.copyFile(
         path.join(publicDir, 'favicon.svg'),
         path.join(outDir, 'favicon.svg'),
+      );
+      await fs.promises.copyFile(
+        path.join(publicDir, 'sw-push.js'),
+        path.join(outDir, 'sw-push.js'),
+      );
+      const offlineHtml = fs.readFileSync(path.join(publicDir, 'offline.html'), 'utf8');
+      const offlineI18n = JSON.stringify(buildOfflineTranslations(localesDir)).replace(
+        /</g,
+        '\\u003c',
+      );
+      await fs.promises.writeFile(
+        path.join(outDir, 'offline.html'),
+        offlineHtml.replace('/*__OFFLINE_I18N__*/null', offlineI18n),
       );
     },
   };

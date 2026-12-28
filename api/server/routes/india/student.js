@@ -276,14 +276,20 @@ router.patch(
 router.post(
   '/student/placement/resume',
   route(async (req, res) => {
-    res.json({ resume: buildAtsResume(req.body || {}) });
+    const payload = await credited(req, 'student.placement.resume', {}, async () => ({
+      resume: buildAtsResume(req.body || {}),
+    }));
+    res.json(payload);
   }),
 );
 
 router.post(
   '/student/placement/mock-interview',
   route(async (req, res) => {
-    res.json({ interview: buildMockInterview(req.body || {}) });
+    const payload = await credited(req, 'student.placement.mock_interview', {}, async () => ({
+      interview: buildMockInterview(req.body || {}),
+    }));
+    res.json(payload);
   }),
 );
 
@@ -330,18 +336,26 @@ router.post(
     if (!medicalCase) {
       return res.status(404).json({ error: 'Medical case not found' });
     }
-    const result = gradeMedicalAttempt(medicalCase, (req.body || {}).answers);
-    const attemptRecord = await db.createIndiaRecord(req.indiaUserId, KINDS.medical, {
-      recordType: 'attempt',
-      caseId: medicalCase.id,
-      program: medicalCase.program,
-      title: medicalCase.title,
-      result,
-    });
-    return res.status(201).json({
-      attempt: withId(attemptRecord),
-      result,
-    });
+    const payload = await credited(
+      req,
+      'student.medical.attempt',
+      { caseId: medicalCase.id, program: medicalCase.program },
+      async () => {
+        const result = gradeMedicalAttempt(medicalCase, (req.body || {}).answers);
+        const attemptRecord = await db.createIndiaRecord(req.indiaUserId, KINDS.medical, {
+          recordType: 'attempt',
+          caseId: medicalCase.id,
+          program: medicalCase.program,
+          title: medicalCase.title,
+          result,
+        });
+        return {
+          attempt: withId(attemptRecord),
+          result,
+        };
+      },
+    );
+    return res.status(201).json(payload);
   }),
 );
 
@@ -363,7 +377,13 @@ router.get(
 router.post(
   '/student/engineering/lab-report',
   route(async (req, res) => {
-    res.json({ report: generateLabReport(req.body || {}) });
+    const payload = await credited(
+      req,
+      'student.engineering.lab_report',
+      { branch: req.body?.branch, experiment: req.body?.experiment },
+      async () => ({ report: generateLabReport(req.body || {}) }),
+    );
+    res.json(payload);
   }),
 );
 
@@ -380,15 +400,26 @@ router.post(
 router.post(
   '/student/engineering/viva',
   route(async (req, res) => {
-    res.json({ viva: generateVivaQuestions(req.body || {}) });
+    const payload = await credited(
+      req,
+      'student.engineering.viva',
+      { branch: req.body?.branch, topic: req.body?.topic },
+      async () => ({ viva: generateVivaQuestions(req.body || {}) }),
+    );
+    res.json(payload);
   }),
 );
 
 router.post(
   '/student/engineering/solve',
   route(async (req, res) => {
-    const solution = await solveStemProblem(req.body || {}, { llm });
-    res.json({ solution });
+    const payload = await credited(
+      req,
+      'student.engineering.solve',
+      { subject: req.body?.subject },
+      async () => ({ solution: await solveStemProblem(req.body || {}, { llm }) }),
+    );
+    res.json(payload);
   }),
 );
 
@@ -404,16 +435,22 @@ router.get(
 router.post(
   '/student/engineering/coding-practice',
   route(async (req, res) => {
-    const practice = generateCodingPractice(req.body || {});
-    const record = await db.createIndiaRecord(req.indiaUserId, KINDS.coding, practice);
-    res.status(201).json({ practice: withId(record) });
+    const payload = await credited(req, 'student.coding.practice', {}, async () => {
+      const practice = generateCodingPractice(req.body || {});
+      const record = await db.createIndiaRecord(req.indiaUserId, KINDS.coding, practice);
+      return { practice: withId(record) };
+    });
+    res.status(201).json(payload);
   }),
 );
 
 router.post(
   '/student/engineering/coding-practice/judge',
   route(async (req, res) => {
-    res.json({ result: judgeCodingAnswer(req.body || {}) });
+    const payload = await credited(req, 'student.coding.judge', {}, async () => ({
+      result: judgeCodingAnswer(req.body || {}),
+    }));
+    res.json(payload);
   }),
 );
 

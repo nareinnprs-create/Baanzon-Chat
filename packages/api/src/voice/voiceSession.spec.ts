@@ -272,6 +272,105 @@ describe('voice session', () => {
     ).toBe(true);
   });
 
+  it('uses Bhashini ASR for a pinned Urdu turn instead of Whisper auto-detect', async () => {
+    const stt = fakeStt([{ kind: 'end-of-turn', text: 'urdu words' }]);
+    const bhashiniCalls: Array<{ language: string; sampleRate: number; bytes: number }> = [];
+    const whisperCalls: Array<{ language?: string }> = [];
+    const synthCalls: Array<{ text: string; lang: string }> = [];
+    const { deps, saveTurns } = makeDeps({
+      config: { ...DEFAULT_VOICE_CONFIG, sttLanguage: 'ur' },
+      createStt: stt.open,
+      bhashiniStt: async (opts) => {
+        bhashiniCalls.push({
+          language: opts.language,
+          sampleRate: opts.sampleRate,
+          bytes: opts.audio.length,
+        });
+        return { ok: true, text: 'السلام علیکم', language: 'ur' };
+      },
+      whisper: async (opts) => {
+        whisperCalls.push({ language: opts.language });
+        return null;
+      },
+      synthesize: async (text, lang) => {
+        synthCalls.push({ text, lang });
+        return { buffer: wav([100, 200, 300, 400], 16000), mime: 'audio/wav' };
+      },
+    });
+    const gateway = createVoiceGateway(deps);
+    const client = fakeSocket();
+    await gateway.handleConnection(client.ws, { token: 'jwt' });
+    client.emitMessage(JSON.stringify({ type: 'start' }));
+    client.emitMessage(Buffer.from('pcm-audio'), true);
+    stt.fire();
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(bhashiniCalls).toHaveLength(1);
+    expect(bhashiniCalls[0]).toMatchObject({ language: 'ur', sampleRate: 16000 });
+    expect(bhashiniCalls[0].bytes).toBeGreaterThan(44);
+    expect(whisperCalls).toEqual([]);
+    expect(synthCalls.map((c) => c.lang)).toEqual(['ur', 'ur']);
+    const msgs = client.json();
+    expect(
+      msgs.some((m) => m.type === 'user-transcript' && m.final && m.text === 'السلام علیکم'),
+    ).toBe(true);
+    expect(saveTurns[0].text).toBe('السلام علیکم');
+  });
+
+  it('falls back to Whisper with the pinned language when Bhashini is unavailable', async () => {
+    const stt = fakeStt([{ kind: 'end-of-turn', text: 'raw' }]);
+    const whisperCalls: Array<{ language?: string }> = [];
+    const { deps } = makeDeps({
+      config: { ...DEFAULT_VOICE_CONFIG, sttLanguage: 'ur' },
+      createStt: stt.open,
+      bhashiniStt: async () => ({
+        ok: false as const,
+        code: 'unconfigured' as const,
+        message: 'not configured',
+      }),
+      whisper: async (opts) => {
+        whisperCalls.push({ language: opts.language });
+        return { text: 'ہیلو', language: 'ur' };
+      },
+    });
+    const gateway = createVoiceGateway(deps);
+    const client = fakeSocket();
+    await gateway.handleConnection(client.ws, { token: 'jwt' });
+    client.emitMessage(JSON.stringify({ type: 'start' }));
+    client.emitMessage(Buffer.from('pcm-audio'), true);
+    stt.fire();
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(whisperCalls).toEqual([{ language: 'ur' }]);
+    expect(
+      client.json().some((m) => m.type === 'user-transcript' && m.final && m.text === 'ہیلو'),
+    ).toBe(true);
+  });
+
+  it('re-decodes Whisper-detected Urdu through Bhashini when configured', async () => {
+    const stt = fakeStt([{ kind: 'end-of-turn', text: 'urdu guess' }]);
+    const bhashiniCalls: string[] = [];
+    const { deps } = makeDeps({
+      createStt: stt.open,
+      bhashiniStt: async (opts) => {
+        bhashiniCalls.push(opts.language);
+        return { ok: true, text: 'السلام', language: 'ur' };
+      },
+      whisper: async () => ({ text: 'raw', language: 'ur' }),
+    });
+    const gateway = createVoiceGateway(deps);
+    const client = fakeSocket();
+    await gateway.handleConnection(client.ws, { token: 'jwt' });
+    client.emitMessage(JSON.stringify({ type: 'start' }));
+    client.emitMessage(Buffer.from('pcm-audio'), true);
+    stt.fire();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(bhashiniCalls).toEqual(['ur']);
+    expect(
+      client.json().some((m) => m.type === 'user-transcript' && m.final && m.text === 'السلام'),
+    ).toBe(true);
+  });
+
   it('caps out users with no remaining seconds', async () => {
     const { deps } = makeDeps({ usedSeconds: async () => 601 });
     const gateway = createVoiceGateway(deps);

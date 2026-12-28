@@ -1,10 +1,16 @@
 import {
   bhashiniAsr,
   bhashiniTts,
+  getBhashiniCredentials,
+  getBhashiniStatus,
+  isBhashiniConfigured,
   parseAsrResponse,
   parsePipelineResponse,
   parseTtsResponse,
+  resetBhashiniPipelineCache,
   resolveBhashiniPipeline,
+  synthesizeWithBhashini,
+  transcribeWithBhashini,
 } from './bhashini';
 
 const credentials = { userId: 'u', ulcaApiKey: 'k', pipelineId: 'p1' };
@@ -84,6 +90,144 @@ describe('inference parsing', () => {
     ).toEqual(Buffer.from('RIFF', 'binary'));
     expect(parseAsrResponse({ pipelineResponse: [] })).toBeNull();
     expect(parseTtsResponse({ pipelineResponse: [] })).toBeNull();
+  });
+});
+
+describe('Bhashini env configuration and high-level adapters', () => {
+  const env = {
+    BHASHINI_USER_ID: 'u',
+    BHASHINI_ULCA_API_KEY: 'k',
+    BHASHINI_PIPELINE_ID: 'p1',
+  } as NodeJS.ProcessEnv;
+
+  beforeEach(() => {
+    resetBhashiniPipelineCache();
+  });
+
+  it('reads credentials from env and fails closed when keys are missing', () => {
+    expect(getBhashiniCredentials(env)).toEqual(credentials);
+    expect(isBhashiniConfigured(env)).toBe(true);
+    expect(getBhashiniStatus(env)).toEqual({ configured: true, missing: [] });
+    expect(getBhashiniCredentials({ BHASHINI_USER_ID: 'u' } as NodeJS.ProcessEnv)).toBeNull();
+    expect(isBhashiniConfigured({} as NodeJS.ProcessEnv)).toBe(false);
+    expect(getBhashiniStatus({ BHASHINI_USER_ID: 'u' } as NodeJS.ProcessEnv)).toEqual({
+      configured: false,
+      missing: ['BHASHINI_ULCA_API_KEY', 'BHASHINI_PIPELINE_ID'],
+    });
+  });
+
+  it('transcribeWithBhashini fails closed as unconfigured without env', async () => {
+    const fetchImpl = jest.fn();
+    const result = await transcribeWithBhashini({
+      audio: Buffer.from('wav'),
+      language: 'ur',
+      env: {} as NodeJS.ProcessEnv,
+      fetchImpl,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'unconfigured' });
+    expect(result.ok === false && result.message).toContain('BHASHINI_USER_ID');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('transcribes Urdu through pipeline resolution and caches the pipeline per language', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(pipelinePayload) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            pipelineResponse: [{ taskType: 'asr', output: [{ source: ' السلام علیکم ' }] }],
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            pipelineResponse: [{ taskType: 'asr', output: [{ source: 'دوبارہ' }] }],
+          }),
+      });
+    const first = await transcribeWithBhashini({
+      audio: Buffer.from('wav-1'),
+      language: 'ur',
+      audioFormat: 'wav',
+      env,
+      fetchImpl,
+    });
+    expect(first).toEqual({ ok: true, text: 'السلام علیکم', language: 'ur' });
+    const asrBody = JSON.parse(fetchImpl.mock.calls[1][1].body);
+    expect(asrBody.pipelineTasks[0].config).toMatchObject({
+      language: { sourceLanguage: 'ur' },
+      serviceId: 'asr-svc',
+      audioFormat: 'wav',
+    });
+
+    const second = await transcribeWithBhashini({
+      audio: Buffer.from('wav-2'),
+      language: 'ur',
+      env,
+      fetchImpl,
+    });
+    expect(second).toEqual({ ok: true, text: 'دوبارہ', language: 'ur' });
+    // Pipeline was cached: only one extra inference call, not another pipeline call.
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns provider_failed when the pipeline or inference rejects', async () => {
+    const noPipeline = jest.fn().mockResolvedValue({ ok: false, json: () => Promise.resolve({}) });
+    const failed = await transcribeWithBhashini({
+      audio: Buffer.from('wav'),
+      language: 'ta',
+      env,
+      fetchImpl: noPipeline,
+    });
+    expect(failed).toMatchObject({ ok: false, code: 'provider_failed' });
+
+    const emptyAudio = await transcribeWithBhashini({
+      audio: Buffer.alloc(0),
+      language: 'ta',
+      env,
+      fetchImpl: jest.fn(),
+    });
+    expect(emptyAudio).toMatchObject({ ok: false, code: 'provider_failed' });
+  });
+
+  it('synthesizes speech through Bhashini and reports unconfigured clearly', async () => {
+    const unconfigured = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env: {} as NodeJS.ProcessEnv,
+      fetchImpl: jest.fn(),
+    });
+    expect(unconfigured).toMatchObject({ ok: false, code: 'unconfigured' });
+
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(pipelinePayload) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            pipelineResponse: [{ taskType: 'tts', audio: [{ audioContent: 'UklGRg==' }] }],
+          }),
+      });
+    const result = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env,
+      fetchImpl,
+    });
+    expect(result).toEqual({
+      ok: true,
+      buffer: Buffer.from('RIFF', 'binary'),
+      mime: 'audio/wav',
+      engine: 'bhashini',
+    });
+    const ttsBody = JSON.parse(fetchImpl.mock.calls[1][1].body);
+    expect(ttsBody.pipelineTasks[0].config).toMatchObject({
+      serviceId: 'tts-svc',
+      language: { sourceLanguage: 'ta' },
+    });
   });
 });
 

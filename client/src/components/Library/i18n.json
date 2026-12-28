@@ -1,0 +1,19 @@
+{
+  "com_ui_schedule_health_title": "Schedule history & failures",
+  "com_ui_schedule_health_description": "Last run outcome and failure counts for each schedule. Full run history is not available from the schedules API yet.",
+  "com_ui_schedule_health_empty": "No schedules to report yet.",
+  "com_ui_schedule_health_runs": "Runs: {{count}}",
+  "com_ui_schedule_health_failures": "Failures: {{count}}",
+  "com_ui_schedule_health_last_run": "Last run: {{status}}",
+  "com_ui_schedule_health_last_run_error": "Last error: {{error}}",
+  "com_ui_schedule_health_last_run_at": "Last fired {{date}}",
+  "com_ui_schedule_health_in_flight": "Running now",
+  "com_ui_schedule_health_run_now": "Run now",
+  "com_ui_schedule_health_run_started": "Schedule run started.",
+  "com_ui_schedule_health_open_chat": "Open last chat",
+  "com_ui_schedule_health_no_runs": "No runs recorded yet.",
+  "com_ui_schedule_health_refresh": "Refresh",
+  "com_ui_bookmarks_deleted_undo": "\"{{bookmark}}\" bookmark deleted.",
+  "com_ui_bookmarks_undo": "Undo",
+  "com_ui_bookmarks_restored": "Bookmark restored."
+}

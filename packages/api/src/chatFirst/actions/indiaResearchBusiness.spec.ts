@@ -534,5 +534,58 @@ describe('createIndiaResearchBusinessActionHandlers', () => {
       expect(summary.net).toBe(-525);
       expect(summary.monthlyTrend).toHaveLength(6);
     });
+
+    it('exports GST/accounting CSVs and syncs accounting fail-closed through chat actions', async () => {
+      const { handlers, db } = setup();
+      await handlers.business_actions(
+        {
+          action: 'invoice_create',
+          customerName: 'Ravi',
+          sellerState: 'Maharashtra',
+          customerState: 'Maharashtra',
+          lineItems: [{ description: 'Service', hsn: '9983', qty: 1, rate: 1000, gstRate: 18 }],
+        },
+        ctx,
+      );
+      await handlers.business_actions(
+        {
+          action: 'expense_add',
+          vendor: 'Airtel',
+          amount: 500,
+          gstAmount: 90,
+          cgst: 45,
+          sgst: 45,
+          igst: 0,
+        },
+        ctx,
+      );
+      const gst = await handlers.business_actions(
+        { action: 'gst_report', from: '2026-01-01', to: '2026-12-31' },
+        ctx,
+      );
+      expect(gst.ok).toBe(true);
+      expect(String(gst.data?.content)).toContain('"Invoice Number"');
+      expect(String(gst.data?.content)).toContain('"B2C"');
+
+      const accounting = await handlers.business_actions(
+        { action: 'accounting_report', from: '2026-01-01', to: '2026-12-31' },
+        ctx,
+      );
+      expect(accounting.ok).toBe(true);
+      expect(String(accounting.data?.content)).toContain('"Voucher Type"');
+      expect(String(accounting.data?.content)).toContain('"45.00","45.00","0.00","90.00"');
+
+      const invoiceId = await handlers.business_actions(
+        { action: 'invoice_list' },
+        ctx,
+      ).then((res) => (res.data?.invoices as Array<{ id: string }>)[0].id);
+      const sync = await handlers.business_actions(
+        { action: 'invoice_sync_accounting', invoiceId },
+        ctx,
+      );
+      expect(sync.ok).toBe(false);
+      expect(sync.summary).toContain('not configured');
+      expect(db.createIndiaRecord).toHaveBeenCalled();
+    });
   });
 });

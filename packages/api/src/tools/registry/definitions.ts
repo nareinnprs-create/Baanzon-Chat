@@ -4,6 +4,7 @@ import {
   getChatFirstToolDefinition,
   getChatFirstToolDefinitions,
 } from '~/chatFirst/toolDefinitions';
+import { getCodingAgentRegistryDefinitions } from '~/code/codingAgent/toolDefinitions';
 import { AskUserQuestionToolDefinition } from '~/agents/hitl/askUserQuestionTool';
 import { geminiToolkit } from '~/tools/toolkits/gemini';
 import { oaiToolkit } from '~/tools/toolkits/oai';
@@ -479,7 +480,11 @@ export function getToolDefinition(toolName: string): ToolRegistryDefinition | un
     return existing;
   }
   const chatFirst = getChatFirstToolDefinition(toolName);
-  return chatFirst != null ? toRegistryDefinition(chatFirst) : undefined;
+  if (chatFirst != null) return toRegistryDefinition(chatFirst);
+  const codingAgent = getCodingAgentRegistryDefinitions().find(
+    (definition) => definition.name === toolName,
+  );
+  return codingAgent != null ? toRegistryDefinition(codingAgent) : undefined;
 }
 
 export function getAllToolDefinitions(): ToolRegistryDefinition[] {
@@ -487,6 +492,7 @@ export function getAllToolDefinitions(): ToolRegistryDefinition[] {
     ...Object.values(toolDefinitions),
     ...Object.values(agentToolDefinitions),
     ...getChatFirstToolDefinitions().map(toRegistryDefinition),
+    ...getCodingAgentRegistryDefinitions().map(toRegistryDefinition),
   ];
 }
 

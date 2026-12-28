@@ -1,13 +1,15 @@
 const express = require('express');
 const { SystemCapabilities } = require('@librechat/data-schemas');
+const { createRouteAudit } = require('@librechat/api');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
-const { requireJwtAuth } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa } = require('~/server/middleware');
 const service = require('~/server/services/luckyDraw');
+const db = require('~/models');
 
 const router = express.Router();
 const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
 
-router.use(requireJwtAuth, requireAdminAccess);
+router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess);
 
 router.get('/', async (req, res) => {
   try {
@@ -34,7 +36,17 @@ router.get('/export', async (_req, res) => {
   }
 });
 
-router.post('/draw', async (req, res) => {
+const auditLuckyDraw = (action) =>
+  createRouteAudit({
+    recordAuditEntry: db.recordAuditEntry,
+    action,
+    target: (req) => ({
+      type: 'lucky_draw',
+      ...(typeof req.body?.userId === 'string' ? { id: req.body.userId } : {}),
+    }),
+  });
+
+router.post('/draw', auditLuckyDraw('admin.lucky_draw_draw'), async (req, res) => {
   try {
     const draw = await service.runDraw(req.user?.email || req.user?.id);
     return res.json({ draw });
@@ -59,7 +71,7 @@ router.post('/notify', async (_req, res) => {
   }
 });
 
-router.post('/disqualify', async (req, res) => {
+router.post('/disqualify', auditLuckyDraw('admin.lucky_draw_disqualified'), async (req, res) => {
   try {
     const userId = String(req.body?.userId || '');
     if (!userId) {

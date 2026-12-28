@@ -10,11 +10,14 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const multer = require('multer');
+const { SystemCapabilities } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const student = require('~/server/services/billing/student');
 
 const router = express.Router();
 const authed = requireJwtAuth;
+const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: student.MAX_BYTES } });
 
 const STATUS_BY_ERROR = {
@@ -115,9 +118,8 @@ router.post('/resend', authed, async (req, res) => {
 });
 
 /* Admin */
-router.get('/admin/list', authed, async (req, res) => {
+router.get('/admin/list', authed, requireAdminAccess, async (req, res) => {
   try {
-    if (req.user?.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
     const status = ['pending', 'approved', 'revoked'].includes(String(req.query.status))
       ? String(req.query.status)
       : undefined;
@@ -132,9 +134,8 @@ router.get('/admin/list', authed, async (req, res) => {
   }
 });
 
-router.get('/admin/:id/image', authed, async (req, res) => {
+router.get('/admin/:id/image', authed, requireAdminAccess, async (req, res) => {
   try {
-    if (req.user?.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
     const file = await student.image(req.params.id);
     if (!file) return res.status(404).json({ message: 'Image not available' });
     await audit(req, 'image_view', req.params.id);
@@ -146,9 +147,8 @@ router.get('/admin/:id/image', authed, async (req, res) => {
   }
 });
 
-router.post('/admin/revoke', authed, async (req, res) => {
+router.post('/admin/revoke', authed, requireAdminAccess, async (req, res) => {
   try {
-    if (req.user?.role !== 'ADMIN') return res.status(403).json({ message: 'Admin only' });
     const { userId, note } = req.body || {};
     if (!userId) return res.status(400).json({ message: 'userId is required' });
     await student.revoke(userId, note);

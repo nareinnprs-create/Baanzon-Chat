@@ -31,6 +31,7 @@ const {
   createGeneratedImageLoader,
   ImageEditError,
   resolveResearchTemplate,
+  createDataLabPythonRunner,
   capToolResult,
   createChatFirstActionHandlers,
   createRateLimiter,
@@ -605,6 +606,43 @@ function fakeMcpResponse() {
   return res;
 }
 
+function isMcpOAuthRequired(error, serverConfig) {
+  const code = String(error?.code ?? error?.name ?? '').toLowerCase();
+  const message = String(error?.message ?? error ?? '').toLowerCase();
+  if (code.includes('oauth') || code.includes('reauth') || code.includes('unauthor')) {
+    return true;
+  }
+  if (
+    message.includes('oauth') ||
+    message.includes('authentication required') ||
+    message.includes('not authenticated') ||
+    message.includes('unauthorized') ||
+    message.includes('needs auth') ||
+    message.includes('requires auth') ||
+    message.includes('connect your account')
+  ) {
+    return true;
+  }
+  return Boolean(serverConfig?.requiresOAuth === true && !error?.message);
+}
+
+function mcpOAuthHandoff(serverName, toolName, detail) {
+  const oauthUrl = `/mcp?server=${encodeURIComponent(serverName)}&connect=oauth`;
+  const guidance = `${serverName} needs you to connect your account before running ${toolName}. Open MCP settings (${oauthUrl}) to authorize it, then try again.`;
+  return {
+    ok: false,
+    code: 'OAUTH_REQUIRED',
+    summary: detail ? `${guidance} (${detail})` : guidance,
+    error: guidance,
+    oauth_url: oauthUrl,
+    oauthUrl,
+    serverName,
+    toolName,
+    action: 'open_mcp',
+    url: oauthUrl,
+  };
+}
+
 async function runMcpToolService({ userId, serverName, toolName, args, req }) {
   try {
     const api = require('@librechat/api');
@@ -705,6 +743,13 @@ async function runMcpToolService({ userId, serverName, toolName, args, req }) {
       toolKey: `${toolName}${Constants.mcp_delimiter}${normalize ? normalize(resolvedServerName) : resolvedServerName}`,
     });
     if (!toolInstance) {
+      if (serverConfig?.requiresOAuth === true || serverConfig?.oauth) {
+        return mcpOAuthHandoff(
+          resolvedServerName,
+          toolName,
+          'MCP server requires account authorization',
+        );
+      }
       return {
         ok: false,
         code: 'MCP_ERROR',
@@ -722,6 +767,9 @@ async function runMcpToolService({ userId, serverName, toolName, args, req }) {
     });
     return { result };
   } catch (error) {
+    if (isMcpOAuthRequired(error)) {
+      return mcpOAuthHandoff(serverName, toolName, error?.message);
+    }
     return {
       ok: false,
       code: 'MCP_TOOL_ERROR',
@@ -836,11 +884,29 @@ function actionToolInstances(userId, req, wanted) {
               now: () => new Date(),
             });
             if (result && result.ok === false) {
-              return fail(
-                toolName,
-                result.summary || result.error || 'Action failed.',
-                result.code || 'TOOL_ERROR',
+              const failure = JSON.parse(
+                fail(
+                  toolName,
+                  result.summary || result.error || 'Action failed.',
+                  result.code || 'TOOL_ERROR',
+                ),
               );
+              if (result.code === 'OAUTH_REQUIRED' || result.oauth_url || result.oauthUrl) {
+                const oauthUrl = result.oauth_url || result.oauthUrl || '/mcp';
+                failure.oauth_url = oauthUrl;
+                failure.oauthUrl = oauthUrl;
+                failure.action = 'open_mcp';
+                failure.url = oauthUrl;
+                if (result.serverName) {
+                  failure.data = {
+                    serverName: result.serverName,
+                    toolName: result.toolName || toolName,
+                    oauthUrl,
+                    action: 'open_mcp',
+                  };
+                }
+              }
+              return capToolResult(JSON.stringify(failure));
             }
             return capToolResult(
               JSON.stringify({
@@ -1527,7 +1593,7 @@ function splitDelimitedLine(line, delimiter) {
   return out;
 }
 
-function analyzeDelimitedText(text, explicitDelimiter) {
+function parseDelimitedTable(text, explicitDelimiter) {
   const lines = String(text ?? '')
     .replace(/\r\n?/g, '\n')
     .split('\n')
@@ -1550,6 +1616,15 @@ function analyzeDelimitedText(text, explicitDelimiter) {
     (name, index) => name || `column_${index + 1}`,
   );
   const dataRows = lines.slice(1).map((line) => splitDelimitedLine(line, delimiter));
+  return { headers, dataRows };
+}
+
+function analyzeDelimitedText(text, explicitDelimiter) {
+  const parsed = parseDelimitedTable(text, explicitDelimiter);
+  if (!parsed) {
+    return null;
+  }
+  const { headers, dataRows } = parsed;
   const columns = headers.map((name, index) => {
     const raw = dataRows.map((row) => row[index] ?? '');
     const nonEmpty = raw.filter((value) => value !== '');
@@ -1581,7 +1656,31 @@ function analyzeDelimitedText(text, explicitDelimiter) {
   return { rows: dataRows.length, columns, preview };
 }
 
-function dataLabTools(_userId) {
+const DATA_LAB_PYTHON_ANALYSIS = [
+  'import json',
+  'summary = {}',
+  'for i, col in enumerate(COLUMNS):',
+  '    vals = [row[i] for row in ROWS if i < len(row) and row[i] != ""]',
+  '    nums = []',
+  '    for v in vals:',
+  '        try:',
+  '            nums.append(float(v))',
+  '        except Exception:',
+  '            pass',
+  '    entry = {"nonEmpty": len(vals), "missing": len(ROWS) - len(vals), "unique": len(set(vals))}',
+  '    if vals and len(nums) == len(vals):',
+  '        entry["type"] = "number"',
+  '        entry["sum"] = round(sum(nums), 6)',
+  '        entry["mean"] = round(sum(nums) / len(nums), 6)',
+  '        entry["min"] = min(nums)',
+  '        entry["max"] = max(nums)',
+  '    else:',
+  '        entry["type"] = "string"',
+  '    summary[col] = entry',
+  'print(json.dumps({"rows": len(ROWS), "columns": summary}))',
+].join('\n');
+
+function dataLabTools(userId, req) {
   return [
     tool(
       async ({ text, delimiter }) => {
@@ -1602,11 +1701,62 @@ function dataLabTools(_userId) {
               'VALIDATION',
             );
           }
+          const parsed = parseDelimitedTable(cleanText, delimiter);
+          if (
+            parsed &&
+            typeof createDataLabPythonRunner === 'function'
+          ) {
+            try {
+              const runner = createDataLabPythonRunner(process.env);
+              if (runner) {
+                const pythonResult = await runner({
+                  code: DATA_LAB_PYTHON_ANALYSIS,
+                  userId,
+                  table: { columns: parsed.headers, rows: parsed.dataRows },
+                  req,
+                });
+                if (pythonResult && pythonResult.exitCode === 0 && pythonResult.stdout) {
+                  let pythonSummary;
+                  try {
+                    const lastLine = pythonResult.stdout.trim().split('\n').pop();
+                    pythonSummary = JSON.parse(lastLine);
+                  } catch {
+                    pythonSummary = undefined;
+                  }
+                  return ok(
+                    CHAT_FIRST_TOOL_NAMES.dataLabAnalyze,
+                    'Data analysis',
+                    `Analyzed ${stats.rows} row(s) across ${stats.columns.length} column(s) with the Python sandbox.`,
+                    {
+                      data: {
+                        ...stats,
+                        ...(pythonSummary && typeof pythonSummary === 'object'
+                          ? { pythonSummary }
+                          : {}),
+                        engine: 'python',
+                        python: {
+                          stdout: pythonResult.stdout,
+                          stderr: pythonResult.stderr,
+                          exitCode: pythonResult.exitCode,
+                        },
+                      },
+                    },
+                  );
+                }
+                logger.warn('[chatFirstTools] data_lab_analyze Python run failed; using CSV stats');
+              }
+            } catch (pythonError) {
+              logger.warn(
+                '[chatFirstTools] data_lab_analyze Python sandbox unavailable; using CSV stats:',
+                pythonError?.message,
+              );
+            }
+          }
           return ok(
             CHAT_FIRST_TOOL_NAMES.dataLabAnalyze,
             'Data analysis',
             `Analyzed ${stats.rows} row(s) across ${stats.columns.length} column(s).`,
-            { data: stats },
+            { data: { ...stats, engine: 'csv' } },
           );
         } catch (error) {
           logger.error('[chatFirstTools] data_lab_analyze failed:', error);
@@ -1625,7 +1775,7 @@ function dataLabTools(_userId) {
   ];
 }
 
-function deepResearchTools(_userId) {
+function deepResearchTools(userId) {
   return [
     tool(
       async ({ topic, templateId }) => {
@@ -1644,17 +1794,49 @@ function deepResearchTools(_userId) {
             title: section,
             query: `${cleanTopic}: ${section}`,
           }));
+          const plan = {
+            id: `plan-${require('crypto').randomUUID()}`,
+            topic: cleanTopic,
+            steps,
+          };
+          let runId = '';
+          if (typeof db.createIndiaRecord === 'function') {
+            try {
+              const created = await db.createIndiaRecord(userId, 'deep_research_run', {
+                topic: cleanTopic,
+                templateId: template.id,
+                status: 'plan_ready',
+                plan,
+                createdAt: new Date().toISOString(),
+              });
+              runId = String(created?.id ?? created?._id ?? '');
+            } catch (persistError) {
+              logger.warn(
+                '[chatFirstTools] deep_research_create could not persist run:',
+                persistError?.message,
+              );
+            }
+          }
+          const runUrl = runId
+            ? `/deep-research?runId=${encodeURIComponent(runId)}`
+            : `/deep-research?topic=${encodeURIComponent(cleanTopic)}`;
           return ok(
             CHAT_FIRST_TOOL_NAMES.deepResearchCreate,
             `${template.label} research plan`,
-            `Created a ${template.label} research plan with ${steps.length} sections.`,
+            runId
+              ? `Started a ${template.label} research run (${runId}) with ${steps.length} sections. Open Deep Research to run and track it.`
+              : `Created a ${template.label} research plan with ${steps.length} sections.`,
             {
               data: {
+                runId: runId || null,
                 topic: cleanTopic,
                 templateId: template.id,
+                status: 'plan_ready',
                 sections: template.sections,
                 steps,
+                plan,
               },
+              url: runUrl,
             },
           );
         } catch (error) {
@@ -1677,7 +1859,7 @@ function deepResearchTools(_userId) {
   ];
 }
 
-function canvasTools(userId) {
+function canvasTools(userId, req) {
   return [
     tool(
       async ({ prompt, title }) => {
@@ -1690,7 +1872,10 @@ function canvasTools(userId) {
               'VALIDATION',
             );
           }
-          if (typeof db.createIndiaRecord !== 'function') {
+          if (
+            typeof db.createArtifact !== 'function' ||
+            typeof db.createArtifactVersion !== 'function'
+          ) {
             return fail(
               CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
               'Canvas storage is not configured on this deployment.',
@@ -1698,20 +1883,47 @@ function canvasTools(userId) {
             );
           }
           const draftTitle = String(title ?? '').trim() || cleanPrompt.slice(0, 60);
-          const content = `# ${draftTitle}\n\n${cleanPrompt}`;
-          const created = await db.createIndiaRecord(userId, 'chat_first_canvas_draft', {
+          const conversationId =
+            typeof req?.body?.conversationId === 'string' && req.body.conversationId.trim()
+              ? req.body.conversationId.trim()
+              : undefined;
+          const created = await db.createArtifact({
+            user: userId,
             title: draftTitle,
-            prompt: cleanPrompt,
-            content,
+            type: 'document',
+            ...(conversationId ? { conversationId } : {}),
+            metadata: { source: 'chat_first', prompt: cleanPrompt },
           });
-          const draftId = String(created?.id ?? created?._id ?? '');
+          const artifactId = String(created?._id ?? created?.id ?? '');
+          if (!artifactId) {
+            return fail(
+              CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
+              'Could not create the canvas document.',
+            );
+          }
+          const canvasDocument = {
+            title: draftTitle,
+            blocks: [{ id: 'block-1', kind: 'markdown', text: cleanPrompt }],
+          };
+          await db.createArtifactVersion({
+            artifactId,
+            content: JSON.stringify(canvasDocument),
+            language: 'canvas',
+            createdBy: userId,
+            expectedVersion: 0,
+          });
           return ok(
             CHAT_FIRST_TOOL_NAMES.canvasCreateDraft,
             draftTitle,
-            'Created a canvas draft.',
+            'Created a canvas document.',
             {
-              data: { draftId, title: draftTitle, characters: content.length },
-              url: draftId ? `/canvas?draftId=${encodeURIComponent(draftId)}` : '/canvas',
+              data: {
+                artifactId,
+                draftId: artifactId,
+                title: draftTitle,
+                characters: cleanPrompt.length,
+              },
+              url: `/canvas?artifactId=${encodeURIComponent(artifactId)}`,
             },
           );
         } catch (error) {
@@ -1739,17 +1951,25 @@ function voiceTools(_userId) {
           const cleanTopic = String(topic ?? '').trim();
           return ok(
             CHAT_FIRST_TOOL_NAMES.voiceOpenGuide,
-            'Live Voice',
+            'Voice',
             cleanTopic
-              ? `Open Live Voice to talk about ${cleanTopic.slice(0, 80)} with camera or screen sharing.`
-              : 'Open Live Voice to talk hands-free with camera or screen sharing.',
+              ? `Open Voice to start a spoken conversation about ${cleanTopic.slice(0, 80)}.`
+              : 'Open Voice to start a spoken conversation with Diya.',
             {
               data: {
                 topic: cleanTopic || null,
-                modes: ['hold-to-talk', 'hands-free'],
+                modes: ['voice-conversation'],
+                capabilities: [
+                  'Browser speech recognition for your speech (Web Speech API)',
+                  'Spoken replies through the browser speech synthesizer',
+                  'Camera or screen visual sharing in live voice sessions',
+                  'Conversations are saved through the normal chat pipeline',
+                ],
+                requiresBrowserSupport: true,
                 tips: [
                   'Allow microphone access when prompted.',
-                  'Share your camera or screen from the voice toolbar.',
+                  'Use a browser with speech recognition and speech synthesis support.',
+                  'Share your camera or screen from the voice toolbar when available.',
                 ],
               },
               url: '/voice',
@@ -1998,7 +2218,9 @@ async function createChatFirstTools({ toolNames, userId, req }) {
     );
   }
   if (hasFeature('data_lab_')) {
-    instances.push(...dataLabTools(resolvedUserId).filter((instance) => wanted.has(instance.name)));
+    instances.push(
+      ...dataLabTools(resolvedUserId, req).filter((instance) => wanted.has(instance.name)),
+    );
   }
   if (hasFeature('deep_research_')) {
     instances.push(
@@ -2006,7 +2228,9 @@ async function createChatFirstTools({ toolNames, userId, req }) {
     );
   }
   if (hasFeature('canvas_')) {
-    instances.push(...canvasTools(resolvedUserId).filter((instance) => wanted.has(instance.name)));
+    instances.push(
+      ...canvasTools(resolvedUserId, req).filter((instance) => wanted.has(instance.name)),
+    );
   }
   if (hasFeature('voice_')) {
     instances.push(...voiceTools(resolvedUserId).filter((instance) => wanted.has(instance.name)));

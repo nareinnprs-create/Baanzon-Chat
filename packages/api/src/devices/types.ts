@@ -23,12 +23,16 @@ export interface DeviceRecord {
   appVersion?: string;
   ipAddress?: string;
   userAgent?: string;
+  pushToken?: string;
+  pushProvider?: DevicePushProvider;
   lastSeenAt?: Date | string;
   isActive?: boolean;
   tenantId?: string;
   createdAt?: Date | string;
   updatedAt?: Date | string;
 }
+
+export type DevicePushProvider = 'fcm' | 'apns' | 'expo';
 
 /** Wire shape returned by the devices API; ids are strings and dates are ISO-8601. */
 export interface DeviceDTO {
@@ -42,6 +46,8 @@ export interface DeviceDTO {
   appVersion?: string;
   ipAddress?: string;
   userAgent?: string;
+  /** Native push transport; the token itself is stored server-side and never echoed. */
+  pushProvider?: DevicePushProvider;
   lastSeenAt?: string;
   isActive: boolean;
   tenantId?: string;
@@ -59,6 +65,8 @@ export interface DeviceCreateRequest {
   appVersion?: string;
   ipAddress?: string;
   userAgent?: string;
+  pushToken?: string;
+  pushProvider?: DevicePushProvider;
   lastSeenAt?: Date;
   isActive?: boolean;
 }
@@ -72,6 +80,8 @@ export interface DeviceUpdateRequest {
   appVersion?: string;
   ipAddress?: string;
   userAgent?: string;
+  pushToken?: string;
+  pushProvider?: DevicePushProvider;
   lastSeenAt?: Date;
   isActive?: boolean;
 }
@@ -95,5 +105,6 @@ export interface DevicesHandlers {
   get: (req: ServerRequest, res: Response) => Promise<Response>;
   create: (req: ServerRequest, res: Response) => Promise<Response>;
   update: (req: ServerRequest, res: Response) => Promise<Response>;
+  revoke: (req: ServerRequest, res: Response) => Promise<Response>;
   delete: (req: ServerRequest, res: Response) => Promise<Response>;
 }

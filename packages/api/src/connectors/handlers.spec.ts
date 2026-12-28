@@ -1,3 +1,11 @@
+jest.mock(
+  '@librechat/data-schemas',
+  () => ({
+    logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+  }),
+  { virtual: true },
+);
+
 import type { Request, Response } from 'express';
 import type { ConnectorService } from './service';
 import { createConnectorHandlers } from './handlers';
@@ -64,6 +72,9 @@ function createMockService(): jest.Mocked<ConnectorService> {
     handleCallback: jest.fn(),
     disconnect: jest.fn(),
     executeTool: jest.fn(),
+    startSync: jest.fn(),
+    listSyncJobs: jest.fn(),
+    listSyncLogs: jest.fn(),
   };
 }
 
@@ -232,6 +243,72 @@ describe('connector HTTP handlers', () => {
     );
     expect(errorRes.status).toHaveBeenCalledWith(404);
     expect(errorRes.body).toMatchObject({ code: 'not_connected' });
+  });
+
+  it('starts sync jobs and lists sync jobs/logs with optional provider filters', async () => {
+    const service = createMockService();
+    const job = {
+      id: 'sync-1',
+      userId: 'user-1',
+      provider: 'jira' as const,
+      operation: 'list_items',
+      mode: 'mock' as const,
+      status: 'completed' as const,
+      startedAt: '2026-01-01T00:00:00.000Z',
+      finishedAt: '2026-01-01T00:00:01.000Z',
+      durationMs: 1000,
+      resultCount: 2,
+      error: null,
+    };
+    service.startSync.mockResolvedValue(job);
+    service.listSyncJobs.mockResolvedValue([job]);
+    service.listSyncLogs.mockResolvedValue([]);
+    const handlers = createConnectorHandlers({ service });
+
+    const res = mockResponse();
+    await handlers.startSync(
+      mockRequest({
+        user: { id: 'user-1' },
+        params: { provider: 'jira' },
+        body: { operation: 'search_items', params: { query: 'demo' } },
+      }),
+      res as unknown as Response,
+    );
+    expect(service.startSync).toHaveBeenCalledWith('user-1', 'jira', {
+      operation: 'search_items',
+      params: { query: 'demo' },
+    });
+    expect(res.body).toEqual({ job });
+
+    const jobsRes = mockResponse();
+    await handlers.listSyncJobs(
+      mockRequest({ user: { id: 'user-1' }, query: { provider: 'jira' } }),
+      jobsRes as unknown as Response,
+    );
+    expect(service.listSyncJobs).toHaveBeenCalledWith('user-1', 'jira');
+    expect(jobsRes.body).toEqual({ jobs: [job] });
+
+    const providerJobsRes = mockResponse();
+    await handlers.listSyncJobs(
+      mockRequest({ user: { id: 'user-1' }, params: { provider: 'jira' } }),
+      providerJobsRes as unknown as Response,
+    );
+    expect(service.listSyncJobs).toHaveBeenLastCalledWith('user-1', 'jira');
+
+    const logsRes = mockResponse();
+    await handlers.listSyncLogs(
+      mockRequest({ user: { id: 'user-1' } }),
+      logsRes as unknown as Response,
+    );
+    expect(service.listSyncLogs).toHaveBeenCalledWith('user-1', undefined);
+    expect(logsRes.body).toEqual({ logs: [] });
+
+    const unauth = mockResponse();
+    await handlers.startSync(
+      mockRequest({ params: { provider: 'jira' } }),
+      unauth as unknown as Response,
+    );
+    expect(unauth.status).toHaveBeenCalledWith(401);
   });
 
   it('returns JSON for callback requests with format=json', async () => {

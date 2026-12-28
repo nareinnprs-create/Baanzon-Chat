@@ -156,3 +156,56 @@ describe('tenant isolation', () => {
     expect(await runAs(TENANT_B, () => methods.countUnreadNotifications(user))).toBe(0);
   });
 });
+
+describe('listNotificationsPage cursor pagination', () => {
+  it('walks newest-first pages without duplicates or gaps', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await methods.createNotification({
+        userId: user,
+        type: 'system',
+        title: `n-${i}`,
+      });
+    }
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await methods.listNotificationsPage(user, { limit: 2, cursor });
+      seen.push(...page.items.map((row) => row.title));
+      cursor = page.nextCursor ?? undefined;
+      pages += 1;
+    } while (cursor && pages < 10);
+
+    expect(pages).toBe(3);
+    expect(seen).toHaveLength(5);
+    expect(new Set(seen).size).toBe(5);
+  });
+
+  it('keeps backward-compatible offset listing and ignores malformed cursors', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await methods.createNotification({ userId: user, type: 'system', title: `o-${i}` });
+    }
+    const offset = await methods.listNotifications(user, { limit: 2, skip: 1 });
+    expect(offset).toHaveLength(2);
+    const malformed = await methods.listNotifications(user, { limit: 2, cursor: 'bad-cursor' });
+    expect(malformed).toHaveLength(2);
+  });
+
+  it('applies unreadOnly together with a cursor', async () => {
+    const first = await methods.createNotification({ userId: user, type: 'system', title: 'u-1' });
+    await methods.createNotification({ userId: user, type: 'system', title: 'u-2' });
+    await methods.createNotification({ userId: user, type: 'system', title: 'u-3' });
+    await methods.markNotificationRead(user, String(first._id));
+    const page1 = await methods.listNotificationsPage(user, { limit: 1, unreadOnly: true });
+    expect(page1.items).toHaveLength(1);
+    expect(page1.nextCursor).not.toBeNull();
+    const page2 = await methods.listNotificationsPage(user, {
+      limit: 1,
+      unreadOnly: true,
+      cursor: page1.nextCursor ?? undefined,
+    });
+    expect(page2.items).toHaveLength(1);
+    expect(page2.items[0].title).not.toBe(page1.items[0].title);
+    expect(page2.nextCursor).toBeNull();
+  });
+});

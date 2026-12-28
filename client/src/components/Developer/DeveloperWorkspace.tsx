@@ -1,6 +1,20 @@
 /* eslint-disable no-nested-ternary, i18next/no-literal-string -- API endpoint labels and state branches are literal protocol strings */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Code2, Copy, KeyRound, Plus, RefreshCw, Send, Trash2, Webhook } from 'lucide-react';
+import {
+  AppWindow,
+  BarChart3,
+  Check,
+  Code2,
+  Copy,
+  KeyRound,
+  Play,
+  Plus,
+  RefreshCw,
+  ScrollText,
+  Send,
+  Trash2,
+  Webhook,
+} from 'lucide-react';
 import {
   Alert,
   Button,
@@ -14,7 +28,23 @@ import WorkspaceShell from '~/components/Workspace/WorkspaceShell';
 import { developerRequest } from './api';
 import { useLocalize } from '~/hooks';
 
-type TabId = 'keys' | 'webhooks' | 'batches' | 'docs';
+type TabId = 'keys' | 'webhooks' | 'batches' | 'usage' | 'logs' | 'playground' | 'oauth' | 'docs';
+
+type UsageRecord = {
+  id?: string;
+  key: string;
+  value: number;
+  unit?: string;
+  recorded_at?: string;
+  metadata?: Record<string, unknown>;
+};
+
+type UsageResponse = {
+  period?: { from?: string | null; to?: string | null };
+  totals?: Array<{ key: string; value: number; unit?: string }>;
+  daily?: Array<{ date: string; values: Record<string, number> }>;
+  records?: UsageRecord[];
+};
 
 type ApiKey = {
   id: string;
@@ -105,6 +135,16 @@ export default function DeveloperWorkspace() {
   const [creatingBatch, setCreatingBatch] = useState(false);
   const [busyBatch, setBusyBatch] = useState<string | null>(null);
 
+  const [usage, setUsage] = useState<UsageResponse | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
+  const [playgroundKey, setPlaygroundKey] = useState('');
+  const [playgroundModel, setPlaygroundModel] = useState('gpt-4o-mini');
+  const [playgroundPrompt, setPlaygroundPrompt] = useState('');
+  const [playgroundResponse, setPlaygroundResponse] = useState<string | null>(null);
+  const [playgroundError, setPlaygroundError] = useState<string | null>(null);
+  const [playgroundRunning, setPlaygroundRunning] = useState(false);
+
   const copy = useCallback(
     async (value: string, id: string) => {
       try {
@@ -157,11 +197,83 @@ export default function DeveloperWorkspace() {
     }
   }, []);
 
+  const loadUsage = useCallback(async () => {
+    setUsageLoading(true);
+    setUsageError(null);
+    try {
+      const data = await developerRequest<UsageResponse>('/api/developer/usage');
+      setUsage(data);
+    } catch (error) {
+      setUsageError((error as Error).message);
+    } finally {
+      setUsageLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadKeys();
     void loadWebhooks();
     void loadBatches();
   }, [loadKeys, loadWebhooks, loadBatches]);
+
+  useEffect(() => {
+    if ((tab === 'usage' || tab === 'logs') && usage == null && !usageLoading) {
+      void loadUsage();
+    }
+  }, [tab, usage, usageLoading, loadUsage]);
+
+  const runPlayground = async () => {
+    if (!playgroundKey.trim() || !playgroundPrompt.trim()) {
+      return;
+    }
+    setPlaygroundRunning(true);
+    setPlaygroundError(null);
+    setPlaygroundResponse(null);
+    try {
+      const response = await fetch('/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${playgroundKey.trim()}`,
+        },
+        body: JSON.stringify({
+          model: playgroundModel.trim() || 'gpt-4o-mini',
+          messages: [{ role: 'user', content: playgroundPrompt }],
+        }),
+      });
+      const text = await response.text();
+      let data: unknown = text;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        /* plain-text error */
+      }
+      if (!response.ok) {
+        const errorBody = data as
+          | { error?: string | { message?: string }; message?: string }
+          | null
+          | undefined;
+        throw new Error(
+          (typeof errorBody?.error === 'string'
+            ? errorBody.error
+            : errorBody?.error?.message) ??
+            errorBody?.message ??
+            `Request failed (${response.status})`,
+        );
+      }
+      const completion = data as {
+        choices?: Array<{ message?: { content?: string } }>;
+      } | null;
+      const content = completion?.choices?.[0]?.message?.content;
+      setPlaygroundResponse(
+        typeof content === 'string' ? content : JSON.stringify(data, null, 2),
+      );
+    } catch (error) {
+      setPlaygroundError((error as Error).message);
+    } finally {
+      setPlaygroundRunning(false);
+    }
+  };
 
   const createKey = async () => {
     if (!keyName.trim() || keyScopes.length === 0) {
@@ -334,6 +446,10 @@ export default function DeveloperWorkspace() {
       { id: 'keys', label: localize('com_ui_developer_tab_keys') },
       { id: 'webhooks', label: localize('com_ui_developer_tab_webhooks') },
       { id: 'batches', label: localize('com_ui_developer_tab_batches') },
+      { id: 'usage', label: localize('com_ui_developer_tab_usage') },
+      { id: 'logs', label: localize('com_ui_developer_tab_logs') },
+      { id: 'playground', label: localize('com_ui_developer_tab_playground') },
+      { id: 'oauth', label: localize('com_ui_developer_tab_oauth') },
       { id: 'docs', label: localize('com_ui_developer_tab_docs') },
     ],
     [localize],
@@ -839,6 +955,297 @@ export default function DeveloperWorkspace() {
                 ))}
               </ul>
             )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'usage' && (
+        <div className="mx-auto flex max-w-4xl flex-col gap-5" data-testid="developer-usage">
+          <section className="rounded-xl border border-border-light bg-surface-primary p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+                  <BarChart3 className="size-4" aria-hidden="true" />
+                  {localize('com_ui_developer_usage_heading')}
+                </h2>
+                <p className="mt-1 text-xs text-text-secondary">
+                  {localize('com_ui_developer_usage_description')}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void loadUsage()}
+                aria-label={localize('com_ui_retry')}
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+            {usageLoading ? (
+              <div role="status" className="flex justify-center py-8">
+                <Spinner className="size-5" />
+              </div>
+            ) : usageError != null ? (
+              <Alert variant="error" className="mt-3">
+                {usageError}
+              </Alert>
+            ) : (usage?.totals?.length ?? 0) === 0 ? (
+              <EmptyState
+                icon={BarChart3}
+                title={localize('com_ui_developer_usage_empty')}
+                description={localize('com_ui_developer_usage_empty_desc')}
+              />
+            ) : (
+              <>
+                <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
+                  {localize('com_ui_developer_usage_totals')}
+                </h3>
+                <ul className="mt-2 divide-y divide-border-light">
+                  {(usage?.totals ?? []).map((total) => (
+                    <li
+                      key={total.key}
+                      className="flex items-center justify-between gap-2 py-2 text-sm"
+                    >
+                      <span className="font-mono text-xs text-text-primary">{total.key}</span>
+                      <span className="tabular-nums text-text-primary">
+                        {total.value}
+                        {total.unit ? ` ${total.unit}` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {(usage?.daily?.length ?? 0) > 0 && (
+                  <>
+                    <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
+                      {localize('com_ui_developer_usage_daily')}
+                    </h3>
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full min-w-[420px] text-left text-sm">
+                        <thead className="border-b border-border-medium text-xs text-text-secondary">
+                          <tr>
+                            <th className="px-2 py-2 font-medium">
+                              {localize('com_ui_developer_usage_date')}
+                            </th>
+                            <th className="px-2 py-2 font-medium">
+                              {localize('com_ui_developer_usage_metric')}
+                            </th>
+                            <th className="px-2 py-2 text-right font-medium">
+                              {localize('com_ui_developer_usage_value')}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border-light">
+                          {(usage?.daily ?? []).flatMap((day) =>
+                            Object.entries(day.values).map(([key, value]) => (
+                              <tr key={`${day.date}-${key}`}>
+                                <td className="px-2 py-2 text-text-secondary">{day.date}</td>
+                                <td className="px-2 py-2 font-mono text-xs text-text-primary">
+                                  {key}
+                                </td>
+                                <td className="px-2 py-2 text-right tabular-nums text-text-primary">
+                                  {value}
+                                </td>
+                              </tr>
+                            )),
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'logs' && (
+        <div className="mx-auto flex max-w-4xl flex-col gap-5" data-testid="developer-logs">
+          <section className="rounded-xl border border-border-light bg-surface-primary p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+                  <ScrollText className="size-4" aria-hidden="true" />
+                  {localize('com_ui_developer_logs_heading')}
+                </h2>
+                <p className="mt-1 text-xs text-text-secondary">
+                  {localize('com_ui_developer_logs_description')}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void loadUsage()}
+                aria-label={localize('com_ui_retry')}
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+            {usageLoading ? (
+              <div role="status" className="flex justify-center py-8">
+                <Spinner className="size-5" />
+              </div>
+            ) : usageError != null ? (
+              <Alert variant="error" className="mt-3">
+                {usageError}
+              </Alert>
+            ) : (usage?.records?.length ?? 0) === 0 ? (
+              <EmptyState
+                icon={ScrollText}
+                title={localize('com_ui_developer_logs_empty')}
+                description={localize('com_ui_developer_logs_empty_desc')}
+              />
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="border-b border-border-medium text-xs text-text-secondary">
+                    <tr>
+                      <th className="px-2 py-2 font-medium">
+                        {localize('com_ui_developer_logs_time')}
+                      </th>
+                      <th className="px-2 py-2 font-medium">
+                        {localize('com_ui_developer_logs_key')}
+                      </th>
+                      <th className="px-2 py-2 text-right font-medium">
+                        {localize('com_ui_developer_usage_value')}
+                      </th>
+                      <th className="px-2 py-2 font-medium">
+                        {localize('com_ui_developer_logs_metadata')}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-light">
+                    {(usage?.records ?? []).map((record, index) => (
+                      <tr key={record.id ?? `${record.key}-${record.recorded_at ?? index}`}>
+                        <td className="whitespace-nowrap px-2 py-2 text-xs text-text-secondary">
+                          {formatDate(record.recorded_at)}
+                        </td>
+                        <td className="px-2 py-2 font-mono text-xs text-text-primary">
+                          {record.key}
+                        </td>
+                        <td className="px-2 py-2 text-right tabular-nums text-text-primary">
+                          {record.value}
+                          {record.unit ? ` ${record.unit}` : ''}
+                        </td>
+                        <td className="max-w-xs truncate px-2 py-2 font-mono text-[11px] text-text-secondary">
+                          {record.metadata ? JSON.stringify(record.metadata) : '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'playground' && (
+        <div className="mx-auto flex max-w-4xl flex-col gap-5" data-testid="developer-playground">
+          <section className="rounded-xl border border-border-light bg-surface-primary p-4">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <Play className="size-4" aria-hidden="true" />
+              {localize('com_ui_developer_playground_heading')}
+            </h2>
+            <p className="mt-1 text-xs text-text-secondary">
+              {localize('com_ui_developer_playground_description')}
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="developer-playground-key">
+                  {localize('com_ui_developer_playground_key')}
+                </Label>
+                <Input
+                  id="developer-playground-key"
+                  type="password"
+                  autoComplete="off"
+                  value={playgroundKey}
+                  onChange={(event) => setPlaygroundKey(event.target.value)}
+                  placeholder={localize('com_ui_developer_playground_key_placeholder')}
+                />
+              </div>
+              <div>
+                <Label htmlFor="developer-playground-model">
+                  {localize('com_ui_developer_playground_model')}
+                </Label>
+                <Input
+                  id="developer-playground-model"
+                  value={playgroundModel}
+                  onChange={(event) => setPlaygroundModel(event.target.value)}
+                />
+              </div>
+            </div>
+            <div className="mt-3">
+              <Label htmlFor="developer-playground-prompt">
+                {localize('com_ui_developer_playground_prompt')}
+              </Label>
+              <textarea
+                id="developer-playground-prompt"
+                rows={4}
+                value={playgroundPrompt}
+                onChange={(event) => setPlaygroundPrompt(event.target.value)}
+                placeholder={localize('com_ui_developer_playground_prompt_placeholder')}
+                className="mt-1 w-full rounded-lg border border-border-light bg-surface-primary p-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+              />
+            </div>
+            <div className="mt-3">
+              <Button
+                type="button"
+                variant="submit"
+                onClick={() => void runPlayground()}
+                disabled={
+                  playgroundRunning || !playgroundKey.trim() || !playgroundPrompt.trim()
+                }
+              >
+                {playgroundRunning ? (
+                  <Spinner className="size-4" />
+                ) : (
+                  <Send className="size-4" aria-hidden="true" />
+                )}
+                {playgroundRunning
+                  ? localize('com_ui_developer_playground_sending')
+                  : localize('com_ui_developer_playground_send')}
+              </Button>
+            </div>
+            {playgroundError != null && (
+              <Alert variant="error" className="mt-3">
+                {localize('com_ui_developer_playground_error')}: {playgroundError}
+              </Alert>
+            )}
+            {playgroundResponse != null && (
+              <div className="mt-4">
+                <h3 className="text-xs font-medium uppercase tracking-wide text-text-secondary">
+                  {localize('com_ui_developer_playground_response')}
+                </h3>
+                <pre
+                  data-testid="developer-playground-response"
+                  className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-lg bg-surface-code p-3 font-mono text-xs text-text-primary"
+                >
+                  {playgroundResponse}
+                </pre>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'oauth' && (
+        <div className="mx-auto flex max-w-4xl flex-col gap-5" data-testid="developer-oauth">
+          <section className="rounded-xl border border-border-light bg-surface-primary p-4">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <AppWindow className="size-4" aria-hidden="true" />
+              {localize('com_ui_developer_oauth_heading')}
+            </h2>
+            <p className="mt-1 text-xs text-text-secondary">
+              {localize('com_ui_developer_oauth_description')}
+            </p>
+            <EmptyState
+              icon={AppWindow}
+              title={localize('com_ui_developer_oauth_empty')}
+              description={localize('com_ui_developer_oauth_empty_desc')}
+            />
           </section>
         </div>
       )}

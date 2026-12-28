@@ -24,12 +24,19 @@ function formatMoreMetadata(count: number): string {
 export default function MemoryCard({ memory, hasUpdateAccess }: MemoryCardProps) {
   const localize = useLocalize();
   const displayKey = memory.key || localize('com_ui_memory');
-  const metadataEntries = getMemoryMetadataEntries(memory.metadata);
+  const projectId =
+    typeof memory.metadata?.projectId === 'string' && memory.metadata.projectId.trim() !== ''
+      ? memory.metadata.projectId.trim()
+      : null;
+  const metadataEntries = getMemoryMetadataEntries(memory.metadata).filter(
+    ([key]) => key !== 'projectId',
+  );
   const hasConfidence = typeof memory.confidence === 'number' && Number.isFinite(memory.confidence);
   const hasDetails =
     memory.source != null ||
     hasConfidence ||
     memory.expiresAt != null ||
+    projectId != null ||
     metadataEntries.length > 0;
 
   return (
@@ -86,6 +93,15 @@ export default function MemoryCard({ memory, hasUpdateAccess }: MemoryCardProps)
               title={localize('com_citation_source')}
             >
               {memory.source}
+            </span>
+          )}
+          {projectId != null && (
+            <span
+              data-testid="memory-project-badge"
+              className="max-w-full truncate rounded-full border border-border-light px-2 py-0.5"
+              title={`Project: ${projectId}`}
+            >
+              Project: {projectId}
             </span>
           )}
           {hasConfidence && (

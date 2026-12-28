@@ -45,6 +45,11 @@ jest.mock('fs', () => {
   };
 });
 
+jest.mock('~/server/utils/magicBytes', () => ({
+  validateMagicBytes: jest.fn().mockResolvedValue(null),
+  assertSafeUpload: jest.fn().mockResolvedValue({ safe: true, scanner: 'skipped' }),
+}));
+
 const fs = require('fs');
 const { processAgentFileUpload, processImageFile } = require('~/server/services/Files/process');
 const { resolveEffectiveToolResource } = require('~/server/services/Files/routing');

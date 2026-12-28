@@ -4,6 +4,8 @@ import type {
   ConnectorCatalogResponse,
   ConnectorOAuthStartResponse,
   ConnectorProviderId,
+  ConnectorSyncJob,
+  ConnectorSyncLogEntry,
   ConnectorToolExecutionResponse,
 } from './types';
 
@@ -78,5 +80,55 @@ export async function executeConnectorTool(
     )) as ConnectorToolExecutionResponse;
   } catch (error) {
     throw toRequestError(error, 'Connector tool failed');
+  }
+}
+
+export async function startConnectorSync(
+  provider: ConnectorProviderId,
+  operation?: string,
+  params: Record<string, unknown> = {},
+): Promise<ConnectorSyncJob> {
+  try {
+    const response = (await request.post(`${baseUrl()}/${encodeURIComponent(provider)}/sync`, {
+      ...(operation ? { operation } : {}),
+      params,
+    })) as { job?: ConnectorSyncJob };
+    if (!response?.job) {
+      throw new ConnectorRequestError('Connector sync returned no job');
+    }
+    return response.job;
+  } catch (error) {
+    if (error instanceof ConnectorRequestError) {
+      throw error;
+    }
+    throw toRequestError(error, 'Could not sync connector');
+  }
+}
+
+export async function listConnectorSyncJobs(
+  provider?: ConnectorProviderId,
+): Promise<ConnectorSyncJob[]> {
+  try {
+    const path = provider
+      ? `${baseUrl()}/${encodeURIComponent(provider)}/sync/jobs`
+      : `${baseUrl()}/sync/jobs`;
+    const response = (await request.get(path)) as { jobs?: ConnectorSyncJob[] };
+    return Array.isArray(response?.jobs) ? response.jobs : [];
+  } catch (error) {
+    throw toRequestError(error, 'Could not load connector sync jobs');
+  }
+}
+
+export async function listConnectorSyncLogs(
+  provider?: ConnectorProviderId,
+): Promise<ConnectorSyncLogEntry[]> {
+  try {
+    const path = provider
+      ? `${baseUrl()}/${encodeURIComponent(provider)}/sync/logs`
+      : `${baseUrl()}/sync/logs`;
+    const response = (await request.get(path)) as { logs?: ConnectorSyncLogEntry[] };
+    return Array.isArray(response?.logs) ? response.logs : [];
+  } catch (error) {
+    throw toRequestError(error, 'Could not load connector sync logs');
   }
 }

@@ -3,6 +3,7 @@ import { Menu, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import Wordmark from '~/components/Brand/Wordmark';
 import { useLocalize } from '~/hooks';
+import { localizeMarketing as copy } from './copy';
 
 const focusRing =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary';
@@ -164,7 +165,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
             <Wordmark />
             <p className="text-sm leading-6 text-text-secondary">{t('com_marketing_tagline')}</p>
           </div>
-          <div className="grid grid-cols-2 gap-8 text-sm sm:gap-10">
+          <div className="grid grid-cols-2 gap-8 text-sm sm:grid-cols-3 sm:gap-10">
             <div>
               <p className="font-medium text-text-primary">{t('com_marketing_product')}</p>
               <a
@@ -206,6 +207,65 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
               >
                 {t('com_marketing_privacy')}
               </a>
+              <Link
+                to="/help"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {t('com_nav_help')}
+              </Link>
+              <Link
+                to="/docs"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {copy(t, 'com_marketing_docs', 'API docs')}
+              </Link>
+              <Link
+                to="/status"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {copy(t, 'com_marketing_status', 'Status')}
+              </Link>
+              <Link
+                to="/changelog"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {copy(t, 'com_marketing_changelog', "What's new")}
+              </Link>
+            </div>
+            <div>
+              <p className="font-medium text-text-primary">
+                {copy(t, 'com_marketing_trust_legal', 'Trust & legal')}
+              </p>
+              <Link
+                to="/trust-center"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {copy(t, 'com_marketing_trust_center', 'Trust Center')}
+              </Link>
+              <Link
+                to="/dpa"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {copy(t, 'com_marketing_dpa', 'DPA')}
+              </Link>
+              <Link
+                to="/subprocessors"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {copy(t, 'com_marketing_subprocessors', 'Subprocessors')}
+              </Link>
+              <Link
+                to="/sla"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {copy(t, 'com_marketing_sla', 'SLA')}
+              </Link>
+              <Link
+                to="/support"
+                className={`flex min-h-11 items-center rounded text-text-secondary transition-colors hover:text-text-primary ${focusRing}`}
+              >
+                {copy(t, 'com_marketing_support', 'Support')}
+              </Link>
             </div>
           </div>
         </div>

@@ -1,11 +1,17 @@
 import { BusinessValidationError } from './types';
 import { formatInr } from './language';
 
-export type DocType = 'invoice' | 'quotation' | 'po';
+export type DocType = 'invoice' | 'quotation' | 'po' | 'credit_note' | 'debit_note';
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'partial' | 'overdue';
 export type PaymentMethod = 'cash' | 'upi' | 'card' | 'bank_transfer' | 'cheque' | 'other';
 
-export const DOC_TYPES: DocType[] = ['invoice', 'quotation', 'po'];
+export const DOC_TYPES: DocType[] = [
+  'invoice',
+  'quotation',
+  'po',
+  'credit_note',
+  'debit_note',
+];
 export const INVOICE_STATUSES: InvoiceStatus[] = ['draft', 'sent', 'paid', 'partial', 'overdue'];
 export const PAYMENT_METHODS: PaymentMethod[] = [
   'cash',
@@ -84,6 +90,9 @@ export interface InvoiceData {
   amountPaid: number;
   balanceDue: number;
   payments: PaymentRecord[];
+  originalInvoiceNumber?: string;
+  originalInvoiceDate?: string;
+  reason?: string;
 }
 
 export interface UpiDetails {
@@ -122,6 +131,9 @@ export interface BuildInvoiceInput {
   notes?: string;
   status?: InvoiceStatus;
   interState?: boolean;
+  originalInvoiceNumber?: string;
+  originalInvoiceDate?: string;
+  reason?: string;
 }
 
 export interface BuildInvoiceOptions {
@@ -161,7 +173,117 @@ export interface BusinessReport {
 }
 
 const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
+const GSTIN_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const DAY_MS = 24 * 60 * 60 * 1000;
+const INDIA_OFFSET_MS = 330 * 60 * 1000; // IST (UTC+05:30), no DST
+
+/** GST state/UT codes accepted as the first two digits of a GSTIN. */
+export const GSTIN_STATE_CODES: Record<string, string> = {
+  '01': 'Jammu & Kashmir',
+  '02': 'Himachal Pradesh',
+  '03': 'Punjab',
+  '04': 'Chandigarh',
+  '05': 'Uttarakhand',
+  '06': 'Haryana',
+  '07': 'Delhi',
+  '08': 'Rajasthan',
+  '09': 'Uttar Pradesh',
+  '10': 'Bihar',
+  '11': 'Sikkim',
+  '12': 'Arunachal Pradesh',
+  '13': 'Nagaland',
+  '14': 'Manipur',
+  '15': 'Mizoram',
+  '16': 'Tripura',
+  '17': 'Meghalaya',
+  '18': 'Assam',
+  '19': 'West Bengal',
+  '20': 'Jharkhand',
+  '21': 'Odisha',
+  '22': 'Chhattisgarh',
+  '23': 'Madhya Pradesh',
+  '24': 'Gujarat',
+  '25': 'Daman & Diu',
+  '26': 'Dadra & Nagar Haveli',
+  '27': 'Maharashtra',
+  '28': 'Andhra Pradesh (old)',
+  '29': 'Karnataka',
+  '30': 'Goa',
+  '31': 'Lakshadweep',
+  '32': 'Kerala',
+  '33': 'Tamil Nadu',
+  '34': 'Puducherry',
+  '35': 'Andaman & Nicobar Islands',
+  '36': 'Telangana',
+  '37': 'Andhra Pradesh',
+  '38': 'Ladakh',
+  '96': 'Foreign Country',
+  '97': 'Other Territory',
+};
+
+const STATE_ALIASES: Record<string, string> = {
+  jk: 'jammukashmir',
+  hp: 'himachalpradesh',
+  pb: 'punjab',
+  hr: 'haryana',
+  dl: 'delhi',
+  rj: 'rajasthan',
+  up: 'uttarpradesh',
+  br: 'bihar',
+  sk: 'sikkim',
+  wb: 'westbengal',
+  jh: 'jharkhand',
+  od: 'odisha',
+  orissa: 'odisha',
+  ct: 'chhattisgarh',
+  mp: 'madhyapradesh',
+  gj: 'gujarat',
+  mh: 'maharashtra',
+  ka: 'karnataka',
+  ga: 'goa',
+  kl: 'kerala',
+  tn: 'tamilnadu',
+  py: 'puducherry',
+  tg: 'telangana',
+  ts: 'telangana',
+  ap: 'andhrapradesh',
+  la: 'ladakh',
+  uk: 'uttarakhand',
+  ua: 'uttarakhand',
+  ch: 'chandigarh',
+  dd: 'damananddiu',
+  dn: 'dadraandnagarhaveli',
+  an: 'andamanandnicobarislands',
+  ld: 'lakshadweep',
+};
+
+export function gstinStateCode(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const code = value.trim().slice(0, 2);
+  return GSTIN_STATE_CODES[code] ? code : null;
+}
+
+export function gstinStateName(value: unknown): string | null {
+  const code = gstinStateCode(value);
+  return code ? GSTIN_STATE_CODES[code] : null;
+}
+
+/** GSTIN mod-36 check digit over the first 14 characters. */
+export function computeGstinChecksum(first14: string): string {
+  const normalized = String(first14 ?? '')
+    .trim()
+    .toUpperCase();
+  if (normalized.length !== 14) return '';
+  let sum = 0;
+  for (let i = 0; i < 14; i += 1) {
+    const value = GSTIN_CHARS.indexOf(normalized[i]);
+    if (value < 0) return '';
+    const factor = i % 2 === 0 ? 1 : 2;
+    const product = value * factor;
+    sum += Math.floor(product / 36) + (product % 36);
+  }
+  return GSTIN_CHARS[(36 - (sum % 36)) % 36];
+}
 
 export function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -186,7 +308,14 @@ export function isValidGstin(value: unknown): boolean {
   if (typeof value !== 'string') {
     return false;
   }
-  return GSTIN_PATTERN.test(value.trim().toUpperCase());
+  const gstin = value.trim().toUpperCase();
+  if (!GSTIN_PATTERN.test(gstin)) {
+    return false;
+  }
+  if (!GSTIN_STATE_CODES[gstin.slice(0, 2)]) {
+    return false;
+  }
+  return computeGstinChecksum(gstin.slice(0, 14)) === gstin[14];
 }
 
 function requireText(value: unknown, label: string, max = 120): string {
@@ -220,18 +349,24 @@ function normalizeDate(value: unknown, label: string): string {
   return parsed.toISOString().slice(0, 10);
 }
 
+/** Calendar date in IST, used for invoice/due dates and numbering periods. */
+export function indiaDateIso(now: Date): string {
+  return new Date(now.getTime() + INDIA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 function todayIso(now: Date): string {
-  return now.toISOString().slice(0, 10);
+  return indiaDateIso(now);
 }
 
 function addDaysIso(now: Date, days: number): string {
-  return new Date(now.getTime() + days * DAY_MS).toISOString().slice(0, 10);
+  return new Date(now.getTime() + INDIA_OFFSET_MS + days * DAY_MS).toISOString().slice(0, 10);
 }
 
 function normalizeState(state?: string): string {
-  return String(state ?? '')
+  const key = String(state ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+  return STATE_ALIASES[key] ?? key;
 }
 
 export function isInterState(sellerState?: string, buyerState?: string): boolean {
@@ -243,7 +378,7 @@ export function isInterState(sellerState?: string, buyerState?: string): boolean
 function normalizeGstin(value: unknown, label: string): string {
   const gstin = optionalText(value, 20).toUpperCase();
   if (gstin && !isValidGstin(gstin)) {
-    throw new BusinessValidationError(`${label} is not a valid GSTIN`);
+    throw new BusinessValidationError(`${label} is not a valid GSTIN (state code/checksum)`);
   }
   return gstin;
 }
@@ -317,6 +452,8 @@ const DOC_PREFIX: Record<DocType, string> = {
   invoice: 'INV',
   quotation: 'QUO',
   po: 'PO',
+  credit_note: 'CN',
+  debit_note: 'DN',
 };
 
 export function generateInvoiceNumber(
@@ -325,7 +462,9 @@ export function generateInvoiceNumber(
   now: Date = new Date(),
 ): string {
   const prefix = DOC_PREFIX[docType] ?? DOC_PREFIX.invoice;
-  const period = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  // Indian financial documents use the IST calendar month, not UTC.
+  const ist = new Date(now.getTime() + INDIA_OFFSET_MS);
+  const period = `${ist.getUTCFullYear()}${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
   const pattern = new RegExp(`^${prefix}-${period}-(\\d+)$`, 'i');
   let max = 0;
   for (const candidate of existingNumbers) {
@@ -350,6 +489,16 @@ export function buildInvoice(
   if (!INVOICE_STATUSES.includes(status)) {
     throw new BusinessValidationError('Invalid invoice status');
   }
+  const isNote = docType === 'credit_note' || docType === 'debit_note';
+  const originalInvoiceNumber = optionalText(input.originalInvoiceNumber, 40);
+  if (isNote && !originalInvoiceNumber) {
+    throw new BusinessValidationError(
+      'originalInvoiceNumber is required for credit/debit notes',
+    );
+  }
+  const originalInvoiceDate = input.originalInvoiceDate
+    ? normalizeDate(input.originalInvoiceDate, 'originalInvoiceDate')
+    : '';
   const customerName = requireText(input.customerName, 'customerName', 120);
   const gst = calculateGst({
     lineItems: input.lineItems,
@@ -390,6 +539,9 @@ export function buildInvoice(
     amountPaid: isPaid ? gst.grandTotal : 0,
     balanceDue: isPaid ? 0 : gst.grandTotal,
     payments: [],
+    ...(originalInvoiceNumber ? { originalInvoiceNumber } : {}),
+    ...(originalInvoiceDate ? { originalInvoiceDate } : {}),
+    ...(optionalText(input.reason, 300) ? { reason: optionalText(input.reason, 300) } : {}),
   };
 }
 
@@ -841,7 +993,11 @@ export function exportInvoiceHtml(invoice: InvoiceData): string {
       ? 'Quotation'
       : invoice.docType === 'po'
         ? 'Purchase Order'
-        : 'Tax Invoice';
+        : invoice.docType === 'credit_note'
+          ? 'Credit Note'
+          : invoice.docType === 'debit_note'
+            ? 'Debit Note'
+            : 'Tax Invoice';
   const rows = (invoice.lineItems ?? [])
     .map(
       (item, index) => `<tr>
@@ -984,10 +1140,33 @@ export interface AccountingExpenseLike {
   category?: string;
   amount?: number;
   gstAmount?: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  gstRate?: number;
   paymentMode?: string;
   note?: string;
   invoiceNumber?: string;
   gstin?: string;
+}
+
+function expenseGstSplit(expense: AccountingExpenseLike): {
+  cgst: number;
+  sgst: number;
+  igst: number;
+  gst: number;
+} {
+  const gst = round2(Number(expense.gstAmount) || 0);
+  const hasSplit =
+    expense.cgst !== undefined || expense.sgst !== undefined || expense.igst !== undefined;
+  if (!hasSplit) {
+    const cgst = round2(gst / 2);
+    return { cgst, sgst: round2(gst - cgst), igst: 0, gst };
+  }
+  const cgst = round2(Number(expense.cgst) || 0);
+  const sgst = round2(Number(expense.sgst) || 0);
+  const igst = round2(Number(expense.igst) || 0);
+  return { cgst, sgst, igst, gst };
 }
 
 export function exportAccountingCsv(input: {
@@ -1049,7 +1228,8 @@ export function exportAccountingCsv(input: {
   }
   for (const expense of input.expenses ?? []) {
     const total = round2(Number(expense.amount) || 0);
-    const gst = round2(Number(expense.gstAmount) || 0);
+    const split = expenseGstSplit(expense);
+    const gst = split.gst;
     rows.push({
       date: String(expense.date ?? ''),
       type: 'Purchase',
@@ -1061,9 +1241,9 @@ export function exportAccountingCsv(input: {
         expense.vendor || '',
         String(expense.gstin ?? '').toUpperCase(),
         round2(total - gst).toFixed(2),
-        '0.00',
-        '0.00',
-        '0.00',
+        split.cgst.toFixed(2),
+        split.sgst.toFixed(2),
+        split.igst.toFixed(2),
         gst.toFixed(2),
         total.toFixed(2),
         total.toFixed(2),
@@ -1099,6 +1279,572 @@ function xmlEscape(value: unknown): string {
 function tallyDate(value: string): string {
   const digits = String(value ?? '').replace(/\D/g, '');
   return digits.length >= 8 ? digits.slice(0, 8) : digits;
+}
+
+function isSalesDoc(invoice: InvoiceData): boolean {
+  return (invoice.docType ?? 'invoice') === 'invoice';
+}
+
+function isNoteDoc(invoice: InvoiceData): boolean {
+  return invoice.docType === 'credit_note' || invoice.docType === 'debit_note';
+}
+
+function noteSign(invoice: InvoiceData): number {
+  if (invoice.docType === 'credit_note') return -1;
+  if (invoice.docType === 'debit_note') return 1;
+  return 1;
+}
+
+function stateCodeFor(invoice: InvoiceData, fallback?: string): string {
+  const fromGstin = gstinStateCode(invoice.customerGstin) ?? gstinStateCode(fallback);
+  if (fromGstin) return fromGstin;
+  const name = normalizeState(invoice.customerState || invoice.sellerState || '');
+  for (const [code, stateName] of Object.entries(GSTIN_STATE_CODES)) {
+    if (normalizeState(stateName) === name) return code;
+  }
+  return '97';
+}
+
+function sellerStateCodeFor(invoice: InvoiceData, fallback?: string): string {
+  const fromGstin = gstinStateCode(invoice.sellerGstin) ?? gstinStateCode(fallback);
+  if (fromGstin) return fromGstin;
+  const name = normalizeState(invoice.sellerState || '');
+  for (const [code, stateName] of Object.entries(GSTIN_STATE_CODES)) {
+    if (normalizeState(stateName) === name) return code;
+  }
+  return '97';
+}
+
+function periodFromDate(date: string | undefined, fallback: string): string {
+  const match = /^(\d{4})-(\d{2})/.exec(String(date ?? ''));
+  return match ? `${match[2]}${match[1]}` : fallback;
+}
+
+function gstDate(value: string | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value ?? ''));
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : '';
+}
+
+export interface HsnSummaryRow {
+  hsn: string;
+  description: string;
+  uqc: string;
+  qty: number;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  totalGst: number;
+  total: number;
+}
+
+/** HSN/SAC-wise summary across sales invoices and credit/debit notes. */
+export function buildHsnSummary(invoices: InvoiceData[]): HsnSummaryRow[] {
+  const map = new Map<string, HsnSummaryRow>();
+  for (const invoice of invoices ?? []) {
+    if (!isSalesDoc(invoice) && !isNoteDoc(invoice)) continue;
+    const sign = noteSign(invoice);
+    for (const item of invoice.lineItems ?? []) {
+      const hsn = String(item.hsn ?? '').trim() || 'NA';
+      const entry =
+        map.get(hsn) ??
+        ({
+          hsn,
+          description: '',
+          uqc: 'OTH',
+          qty: 0,
+          taxable: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalGst: 0,
+          total: 0,
+        } as HsnSummaryRow);
+      if (!entry.description && item.description) entry.description = item.description;
+      entry.qty = round2(entry.qty + sign * (item.qty ?? 0));
+      entry.taxable = round2(entry.taxable + sign * (item.taxable ?? 0));
+      entry.cgst = round2(entry.cgst + sign * (item.cgst ?? 0));
+      entry.sgst = round2(entry.sgst + sign * (item.sgst ?? 0));
+      entry.igst = round2(entry.igst + sign * (item.igst ?? 0));
+      entry.totalGst = round2(entry.totalGst + sign * (item.gst ?? 0));
+      entry.total = round2(entry.total + sign * (item.total ?? 0));
+      map.set(hsn, entry);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => a.hsn.localeCompare(b.hsn));
+}
+
+export interface B2cRateSummaryRow {
+  rate: number;
+  supplyType: 'INTRA' | 'INTER';
+  placeOfSupply: string;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  totalGst: number;
+}
+
+/** Rate-wise B2C aggregates for GSTR-1 table 7 (B2CS). */
+export function buildB2cRateSummary(invoices: InvoiceData[]): B2cRateSummaryRow[] {
+  const map = new Map<string, B2cRateSummaryRow>();
+  for (const invoice of invoices ?? []) {
+    if (!isSalesDoc(invoice) && !isNoteDoc(invoice)) continue;
+    if (String(invoice.customerGstin ?? '').trim()) continue;
+    const sign = noteSign(invoice);
+    const pos = stateCodeFor(invoice);
+    for (const item of invoice.lineItems ?? []) {
+      const rate = round2(item.gstRate ?? 0);
+      const supplyType: 'INTRA' | 'INTER' =
+        item.igst > 0 || invoice.interState ? 'INTER' : 'INTRA';
+      const key = `${supplyType}|${rate}|${pos}`;
+      const entry =
+        map.get(key) ??
+        ({
+          rate,
+          supplyType,
+          placeOfSupply: pos,
+          taxable: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalGst: 0,
+        } as B2cRateSummaryRow);
+      entry.taxable = round2(entry.taxable + sign * (item.taxable ?? 0));
+      entry.cgst = round2(entry.cgst + sign * (item.cgst ?? 0));
+      entry.sgst = round2(entry.sgst + sign * (item.sgst ?? 0));
+      entry.igst = round2(entry.igst + sign * (item.igst ?? 0));
+      entry.totalGst = round2(entry.totalGst + sign * (item.gst ?? 0));
+      map.set(key, entry);
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) =>
+      a.placeOfSupply.localeCompare(b.placeOfSupply) ||
+      a.supplyType.localeCompare(b.supplyType) ||
+      a.rate - b.rate,
+  );
+}
+
+export interface Gstr1Json {
+  gstin: string;
+  fp: string;
+  version: 'GST3.2';
+  b2b: Array<{
+    ctin: string;
+    inv: Array<{
+      inum: string;
+      idt: string;
+      val: number;
+      pos: string;
+      rchrg: 'N';
+      inv_typ: 'R';
+      itms: Array<{
+        num: number;
+        itm_det: { rt: number; txval: number; camt: number; samt: number; iamt: number; csamt: number };
+      }>;
+    }>;
+  }>;
+  b2cs: Array<{
+    sply_ty: 'INTER' | 'INTRA';
+    rt: number;
+    typ: 'OE';
+    pos: string;
+    txval: number;
+    iamt: number;
+    camt: number;
+    samt: number;
+    csamt: number;
+  }>;
+  hsn: {
+    data: Array<{
+      num: number;
+      hsn_sc: string;
+      desc: string;
+      uqc: string;
+      qty: number;
+      txval: number;
+      iamt: number;
+      camt: number;
+      samt: number;
+      csamt: number;
+    }>;
+  };
+  cdnr: Array<{
+    ctin: string;
+    nt: Array<{
+      ntty: 'C' | 'D';
+      nt_num: string;
+      nt_dt: string;
+      p_gst: 'N';
+      inum: string;
+      idt: string;
+      val: number;
+      pos: string;
+      itms: Array<{
+        num: number;
+        itm_det: { rt: number; txval: number; camt: number; samt: number; iamt: number; csamt: number };
+      }>;
+    }>;
+  }>;
+}
+
+/**
+ * Builds a GSTR-1 style JSON review export (B2B invoices, B2CS rate-wise
+ * aggregates, HSN summary and credit/debit notes). It is a filing-prep
+ * artefact and must be validated on the GST portal/GSP before upload.
+ */
+export function buildGstr1Json(
+  invoices: InvoiceData[],
+  options: { gstin?: string; period?: string; sellerState?: string } = {},
+): Gstr1Json {
+  const docs = (invoices ?? []).filter((invoice) => isSalesDoc(invoice) || isNoteDoc(invoice));
+  const sellerGstin =
+    String(options.gstin ?? '').trim().toUpperCase() ||
+    docs.map((doc) => String(doc.sellerGstin ?? '')).find(Boolean) ||
+    '';
+  const latestDate = docs
+    .map((doc) => String(doc.date ?? ''))
+    .filter(Boolean)
+    .sort()
+    .pop();
+  const fp = options.period || periodFromDate(latestDate, '');
+
+  const b2bMap = new Map<string, Gstr1Json['b2b'][number]['inv']>();
+  for (const invoice of docs) {
+    if (!isSalesDoc(invoice)) continue;
+    const ctin = String(invoice.customerGstin ?? '')
+      .trim()
+      .toUpperCase();
+    if (!ctin) continue;
+    const inv = b2bMap.get(ctin) ?? [];
+    inv.push({
+      inum: invoice.invoiceNumber,
+      idt: gstDate(invoice.date),
+      val: round2(invoice.grandTotal ?? 0),
+      pos: stateCodeFor(invoice, options.sellerState),
+      rchrg: 'N',
+      inv_typ: 'R',
+      itms: (invoice.lineItems ?? []).map((item, index) => ({
+        num: index + 1,
+        itm_det: {
+          rt: round2(item.gstRate ?? 0),
+          txval: round2(item.taxable ?? 0),
+          camt: round2(item.cgst ?? 0),
+          samt: round2(item.sgst ?? 0),
+          iamt: round2(item.igst ?? 0),
+          csamt: 0,
+        },
+      })),
+    });
+    b2bMap.set(ctin, inv);
+  }
+
+  const b2cs = buildB2cRateSummary(docs).map((row) => ({
+    sply_ty: row.supplyType,
+    rt: row.rate,
+    typ: 'OE' as const,
+    pos: row.placeOfSupply,
+    txval: row.taxable,
+    iamt: row.igst,
+    camt: row.cgst,
+    samt: row.sgst,
+    csamt: 0,
+  }));
+
+  const cdnrMap = new Map<string, Gstr1Json['cdnr'][number]['nt']>();
+  for (const invoice of docs) {
+    if (!isNoteDoc(invoice)) continue;
+    const ctin = String(invoice.customerGstin ?? '')
+      .trim()
+      .toUpperCase();
+    if (!ctin) continue;
+    const nt = cdnrMap.get(ctin) ?? [];
+    nt.push({
+      ntty: invoice.docType === 'credit_note' ? 'C' : 'D',
+      nt_num: invoice.invoiceNumber,
+      nt_dt: gstDate(invoice.date),
+      p_gst: 'N',
+      inum: invoice.originalInvoiceNumber ?? '',
+      idt: gstDate(invoice.originalInvoiceDate),
+      val: round2(invoice.grandTotal ?? 0),
+      pos: stateCodeFor(invoice, options.sellerState),
+      itms: (invoice.lineItems ?? []).map((item, index) => ({
+        num: index + 1,
+        itm_det: {
+          rt: round2(item.gstRate ?? 0),
+          txval: round2(item.taxable ?? 0),
+          camt: round2(item.cgst ?? 0),
+          samt: round2(item.sgst ?? 0),
+          iamt: round2(item.igst ?? 0),
+          csamt: 0,
+        },
+      })),
+    });
+    cdnrMap.set(ctin, nt);
+  }
+
+  return {
+    gstin: sellerGstin,
+    fp,
+    version: 'GST3.2',
+    b2b: Array.from(b2bMap.entries()).map(([ctin, inv]) => ({ ctin, inv })),
+    b2cs,
+    hsn: {
+      data: buildHsnSummary(docs).map((row, index) => ({
+        num: index + 1,
+        hsn_sc: row.hsn,
+        desc: row.description,
+        uqc: row.uqc,
+        qty: row.qty,
+        txval: row.taxable,
+        iamt: row.igst,
+        camt: row.cgst,
+        samt: row.sgst,
+        csamt: 0,
+      })),
+    },
+    cdnr: Array.from(cdnrMap.entries()).map(([ctin, nt]) => ({ ctin, nt })),
+  };
+}
+
+export interface Gstr3bSummary {
+  gstin: string;
+  period: string;
+  outward: {
+    invoiceCount: number;
+    taxableValue: number;
+    igst: number;
+    cgst: number;
+    sgst: number;
+    totalGst: number;
+    grandTotal: number;
+  };
+  itc: {
+    taxableValue: number;
+    igst: number;
+    cgst: number;
+    sgst: number;
+    totalGst: number;
+  };
+  netPayable: { igst: number; cgst: number; sgst: number; total: number };
+}
+
+/** GSTR-3B style outward supply + input tax credit summary for review. */
+export function buildGstr3bSummary(
+  invoices: InvoiceData[],
+  expenses: AccountingExpenseLike[] = [],
+  options: { gstin?: string; period?: string } = {},
+): Gstr3bSummary {
+  const docs = (invoices ?? []).filter((invoice) => isSalesDoc(invoice) || isNoteDoc(invoice));
+  let taxableValue = 0;
+  let igst = 0;
+  let cgst = 0;
+  let sgst = 0;
+  let grandTotal = 0;
+  let invoiceCount = 0;
+  for (const invoice of docs) {
+    const sign = noteSign(invoice);
+    invoiceCount += 1;
+    taxableValue = round2(taxableValue + sign * (invoice.subtotal ?? 0));
+    igst = round2(igst + sign * (invoice.igst ?? 0));
+    cgst = round2(cgst + sign * (invoice.cgst ?? 0));
+    sgst = round2(sgst + sign * (invoice.sgst ?? 0));
+    grandTotal = round2(grandTotal + sign * (invoice.grandTotal ?? 0));
+  }
+  let itcTaxable = 0;
+  let itcIgst = 0;
+  let itcCgst = 0;
+  let itcSgst = 0;
+  for (const expense of expenses ?? []) {
+    const total = round2(Number(expense.amount) || 0);
+    const split = expenseGstSplit(expense);
+    itcTaxable = round2(itcTaxable + (total - split.gst));
+    itcCgst = round2(itcCgst + split.cgst);
+    itcSgst = round2(itcSgst + split.sgst);
+    itcIgst = round2(itcIgst + split.igst);
+  }
+  const latestDate = docs
+    .map((doc) => String(doc.date ?? ''))
+    .filter(Boolean)
+    .sort()
+    .pop();
+  const gstin =
+    String(options.gstin ?? '').trim().toUpperCase() ||
+    docs.map((doc) => String(doc.sellerGstin ?? '')).find(Boolean) ||
+    '';
+  const totalOutGst = round2(igst + cgst + sgst);
+  const totalItc = round2(itcIgst + itcCgst + itcSgst);
+  const netIgst = round2(Math.max(0, igst - itcIgst));
+  const netCgst = round2(Math.max(0, cgst - itcCgst));
+  const netSgst = round2(Math.max(0, sgst - itcSgst));
+  return {
+    gstin,
+    period: options.period || periodFromDate(latestDate, ''),
+    outward: {
+      invoiceCount,
+      taxableValue,
+      igst,
+      cgst,
+      sgst,
+      totalGst: totalOutGst,
+      grandTotal,
+    },
+    itc: {
+      taxableValue: itcTaxable,
+      igst: itcIgst,
+      cgst: itcCgst,
+      sgst: itcSgst,
+      totalGst: totalItc,
+    },
+    netPayable: {
+      igst: netIgst,
+      cgst: netCgst,
+      sgst: netSgst,
+      total: round2(netIgst + netCgst + netSgst),
+    },
+  };
+}
+
+export interface EInvoicePayload {
+  Version: '1.1';
+  TranDtls: { TaxSch: 'GST'; SupTyp: 'B2B' | 'B2C'; RegRev: 'N'; IgstOnIntra: 'N' };
+  DocDtls: { Typ: 'INV' | 'CRN' | 'DBN'; No: string; Dt: string };
+  SellerDtls: {
+    Gstin: string;
+    LglNm: string;
+    Loc: string;
+    Stcd: string;
+    Pin?: number;
+  };
+  BuyerDtls: {
+    Gstin: string;
+    LglNm: string;
+    Pos: string;
+    Stcd: string;
+    Loc: string;
+  };
+  ItemList: Array<{
+    SlNo: string;
+    PrdDesc: string;
+    IsServc: 'Y' | 'N';
+    HsnCd: string;
+    Qty: number;
+    Unit: string;
+    UnitPrice: number;
+    TotAmt: number;
+    AssAmt: number;
+    GstRt: number;
+    CgstAmt: number;
+    SgstAmt: number;
+    IgstAmt: number;
+    TotItemVal: number;
+  }>;
+  ValDtls: {
+    AssVal: number;
+    CgstVal: number;
+    SgstVal: number;
+    IgstVal: number;
+    TotInvVal: number;
+  };
+}
+
+/**
+ * Builds an e-invoice (IRP schema v1.1) payload plus unsigned QR data. IRN
+ * registration/signing requires IRP/GSP credentials and is not performed here;
+ * `configured` only reflects whether those env credentials are present.
+ */
+export function buildEInvoiceExport(
+  invoice: InvoiceData,
+  options: { env?: NodeJS.ProcessEnv; sellerPin?: number } = {},
+): {
+  configured: boolean;
+  irp: { configured: boolean; status: 'not_submitted' };
+  payload: EInvoicePayload;
+  qrData: Record<string, string | number>;
+} {
+  const env = options.env ?? process.env;
+  const sellerStcd = sellerStateCodeFor(invoice);
+  const buyerStcd = stateCodeFor(invoice);
+  const buyerGstin = String(invoice.customerGstin ?? '')
+    .trim()
+    .toUpperCase();
+  const payload: EInvoicePayload = {
+    Version: '1.1',
+    TranDtls: {
+      TaxSch: 'GST',
+      SupTyp: buyerGstin ? 'B2B' : 'B2C',
+      RegRev: 'N',
+      IgstOnIntra: 'N',
+    },
+    DocDtls: {
+      Typ:
+        invoice.docType === 'credit_note'
+          ? 'CRN'
+          : invoice.docType === 'debit_note'
+            ? 'DBN'
+            : 'INV',
+      No: invoice.invoiceNumber,
+      Dt: gstDate(invoice.date),
+    },
+    SellerDtls: {
+      Gstin: String(invoice.sellerGstin ?? '').toUpperCase(),
+      LglNm: invoice.sellerName || 'Business',
+      Loc: invoice.sellerState || '',
+      Stcd: sellerStcd,
+      ...(options.sellerPin ? { Pin: options.sellerPin } : {}),
+    },
+    BuyerDtls: {
+      Gstin: buyerGstin,
+      LglNm: invoice.customerName,
+      Pos: buyerStcd,
+      Stcd: buyerStcd,
+      Loc: invoice.customerState || '',
+    },
+    ItemList: (invoice.lineItems ?? []).map((item, index) => ({
+      SlNo: String(index + 1),
+      PrdDesc: item.description,
+      IsServc: /^99/.test(String(item.hsn ?? '')) ? 'Y' : 'N',
+      HsnCd: item.hsn || '',
+      Qty: item.qty,
+      Unit: 'OTH',
+      UnitPrice: item.rate,
+      TotAmt: round2(item.qty * item.rate),
+      AssAmt: item.taxable,
+      GstRt: item.gstRate,
+      CgstAmt: item.cgst,
+      SgstAmt: item.sgst,
+      IgstAmt: item.igst,
+      TotItemVal: item.total,
+    })),
+    ValDtls: {
+      AssVal: invoice.subtotal,
+      CgstVal: invoice.cgst,
+      SgstVal: invoice.sgst,
+      IgstVal: invoice.igst,
+      TotInvVal: invoice.grandTotal,
+    },
+  };
+  const irpConfigured = Boolean(
+    env.IRP_CLIENT_ID?.trim() &&
+      env.IRP_CLIENT_SECRET?.trim() &&
+      (env.IRP_GSTIN?.trim() || invoice.sellerGstin),
+  );
+  const qrData = {
+    SellerGstin: payload.SellerDtls.Gstin,
+    BuyerGstin: payload.BuyerDtls.Gstin,
+    DocNo: payload.DocDtls.No,
+    DocTyp: payload.DocDtls.Typ,
+    DocDt: payload.DocDtls.Dt,
+    TotInvVal: payload.ValDtls.TotInvVal,
+    ItemCnt: payload.ItemList.length,
+  };
+  return {
+    configured: irpConfigured,
+    irp: { configured: irpConfigured, status: 'not_submitted' },
+    payload,
+    qrData,
+  };
 }
 
 export function exportInvoiceXml(

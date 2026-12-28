@@ -4,6 +4,7 @@ const request = require('supertest');
 const mockForceRefreshCloudFrontAuthCookies = jest.fn();
 
 jest.mock('@librechat/api', () => ({
+  createRouteAudit: jest.fn(() => (req, res, next) => next()),
   createSetBalanceConfig: jest.fn(() => (req, res, next) => next()),
   forceRefreshCloudFrontAuthCookies: (...args) => mockForceRefreshCloudFrontAuthCookies(...args),
 }));
@@ -37,6 +38,7 @@ jest.mock('~/server/controllers/auth/LoginController', () => ({
 }));
 
 jest.mock('~/models', () => ({
+  recordAuditEntry: jest.fn(),
   findBalanceByUser: jest.fn(),
   upsertBalanceFields: jest.fn(),
 }));

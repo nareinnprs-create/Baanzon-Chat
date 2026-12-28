@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, encodeCursor } from '@librechat/data-schemas';
 import type { TNotification, TNotificationCreateRequest } from 'librechat-data-provider';
 import type { NotificationDataSource, NotificationRecord } from './types';
 import type { NotificationDigest } from './digest';
@@ -14,12 +14,17 @@ export interface ListNotificationsParams {
   limit?: number;
   page?: number;
   unreadOnly?: boolean;
+  cursor?: string;
 }
 
 export interface NotificationsPage {
   notifications: TNotification[];
+  /** Backward-compatible alias of `notifications`. */
+  items: TNotification[];
   unreadCount: number;
   hasMore: boolean;
+  /** Cursor for the next page; null on the final page. */
+  nextCursor: string | null;
 }
 
 export interface NotificationsDigestResult {
@@ -105,22 +110,37 @@ export function createNotificationsService(
     const page = normalizePage(params?.page);
     const pageSize = normalizePageSize(params?.limit);
     const offset = (page - 1) * pageSize;
+    const cursor = typeof params?.cursor === 'string' && params.cursor.length > 0
+      ? params.cursor
+      : undefined;
     /**
-     * Over-fetch by one row to detect `hasMore`. The page size is capped but
-     * paging depth is not: offset/skip reaches any row in the feed.
+     * Over-fetch by one row to detect `hasMore`. Cursor requests use the
+     * `(createdAt, _id)` resume filter; offset requests keep the legacy skip.
      */
     const [rows, unreadCount] = await Promise.all([
       notifications.listNotifications(userId, {
         unreadOnly: params?.unreadOnly,
         limit: pageSize + 1,
-        skip: offset,
+        ...(cursor ? { cursor } : { skip: offset }),
       }),
       notifications.countUnreadNotifications(userId),
     ]);
+    const pageRows = cursor
+      ? rows.slice(0, pageSize)
+      : rows.slice(offset, offset + pageSize);
+    const hasMore = cursor ? rows.length > pageSize : rows.length > offset + pageSize;
+    const last = pageRows[pageRows.length - 1];
+    const nextCursor =
+      hasMore && last != null
+        ? encodeCursor(last.createdAt, last._id) ?? null
+        : null;
+    const items = pageRows.map(serializeNotification);
     return {
-      notifications: rows.slice(offset, offset + pageSize).map(serializeNotification),
+      notifications: items,
+      items,
       unreadCount,
-      hasMore: rows.length > offset + pageSize,
+      hasMore,
+      nextCursor,
     };
   }
 

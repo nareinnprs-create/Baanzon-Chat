@@ -3,6 +3,7 @@ import type { Model } from 'mongoose';
 import type { IWebhook, IWebhookDelivery } from '~/schema/webhook';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
 import { webhookSchema, webhookDeliverySchema } from '~/schema/webhook';
+import { decodeCursor, encodeCursor } from '~/utils/cursor';
 import { isValidObjectIdString } from '~/utils/objectId';
 
 export interface WebhookInput {
@@ -29,6 +30,7 @@ export interface WebhookDeliveryInput {
   tenantId?: string;
   event: string;
   eventId: string;
+  idempotencyKey?: string;
   requestBody?: Record<string, unknown>;
 }
 
@@ -42,13 +44,25 @@ export interface WebhookDeliveryUpdate {
   nextAttemptAt?: Date | null;
 }
 
+export interface WebhookListParams {
+  userId: string;
+  tenantId?: string;
+  active?: boolean;
+  /** Page size; omit to return every matching webhook (internal dispatcher use). */
+  limit?: number;
+  /** Opaque cursor from a previous page's `nextCursor`. */
+  cursor?: string;
+}
+
+export interface WebhookPage<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
 export interface WebhookMethods {
   createWebhook(input: WebhookInput): Promise<IWebhook>;
-  listWebhooks(params: {
-    userId: string;
-    tenantId?: string;
-    active?: boolean;
-  }): Promise<IWebhook[]>;
+  listWebhooks(params: WebhookListParams): Promise<IWebhook[]>;
+  listWebhooksPage(params: WebhookListParams): Promise<WebhookPage<IWebhook>>;
   getWebhook(id: string, userId: string): Promise<IWebhook | null>;
   updateWebhook(id: string, userId: string, patch: WebhookUpdate): Promise<IWebhook | null>;
   deleteWebhook(id: string, userId: string): Promise<boolean>;
@@ -57,8 +71,33 @@ export interface WebhookMethods {
   listWebhookDeliveries(
     webhookId: string,
     userId: string,
-    options?: { limit?: number },
+    options?: { limit?: number; cursor?: string },
   ): Promise<IWebhookDelivery[]>;
+  listWebhookDeliveriesPage(
+    webhookId: string,
+    userId: string,
+    options?: { limit?: number; cursor?: string },
+  ): Promise<WebhookPage<IWebhookDelivery>>;
+}
+
+function normalizePageLimit(limit: number | undefined, fallback = 50): number {
+  if (limit == null || !Number.isFinite(limit) || limit <= 0) {
+    return fallback;
+  }
+  return Math.min(Math.floor(limit), 200);
+}
+
+function cursorFilter(cursor: string | undefined): Record<string, unknown> | null {
+  const decoded = decodeCursor(cursor);
+  if (!decoded) {
+    return null;
+  }
+  return {
+    $or: [
+      { createdAt: { $lt: decoded.createdAt } },
+      { createdAt: decoded.createdAt, _id: { $lt: decoded.id } },
+    ],
+  };
 }
 
 export function createWebhookMethods(mongoose: typeof import('mongoose')): WebhookMethods {
@@ -85,11 +124,7 @@ export function createWebhookMethods(mongoose: typeof import('mongoose')): Webho
     return created.toObject() as IWebhook;
   }
 
-  async function listWebhooks(params: {
-    userId: string;
-    tenantId?: string;
-    active?: boolean;
-  }): Promise<IWebhook[]> {
+  async function listWebhooks(params: WebhookListParams): Promise<IWebhook[]> {
     const filter: Record<string, unknown> = { userId: params.userId };
     if (params.tenantId) {
       filter.tenantId = params.tenantId;
@@ -97,7 +132,27 @@ export function createWebhookMethods(mongoose: typeof import('mongoose')): Webho
     if (params.active !== undefined) {
       filter.active = params.active;
     }
-    return await Webhook().find(filter).sort({ createdAt: -1 }).lean<IWebhook[]>();
+    const resumed = cursorFilter(params.cursor);
+    if (resumed) {
+      Object.assign(filter, resumed);
+    }
+    const query = Webhook().find(filter).sort({ createdAt: -1, _id: -1 });
+    if (params.limit != null) {
+      query.limit(normalizePageLimit(params.limit));
+    }
+    return await query.lean<IWebhook[]>();
+  }
+
+  async function listWebhooksPage(params: WebhookListParams): Promise<WebhookPage<IWebhook>> {
+    const limit = normalizePageLimit(params.limit);
+    const rows = await listWebhooks({ ...params, limit: limit + 1 });
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const last = items[items.length - 1];
+    return {
+      items,
+      nextCursor: hasMore && last ? encodeCursor(last.createdAt, last._id) : null,
+    };
   }
 
   async function getWebhook(id: string, userId: string): Promise<IWebhook | null> {
@@ -142,6 +197,39 @@ export function createWebhookMethods(mongoose: typeof import('mongoose')): Webho
   }
 
   async function createWebhookDelivery(input: WebhookDeliveryInput): Promise<IWebhookDelivery> {
+    if (input.idempotencyKey) {
+      const existing = await WebhookDelivery()
+        .findOne({ webhookId: input.webhookId, idempotencyKey: input.idempotencyKey })
+        .lean<IWebhookDelivery>();
+      if (existing) {
+        return existing;
+      }
+      try {
+        const created = await WebhookDelivery().create({
+          webhookId: input.webhookId,
+          userId: input.userId,
+          tenantId: input.tenantId,
+          event: input.event,
+          eventId: input.eventId,
+          idempotencyKey: input.idempotencyKey,
+          requestBody: input.requestBody,
+          status: 'pending',
+          attempts: 0,
+        });
+        return created.toObject() as IWebhookDelivery;
+      } catch (error) {
+        /** Concurrent emit for the same key: return the row the winner inserted. */
+        if ((error as { code?: number })?.code === 11000) {
+          const winner = await WebhookDelivery()
+            .findOne({ webhookId: input.webhookId, idempotencyKey: input.idempotencyKey })
+            .lean<IWebhookDelivery>();
+          if (winner) {
+            return winner;
+          }
+        }
+        throw error;
+      }
+    }
     const created = await WebhookDelivery().create({
       webhookId: input.webhookId,
       userId: input.userId,
@@ -184,28 +272,57 @@ export function createWebhookMethods(mongoose: typeof import('mongoose')): Webho
   async function listWebhookDeliveries(
     webhookId: string,
     userId: string,
-    options: { limit?: number } = {},
+    options: { limit?: number; cursor?: string } = {},
   ): Promise<IWebhookDelivery[]> {
     if (!isValidObjectIdString(webhookId)) {
       return [];
     }
-    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    const limit = normalizePageLimit(options.limit);
+    const filter: Record<string, unknown> = { webhookId, userId };
+    const resumed = cursorFilter(options.cursor);
+    if (resumed) {
+      Object.assign(filter, resumed);
+    }
     return await WebhookDelivery()
-      .find({ webhookId, userId })
-      .sort({ createdAt: -1 })
+      .find(filter)
+      .sort({ createdAt: -1, _id: -1 })
       .limit(limit)
       .lean<IWebhookDelivery[]>();
+  }
+
+  async function listWebhookDeliveriesPage(
+    webhookId: string,
+    userId: string,
+    options: { limit?: number; cursor?: string } = {},
+  ): Promise<WebhookPage<IWebhookDelivery>> {
+    if (!isValidObjectIdString(webhookId)) {
+      return { items: [], nextCursor: null };
+    }
+    const limit = normalizePageLimit(options.limit);
+    const rows = await listWebhookDeliveries(webhookId, userId, {
+      ...options,
+      limit: limit + 1,
+    });
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const last = items[items.length - 1];
+    return {
+      items,
+      nextCursor: hasMore && last ? encodeCursor(last.createdAt, last._id) : null,
+    };
   }
 
   return {
     createWebhook,
     listWebhooks,
+    listWebhooksPage,
     getWebhook,
     updateWebhook,
     deleteWebhook,
     createWebhookDelivery,
     updateWebhookDelivery,
     listWebhookDeliveries,
+    listWebhookDeliveriesPage,
   };
 }
 

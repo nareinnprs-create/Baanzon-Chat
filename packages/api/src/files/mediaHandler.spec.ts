@@ -3,6 +3,14 @@ import type { AnalyzeMediaFileRecord } from './mediaHandler';
 import type { ServerRequest } from '~/types/http';
 import { handleAnalyzeMediaFileRequest } from './mediaHandler';
 
+jest.mock(
+  '@librechat/data-schemas',
+  () => ({
+    logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+  }),
+  { virtual: true },
+);
+
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
   Buffer.from('fake-png-body'),
@@ -160,6 +168,58 @@ describe('handleAnalyzeMediaFileRequest caching', () => {
       'file-3',
       expect.objectContaining({ summary: 'Updated', kind: 'image', mimeType: 'image/png' }),
     );
+  });
+
+  it('wires MEDIA_VIDEO_FRAME_EXTRACTION=false to skip video frame extraction', async () => {
+    const MP4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.alloc(8)]);
+    const readFile = jest.fn(async () => MP4);
+    const saveAnalysis = jest.fn();
+    const fetchImpl = jest.fn(async () =>
+      jsonResponse({ text: 'Video narration.', segments: [{ start: 0, end: 1, text: 'Video narration.' }] }),
+    );
+    const res = mockRes();
+    const file: AnalyzeMediaFileRecord = {
+      file_id: 'file-video',
+      filename: 'clip.mp4',
+      type: 'video/mp4',
+    };
+    await handleAnalyzeMediaFileRequest(mockReq(file), res, {
+      readFile,
+      saveAnalysis,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      resolveVisionModels: () => ['vision-1'],
+      env: {
+        OPRAIZ_BASEURL: 'https://gateway.test/v1',
+        OPRAIZ_API_KEY: 'key',
+        MEDIA_AUDIO_MODELS: 'whisper-a',
+        MEDIA_VIDEO_FRAME_EXTRACTION: 'false',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({
+      kind: 'video',
+      transcript: 'Video narration.',
+      frameCount: 0,
+      frameAnalysis: 'skipped',
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns NOT_CONFIGURED for a video without gateway or CF credentials', async () => {
+    const MP4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.alloc(8)]);
+    const readFile = jest.fn(async () => MP4);
+    const res = mockRes();
+    const file: AnalyzeMediaFileRecord = {
+      file_id: 'file-video-2',
+      filename: 'clip.mp4',
+      type: 'video/mp4',
+    };
+    await handleAnalyzeMediaFileRequest(mockReq(file), res, {
+      readFile,
+      env: {},
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.body).toMatchObject({ error: 'NOT_CONFIGURED' });
   });
 
   it('accepts force through the query string', async () => {

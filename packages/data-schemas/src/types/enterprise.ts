@@ -96,6 +96,11 @@ export interface RetentionPolicy {
   conversationDays: number | null;
   uploadDays: number | null;
   auditDays: number | null;
+  /** Optional extended-retention windows (absent on older policy documents). */
+  memoryDays?: number | null;
+  artifactDays?: number | null;
+  workflowDays?: number | null;
+  indiaRecordDays?: number | null;
   enabled: boolean;
   updatedBy?: string;
   createdAt?: Date;
@@ -112,6 +117,10 @@ export interface CreateRetentionPolicyInput {
   conversationDays?: number | null;
   uploadDays?: number | null;
   auditDays?: number | null;
+  memoryDays?: number | null;
+  artifactDays?: number | null;
+  workflowDays?: number | null;
+  indiaRecordDays?: number | null;
   enabled?: boolean;
   updatedBy?: string;
   tenantId?: string;
@@ -121,6 +130,10 @@ export interface UpdateRetentionPolicyInput {
   conversationDays?: number | null;
   uploadDays?: number | null;
   auditDays?: number | null;
+  memoryDays?: number | null;
+  artifactDays?: number | null;
+  workflowDays?: number | null;
+  indiaRecordDays?: number | null;
   enabled?: boolean;
   updatedBy?: string;
 }
@@ -131,8 +144,18 @@ export interface RunRetentionPurgeInput {
   conversationDays?: number | null;
   uploadDays?: number | null;
   auditDays?: number | null;
+  memoryDays?: number | null;
+  artifactDays?: number | null;
+  workflowDays?: number | null;
+  indiaRecordDays?: number | null;
   dryRun?: boolean;
   now?: Date;
+  /**
+   * Optional Meili cleanup hook: receives purged conversation IDs and returns
+   * how many search documents were removed. Supplied by the API layer because
+   * the search client lives outside data-schemas.
+   */
+  meiliDelete?: (conversationIds: string[]) => Promise<number>;
 }
 
 export interface RetentionPurgeReport {
@@ -143,12 +166,21 @@ export interface RetentionPurgeReport {
     conversations?: string;
     uploads?: string;
     audit?: string;
+    memories?: string;
+    artifacts?: string;
+    workflows?: string;
+    indiaRecords?: string;
   };
   counts: {
     conversations: number;
     messages: number;
     files: number;
     auditEntries: number;
+    memories: number;
+    artifacts: number;
+    workflows: number;
+    indiaRecords: number;
+    meiliDocuments: number;
   };
   auditCheckpoint?: {
     throughSeq: number;
@@ -290,4 +322,44 @@ export interface EnterpriseAuditRetention {
     auditDays: number | null;
     enabled: boolean;
   }>;
+}
+
+/* Enterprise policies: IP allowlist and data residency */
+
+export type EnterprisePolicyKind = 'ip_allowlist' | 'data_residency';
+export type EnterprisePolicyScope = 'workspace' | 'user';
+
+export interface DataResidencyConstraintRecord {
+  region: string;
+  storageRegion?: string | null;
+  allowedProviders?: string[];
+}
+
+export interface EnterprisePolicy {
+  id: string;
+  tenantId?: string;
+  kind: EnterprisePolicyKind;
+  scope: EnterprisePolicyScope;
+  targetId: string;
+  enabled: boolean;
+  cidrs?: string[];
+  residency?: DataResidencyConstraintRecord;
+  updatedBy?: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface IEnterprisePolicy extends Omit<EnterprisePolicy, 'id'>, Document {
+  _id: Types.ObjectId;
+}
+
+export interface UpsertEnterprisePolicyInput {
+  kind: EnterprisePolicyKind;
+  scope: EnterprisePolicyScope;
+  targetId: string;
+  enabled?: boolean;
+  cidrs?: string[];
+  residency?: DataResidencyConstraintRecord;
+  updatedBy?: string;
+  tenantId?: string;
 }

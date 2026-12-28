@@ -467,4 +467,78 @@ describe('memory embeddings', () => {
     await methods.setMemory({ userId, key: 'context', value: 'v2' });
     expect((await methods.getUserMemories({ userId }))[0].embedding).toBeUndefined();
   });
+
+  it('persists the embedding vector and serves it only through the vector query', async () => {
+    await methods.setMemory({ userId, key: 'context', value: 'persisted vector' });
+    const [stored] = await methods.getUserMemories({ userId });
+
+    await methods.setMemoryEmbedding({
+      userId,
+      id: stored._id.toString(),
+      vectorId: `memory:${stored._id.toString()}`,
+      model: 'embed-small',
+      vector: [0.5, 0.25, 0.75],
+    });
+
+    expect((await methods.getUserMemories({ userId }))[0].embeddingVector).toBeUndefined();
+    const withVectors = await methods.getMemoriesWithVectors({ userId });
+    expect(withVectors).toHaveLength(1);
+    expect(withVectors[0].embeddingVector).toEqual([0.5, 0.25, 0.75]);
+    expect(withVectors[0].embedding?.dimensions).toBe(3);
+    expect(withVectors[0].embedding?.model).toBe('embed-small');
+
+    const raw = await MemoryEntry.findOne({ _id: stored._id })
+      .select('+embeddingVector')
+      .lean();
+    expect(raw?.embeddingVector).toEqual([0.5, 0.25, 0.75]);
+  });
+
+  it('lists only active memories missing an embedding vector for backfill', async () => {
+    await methods.setMemory({ userId, key: 'missing', value: 'needs embedding' });
+    await methods.setMemory({ userId, key: 'embedded', value: 'has vector' });
+    await methods.setMemory({
+      userId,
+      key: 'expired',
+      value: 'expired memory',
+      expiresAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    const all = await methods.getAllUserMemories(userId);
+    const embedded = all.find((row) => row.key === 'embedded');
+    await methods.setMemoryEmbedding({
+      userId,
+      id: embedded!._id.toString(),
+      vectorId: 'vec-embedded',
+      vector: [1, 0],
+    });
+
+    const missing = await methods.getMemoriesMissingEmbeddings({ userId, limit: 10 });
+    expect(missing.map((row) => row.key)).toEqual(['missing']);
+
+    await methods.setMemory({ userId, key: 'missing', value: 'updated value' });
+    const cleared = await methods.getMemoriesWithVectors({ userId });
+    expect(cleared.map((row) => row.key)).toEqual(['embedded']);
+  });
+
+  it('isolates persisted vectors per user', async () => {
+    await methods.setMemory({ userId, key: 'mine', value: 'user one' });
+    await methods.setMemory({ userId: otherUserId, key: 'theirs', value: 'user two' });
+    const [mine] = await methods.getUserMemories({ userId });
+    const [theirs] = await methods.getUserMemories({ userId: otherUserId });
+    await methods.setMemoryEmbedding({
+      userId,
+      id: mine._id.toString(),
+      vectorId: 'vec-mine',
+      vector: [1, 0],
+    });
+    await methods.setMemoryEmbedding({
+      userId: otherUserId,
+      id: theirs._id.toString(),
+      vectorId: 'vec-theirs',
+      vector: [0, 1],
+    });
+
+    const mineVectors = await methods.getMemoriesWithVectors({ userId });
+    expect(mineVectors.map((row) => row.key)).toEqual(['mine']);
+    expect(mineVectors[0].embeddingVector).toEqual([1, 0]);
+  });
 });

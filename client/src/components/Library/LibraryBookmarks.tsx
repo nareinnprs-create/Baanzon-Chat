@@ -4,7 +4,7 @@ import { Bookmark, Plus, Search, TriangleAlert } from 'lucide-react';
 import { Permissions, PermissionTypes } from 'librechat-data-provider';
 import type { TConversationTag } from 'librechat-data-provider';
 import BookmarkCardSkeleton from '~/components/SidePanel/Bookmarks/BookmarkCardSkeleton';
-import DeleteBookmarkButton from '~/components/Bookmarks/DeleteBookmarkButton';
+import UndoDeleteBookmarkButton from './UndoDeleteBookmarkButton';
 import BookmarkEditDialog from '~/components/Bookmarks/BookmarkEditDialog';
 import EditBookmarkButton from '~/components/Bookmarks/EditBookmarkButton';
 import { useConversationTagsQuery } from '~/data-provider';
@@ -203,7 +203,7 @@ export default function LibraryBookmarks({ onCountChange }: LibraryBookmarksProp
               </div>
               <div className="flex shrink-0 items-center gap-0.5">
                 <EditBookmarkButton bookmark={bookmark} />
-                <DeleteBookmarkButton bookmark={bookmark.tag} />
+                <UndoDeleteBookmarkButton bookmark={bookmark.tag} />
               </div>
             </div>
           ))}

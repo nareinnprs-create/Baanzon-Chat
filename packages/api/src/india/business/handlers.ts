@@ -6,6 +6,9 @@ import type { ServerRequest } from '~/types/http';
 import {
   applyPayment,
   buildBusinessReport,
+  buildEInvoiceExport,
+  buildGstr1Json,
+  buildGstr3bSummary,
   buildInvoice,
   buildUpiUri,
   decorateInvoice,
@@ -18,6 +21,11 @@ import {
   type BuildInvoiceInput,
   type InvoiceData,
 } from './billing';
+import {
+  AccountingSyncError,
+  createAccountingSyncAdapter,
+  resolveAccountingSyncConfig,
+} from './accounting';
 import {
   BusinessValidationError,
   type BusinessHandlerDeps,
@@ -45,6 +53,7 @@ export const BUSINESS_KINDS = {
   customer: 'india_customer',
   udhaar: 'india_udhaar_entry',
   expense: 'india_expense',
+  consent: 'india_consent',
 } as const;
 
 const AUTH_REQUIRED = 'Authentication required';
@@ -71,7 +80,7 @@ const copilotSchema = z.object({
 });
 
 const createInvoiceSchema = z.object({
-  docType: z.enum(['invoice', 'quotation', 'po']).optional(),
+  docType: z.enum(['invoice', 'quotation', 'po', 'credit_note', 'debit_note']).optional(),
   invoiceNumber: z.string().max(40).optional(),
   date: dateLike.optional(),
   customerId: z.string().max(80).optional(),
@@ -87,6 +96,9 @@ const createInvoiceSchema = z.object({
   notes: z.string().max(1000).optional(),
   status: z.enum(['draft', 'sent', 'paid', 'partial', 'overdue']).optional(),
   interState: z.boolean().optional(),
+  originalInvoiceNumber: z.string().max(40).optional(),
+  originalInvoiceDate: dateLike.optional(),
+  reason: z.string().max(300).optional(),
 });
 
 const patchInvoiceSchema = z.object({
@@ -134,11 +146,28 @@ const expenseSchema = z.object({
   category: z.string().max(60).optional(),
   amount: amountLike,
   gstAmount: amountLike.optional(),
+  cgst: amountLike.optional(),
+  sgst: amountLike.optional(),
+  igst: amountLike.optional(),
+  gstRate: amountLike.optional(),
+  interState: z.boolean().optional(),
+  buyerState: z.string().max(60).optional(),
   paymentMode: z.string().max(30).optional(),
   note: z.string().max(500).optional(),
   invoiceNumber: z.string().max(40).optional(),
   gstin: z.string().max(20).optional(),
   confidence: amountLike.optional(),
+});
+
+const consentSchema = z.object({
+  phone: z.string().max(20).optional(),
+  customerId: z.string().max(80).optional(),
+  channel: z.string().max(20).optional(),
+  purpose: z.string().max(30).optional(),
+  optedIn: z.boolean(),
+  campaignId: z.string().max(60).optional(),
+  source: z.string().max(60).optional(),
+  note: z.string().max(300).optional(),
 });
 
 const fromBillSchema = z.object({
@@ -228,7 +257,15 @@ function requestIndiaConfig(req: ServerRequest): unknown {
  */
 export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandlers {
   const { store, llm, ocr } = deps;
+  const env = deps.env ?? process.env;
   const now = (): Date => deps.now?.() ?? new Date();
+  const consentRequired = (() => {
+    const raw = env.WHATSAPP_CONSENT_REQUIRED;
+    if (typeof raw === 'string' && raw.trim()) {
+      return ['1', 'true', 'yes', 'on'].includes(raw.trim().toLowerCase());
+    }
+    return env.NODE_ENV === 'production';
+  })();
   const generateId = (prefix: string): string => deps.generateId?.() ?? `${prefix}-${randomUUID()}`;
   const creditGuard = createIndiaCreditGuard({
     db: store as unknown as IndiaStore,
@@ -289,16 +326,81 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     }
     const controller = new AbortController();
     res.on('close', () => controller.abort());
-    const metadata = { intent: parsed.data.intent };
+    const body = parsed.data;
+    const metadata = { intent: body.intent };
     let charge: IndiaCreditCharge | null = null;
     try {
+      let consent:
+        | { optedIn?: boolean; source: 'request' | 'store' | 'default'; recordId?: string }
+        = { source: 'default' };
+      if (body.intent === 'campaign') {
+        if (typeof body.optedIn === 'boolean') {
+          consent = { optedIn: body.optedIn, source: 'request' };
+          try {
+            const record = await store.createIndiaRecord(userId, BUSINESS_KINDS.consent, {
+              channel: 'whatsapp',
+              purpose: 'marketing',
+              optedIn: body.optedIn,
+              campaignId: body.campaignId ?? null,
+              customerId:
+                body.context && typeof body.context === 'object'
+                  ? String((body.context as Record<string, unknown>).customerId ?? '') || null
+                  : null,
+              phone:
+                body.context && typeof body.context === 'object'
+                  ? String((body.context as Record<string, unknown>).phone ?? '') || null
+                  : null,
+              source: 'copilot_request',
+              recordedAt: now().toISOString(),
+            });
+            consent.recordId = record.id;
+          } catch {
+            // consent persistence is best-effort; the request still carries the explicit flag
+          }
+        } else {
+          const records = await store.listIndiaRecords(userId, BUSINESS_KINDS.consent, {
+            limit: 200,
+          });
+          const match = records.find((record) => {
+            const data = record.data ?? {};
+            if (String(data.channel ?? 'whatsapp') !== 'whatsapp') return false;
+            const purpose = String(data.purpose ?? 'marketing');
+            if (purpose !== 'marketing') return false;
+            if (body.campaignId && data.campaignId && data.campaignId !== body.campaignId) {
+              return false;
+            }
+            return true;
+          });
+          if (match) {
+            consent = {
+              optedIn: match.data.optedIn === true,
+              source: 'store',
+              recordId: match.id,
+            };
+          }
+        }
+      }
       charge = await chargeFor(req, userId, 'whatsapp.copilot', metadata);
-      const result = await generateWhatsAppCopilot(parsed.data, {
-        llm,
-        signal: controller.signal,
-      });
+      const result = await generateWhatsAppCopilot(
+        { ...body, ...(consent.optedIn !== undefined ? { optedIn: consent.optedIn } : {}) },
+        { llm, signal: controller.signal, requireOptIn: consentRequired },
+      );
       await commitCharge(userId, 'whatsapp.copilot', charge, metadata);
-      return res.json({ ok: true, ...result });
+      return res.json({
+        ok: true,
+        ...result,
+        ...(body.intent === 'campaign'
+          ? {
+              consent: {
+                required: consentRequired,
+                source: consent.source,
+                optedIn: result.optIn.optedIn,
+                allowed: result.optIn.allowed,
+                ...(consent.recordId ? { recordId: consent.recordId } : {}),
+              },
+            }
+          : {}),
+      });
     } catch (error) {
       await creditGuard.refund({
         userId,
@@ -542,7 +644,13 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
         res.setHeader('Content-Disposition', `inline; filename="${safeName}.html"`);
         return res.send(exportInvoiceHtml(invoice));
       }
-      return res.status(400).json({ error: 'format must be csv, xml or html' });
+      if (format === 'einvoice' || format === 'irp') {
+        const exported = buildEInvoiceExport(invoice, { env });
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeName}-einvoice.json"`);
+        return res.send(JSON.stringify(exported, null, 2));
+      }
+      return res.status(400).json({ error: 'format must be csv, xml, html or einvoice' });
     } catch (error) {
       return fail(res, error, 'exporting invoice');
     }
@@ -573,29 +681,152 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     }
   }
 
+  async function loadAccountingData(req: ServerRequest, userId: string) {
+    const from = queryValue(req, 'from');
+    const to = queryValue(req, 'to');
+    const [invoiceRecords, expenseRecords] = await Promise.all([
+      store.listIndiaRecords(userId, BUSINESS_KINDS.invoice, { limit: 200 }),
+      store.listIndiaRecords(userId, BUSINESS_KINDS.expense, { limit: 200 }),
+    ]);
+    const invoices = invoiceRecords
+      .map((record) => invoiceFromData(record.data))
+      .filter((invoice) => inDateRange(invoice.date, from, to));
+    const expenses = expenseRecords
+      .map((record) => expenseFromData(record.data))
+      .filter((expense) => inDateRange(expense.date, from, to));
+    return { invoices, expenses };
+  }
+
   async function exportAccountingCsvHandler(req: ServerRequest, res: Response): Promise<Response> {
     const userId = gate(req, res);
     if (!userId) {
       return res;
     }
     try {
-      const from = queryValue(req, 'from');
-      const to = queryValue(req, 'to');
-      const [invoiceRecords, expenseRecords] = await Promise.all([
-        store.listIndiaRecords(userId, BUSINESS_KINDS.invoice, { limit: 200 }),
-        store.listIndiaRecords(userId, BUSINESS_KINDS.expense, { limit: 200 }),
-      ]);
-      const invoices = invoiceRecords
-        .map((record) => invoiceFromData(record.data))
-        .filter((invoice) => inDateRange(invoice.date, from, to));
-      const expenses = expenseRecords
-        .map((record) => expenseFromData(record.data))
-        .filter((expense) => inDateRange(expense.date, from, to));
+      const { invoices, expenses } = await loadAccountingData(req, userId);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="accounting-export.csv"');
       return res.send(exportAccountingCsv({ invoices, expenses }));
     } catch (error) {
       return fail(res, error, 'exporting accounting CSV');
+    }
+  }
+
+  async function exportGstr1JsonHandler(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = gate(req, res);
+    if (!userId) {
+      return res;
+    }
+    try {
+      const { invoices } = await loadAccountingData(req, userId);
+      const payload = buildGstr1Json(invoices, {
+        gstin: queryValue(req, 'gstin') || undefined,
+        period: queryValue(req, 'period') || undefined,
+        sellerState: queryValue(req, 'sellerState') || undefined,
+      });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="gstr1.json"');
+      return res.send(JSON.stringify(payload, null, 2));
+    } catch (error) {
+      return fail(res, error, 'exporting GSTR-1 JSON');
+    }
+  }
+
+  async function exportGstr3bJsonHandler(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = gate(req, res);
+    if (!userId) {
+      return res;
+    }
+    try {
+      const { invoices, expenses } = await loadAccountingData(req, userId);
+      const payload = buildGstr3bSummary(invoices, expenses, {
+        gstin: queryValue(req, 'gstin') || undefined,
+        period: queryValue(req, 'period') || undefined,
+      });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="gstr3b.json"');
+      return res.send(JSON.stringify(payload, null, 2));
+    } catch (error) {
+      return fail(res, error, 'exporting GSTR-3B summary');
+    }
+  }
+
+  async function syncInvoiceAccountingHandler(
+    req: ServerRequest,
+    res: Response,
+  ): Promise<Response> {
+    const userId = gate(req, res);
+    if (!userId) {
+      return res;
+    }
+    try {
+      const record = await store.getIndiaRecord(userId, BUSINESS_KINDS.invoice, param(req, 'id'));
+      if (!record) {
+        return res.status(404).json({ error: 'Invoice not found' });
+      }
+      const invoice = decorateInvoice(invoiceFromData(record.data), {
+        upiVpa: deps.upiVpa,
+        now: now(),
+      });
+      const adapter = createAccountingSyncAdapter({ env });
+      if (!adapter.configured) {
+        return res.status(503).json({
+          error: `Accounting sync (${adapter.provider}) is not configured`,
+          code: 'accounting_sync_not_configured',
+          provider: adapter.provider,
+          missing: adapter.missing,
+        });
+      }
+      const result = await adapter.syncInvoice(invoice);
+      return res.json({ ...result, ok: true });
+    } catch (error) {
+      if (error instanceof AccountingSyncError) {
+        return res.status(error.status).json({ error: error.message, code: error.code });
+      }
+      return fail(res, error, 'syncing invoice to accounting');
+    }
+  }
+
+  async function recordConsentHandler(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = gate(req, res);
+    if (!userId) {
+      return res;
+    }
+    const parsed = consentSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: firstIssue(parsed.error) });
+    }
+    try {
+      const body = parsed.data;
+      const record = await store.createIndiaRecord(userId, BUSINESS_KINDS.consent, {
+        channel: body.channel?.trim().toLowerCase() || 'whatsapp',
+        purpose: body.purpose?.trim().toLowerCase() || 'marketing',
+        optedIn: body.optedIn,
+        campaignId: body.campaignId?.trim() || null,
+        phone: body.phone?.trim() || null,
+        customerId: body.customerId?.trim() || null,
+        source: body.source?.trim().slice(0, 60) || 'api',
+        note: body.note?.trim().slice(0, 300) || '',
+        recordedAt: now().toISOString(),
+      });
+      return res.status(201).json({ consent: recordView(record) });
+    } catch (error) {
+      return fail(res, error, 'recording consent');
+    }
+  }
+
+  async function listConsentsHandler(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = gate(req, res);
+    if (!userId) {
+      return res;
+    }
+    try {
+      const records = await store.listIndiaRecords(userId, BUSINESS_KINDS.consent, {
+        limit: queryLimit(req),
+      });
+      return res.json({ consents: records.map(recordView) });
+    } catch (error) {
+      return fail(res, error, 'listing consents');
     }
   }
 
@@ -906,9 +1137,9 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     };
     try {
       let text = String(body.text ?? '').trim();
-      let ocrInfo: { configured: boolean; mode: 'live' | 'mock' } = {
+      let ocrInfo: { configured: boolean; mode: 'live' | 'mock' | 'unconfigured' } = {
         configured: ocr?.configured ?? false,
-        mode: ocr?.mode ?? 'mock',
+        mode: ocr?.mode ?? (env.NODE_ENV === 'production' ? 'unconfigured' : 'mock'),
       };
       if (!text && body.imageBase64 && ocr) {
         charge = await chargeFor(req, userId, 'expense.from_bill', metadata);
@@ -931,6 +1162,14 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
       }
       if (!text) {
         await refundCharge('bill_text_missing');
+        if (ocrInfo.mode === 'unconfigured' || env.NODE_ENV === 'production') {
+          return res.status(503).json({
+            error: 'OCR provider is not configured',
+            code: 'ocr_not_configured',
+            configured: ocrInfo.configured,
+            mode: ocrInfo.mode,
+          });
+        }
         return res.status(422).json({
           error: 'Bill text is required; provide text or configure OCR',
           configured: ocrInfo.configured,
@@ -1010,6 +1249,11 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     exportInvoice,
     exportGstCsv,
     exportAccountingCsv: exportAccountingCsvHandler,
+    exportGstr1Json: exportGstr1JsonHandler,
+    exportGstr3bJson: exportGstr3bJsonHandler,
+    syncInvoiceAccounting: syncInvoiceAccountingHandler,
+    recordConsent: recordConsentHandler,
+    listConsents: listConsentsHandler,
     getReports,
     listCustomers,
     createCustomer,

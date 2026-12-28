@@ -56,12 +56,12 @@ export interface OcrExtractInput {
 export interface OcrExtractResult {
   text: string;
   configured: boolean;
-  mode: 'live' | 'mock';
+  mode: 'live' | 'mock' | 'unconfigured';
 }
 
 export interface OcrAdapter {
   configured: boolean;
-  mode: 'live' | 'mock';
+  mode: 'live' | 'mock' | 'unconfigured';
   extractText(input: OcrExtractInput): Promise<OcrExtractResult>;
 }
 
@@ -79,6 +79,7 @@ export interface BusinessHandlerDeps {
   upiVpa?: string;
   businessName?: string;
   enforcement?: BusinessEnforcementDeps;
+  env?: NodeJS.ProcessEnv;
   now?: () => Date;
   generateId?: () => string;
 }
@@ -93,6 +94,11 @@ export interface BusinessHandlers {
   exportInvoice(req: ServerRequest, res: Response): Promise<Response>;
   exportGstCsv(req: ServerRequest, res: Response): Promise<Response>;
   exportAccountingCsv(req: ServerRequest, res: Response): Promise<Response>;
+  exportGstr1Json(req: ServerRequest, res: Response): Promise<Response>;
+  exportGstr3bJson(req: ServerRequest, res: Response): Promise<Response>;
+  syncInvoiceAccounting(req: ServerRequest, res: Response): Promise<Response>;
+  recordConsent(req: ServerRequest, res: Response): Promise<Response>;
+  listConsents(req: ServerRequest, res: Response): Promise<Response>;
   getReports(req: ServerRequest, res: Response): Promise<Response>;
   listCustomers(req: ServerRequest, res: Response): Promise<Response>;
   createCustomer(req: ServerRequest, res: Response): Promise<Response>;

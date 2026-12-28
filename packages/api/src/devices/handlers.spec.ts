@@ -248,6 +248,31 @@ describe('createDevicesHandlers', () => {
     expect(deleteDevice).not.toHaveBeenCalled();
   });
 
+  it('revokes an owned device by marking it inactive', async () => {
+    const getDevice = jest.fn().mockResolvedValue(record());
+    const updateDevice = jest.fn().mockResolvedValue(record({ isActive: false }));
+    const local = createDevicesHandlers({ ...dataSource(), getDevice, updateDevice });
+    const response = mockResponse();
+
+    await local.revoke(request({ params: { id: DEVICE_ID } }), response.res);
+
+    expect(updateDevice).toHaveBeenCalledWith(DEVICE_ID, { isActive: false });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toMatchObject({ id: DEVICE_ID, isActive: false });
+  });
+
+  it('refuses to revoke a device owned by another user', async () => {
+    const getDevice = jest.fn().mockResolvedValue(record({ userId: 'user-2' }));
+    const updateDevice = jest.fn();
+    const local = createDevicesHandlers({ ...dataSource(), getDevice, updateDevice });
+    const response = mockResponse();
+
+    await local.revoke(request({ params: { id: DEVICE_ID } }), response.res);
+
+    expect(response.statusCode).toBe(404);
+    expect(updateDevice).not.toHaveBeenCalled();
+  });
+
   it('surfaces a storage failure as a 500', async () => {
     const listDevices = jest.fn().mockRejectedValue(new Error('boom'));
     const local = createDevicesHandlers({ ...dataSource(), listDevices });

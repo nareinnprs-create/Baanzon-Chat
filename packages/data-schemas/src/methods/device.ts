@@ -36,6 +36,8 @@ export function createDeviceMethods(mongoose: typeof import('mongoose')): Device
       appVersion: input.appVersion,
       ipAddress: input.ipAddress,
       userAgent: input.userAgent,
+      ...(input.pushToken ? { pushToken: input.pushToken } : {}),
+      ...(input.pushProvider ? { pushProvider: input.pushProvider } : {}),
       lastSeenAt: input.lastSeenAt,
       isActive: input.isActive ?? true,
       ...(input.tenantId ? { tenantId: input.tenantId } : {}),
@@ -93,6 +95,12 @@ export function createDeviceMethods(mongoose: typeof import('mongoose')): Device
     }
     if (patch.userAgent !== undefined) {
       update.userAgent = patch.userAgent;
+    }
+    if (patch.pushToken !== undefined) {
+      update.pushToken = patch.pushToken;
+    }
+    if (patch.pushProvider !== undefined) {
+      update.pushProvider = patch.pushProvider;
     }
     if (patch.lastSeenAt !== undefined) {
       update.lastSeenAt = patch.lastSeenAt;

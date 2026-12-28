@@ -11,12 +11,16 @@ import type {
   RetrieveParams,
   RetrievedSnippet,
   RetrievalSource,
+  ReindexResult,
+  ConnectorSyncParams,
+  ConnectorSyncResult,
+  ConnectorSyncItem,
 } from './types';
 import type { ChunkEmbedder, EmbeddingReport } from './embeddings';
 import type { VectorStore, KnowledgeStore } from './types';
 import type { RagActor } from './authorization';
 import { canWriteCollection, canUseScope } from './authorization';
-import { badRequest, forbidden, notFound } from './errors';
+import { RagError, badRequest, forbidden, notFound } from './errors';
 import { embedChunks, EMBED_REMEDY } from './embeddings';
 import { RAG_DEFAULTS } from './config';
 import { chunkText } from './chunker';
@@ -67,6 +71,17 @@ export interface RagServiceDeps {
    * written exactly as they were before it existed and retrieval is keyword-only.
    */
   embedder?: ChunkEmbedder;
+  /**
+   * Connector document fetcher injected by the route wiring. Returns bounded
+   * items ready to be ingested; absent means connector sync is not configured.
+   */
+  connectorSync?: (params: {
+    userId: string;
+    provider: string;
+    operation: string;
+    params: Record<string, unknown>;
+    limit: number;
+  }) => Promise<{ items: ConnectorSyncItem[]; skipped: number }>;
 }
 
 /** Post-merge reranking stage: snippets in, best-first snippets out. */
@@ -110,6 +125,10 @@ export interface RagService {
   deleteDocument(userId: string, collectionId: string, documentId: string): Promise<boolean>;
   /** `null` when the collection is missing or the caller may not read it. */
   retrieve(params: RetrieveParams): Promise<RetrievedSnippet[] | null>;
+  /** Re-embed every stored chunk of a collection with the configured embedder. */
+  reindexCollection?(userId: string, collectionId: string): Promise<ReindexResult | null>;
+  /** Pull documents from a connected provider into a collection. */
+  syncConnector?(params: ConnectorSyncParams): Promise<ConnectorSyncResult | null>;
 }
 
 /**
@@ -763,6 +782,110 @@ export function createRagService(deps: RagServiceDeps): RagService {
       return deps.reranker
         ? (await deps.reranker.rerank(params.query, snippets)).slice(0, topK)
         : snippets.slice(0, topK);
+    },
+
+    async reindexCollection(userId, collectionId) {
+      const collection = await writableCollection(userId, collectionId);
+      if (!collection) {
+        return null;
+      }
+      if (deps.embedder == null) {
+        throw new RagError(
+          'Embedding provider is not configured; reindex requires an embedder',
+          409,
+        );
+      }
+      if (typeof deps.vectorStore.listChunks !== 'function') {
+        throw new RagError('Vector store does not support reindexing', 409);
+      }
+      const chunks = await deps.vectorStore.listChunks(collectionId);
+      if (chunks.length === 0) {
+        return { collectionId, chunks: 0, embedded: 0 };
+      }
+      const result = await embedChunks({
+        texts: chunks.map((chunk) => chunk.text),
+        embedder: deps.embedder,
+        batchSize: deps.config.embeddingBatchSize ?? RAG_DEFAULTS.embeddingBatchSize,
+        concurrency: deps.config.embeddingConcurrency ?? RAG_DEFAULTS.embeddingConcurrency,
+        timeoutMs: deps.config.embeddingTimeoutMs ?? RAG_DEFAULTS.embeddingTimeoutMs,
+      });
+      for (const [index, vector] of result.vectors.entries()) {
+        if (vector != null) {
+          chunks[index] = { ...chunks[index], embedding: vector };
+        }
+      }
+      await deps.vectorStore.upsertChunks(collectionId, chunks, { skipCapacity: true });
+      return {
+        collectionId,
+        chunks: chunks.length,
+        embedded: result.embedded,
+        ...(result.degraded != null ? { degraded: result.degraded } : {}),
+      };
+    },
+
+    async syncConnector(params) {
+      const collection = await writableCollection(params.userId, params.collectionId);
+      if (!collection) {
+        return null;
+      }
+      if (deps.connectorSync == null) {
+        throw new RagError('Connector sync is not configured on this deployment', 409);
+      }
+      const provider = String(params.provider ?? '').trim();
+      const operation = String(params.operation ?? '').trim() || 'search';
+      if (!provider) {
+        throw badRequest('provider is required');
+      }
+      const limit =
+        typeof params.limit === 'number' && Number.isFinite(params.limit) && params.limit > 0
+          ? Math.min(Math.floor(params.limit), 50)
+          : 20;
+      const fetched = await deps.connectorSync({
+        userId: params.userId,
+        provider,
+        operation,
+        params: params.params ?? {},
+        limit,
+      });
+      const items = Array.isArray(fetched?.items) ? fetched.items.slice(0, limit) : [];
+      let documents = 0;
+      let chunks = 0;
+      let skipped = Number(fetched?.skipped) || 0;
+      for (const item of items) {
+        const content = typeof item?.content === 'string' ? item.content.trim() : '';
+        if (!content) {
+          skipped += 1;
+          continue;
+        }
+        try {
+          const added = await service.addDocument({
+            userId: params.userId,
+            collectionId: params.collectionId,
+            content,
+            source: item.source,
+            metadata: {
+              ...(item.metadata ?? {}),
+              connector: provider,
+              connectorOperation: operation,
+            },
+          });
+          documents += 1;
+          chunks += added.chunkCount;
+        } catch (error) {
+          if (error instanceof RagError && error.status === 409) {
+            throw error;
+          }
+          skipped += 1;
+        }
+      }
+      return {
+        collectionId: params.collectionId,
+        provider,
+        operation,
+        documents,
+        chunks,
+        skipped,
+      };
     },
   };
 

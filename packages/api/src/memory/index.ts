@@ -4,3 +4,4 @@ export * from './handlers';
 export * from './protection';
 export * from './recall';
 export * from './relevance';
+export * from './vectorIndex';

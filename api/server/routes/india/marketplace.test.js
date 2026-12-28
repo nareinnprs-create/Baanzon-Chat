@@ -6,12 +6,24 @@ const mockApi = {
   initiateIndiaExpertPayment: jest.fn(),
   requestIndiaExpertPayout: jest.fn(),
   settleIndiaExpertBookingPayment: jest.fn(),
+  refundIndiaExpertBooking: jest.fn(),
   updateIndiaExpertPayoutStatus: jest.fn(),
   getIndiaExpertPayoutLedger: jest.fn(),
 };
 
 jest.mock('@librechat/api', () => mockApi);
 jest.mock('~/models', () => ({ __db: true }));
+jest.mock('@librechat/data-schemas', () => ({
+  SystemCapabilities: { ACCESS_ADMIN: 'access:admin' },
+}));
+jest.mock('~/server/middleware/roles/capabilities', () => ({
+  requireCapability: () => (req, res, next) => {
+    if (!req.user?.capabilities?.includes('access:admin')) {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+    return next();
+  },
+}));
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => next());
 
 const express = require('express');
@@ -35,12 +47,10 @@ describe('india marketplace booking route wiring', () => {
     jest.clearAllMocks();
   });
 
-  it('wires user-scoped booking list, status, reschedule and cancel routes', async () => {
+  const operator = { id: 'u1', capabilities: ['access:admin'] };
+
+  it('wires user-scoped booking list, reschedule and cancel routes', async () => {
     mockApi.listIndiaExpertBookings.mockResolvedValue({ bookings: [{ id: 'b1' }] });
-    mockApi.updateIndiaExpertBookingStatus.mockResolvedValue({
-      ok: true,
-      booking: { id: 'b1', status: 'confirmed' },
-    });
     mockApi.rescheduleIndiaExpertBooking.mockResolvedValue({
       ok: true,
       booking: { id: 'b1', slot: 'Wed 6 PM' },
@@ -61,17 +71,6 @@ describe('india marketplace booking route wiring', () => {
       userId: 'u1',
       expertId: 'ca-gst',
       status: 'requested',
-    });
-
-    res = await request(app)
-      .patch('/api/india/marketplace/bookings/b1/status')
-      .send({ status: 'confirmed', paymentStatus: 'pending' });
-    expect(res.status).toBe(200);
-    expect(mockApi.updateIndiaExpertBookingStatus).toHaveBeenCalledWith({
-      db,
-      userId: 'u1',
-      bookingId: 'b1',
-      body: { status: 'confirmed', paymentStatus: 'pending' },
     });
 
     res = await request(app)
@@ -97,10 +96,31 @@ describe('india marketplace booking route wiring', () => {
     });
   });
 
+  it('allows operators to update booking status', async () => {
+    mockApi.updateIndiaExpertBookingStatus.mockResolvedValue({
+      ok: true,
+      booking: { id: 'b1', status: 'confirmed' },
+    });
+    const app = buildApp(operator);
+    const res = await request(app)
+      .patch('/api/india/marketplace/bookings/b1/status')
+      .send({ status: 'confirmed', paymentStatus: 'pending' });
+    expect(res.status).toBe(200);
+    expect(mockApi.updateIndiaExpertBookingStatus).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      bookingId: 'b1',
+      body: { status: 'confirmed', paymentStatus: 'pending' },
+    });
+  });
+
   it('handles missing bodies and ObjectId users without throwing', async () => {
     mockApi.updateIndiaExpertBookingStatus.mockResolvedValue({ ok: true, booking: { id: 'b1' } });
     mockApi.cancelIndiaExpertBooking.mockResolvedValue({ ok: true, booking: { id: 'b1' } });
-    const app = buildApp({ _id: { toString: () => 'oid1' } });
+    const app = buildApp({
+      _id: { toString: () => 'oid1' },
+      capabilities: ['access:admin'],
+    });
 
     const res = await request(app).patch('/api/india/marketplace/bookings/b1/status');
     expect(res.status).toBe(200);
@@ -112,29 +132,33 @@ describe('india marketplace booking route wiring', () => {
     });
   });
 
-  it('wires explicit payment/payout not_configured routes and ledger', async () => {
+  it('wires configurable payment/payout initiation and ledger routes', async () => {
     mockApi.initiateIndiaExpertPayment.mockResolvedValue({
       ok: true,
-      status: 'not_configured',
+      status: 'pending',
+      provider: 'manual',
+      configured: true,
       paymentStatus: 'pending',
       booking: { id: 'b1' },
     });
     mockApi.requestIndiaExpertPayout.mockResolvedValue({
       ok: true,
-      status: 'not_configured',
+      status: 'pending',
+      provider: 'manual',
+      configured: true,
       payoutStatus: 'pending',
       booking: { id: 'b1' },
     });
     mockApi.getIndiaExpertPayoutLedger.mockResolvedValue({
-      provider: 'not_configured',
-      configured: false,
+      provider: 'manual',
+      configured: true,
       entries: [],
     });
-    const app = buildApp();
+    const app = buildApp(operator);
 
     let res = await request(app).post('/api/india/marketplace/bookings/b1/payment');
     expect(res.status).toBe(200);
-    expect(res.body.status).toBe('not_configured');
+    expect(res.body).toMatchObject({ status: 'pending', provider: 'manual', configured: true });
     expect(mockApi.initiateIndiaExpertPayment).toHaveBeenCalledWith({
       db,
       userId: 'u1',
@@ -150,7 +174,7 @@ describe('india marketplace booking route wiring', () => {
       bookingId: 'b1',
     });
 
-    res = await request(app).get('/api/india/marketplace/payouts');
+    res = await request(buildApp()).get('/api/india/marketplace/payouts');
     expect(res.status).toBe(200);
     expect(mockApi.getIndiaExpertPayoutLedger).toHaveBeenCalledWith({ db, userId: 'u1' });
   });
@@ -169,7 +193,14 @@ describe('india marketplace booking route wiring', () => {
       payoutStatus: 'approved',
       booking: { id: 'b1' },
     });
-    const app = buildApp();
+    mockApi.refundIndiaExpertBooking.mockResolvedValue({
+      ok: true,
+      idempotent: false,
+      paymentStatus: 'refunded',
+      payoutStatus: 'cancelled',
+      booking: { id: 'b1' },
+    });
+    const app = buildApp(operator);
 
     let res = await request(app)
       .post('/api/india/marketplace/bookings/b1/settle')
@@ -181,6 +212,18 @@ describe('india marketplace booking route wiring', () => {
       userId: 'u1',
       bookingId: 'b1',
       body: { paymentRef: 'UTR123', note: 'Cash received' },
+    });
+
+    res = await request(app)
+      .post('/api/india/marketplace/bookings/b1/refund')
+      .send({ reason: 'Expert unavailable', refundRef: 'RF1' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ paymentStatus: 'refunded', payoutStatus: 'cancelled' });
+    expect(mockApi.refundIndiaExpertBooking).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      bookingId: 'b1',
+      body: { reason: 'Expert unavailable', refundRef: 'RF1' },
     });
 
     res = await request(app)
@@ -212,6 +255,35 @@ describe('india marketplace booking route wiring', () => {
       .send({ payoutStatus: 'paid' });
     expect(res.status).toBe(409);
     expect(res.body.error).toContain('Cannot change payout status');
+  });
+
+  it('returns 403 to regular users for operator booking routes', async () => {
+    const app = buildApp();
+    const responses = await Promise.all([
+      request(app)
+        .patch('/api/india/marketplace/bookings/b1/status')
+        .send({ paymentStatus: 'paid' }),
+      request(app).post('/api/india/marketplace/bookings/b1/payment'),
+      request(app).post('/api/india/marketplace/bookings/b1/payout'),
+      request(app)
+        .post('/api/india/marketplace/bookings/b1/settle')
+        .send({ paymentRef: 'UTR123' }),
+      request(app)
+        .post('/api/india/marketplace/bookings/b1/refund')
+        .send({ reason: 'x' }),
+      request(app)
+        .patch('/api/india/marketplace/bookings/b1/payout/status')
+        .send({ payoutStatus: 'paid', payoutRef: 'UTR123' }),
+    ]);
+    for (const res of responses) {
+      expect(res.status).toBe(403);
+    }
+    expect(mockApi.updateIndiaExpertBookingStatus).not.toHaveBeenCalled();
+    expect(mockApi.initiateIndiaExpertPayment).not.toHaveBeenCalled();
+    expect(mockApi.requestIndiaExpertPayout).not.toHaveBeenCalled();
+    expect(mockApi.settleIndiaExpertBookingPayment).not.toHaveBeenCalled();
+    expect(mockApi.refundIndiaExpertBooking).not.toHaveBeenCalled();
+    expect(mockApi.updateIndiaExpertPayoutStatus).not.toHaveBeenCalled();
   });
 
   it('maps CommerceError status/details and unknown errors', async () => {

@@ -350,9 +350,35 @@ class BaseClient {
    * @returns {number}
    */
   getTokenCountForResponse(responseMessage) {
-    logger.debug('[BaseClient] `recordTokenUsage` not implemented.', {
-      messageId: responseMessage?.messageId,
-    });
+    const content = responseMessage?.content ?? responseMessage?.text ?? '';
+    let text = '';
+    if (typeof content === 'string') {
+      text = content;
+    } else if (Array.isArray(content)) {
+      text = content
+        .map((part) => {
+          if (typeof part === 'string') {
+            return part;
+          }
+          if (part != null && typeof part === 'object') {
+            if (typeof part.text === 'string') {
+              return part.text;
+            }
+            if (typeof part.content === 'string') {
+              return part.content;
+            }
+          }
+          return '';
+        })
+        .filter((part) => part.length > 0)
+        .join('\n');
+    }
+    if (text.length === 0) {
+      return 0;
+    }
+    // Synchronous estimate for the default hook; subclasses that preload an
+    // encoding (e.g. AgentClient) override this with an exact token count.
+    return Math.max(1, Math.ceil(Buffer.byteLength(text, 'utf8') / 4));
   }
 
   /**
@@ -368,20 +394,67 @@ class BaseClient {
    */
   async recordTokenUsage({
     model,
+    usage,
     balance,
     messageId,
     transactions,
     promptTokens,
     completionTokens,
   }) {
-    logger.debug('[BaseClient] `recordTokenUsage` not implemented.', {
-      model,
-      balance,
-      messageId,
-      transactions,
-      promptTokens,
-      completionTokens,
-    });
+    if (typeof db.spendTokens !== 'function') {
+      logger.debug('[BaseClient] `recordTokenUsage` skipped: spendTokens unavailable.', {
+        model,
+        messageId,
+        promptTokens,
+        completionTokens,
+      });
+      return;
+    }
+    const resolvedMessageId = messageId ?? this.responseMessageId;
+    const userId = this.user ?? this.options?.req?.user?.id;
+    try {
+      await db.spendTokens(
+        {
+          model,
+          context: 'message',
+          balance,
+          transactions,
+          messageId: resolvedMessageId,
+          conversationId: this.conversationId,
+          user: userId,
+          endpointTokenConfig: this.options?.endpointTokenConfig,
+        },
+        { promptTokens, completionTokens },
+      );
+
+      const reasoningTokens =
+        usage && typeof usage === 'object'
+          ? typeof usage.reasoning_tokens === 'number'
+            ? usage.reasoning_tokens
+            : typeof usage.completion_tokens_details?.reasoning_tokens === 'number'
+              ? usage.completion_tokens_details.reasoning_tokens
+              : null
+          : null;
+      if (reasoningTokens != null) {
+        await db.spendTokens(
+          {
+            model,
+            balance,
+            transactions,
+            context: 'reasoning',
+            messageId: resolvedMessageId,
+            conversationId: this.conversationId,
+            user: userId,
+            endpointTokenConfig: this.options?.endpointTokenConfig,
+          },
+          { completionTokens: reasoningTokens },
+        );
+      }
+    } catch (error) {
+      logger.error('[BaseClient] Error recording token usage', {
+        message: error?.message ?? String(error),
+      });
+    }
   }
 
   /**

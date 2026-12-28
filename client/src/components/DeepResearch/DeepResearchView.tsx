@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { Alert, Button, Input, Label } from '@librechat/client';
-import { Ban, MessageSquare, Microscope, Plus, Printer } from 'lucide-react';
+import { Ban, History, MessageSquare, Microscope, Plus, Printer } from 'lucide-react';
+import type { DeepResearchHistoryApi } from './history';
 import type { ReportViewHandle } from './ReportView';
 import type { DeepResearchExecutor } from './api';
 import type { ResearchScope } from './types';
+import { createDeepResearchHistoryApi } from './history';
+import DeepResearchHistory from './DeepResearchHistory';
+import { useAuthToken } from '~/hooks/AuthContext';
 import {
   DEEP_RESEARCH_LABELS,
   RESEARCH_SCOPE_DATE_LABEL_KEYS,
@@ -39,6 +43,8 @@ export type DeepResearchViewProps = {
   /** Initial value for the topic field. */
   initialTopic?: string;
   className?: string;
+  /** Saved-run history client; defaults to the backend API when a token exists. */
+  historyApi?: DeepResearchHistoryApi;
 };
 
 function toErrorMessage(error: unknown, fallback: string): string {
@@ -76,11 +82,24 @@ export default function DeepResearchView({
   executor,
   initialTopic = '',
   className,
+  historyApi: historyApiProp,
 }: DeepResearchViewProps) {
   const localize = useLocalize();
+  const token = useAuthToken();
   const state = useAtomValue(deepResearchStateAtom);
   const dispatch = useSetAtom(dispatchDeepResearchAtom);
   const store = useStore();
+  const initialRunId = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    return new URLSearchParams(window.location.search).get('runId');
+  }, []);
+  const historyApi = useMemo(
+    () => historyApiProp ?? (token ? createDeepResearchHistoryApi({ token }) : null),
+    [historyApiProp, token],
+  );
+  const [showHistory, setShowHistory] = useState(Boolean(initialRunId && historyApi));
   const [topic, setTopic] = useState(initialTopic);
   const [templateId, setTemplateId] = useState<string>('market');
   const [scope, setScope] = useState<ResearchScope>(DEFAULT_RESEARCH_SCOPE);
@@ -252,6 +271,22 @@ export default function DeepResearchView({
 
   const headerActions = (
     <>
+      {historyApi ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setShowHistory((open) => !open)}
+          aria-pressed={showHistory}
+          data-testid="deep-research-history-toggle"
+        >
+          <History className="size-4" aria-hidden="true" />
+          {(() => {
+            const value = localize('com_ui_deep_research_history');
+            return value === 'com_ui_deep_research_history' ? 'History' : value;
+          })()}
+        </Button>
+      ) : null}
       {status !== 'idle' ? (
         <Button
           type="button"
@@ -325,6 +360,13 @@ export default function DeepResearchView({
       }
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
+        {historyApi && showHistory ? (
+          <DeepResearchHistory
+            api={historyApi}
+            initialRunId={initialRunId}
+            onClose={() => setShowHistory(false)}
+          />
+        ) : null}
         {status === 'idle' ? (
           <form
             className="flex w-full max-w-3xl flex-col gap-4 rounded-xl border border-border-light bg-surface-secondary p-4 sm:p-6"

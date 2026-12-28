@@ -45,6 +45,7 @@ export interface IUser extends Document {
   appleId?: string;
   plugins?: string[];
   openidIssuer?: string;
+  passwordVersion?: number;
   twoFactorEnabled?: boolean;
   totpSecret?: string;
   backupCodes?: Array<{
@@ -114,6 +115,7 @@ export interface UpdateUserRequest {
   emailVerified?: boolean;
   avatar?: string;
   plugins?: string[];
+  passwordVersion?: number;
   twoFactorEnabled?: boolean;
   termsAccepted?: boolean;
   termsAcceptedAt?: Date | null;
@@ -133,6 +135,7 @@ export interface UserFilterOptions extends CursorPaginationParams {
   role?: string;
   emailVerified?: boolean;
   provider?: string;
+  passwordVersion?: number;
   twoFactorEnabled?: boolean;
   // External IDs
   googleId?: string;

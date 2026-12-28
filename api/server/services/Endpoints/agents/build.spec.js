@@ -74,4 +74,57 @@ describe('agents buildOptions model routing', () => {
     );
     expect(options.model_parameters.model).toBe(routeModel('pro', 'baanzon-code').model);
   });
+
+  it('applies the same routing to non-agent custom endpoint chats', () => {
+    const req = makeReq({ tier: 'pro', model: 'auto', text: 'Write a python function' });
+    const options = buildOptions(req, 'Opraiz', {}, 'custom');
+    expect(options.model_parameters.model).toBe(routeModel('pro', 'baanzon-code').model);
+    expect(options.model_parameters.maxContextTokens).toBe(240000);
+    expect(options.model_parameters.max_tokens).toBe(16000);
+  });
+
+  it('applies Indic chain reordering on custom endpoints and keeps tier budgets', () => {
+    const req = makeReq({
+      tier: 'free',
+      model: 'baanzon-intelligence',
+      text: 'मुझे एक कविता सुनाओ',
+    });
+    const options = buildOptions(req, 'Opraiz', {}, 'custom');
+    expect(options.model_parameters.model).toBe('@cf/zai-org/glm-5.3');
+    expect(options.model_parameters.max_tokens).toBe(8000);
+  });
+
+  it('maps thinking effort aliases to reasoning_effort and clears auto/none', () => {
+    const high = buildOptions(
+      makeReq({ tier: 'pro', model: 'baanzon-reasoning', text: 'hi' }),
+      'Opraiz',
+      { effort: 'HIGH' },
+      'custom',
+    );
+    expect(high.model_parameters.reasoning_effort).toBe('high');
+    expect(high.model_parameters.effort).toBeUndefined();
+
+    const auto = buildOptions(
+      {
+        ...makeReq({ tier: 'pro', model: 'baanzon-reasoning', text: 'hi' }),
+        body: { model: 'baanzon-reasoning', text: 'hi', reasoning_effort: 'auto' },
+      },
+      'Opraiz',
+      { reasoning_effort: 'auto' },
+      'custom',
+    );
+    expect(auto.model_parameters.reasoning_effort).toBeUndefined();
+  });
+
+  it('still applies tier budgets when a custom model is not a Baanzon key', () => {
+    const options = buildOptions(
+      makeReq({ tier: 'lite', model: 'my-custom-model', text: 'hi' }),
+      'CustomProvider',
+      {},
+      'custom',
+    );
+    expect(options.model_parameters.model).toBe('my-custom-model');
+    expect(options.model_parameters.maxContextTokens).toBe(900000);
+    expect(options.model_parameters.max_tokens).toBe(12000);
+  });
 });

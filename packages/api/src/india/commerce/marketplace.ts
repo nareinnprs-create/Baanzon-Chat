@@ -1,4 +1,5 @@
 import { CommerceError, requireString, type IndiaStore, type IndiaStoreRecord } from './errors';
+import { buildUpiUri } from './payments';
 
 export const INDIA_EXPERT_BOOKING_STATUSES = [
   'requested',
@@ -25,7 +26,78 @@ export const INDIA_EXPERT_PAYOUT_STATUSES = [
 export type IndiaExpertPayoutStatus = (typeof INDIA_EXPERT_PAYOUT_STATUSES)[number];
 
 export const INDIA_EXPERT_PLATFORM_FEE_PCT = 15;
+export const INDIA_EXPERT_TDS_PCT = 1;
+export const INDIA_EXPERT_GST_ON_FEE_PCT = 18;
 export const INDIA_MARKETPLACE_AUDIT_KIND = 'india_marketplace_audit';
+
+export type MarketplacePaymentProvider = 'manual' | 'razorpay' | 'phonepe' | 'paytm' | 'not_configured';
+
+export interface MarketplaceConfig {
+  paymentProvider: MarketplacePaymentProvider;
+  pspConfigured: boolean;
+  pspCheckoutUrl: string | null;
+  platformFeePct: number;
+  tdsPct: number;
+  gstOnFeePct: number;
+  escrowEnabled: boolean;
+}
+
+function envNumber(value: string | undefined, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'string' || !value.trim()) return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) return fallback;
+  return parsed;
+}
+
+function envFlag(value: string | undefined, fallback: boolean): boolean {
+  if (typeof value !== 'string' || !value.trim()) return fallback;
+  const normalized = value.trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  return fallback;
+}
+
+/**
+ * Resolves marketplace monetization config from env. Defaults to the manual
+ * (operator-settled) flow; a PSP provider is only usable when its checkout
+ * URL and key are both configured (otherwise initiation fails closed).
+ */
+export function resolveMarketplaceConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): MarketplaceConfig {
+  const rawProvider = (env.MARKETPLACE_PAYMENT_PROVIDER ?? '').trim().toLowerCase();
+  const provider: MarketplacePaymentProvider =
+    rawProvider === 'razorpay' || rawProvider === 'phonepe' || rawProvider === 'paytm'
+      ? rawProvider
+      : rawProvider === 'manual' || rawProvider === 'not_configured'
+        ? rawProvider
+        : 'manual';
+  const pspKey = (env.MARKETPLACE_PSP_KEY ?? '').trim();
+  const pspCheckoutUrl = (env.MARKETPLACE_PSP_CHECKOUT_URL ?? '').trim() || null;
+  const pspConfigured =
+    provider === 'manual' || provider === 'not_configured'
+      ? false
+      : Boolean(pspKey && pspCheckoutUrl);
+  return {
+    paymentProvider: provider,
+    pspConfigured,
+    pspCheckoutUrl,
+    platformFeePct: envNumber(
+      env.MARKETPLACE_PLATFORM_FEE_PCT,
+      INDIA_EXPERT_PLATFORM_FEE_PCT,
+      0,
+      50,
+    ),
+    tdsPct: envNumber(env.MARKETPLACE_TDS_PCT, INDIA_EXPERT_TDS_PCT, 0, 10),
+    gstOnFeePct: envNumber(
+      env.MARKETPLACE_GST_ON_FEE_PCT,
+      INDIA_EXPERT_GST_ON_FEE_PCT,
+      0,
+      28,
+    ),
+    escrowEnabled: envFlag(env.MARKETPLACE_ESCROW_ENABLED, false),
+  };
+}
 
 /** Allowed manual payout transitions; same-status updates are idempotent. */
 export const INDIA_EXPERT_PAYOUT_TRANSITIONS: Record<
@@ -69,11 +141,16 @@ export interface IndiaExpertBooking {
   leadStatus: IndiaExpertLeadStatus;
   priceInr: number;
   currency: 'INR';
+  interState?: boolean;
   paymentProvider: string;
   paymentRef?: string;
   paidAt?: string;
   platformFeePct: number;
   platformFeeInr: number;
+  platformFeeGstPct?: number;
+  platformFeeGstInr?: number;
+  tdsPct?: number;
+  tdsInr?: number;
   payoutAmountInr: number;
   payoutStatus: IndiaExpertPayoutStatus;
   payoutRequestedAt?: string;
@@ -82,6 +159,13 @@ export interface IndiaExpertBooking {
   payoutFailedAt?: string;
   payoutFailureReason?: string;
   payoutRef?: string;
+  invoiceNumber?: string;
+  invoiceDate?: string;
+  paymentLink?: string;
+  escrowStatus?: 'not_enabled' | 'held' | 'released' | 'refunded';
+  refundedAt?: string;
+  refundReason?: string;
+  refundRef?: string;
   notes?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -117,13 +201,71 @@ export function parseIndiaExpertPayoutStatus(value: unknown): IndiaExpertPayoutS
   return parseEnum(value, INDIA_EXPERT_PAYOUT_STATUSES, 'payoutStatus');
 }
 
-function payoutSplit(priceInr: number, feePct = INDIA_EXPERT_PLATFORM_FEE_PCT) {
+function roundInr(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function payoutSplit(
+  priceInr: number,
+  feePct = INDIA_EXPERT_PLATFORM_FEE_PCT,
+  rates: { tdsPct?: number; gstOnFeePct?: number } = {},
+) {
   const safePrice = Number.isFinite(priceInr) && priceInr > 0 ? priceInr : 0;
-  const platformFeeInr = Math.round((safePrice * feePct) / 100);
+  const tdsPct = rates.tdsPct ?? INDIA_EXPERT_TDS_PCT;
+  const gstOnFeePct = rates.gstOnFeePct ?? INDIA_EXPERT_GST_ON_FEE_PCT;
+  const platformFeeInr = roundInr((safePrice * feePct) / 100);
+  const platformFeeGstInr = roundInr((platformFeeInr * gstOnFeePct) / 100);
+  const tdsInr = roundInr((safePrice * tdsPct) / 100);
   return {
     platformFeePct: feePct,
     platformFeeInr,
-    payoutAmountInr: Math.max(0, safePrice - platformFeeInr),
+    platformFeeGstPct: gstOnFeePct,
+    platformFeeGstInr,
+    tdsPct,
+    tdsInr,
+    payoutAmountInr: Math.max(0, roundInr(safePrice - platformFeeInr - platformFeeGstInr - tdsInr)),
+  };
+}
+
+function marketplaceInvoiceNumber(bookingId: string, timestamp: string): string {
+  const ist = new Date(new Date(timestamp).getTime() + 330 * 60 * 1000);
+  const period = `${ist.getUTCFullYear()}${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
+  const suffix = bookingId.replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase() || 'BOOKING';
+  return `MKT-${period}-${suffix}`;
+}
+
+export interface MarketplaceInvoice {
+  invoiceNumber: string;
+  date: string;
+  grossInr: number;
+  gstRate: number;
+  taxableValueInr: number;
+  gstInr: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  grandTotalInr: number;
+}
+
+function buildMarketplaceInvoice(booking: IndiaExpertBooking): MarketplaceInvoice {
+  const gross = roundInr(booking.priceInr);
+  const gstRate = 18;
+  const taxable = roundInr((gross * 100) / (100 + gstRate));
+  const gst = roundInr(gross - taxable);
+  const cgst = booking.interState ? 0 : roundInr(gst / 2);
+  const sgst = booking.interState ? 0 : roundInr(gst - cgst);
+  const igst = booking.interState ? gst : 0;
+  return {
+    invoiceNumber: booking.invoiceNumber ?? marketplaceInvoiceNumber(booking.id, booking.paidAt ?? booking.createdAt ?? new Date().toISOString()),
+    date: booking.invoiceDate ?? booking.paidAt?.slice(0, 10) ?? booking.createdAt?.slice(0, 10) ?? '',
+    grossInr: gross,
+    gstRate,
+    taxableValueInr: taxable,
+    gstInr: gst,
+    cgst,
+    sgst,
+    igst,
+    grandTotalInr: gross,
   };
 }
 
@@ -154,7 +296,13 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
     typeof data.platformFeePct === 'number' && Number.isFinite(data.platformFeePct)
       ? data.platformFeePct
       : INDIA_EXPERT_PLATFORM_FEE_PCT;
-  const split = payoutSplit(priceInr, platformFeePct);
+  const split = payoutSplit(priceInr, platformFeePct, {
+    tdsPct: typeof data.tdsPct === 'number' && Number.isFinite(data.tdsPct) ? data.tdsPct : undefined,
+    gstOnFeePct:
+      typeof data.platformFeeGstPct === 'number' && Number.isFinite(data.platformFeeGstPct)
+        ? data.platformFeeGstPct
+        : undefined,
+  });
   const payoutStatusRaw = enumOrDefault(
     data.payoutStatus,
     INDIA_EXPERT_PAYOUT_STATUSES,
@@ -175,6 +323,19 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
   const payoutFailureReason =
     typeof data.payoutFailureReason === 'string' ? data.payoutFailureReason : undefined;
   const payoutRef = typeof data.payoutRef === 'string' ? data.payoutRef : undefined;
+  const invoiceNumber = typeof data.invoiceNumber === 'string' ? data.invoiceNumber : undefined;
+  const invoiceDate = typeof data.invoiceDate === 'string' ? data.invoiceDate : undefined;
+  const paymentLink = typeof data.paymentLink === 'string' ? data.paymentLink : undefined;
+  const escrowStatus =
+    data.escrowStatus === 'held' ||
+    data.escrowStatus === 'released' ||
+    data.escrowStatus === 'refunded' ||
+    data.escrowStatus === 'not_enabled'
+      ? data.escrowStatus
+      : undefined;
+  const refundedAt = typeof data.refundedAt === 'string' ? data.refundedAt : undefined;
+  const refundReason = typeof data.refundReason === 'string' ? data.refundReason : undefined;
+  const refundRef = typeof data.refundRef === 'string' ? data.refundRef : undefined;
   return {
     id: record.id,
     expertId: typeof data.expertId === 'string' ? data.expertId : '',
@@ -186,12 +347,20 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
     leadStatus: enumOrDefault(data.leadStatus, INDIA_EXPERT_LEAD_STATUSES, 'new'),
     priceInr,
     currency: 'INR',
+    ...(data.interState === true ? { interState: true } : {}),
     paymentProvider,
     ...(paymentRef !== undefined ? { paymentRef } : {}),
     ...(paidAt !== undefined ? { paidAt } : {}),
     platformFeePct: split.platformFeePct,
     platformFeeInr:
       typeof data.platformFeeInr === 'number' ? data.platformFeeInr : split.platformFeeInr,
+    platformFeeGstPct: split.platformFeeGstPct,
+    platformFeeGstInr:
+      typeof data.platformFeeGstInr === 'number'
+        ? data.platformFeeGstInr
+        : split.platformFeeGstInr,
+    tdsPct: split.tdsPct,
+    tdsInr: typeof data.tdsInr === 'number' ? data.tdsInr : split.tdsInr,
     payoutAmountInr:
       typeof data.payoutAmountInr === 'number' ? data.payoutAmountInr : split.payoutAmountInr,
     payoutStatus: payoutStatusRaw,
@@ -201,6 +370,13 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
     ...(payoutFailedAt !== undefined ? { payoutFailedAt } : {}),
     ...(payoutFailureReason !== undefined ? { payoutFailureReason } : {}),
     ...(payoutRef !== undefined ? { payoutRef } : {}),
+    ...(invoiceNumber !== undefined ? { invoiceNumber } : {}),
+    ...(invoiceDate !== undefined ? { invoiceDate } : {}),
+    ...(paymentLink !== undefined ? { paymentLink } : {}),
+    ...(escrowStatus !== undefined ? { escrowStatus } : {}),
+    ...(refundedAt !== undefined ? { refundedAt } : {}),
+    ...(refundReason !== undefined ? { refundReason } : {}),
+    ...(refundRef !== undefined ? { refundRef } : {}),
     ...(notes !== undefined ? { notes } : {}),
     ...(createdAt !== undefined ? { createdAt } : {}),
     ...(updatedAt !== undefined ? { updatedAt } : {}),
@@ -702,12 +878,14 @@ export async function bookIndiaExpert(params: {
   expertId: string;
   body: Record<string, unknown>;
   now?: Date;
+  env?: NodeJS.ProcessEnv;
 }): Promise<{
   ok: true;
   booking: IndiaExpertBooking;
 }> {
   const { db, userId, body = {} } = params;
   const now = params.now ?? new Date();
+  const config = resolveMarketplaceConfig(params.env ?? process.env);
   const seed = findSeedExpert(params.expertId);
   const topic = requireString(body.topic, 'topic', { maxLength: 300 });
   let slot: string | null = null;
@@ -718,7 +896,10 @@ export async function bookIndiaExpert(params: {
   if (body.notes !== undefined && body.notes !== null && body.notes !== '') {
     notes = requireString(body.notes, 'notes', { maxLength: 1000 });
   }
-  const split = payoutSplit(seed.priceInr);
+  const split = payoutSplit(seed.priceInr, config.platformFeePct, {
+    tdsPct: config.tdsPct,
+    gstOnFeePct: config.gstOnFeePct,
+  });
   const record = await db.createIndiaRecord(userId, 'india_expert_booking', {
     expertId: seed.id,
     expertName: seed.name,
@@ -726,12 +907,13 @@ export async function bookIndiaExpert(params: {
     slot,
     status: 'requested',
     paymentStatus: 'unpaid',
-    paymentProvider: 'not_configured',
+    paymentProvider: config.paymentProvider === 'not_configured' ? 'not_configured' : config.paymentProvider,
     leadStatus: 'new',
     priceInr: seed.priceInr,
     currency: 'INR',
     ...split,
     payoutStatus: 'not_configured',
+    escrowStatus: config.escrowEnabled ? 'not_enabled' : 'not_enabled',
     ...(notes !== undefined ? { notes } : {}),
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
@@ -904,27 +1086,41 @@ export async function rescheduleIndiaExpertBooking(params: {
 
 export interface IndiaExpertPaymentInitiation {
   ok: true;
-  status: 'not_configured';
-  provider: 'not_configured';
-  configured: false;
+  idempotent: boolean;
+  status: 'pending';
+  provider: MarketplacePaymentProvider;
+  configured: true;
   paymentStatus: 'pending';
   booking: IndiaExpertBooking;
+  paymentLink?: string;
+  checkout?: {
+    url: string;
+    reference: string;
+    amountInr: number;
+    currency: 'INR';
+    provider: string;
+  };
+  auditId?: string;
   message: string;
 }
 
 /**
- * Marks a booking payment as pending without calling any payment gateway.
- * No live provider is integrated; the response is always explicit
- * `not_configured` so callers never assume money was collected.
+ * Starts a configurable marketplace payment flow: `manual` (offline/UPI
+ * collection, operator settles via /settle), or a PSP checkout handoff when
+ * MARKETPLACE_PAYMENT_PROVIDER + PSP key/checkout URL are configured. Fails
+ * closed (503) when the selected PSP is not configured.
  */
 export async function initiateIndiaExpertPayment(params: {
   db: IndiaStore;
   userId: string;
   bookingId: string;
   now?: Date;
+  env?: NodeJS.ProcessEnv;
 }): Promise<IndiaExpertPaymentInitiation> {
   const { db, userId } = params;
   const now = params.now ?? new Date();
+  const env = params.env ?? process.env;
+  const config = resolveMarketplaceConfig(env);
   const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
   if (booking.status === 'cancelled' || booking.status === 'completed') {
     throw new CommerceError(409, `Cannot start payment for a ${booking.status} booking`);
@@ -932,26 +1128,102 @@ export async function initiateIndiaExpertPayment(params: {
   if (booking.paymentStatus === 'paid') {
     throw new CommerceError(409, 'Booking is already paid');
   }
+  const provider = config.paymentProvider;
+  if (provider === 'not_configured') {
+    throw new CommerceError(
+      503,
+      'Marketplace payments are disabled (MARKETPLACE_PAYMENT_PROVIDER=not_configured)',
+      { code: 'marketplace_payment_not_configured' },
+    );
+  }
+  if (provider !== 'manual' && !config.pspConfigured) {
+    throw new CommerceError(
+      503,
+      `Marketplace payment provider ${provider} is not configured. Set MARKETPLACE_PSP_KEY and MARKETPLACE_PSP_CHECKOUT_URL.`,
+      { code: 'psp_not_configured', provider },
+    );
+  }
+  if (booking.paymentStatus === 'pending' && booking.paymentProvider === provider) {
+    return {
+      ok: true,
+      idempotent: true,
+      status: 'pending',
+      provider,
+      configured: true,
+      paymentStatus: 'pending',
+      booking,
+      ...(booking.paymentLink ? { paymentLink: booking.paymentLink } : {}),
+      message: 'Booking payment is already pending with this provider.',
+    };
+  }
+  let paymentLink: string | undefined;
+  let checkout: IndiaExpertPaymentInitiation['checkout'];
+  if (provider === 'manual') {
+    const vpa = (env.UPI_VPA ?? '').trim();
+    if (vpa) {
+      try {
+        const reference = `MKT${booking.id.replace(/[^A-Za-z0-9]/g, '').slice(-10).toUpperCase() || 'BOOKING'}`;
+        paymentLink = buildUpiUri({
+          pa: vpa,
+          pn: (env.UPI_PAYEE_NAME ?? '').trim() || 'Baanzon Chat',
+          am: booking.priceInr,
+          tr: reference.slice(0, 35),
+          tn: `Expert booking ${booking.expertName}`.slice(0, 50),
+        });
+      } catch {
+        paymentLink = undefined;
+      }
+    }
+  } else if (config.pspCheckoutUrl) {
+    checkout = {
+      url: config.pspCheckoutUrl,
+      reference: `MKT-${booking.id}`,
+      amountInr: booking.priceInr,
+      currency: 'INR',
+      provider,
+    };
+  }
   const timestamp = now.toISOString();
-  const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+  const escrowStatus = config.escrowEnabled ? 'held' : (booking.escrowStatus ?? 'not_enabled');
+  const patch = {
     ...record.data,
     paymentStatus: 'pending',
-    paymentProvider: 'not_configured',
-    payoutStatus: booking.payoutStatus === 'paid' ? 'paid' : 'not_configured',
+    paymentProvider: provider,
+    ...(paymentLink ? { paymentLink } : {}),
+    escrowStatus,
+    payoutStatus: booking.payoutStatus === 'paid' ? 'paid' : booking.payoutStatus,
     updatedAt: timestamp,
-  });
+  };
+  const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, patch);
   if (!updated) {
     throw new CommerceError(404, `Unknown booking: ${booking.id}`);
   }
+  const initiated = bookingFromRecord(updated);
+  const auditId = await recordMarketplaceAudit(db, userId, {
+    action: 'payment.initiated',
+    bookingId: initiated.id,
+    expertId: initiated.expertId,
+    provider,
+    amountInr: initiated.priceInr,
+    escrowEnabled: config.escrowEnabled,
+    actorId: userId,
+    createdAt: timestamp,
+  });
   return {
     ok: true,
-    status: 'not_configured',
-    provider: 'not_configured',
-    configured: false,
+    idempotent: false,
+    status: 'pending',
+    provider,
+    configured: true,
     paymentStatus: 'pending',
-    booking: bookingFromRecord(updated),
+    booking: initiated,
+    ...(paymentLink ? { paymentLink } : {}),
+    ...(checkout ? { checkout } : {}),
+    ...(auditId ? { auditId } : {}),
     message:
-      'No live marketplace payment provider is configured; booking marked pending for manual/offline collection.',
+      provider === 'manual'
+        ? 'Booking marked pending for manual/UPI collection; operator records settlement once received.'
+        : `Continue payment with ${provider} using the checkout handoff; operator settles after confirmation.`,
   };
 }
 
@@ -967,7 +1239,14 @@ export interface IndiaExpertPayoutLedgerEntry {
   grossInr: number;
   platformFeePct: number;
   platformFeeInr: number;
+  platformFeeGstPct: number;
+  platformFeeGstInr: number;
+  tdsPct: number;
+  tdsInr: number;
   payoutInr: number;
+  invoiceNumber: string;
+  invoice: MarketplaceInvoice;
+  escrowStatus?: string;
   paidAt?: string;
   payoutRequestedAt?: string;
   payoutApprovedAt?: string;
@@ -975,12 +1254,20 @@ export interface IndiaExpertPayoutLedgerEntry {
   payoutFailedAt?: string;
   payoutFailureReason?: string;
   payoutRef?: string;
+  refundedAt?: string;
+  refundReason?: string;
   updatedAt?: string;
 }
 
 export interface IndiaExpertPayoutLedger {
-  provider: 'not_configured';
-  configured: false;
+  provider: MarketplacePaymentProvider;
+  configured: boolean;
+  config: {
+    platformFeePct: number;
+    tdsPct: number;
+    gstOnFeePct: number;
+    escrowEnabled: boolean;
+  };
   entries: IndiaExpertPayoutLedgerEntry[];
   summary: {
     pendingCount: number;
@@ -994,6 +1281,10 @@ export interface IndiaExpertPayoutLedger {
     cancelledCount: number;
     notConfiguredCount: number;
     totalGrossInr: number;
+    totalPlatformFeeInr: number;
+    totalPlatformFeeGstInr: number;
+    totalTdsInr: number;
+    totalPayoutInr: number;
   };
   disclaimer: string;
 }
@@ -1001,7 +1292,9 @@ export interface IndiaExpertPayoutLedger {
 export async function getIndiaExpertPayoutLedger(params: {
   db: IndiaStore;
   userId: string;
+  env?: NodeJS.ProcessEnv;
 }): Promise<IndiaExpertPayoutLedger> {
+  const config = resolveMarketplaceConfig(params.env ?? process.env);
   const records = await params.db.listIndiaRecords(params.userId, 'india_expert_booking', {
     limit: 200,
   });
@@ -1010,62 +1303,89 @@ export async function getIndiaExpertPayoutLedger(params: {
     .filter(
       (booking) => booking.payoutStatus !== 'not_configured' || booking.paymentStatus === 'paid',
     )
-    .map((booking) => ({
-      bookingId: booking.id,
-      expertId: booking.expertId,
-      expertName: booking.expertName,
-      topic: booking.topic,
-      status: booking.status,
-      paymentStatus: booking.paymentStatus,
-      payoutStatus: booking.payoutStatus,
-      currency: 'INR',
-      grossInr: booking.priceInr,
-      platformFeePct: booking.platformFeePct,
-      platformFeeInr: booking.platformFeeInr,
-      payoutInr: booking.payoutAmountInr,
-      ...(booking.paidAt ? { paidAt: booking.paidAt } : {}),
-      ...(booking.payoutRequestedAt ? { payoutRequestedAt: booking.payoutRequestedAt } : {}),
-      ...(booking.payoutApprovedAt ? { payoutApprovedAt: booking.payoutApprovedAt } : {}),
-      ...(booking.payoutPaidAt ? { payoutPaidAt: booking.payoutPaidAt } : {}),
-      ...(booking.payoutFailedAt ? { payoutFailedAt: booking.payoutFailedAt } : {}),
-      ...(booking.payoutFailureReason ? { payoutFailureReason: booking.payoutFailureReason } : {}),
-      ...(booking.payoutRef ? { payoutRef: booking.payoutRef } : {}),
-      ...(booking.updatedAt ? { updatedAt: booking.updatedAt } : {}),
-    }));
+    .map((booking) => {
+      const invoice = buildMarketplaceInvoice(booking);
+      return {
+        bookingId: booking.id,
+        expertId: booking.expertId,
+        expertName: booking.expertName,
+        topic: booking.topic,
+        status: booking.status,
+        paymentStatus: booking.paymentStatus,
+        payoutStatus: booking.payoutStatus,
+        currency: 'INR' as const,
+        grossInr: booking.priceInr,
+        platformFeePct: booking.platformFeePct,
+        platformFeeInr: booking.platformFeeInr,
+        platformFeeGstPct: booking.platformFeeGstPct ?? INDIA_EXPERT_GST_ON_FEE_PCT,
+        platformFeeGstInr: booking.platformFeeGstInr ?? 0,
+        tdsPct: booking.tdsPct ?? INDIA_EXPERT_TDS_PCT,
+        tdsInr: booking.tdsInr ?? 0,
+        payoutInr: booking.payoutAmountInr,
+        invoiceNumber: invoice.invoiceNumber,
+        invoice,
+        ...(booking.escrowStatus ? { escrowStatus: booking.escrowStatus } : {}),
+        ...(booking.paidAt ? { paidAt: booking.paidAt } : {}),
+        ...(booking.payoutRequestedAt ? { payoutRequestedAt: booking.payoutRequestedAt } : {}),
+        ...(booking.payoutApprovedAt ? { payoutApprovedAt: booking.payoutApprovedAt } : {}),
+        ...(booking.payoutPaidAt ? { payoutPaidAt: booking.payoutPaidAt } : {}),
+        ...(booking.payoutFailedAt ? { payoutFailedAt: booking.payoutFailedAt } : {}),
+        ...(booking.payoutFailureReason ? { payoutFailureReason: booking.payoutFailureReason } : {}),
+        ...(booking.payoutRef ? { payoutRef: booking.payoutRef } : {}),
+        ...(booking.refundedAt ? { refundedAt: booking.refundedAt } : {}),
+        ...(booking.refundReason ? { refundReason: booking.refundReason } : {}),
+        ...(booking.updatedAt ? { updatedAt: booking.updatedAt } : {}),
+      };
+    });
   const pending = entries.filter((entry) => entry.payoutStatus === 'pending');
   const approved = entries.filter((entry) => entry.payoutStatus === 'approved');
   const paid = entries.filter((entry) => entry.payoutStatus === 'paid');
   const failed = entries.filter((entry) => entry.payoutStatus === 'failed');
+  const provider = config.paymentProvider;
   return {
-    provider: 'not_configured',
-    configured: false,
+    provider,
+    configured: provider === 'manual' || config.pspConfigured,
+    config: {
+      platformFeePct: config.platformFeePct,
+      tdsPct: config.tdsPct,
+      gstOnFeePct: config.gstOnFeePct,
+      escrowEnabled: config.escrowEnabled,
+    },
     entries,
     summary: {
       pendingCount: pending.length,
-      pendingInr: pending.reduce((sum, entry) => sum + entry.payoutInr, 0),
+      pendingInr: roundInr(pending.reduce((sum, entry) => sum + entry.payoutInr, 0)),
       approvedCount: approved.length,
-      approvedInr: approved.reduce((sum, entry) => sum + entry.payoutInr, 0),
+      approvedInr: roundInr(approved.reduce((sum, entry) => sum + entry.payoutInr, 0)),
       paidCount: paid.length,
-      paidInr: paid.reduce((sum, entry) => sum + entry.payoutInr, 0),
+      paidInr: roundInr(paid.reduce((sum, entry) => sum + entry.payoutInr, 0)),
       failedCount: failed.length,
-      failedInr: failed.reduce((sum, entry) => sum + entry.payoutInr, 0),
+      failedInr: roundInr(failed.reduce((sum, entry) => sum + entry.payoutInr, 0)),
       cancelledCount: entries.filter((entry) => entry.payoutStatus === 'cancelled').length,
       notConfiguredCount: bookings.filter((booking) => booking.payoutStatus === 'not_configured')
         .length,
-      totalGrossInr: entries.reduce((sum, entry) => sum + entry.grossInr, 0),
+      totalGrossInr: roundInr(entries.reduce((sum, entry) => sum + entry.grossInr, 0)),
+      totalPlatformFeeInr: roundInr(entries.reduce((sum, entry) => sum + entry.platformFeeInr, 0)),
+      totalPlatformFeeGstInr: roundInr(
+        entries.reduce((sum, entry) => sum + entry.platformFeeGstInr, 0),
+      ),
+      totalTdsInr: roundInr(entries.reduce((sum, entry) => sum + entry.tdsInr, 0)),
+      totalPayoutInr: roundInr(entries.reduce((sum, entry) => sum + entry.payoutInr, 0)),
     },
     disclaimer:
-      'Payout ledger is derived from booking payment state. No live payout provider is configured; manual settlement transitions (pending -> approved -> paid/failed) are recorded by operators.',
+      'Payout ledger is derived from booking payment state. Payouts are settled manually by operators (pending -> approved -> paid/failed); platform fee, GST on fee and TDS are computed per configured rates.',
   };
 }
 
 export interface IndiaExpertPayoutRequestResult {
   ok: true;
-  status: 'not_configured' | 'paid';
-  provider: 'not_configured';
-  configured: false;
+  idempotent?: boolean;
+  status: 'pending' | 'paid';
+  provider: 'manual';
+  configured: true;
   payoutStatus: IndiaExpertPayoutStatus;
   booking: IndiaExpertBooking;
+  auditId?: string;
   message: string;
 }
 
@@ -1074,16 +1394,19 @@ export async function requestIndiaExpertPayout(params: {
   userId: string;
   bookingId: string;
   now?: Date;
+  env?: NodeJS.ProcessEnv;
 }): Promise<IndiaExpertPayoutRequestResult> {
   const { db, userId } = params;
   const now = params.now ?? new Date();
+  const config = resolveMarketplaceConfig(params.env ?? process.env);
   const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
   if (booking.payoutStatus === 'paid') {
     return {
       ok: true,
+      idempotent: true,
       status: 'paid',
-      provider: 'not_configured',
-      configured: false,
+      provider: 'manual',
+      configured: true,
       payoutStatus: 'paid',
       booking,
       message: 'Payout for this booking is already recorded as paid.',
@@ -1095,6 +1418,26 @@ export async function requestIndiaExpertPayout(params: {
   if (booking.payoutStatus === 'cancelled') {
     throw new CommerceError(409, 'Payout for this booking was cancelled');
   }
+  if (config.escrowEnabled && booking.status !== 'completed' && booking.status !== 'requested') {
+    throw new CommerceError(409, 'Escrow payout is released only after the session is completed', {
+      code: 'escrow_release_pending',
+    });
+  }
+  if (
+    booking.payoutStatus === 'approved' ||
+    (booking.payoutStatus === 'pending' && booking.payoutRequestedAt)
+  ) {
+    return {
+      ok: true,
+      idempotent: true,
+      status: 'pending',
+      provider: 'manual',
+      configured: true,
+      payoutStatus: booking.payoutStatus,
+      booking,
+      message: `Payout request is already ${booking.payoutStatus}.`,
+    };
+  }
   const timestamp = now.toISOString();
   const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
     ...record.data,
@@ -1105,15 +1448,28 @@ export async function requestIndiaExpertPayout(params: {
   if (!updated) {
     throw new CommerceError(404, `Unknown booking: ${booking.id}`);
   }
+  const requested = bookingFromRecord(updated);
+  const auditId = await recordMarketplaceAudit(db, userId, {
+    action: 'payout.requested',
+    bookingId: requested.id,
+    expertId: requested.expertId,
+    fromPayoutStatus: booking.payoutStatus,
+    toPayoutStatus: 'pending',
+    amountInr: requested.payoutAmountInr,
+    actorId: userId,
+    createdAt: timestamp,
+  });
   return {
     ok: true,
-    status: 'not_configured',
-    provider: 'not_configured',
-    configured: false,
+    idempotent: false,
+    status: 'pending',
+    provider: 'manual',
+    configured: true,
     payoutStatus: 'pending',
-    booking: bookingFromRecord(updated),
+    booking: requested,
+    ...(auditId ? { auditId } : {}),
     message:
-      'No live marketplace payout provider is configured; payout request recorded as pending for manual settlement.',
+      'Payout request recorded as pending for manual settlement (failed payouts can be retried to pending).',
   };
 }
 
@@ -1166,6 +1522,7 @@ export interface IndiaExpertManualSettlementResult {
   paymentStatus: 'paid';
   payoutStatus: IndiaExpertPayoutStatus;
   booking: IndiaExpertBooking;
+  invoice?: MarketplaceInvoice;
   auditId?: string;
   message: string;
 }
@@ -1181,9 +1538,11 @@ export async function settleIndiaExpertBookingPayment(params: {
   bookingId: string;
   body?: Record<string, unknown>;
   now?: Date;
+  env?: NodeJS.ProcessEnv;
 }): Promise<IndiaExpertManualSettlementResult> {
   const { db, userId, body = {} } = params;
   const now = params.now ?? new Date();
+  const config = resolveMarketplaceConfig(params.env ?? process.env);
   const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
   let paymentRef: string | undefined;
   if (body.paymentRef !== undefined && body.paymentRef !== null && body.paymentRef !== '') {
@@ -1220,12 +1579,17 @@ export async function settleIndiaExpertBookingPayment(params: {
 
   const timestamp = now.toISOString();
   const resolvedPaymentRef = paymentRef ?? booking.paymentRef;
+  const invoiceNumber = booking.invoiceNumber ?? marketplaceInvoiceNumber(booking.id, timestamp);
+  const invoiceDate = booking.invoiceDate ?? timestamp.slice(0, 10);
   const patch = {
     ...record.data,
     paymentStatus: 'paid',
     paymentProvider: 'manual',
     ...(resolvedPaymentRef !== undefined ? { paymentRef: resolvedPaymentRef } : {}),
     paidAt: booking.paidAt ?? timestamp,
+    invoiceNumber,
+    invoiceDate,
+    escrowStatus: config.escrowEnabled ? 'held' : (booking.escrowStatus ?? 'not_enabled'),
     payoutStatus: booking.payoutStatus === 'paid' ? 'paid' : 'pending',
     updatedAt: timestamp,
   };
@@ -1268,10 +1632,21 @@ export async function settleIndiaExpertBookingPayment(params: {
     provider: 'manual',
     paymentRef: resolvedPaymentRef ?? null,
     amountInr: settled.priceInr,
+    invoiceNumber,
     note: note ?? null,
     actorId: userId,
     createdAt: timestamp,
   });
+  if (!auditId) {
+    // Roll back the state change when the durable audit trail cannot be written.
+    await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+      ...record.data,
+      updatedAt: timestamp,
+    });
+    throw new CommerceError(500, 'Audit trail unavailable; payment settlement rolled back', {
+      code: 'audit_unavailable',
+    });
+  }
   await recordMarketplaceUsage(db, userId, 'marketplace.payment.settled', settled.priceInr, {
     bookingId: settled.id,
     paymentRef: resolvedPaymentRef ?? null,
@@ -1283,7 +1658,8 @@ export async function settleIndiaExpertBookingPayment(params: {
     paymentStatus: 'paid',
     payoutStatus: settled.payoutStatus,
     booking: settled,
-    ...(auditId ? { auditId } : {}),
+    invoice: buildMarketplaceInvoice(settled),
+    auditId,
     message: 'Booking payment recorded as manually settled; payout is pending.',
   };
 }
@@ -1360,10 +1736,17 @@ export async function updateIndiaExpertPayoutStatus(params: {
     ...(resolvedPayoutRef !== undefined ? { payoutRef: resolvedPayoutRef } : {}),
     ...(target === 'approved' ? { payoutApprovedAt: timestamp } : {}),
     ...(target === 'paid' ? { payoutPaidAt: timestamp } : {}),
+    ...(target === 'paid' && booking.escrowStatus === 'held' ? { escrowStatus: 'released' } : {}),
     ...(target === 'failed'
       ? { payoutFailedAt: timestamp, payoutFailureReason: note ?? 'marked_failed' }
       : {}),
-    ...(target === 'pending' ? { payoutRequestedAt: booking.payoutRequestedAt ?? timestamp } : {}),
+    ...(target === 'pending'
+      ? {
+          payoutRequestedAt: booking.payoutRequestedAt ?? timestamp,
+          payoutFailedAt: null,
+          payoutFailureReason: null,
+        }
+      : {}),
   };
   const updated =
     db.updateIndiaRecordIf && record.data.payoutStatus !== undefined
@@ -1401,10 +1784,20 @@ export async function updateIndiaExpertPayoutStatus(params: {
     toPayoutStatus: target,
     payoutRef: resolvedPayoutRef ?? null,
     amountInr: transitioned.payoutAmountInr,
+    tdsInr: transitioned.tdsInr ?? null,
     note: note ?? null,
     actorId: userId,
     createdAt: timestamp,
   });
+  if (!auditId) {
+    await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+      ...record.data,
+      updatedAt: timestamp,
+    });
+    throw new CommerceError(500, 'Audit trail unavailable; payout transition rolled back', {
+      code: 'audit_unavailable',
+    });
+  }
   await recordMarketplaceUsage(
     db,
     userId,
@@ -1417,7 +1810,138 @@ export async function updateIndiaExpertPayoutStatus(params: {
     idempotent: false,
     payoutStatus: target,
     booking: transitioned,
-    ...(auditId ? { auditId } : {}),
+    auditId,
     message: `Payout marked ${target}.`,
+  };
+}
+
+export interface IndiaExpertRefundResult {
+  ok: true;
+  idempotent: boolean;
+  paymentStatus: 'refunded';
+  payoutStatus: IndiaExpertPayoutStatus;
+  booking: IndiaExpertBooking;
+  refundAmountInr: number;
+  auditId?: string;
+  message: string;
+}
+
+/**
+ * Refunds a booking payment (operator action). Idempotent on repeat calls;
+ * cancels a pending payout unless it was already paid, marks escrow refunded
+ * and writes an audit record (rolled back if audit cannot be persisted).
+ */
+export async function refundIndiaExpertBooking(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  body?: Record<string, unknown>;
+  now?: Date;
+}): Promise<IndiaExpertRefundResult> {
+  const { db, userId, body = {} } = params;
+  const now = params.now ?? new Date();
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  let reason: string | undefined;
+  if (body.reason !== undefined && body.reason !== null && body.reason !== '') {
+    reason = requireString(body.reason, 'reason', { maxLength: 300 });
+  }
+  let refundRef: string | undefined;
+  if (body.refundRef !== undefined && body.refundRef !== null && body.refundRef !== '') {
+    refundRef = requireString(body.refundRef, 'refundRef', { maxLength: 120 });
+  }
+  if (booking.paymentStatus === 'refunded') {
+    return {
+      ok: true,
+      idempotent: true,
+      paymentStatus: 'refunded',
+      payoutStatus: booking.payoutStatus,
+      booking,
+      refundAmountInr: booking.priceInr,
+      message: 'Booking payment is already refunded.',
+    };
+  }
+  if (booking.paymentStatus !== 'paid' && booking.paymentStatus !== 'pending') {
+    throw new CommerceError(409, 'Only paid or pending bookings can be refunded');
+  }
+  if (booking.payoutStatus === 'paid') {
+    throw new CommerceError(409, 'Cannot refund a booking whose payout is already paid');
+  }
+  const timestamp = now.toISOString();
+  const patch = {
+    ...record.data,
+    paymentStatus: 'refunded',
+    payoutStatus: 'cancelled',
+    escrowStatus: booking.escrowStatus === 'held' ? 'refunded' : booking.escrowStatus ?? 'not_enabled',
+    refundedAt: timestamp,
+    ...(reason !== undefined ? { refundReason: reason } : {}),
+    ...(refundRef !== undefined ? { refundRef } : {}),
+    updatedAt: timestamp,
+  };
+  const updated =
+    db.updateIndiaRecordIf && record.data.paymentStatus !== undefined
+      ? await db.updateIndiaRecordIf(
+          userId,
+          'india_expert_booking',
+          booking.id,
+          { paymentStatus: booking.paymentStatus },
+          patch,
+        )
+      : await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, patch);
+  if (!updated) {
+    const latest = await db.getIndiaRecord(userId, 'india_expert_booking', booking.id);
+    if (!latest) {
+      throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+    }
+    const latestBooking = bookingFromRecord(latest);
+    if (latestBooking.paymentStatus === 'refunded') {
+      return {
+        ok: true,
+        idempotent: true,
+        paymentStatus: 'refunded',
+        payoutStatus: latestBooking.payoutStatus,
+        booking: latestBooking,
+        refundAmountInr: latestBooking.priceInr,
+        message: 'Booking payment is already refunded.',
+      };
+    }
+    throw new CommerceError(409, 'Booking payment state changed; retry refund');
+  }
+  const refunded = bookingFromRecord(updated);
+  const auditId = await recordMarketplaceAudit(db, userId, {
+    action: 'payment.refunded',
+    bookingId: refunded.id,
+    expertId: refunded.expertId,
+    fromPaymentStatus: booking.paymentStatus,
+    toPaymentStatus: 'refunded',
+    fromPayoutStatus: booking.payoutStatus,
+    toPayoutStatus: 'cancelled',
+    amountInr: refunded.priceInr,
+    refundRef: refundRef ?? null,
+    reason: reason ?? null,
+    actorId: userId,
+    createdAt: timestamp,
+  });
+  if (!auditId) {
+    await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+      ...record.data,
+      updatedAt: timestamp,
+    });
+    throw new CommerceError(500, 'Audit trail unavailable; refund rolled back', {
+      code: 'audit_unavailable',
+    });
+  }
+  await recordMarketplaceUsage(db, userId, 'marketplace.payment.refunded', refunded.priceInr, {
+    bookingId: refunded.id,
+    refundRef: refundRef ?? null,
+  });
+  return {
+    ok: true,
+    idempotent: false,
+    paymentStatus: 'refunded',
+    payoutStatus: refunded.payoutStatus,
+    booking: refunded,
+    refundAmountInr: refunded.priceInr,
+    auditId,
+    message: 'Booking payment refunded; payout cancelled.',
   };
 }

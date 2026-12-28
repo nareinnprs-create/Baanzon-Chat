@@ -1,6 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Switch, useToastContext } from '@librechat/client';
-import { subscribeToPush, unsubscribeFromPush } from '~/lib/webPush';
+import {
+  getPushSubscription,
+  subscribeToPush,
+  unsubscribeFromPush,
+} from '~/lib/webPush';
 import { useGetPushConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 
@@ -14,6 +18,22 @@ export default function PushNotificationsToggle() {
   const { data: pushConfig, isLoading } = useGetPushConfig();
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const pushAvailable = pushConfig?.enabled === true && Boolean(pushConfig.publicKey);
+
+  useEffect(() => {
+    if (!pushAvailable) {
+      return;
+    }
+    let cancelled = false;
+    void getPushSubscription().then((subscription) => {
+      if (!cancelled) {
+        setEnabled(subscription != null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pushAvailable]);
 
   if (isLoading || pushConfig?.enabled !== true || !pushConfig.publicKey) {
     return null;

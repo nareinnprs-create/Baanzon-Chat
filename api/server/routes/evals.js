@@ -103,4 +103,17 @@ router.post('/runs', configMiddleware, (req, res) => handlersFor(req).createRun(
 router.get('/runs', (req, res) => handlersFor(req).listRuns(req, res));
 router.get('/runs/:id', (req, res) => handlersFor(req).getRun(req, res));
 
+/** Model catalog (cost/latency metadata + failover chains) and live gateway
+ *  health for the UI/ops surfaces. Lazy requires keep route unit tests light. */
+router.get('/catalog', (req, res) => {
+  const { getModelCatalog } = require('~/server/services/billing/modelRouter');
+  const { getGatewayHealthSnapshot } = require('~/server/services/Endpoints/gatewayFailover');
+  const tier = String(req.user?.subscriptionTier || req.query?.tier || 'free').toLowerCase();
+  return res.status(200).json({
+    tier,
+    models: getModelCatalog(tier),
+    health: getGatewayHealthSnapshot(),
+  });
+});
+
 module.exports = router;

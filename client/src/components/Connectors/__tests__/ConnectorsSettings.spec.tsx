@@ -12,6 +12,9 @@ jest.mock('../api', () => ({
   startConnectorOAuth: jest.fn(),
   disconnectConnector: jest.fn(),
   executeConnectorTool: jest.fn(),
+  startConnectorSync: jest.fn(),
+  listConnectorSyncJobs: jest.fn(),
+  listConnectorSyncLogs: jest.fn(),
 }));
 
 jest.mock('~/hooks', () => ({

@@ -6,4 +6,5 @@ export * from './client';
 export * from './oauth';
 export * from './params';
 export * from './mock';
+export * from './sync';
 export * from './types';

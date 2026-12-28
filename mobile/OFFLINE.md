@@ -1,8 +1,9 @@
 # Mobile Wrapper — Offline, Low-Data & Shortcuts Guidance
 
-Additive guidance only: no native modules, permissions, or dependencies were
-added. `App.tsx` and `app.json` are unchanged, so `expo export` / existing
-self-checks keep working.
+Additive guidance only: no npm dependencies or permissions were added. Later
+changes added a local Expo config plugin (`plugins/withAndroidShareText.js`)
+and an optional native push adapter (`src/nativePush.ts`); the offline layer
+below is unchanged and `npm run typecheck` / `npm run selfcheck` keep working.
 
 ## What already works in the WebView
 
@@ -47,16 +48,19 @@ JS bundles after deploys. For a custom native offline screen, prefer keeping
 
 ## Share intent (Android)
 
-`mobile/app.json` registers `ACTION_SEND` / `text/plain`, which launches the
-app, but `Intent.EXTRA_TEXT` is not readable from JS without a native module or
-config plugin (deliberately not added: no new native dependencies). Until a
-plugin is added, shared text is not forwarded into the WebView. The PWA
-`share_target` (`/share` → `ShareTargetHandler`) covers installed-browser
-sharing; for in-app sharing, the web UI's own share buttons work in the WebView.
+`mobile/app.json` registers `ACTION_SEND` / `text/plain` and loads the local
+config plugin `plugins/withAndroidShareText.js`. On prebuild the plugin patches
+the generated Kotlin `MainActivity` (`onCreate` and `onNewIntent`) to rewrite
+shared text into `baanzonchat://share?text=<encoded>`, which React Native
+`Linking` delivers through the existing deep-link path to the web `/share`
+route (`ShareTargetRoute` → `ShareTargetHandler`). The PWA `share_target`
+(`/share` → `ShareTargetHandler`) covers installed-browser sharing; for in-app
+sharing, the web UI's own share buttons work in the WebView.
 
-If native share is added later, a config plugin should map `EXTRA_TEXT` to a
-deep link (`baanzonchat://c/new?text=...`) or inject it via the bridge script
-in `src/bridge.ts`; no change is needed in the offline queue.
+The plugin only runs during `expo prebuild`; it has no effect on an already
+generated `android/` directory until prebuild is re-run. Verify on a device
+with a fresh prebuild; if the share text is empty the intent falls through to
+the normal app launch.
 
 ## Deep links
 
@@ -76,6 +80,8 @@ keeps query strings in `resolveDeepLink`).
 
 ## Desktop (Tauri)
 
-`desktop/` wraps the same web build, so the offline components and cache behave
-identically. Tauri's webview shares the same `localStorage`/IndexedDB
-limitations as the mobile wrapper; no extra config is required for this slice.
+`desktop/` wraps the same live web build, so the same web offline components
+and cache run in its WebView. Tauri's webview shares the same
+`localStorage`/IndexedDB limitations as the mobile wrapper. The desktop base
+config now sets an explicit CSP and only enables updater artifacts when
+`TAURI_UPDATER_PUBKEY` is supplied (see `desktop/README.md`).

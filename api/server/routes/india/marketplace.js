@@ -1,5 +1,7 @@
 const express = require('express');
+const { SystemCapabilities } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const db = require('~/models');
 const {
   listIndiaExpertBookings,
@@ -9,11 +11,13 @@ const {
   initiateIndiaExpertPayment,
   requestIndiaExpertPayout,
   settleIndiaExpertBookingPayment,
+  refundIndiaExpertBooking,
   updateIndiaExpertPayoutStatus,
   getIndiaExpertPayoutLedger,
 } = require('@librechat/api');
 
 const router = express.Router();
+const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
 
 function resolveUserId(req) {
   const user = req.user;
@@ -61,6 +65,7 @@ router.get(
 
 router.patch(
   '/marketplace/bookings/:id/status',
+  requireAdminAccess,
   route(async (req) =>
     updateIndiaExpertBookingStatus({
       db,
@@ -90,14 +95,16 @@ router.post(
       db,
       userId: req.indiaUserId,
       bookingId: req.params.id,
-      body: req.body || {},
+      // Owners may cancel with a reason only; payment transitions stay operator-only.
+      body: req.body?.reason !== undefined ? { reason: req.body.reason } : {},
     }),
   ),
 );
 
-/* Payment/payout are explicit pending/not_configured until a live provider is wired */
+/* Payment/payout: configurable manual/PSP flow (fails closed when a PSP is unconfigured) */
 router.post(
   '/marketplace/bookings/:id/payment',
+  requireAdminAccess,
   route(async (req) =>
     initiateIndiaExpertPayment({
       db,
@@ -109,6 +116,7 @@ router.post(
 
 router.post(
   '/marketplace/bookings/:id/payout',
+  requireAdminAccess,
   route(async (req) =>
     requestIndiaExpertPayout({
       db,
@@ -121,6 +129,7 @@ router.post(
 /* Manual/operator settlement and payout transitions (no live PSP required) */
 router.post(
   '/marketplace/bookings/:id/settle',
+  requireAdminAccess,
   route(async (req) =>
     settleIndiaExpertBookingPayment({
       db,
@@ -131,8 +140,22 @@ router.post(
   ),
 );
 
+router.post(
+  '/marketplace/bookings/:id/refund',
+  requireAdminAccess,
+  route(async (req) =>
+    refundIndiaExpertBooking({
+      db,
+      userId: req.indiaUserId,
+      bookingId: req.params.id,
+      body: req.body || {},
+    }),
+  ),
+);
+
 router.patch(
   '/marketplace/bookings/:id/payout/status',
+  requireAdminAccess,
   route(async (req) =>
     updateIndiaExpertPayoutStatus({
       db,

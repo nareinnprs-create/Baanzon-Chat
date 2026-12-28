@@ -7,8 +7,14 @@ const {
 const { isAgentsEndpoint, removeNullishValues, Constants } = require('librechat-data-provider');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
-const { routeRequestModel, toPublicModelId } = require('~/server/services/billing/modelRouter');
+const {
+  routeRequestModel,
+  toPublicModelId,
+  TIER_BUDGETS,
+} = require('~/server/services/billing/modelRouter');
 const db = require('~/models');
+
+const EFFORT_LEVELS = new Set(['low', 'medium', 'high']);
 
 const loadAgent = (params) =>
   loadAgentFn(params, {
@@ -32,19 +38,33 @@ const buildOptions = (req, endpoint, parsedBody, endpointType) => {
       : requestedModel;
   delete model_parameters.lane;
   const tier = String(req.user?.subscriptionTier || 'free').toLowerCase();
-  const routedCfg = routeRequestModel(
-    tier,
-    routedModel,
-    requestedLane,
-    String(req.body?.text || ''),
-  ) || {
+  const text = typeof req.body?.text === 'string' ? req.body.text : '';
+  const routedCfg = routeRequestModel(tier, routedModel, requestedLane, text) || {
     model: routedModel,
+    ...(TIER_BUDGETS[tier] || TIER_BUDGETS.free),
   };
   model_parameters.model = routedCfg.model;
   if (routedCfg.maxContextTokens) model_parameters.maxContextTokens = routedCfg.maxContextTokens;
   if (routedCfg.max_tokens) model_parameters.max_tokens = routedCfg.max_tokens;
+  // Thinking/effort control: accept `effort` as an alias and map auto/none to
+  // the provider default; only low/medium/high are forwarded as reasoning_effort.
+  const rawEffort = String(
+    req.body?.reasoning_effort ??
+      model_parameters.reasoning_effort ??
+      req.body?.effort ??
+      model_parameters.effort ??
+      '',
+  )
+    .trim()
+    .toLowerCase();
+  delete model_parameters.effort;
+  if (EFFORT_LEVELS.has(rawEffort)) {
+    model_parameters.reasoning_effort = rawEffort;
+  } else if (rawEffort === 'auto' || rawEffort === 'none') {
+    delete model_parameters.reasoning_effort;
+  }
   logger.info(
-    `[modelRouter] tier=${tier} requested=${requestedModel} routed=${model_parameters.model} ctx=${model_parameters.maxContextTokens} out=${model_parameters.max_tokens}`,
+    `[modelRouter] tier=${tier} requested=${requestedModel} routed=${model_parameters.model} lane=${routedCfg.lane || 'balanced'} effort=${model_parameters.reasoning_effort || 'auto'} ctx=${model_parameters.maxContextTokens} out=${model_parameters.max_tokens}`,
   );
   const agentPromise = loadAgent({
     req,

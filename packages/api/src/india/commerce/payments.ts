@@ -9,7 +9,13 @@ import {
   type IndiaCreditGrantSource,
   type IndiaCreditUsageEntry,
 } from './credits';
-import { CommerceError, hydrateRecord, requireString, type IndiaStore } from './errors';
+import {
+  CommerceError,
+  hydrateRecord,
+  requireString,
+  type IndiaStore,
+  type IndiaStoreRecord,
+} from './errors';
 
 export type PaymentAudience = 'student' | 'family' | 'sme' | 'group' | 'college';
 export type PaymentPeriod = 'daily' | 'weekly' | 'monthly' | 'annual' | 'pack';
@@ -23,6 +29,8 @@ export interface IndiaPaymentPlan {
   credits: number;
   description: string;
   features: string[];
+  /** Included seats for group/college/family plans (defaults to 1). */
+  seats?: number;
 }
 
 export const INDIA_PAYMENT_PLANS: IndiaPaymentPlan[] = [
@@ -85,6 +93,7 @@ export const INDIA_PAYMENT_PLANS: IndiaPaymentPlan[] = [
     credits: 1200,
     description: 'Monthly family plan for study, health records and household admin.',
     features: ['1200 credits', 'Valid for 30 days', 'Up to 4 family profiles'],
+    seats: 4,
   },
   {
     id: 'family-credit-pack',
@@ -115,6 +124,7 @@ export const INDIA_PAYMENT_PLANS: IndiaPaymentPlan[] = [
     credits: 3000,
     description: 'Monthly business plan for invoices, expenses, cashflow and reports.',
     features: ['3000 credits', 'Valid for 30 days', 'GST invoice and cashflow reports'],
+    seats: 5,
   },
   {
     id: 'sme-credit-pack',
@@ -135,6 +145,7 @@ export const INDIA_PAYMENT_PLANS: IndiaPaymentPlan[] = [
     credits: 9000,
     description: 'Annual shared credits for families and small friend groups.',
     features: ['9000 credits', 'Valid for 365 days', 'Up to 6 profiles or seats'],
+    seats: 6,
   },
   {
     id: 'group-seat-pack',
@@ -145,6 +156,7 @@ export const INDIA_PAYMENT_PLANS: IndiaPaymentPlan[] = [
     credits: 1200,
     description: 'No-expiry seat pack for a small family or study group.',
     features: ['1200 credits', 'No expiry', 'Up to 3 profiles or seats'],
+    seats: 3,
   },
   {
     id: 'college-cohort-monthly',
@@ -160,6 +172,7 @@ export const INDIA_PAYMENT_PLANS: IndiaPaymentPlan[] = [
       'Up to 30 student seats',
       'Shared cohort pool',
     ],
+    seats: 30,
   },
   {
     id: 'college-seat-pack',
@@ -170,6 +183,7 @@ export const INDIA_PAYMENT_PLANS: IndiaPaymentPlan[] = [
     credits: 2000,
     description: 'No-expiry seat pack for a small college cohort or department.',
     features: ['2000 credits', 'No expiry', 'Up to 5 student seats'],
+    seats: 5,
   },
 ];
 
@@ -208,6 +222,52 @@ export interface UpiUriInput {
 
 const VPA_PATTERN = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/;
 const TR_PATTERN = /^[A-Za-z0-9_-]{1,35}$/;
+const UPI_REFERENCE_PATTERN = /^[A-Za-z0-9._-]{6,64}$/;
+
+function firstNonEmptyString(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+  return null;
+}
+
+/** Returns undefined when the provider omitted the amount, null when it is invalid. */
+function parseResponseAmount(value: unknown): number | null | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const amount = typeof value === 'string' ? Number(value) : value;
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
+  return Math.round(amount * 100) / 100;
+}
+
+type IndiaPaymentLookupStore = IndiaStore & {
+  findIndiaRecordsByFilter?: (
+    kind: string,
+    filter: Record<string, unknown>,
+  ) => Promise<IndiaStoreRecord[]>;
+};
+
+async function paymentReferenceAlreadyUsed(params: {
+  db: IndiaStore;
+  userId: string;
+  paymentId: string;
+  reference: string;
+}): Promise<boolean> {
+  const { db, userId, paymentId, reference } = params;
+  const lookup = (db as IndiaPaymentLookupStore).findIndiaRecordsByFilter;
+  const records =
+    typeof lookup === 'function'
+      ? await lookup('india_payment', { providerTxnId: reference })
+      : await db.listIndiaRecords(userId, 'india_payment', {
+          limit: 200,
+          filter: { providerTxnId: reference },
+        });
+  return records.some((record) => {
+    if (record.id === paymentId) return false;
+    return record.data?.providerTxnId === reference;
+  });
+}
 
 export function normalizeAmountInr(value: unknown): number {
   const amount = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
@@ -375,6 +435,7 @@ export async function verifyIndiaUpiPayment(params: {
   payment: IndiaPayment;
   mode?: string;
   referralRewardCredits?: number;
+  planInvoice?: IndiaPlanInvoice;
 }> {
   const { db, userId, body = {}, env = process.env } = params;
   const now = params.now ?? new Date();
@@ -414,54 +475,89 @@ export async function verifyIndiaUpiPayment(params: {
       typeof env.UPI_VERIFY_URL === 'string' && env.UPI_VERIFY_URL.trim()
         ? env.UPI_VERIFY_URL.trim()
         : '';
-    if (verifyUrl) {
-      const fetchFn = params.fetchImpl ?? fetch;
-      let response: Response;
-      try {
-        response = await fetchFn(verifyUrl, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            provider: config.provider,
-            tr: payment.tr,
-            providerTxnId: supplied || undefined,
-            amountInr: payment.amountInr,
-          }),
-        });
-      } catch {
-        throw new CommerceError(502, 'UPI provider verification request failed');
-      }
-      if (!response.ok) {
-        throw new CommerceError(502, 'UPI provider verification failed');
-      }
-      const payload = (await response.json()) as {
-        paid?: boolean;
-        providerTxnId?: string;
-      };
-      if (!payload?.paid) {
-        throw new CommerceError(400, 'Payment is not confirmed by the UPI provider');
-      }
-      providerTxnId =
-        (typeof payload.providerTxnId === 'string' && payload.providerTxnId.trim()) ||
-        supplied ||
-        `UPI-${payment.tr}`;
-    } else {
-      if (!supplied) {
-        throw new CommerceError(
-          400,
-          'providerTxnId is required to verify a live UPI payment when UPI_VERIFY_URL is not set',
-        );
-      }
-      // shortcut: without UPI_VERIFY_URL the reference is trusted as supplied; add a provider
-      // webhook or UPI_VERIFY_URL before scaling live payments.
-      if (!/^[A-Za-z0-9._-]{6,64}$/.test(supplied)) {
-        throw new CommerceError(
-          400,
-          'providerTxnId must be 6-64 characters (letters, digits, dot, underscore or hyphen)',
-        );
-      }
-      providerTxnId = supplied;
+    if (!verifyUrl) {
+      // Fail closed: never trust a client-supplied UTR as proof of payment.
+      throw new CommerceError(
+        503,
+        'UPI verification is not configured. Set UPI_VERIFY_URL on the server.',
+      );
     }
+    const fetchFn = params.fetchImpl ?? fetch;
+    let response: Response;
+    try {
+      response = await fetchFn(verifyUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          provider: config.provider,
+          tr: payment.tr,
+          providerTxnId: supplied || undefined,
+          amountInr: payment.amountInr,
+        }),
+      });
+    } catch {
+      throw new CommerceError(502, 'UPI provider verification request failed');
+    }
+    if (!response.ok) {
+      throw new CommerceError(502, 'UPI provider verification failed');
+    }
+    const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object') {
+      throw new CommerceError(502, 'UPI provider verification returned an invalid response');
+    }
+    if (!payload.paid) {
+      throw new CommerceError(400, 'Payment is not confirmed by the UPI provider');
+    }
+    const responseAmount = parseResponseAmount(payload.amountInr ?? payload.amount);
+    if (responseAmount === null) {
+      throw new CommerceError(400, 'UPI provider returned an invalid payment amount');
+    }
+    if (typeof responseAmount === 'number' && Math.abs(responseAmount - payment.amountInr) > 1e-9) {
+      throw new CommerceError(
+        400,
+        'Payment amount does not match the UPI provider verification',
+      );
+    }
+    const responseTr = firstNonEmptyString(payload.tr, payload.paymentReference);
+    if (responseTr && responseTr !== payment.tr) {
+      throw new CommerceError(400, 'Payment reference does not match the UPI provider verification');
+    }
+    const responseRef = firstNonEmptyString(
+      payload.providerTxnId,
+      payload.utr,
+      payload.txnId,
+      payload.transactionId,
+    );
+    if (responseRef && supplied && responseRef !== supplied) {
+      throw new CommerceError(
+        400,
+        'Transaction reference does not match the UPI provider verification',
+      );
+    }
+    const reference = responseRef || supplied;
+    if (!reference) {
+      throw new CommerceError(400, 'UPI provider verification did not return a transaction reference');
+    }
+    if (!UPI_REFERENCE_PATTERN.test(reference)) {
+      throw new CommerceError(
+        400,
+        'providerTxnId must be 6-64 characters (letters, digits, dot, underscore or hyphen)',
+      );
+    }
+    providerTxnId = reference;
+  }
+  if (!providerTxnId) {
+    throw new CommerceError(400, 'A UPI transaction reference is required');
+  }
+  if (
+    await paymentReferenceAlreadyUsed({
+      db,
+      userId,
+      paymentId: payment.id,
+      reference: providerTxnId,
+    })
+  ) {
+    throw new CommerceError(409, 'This UPI transaction reference has already been used');
   }
 
   const paidPatch = {
@@ -490,6 +586,7 @@ export async function verifyIndiaUpiPayment(params: {
     throw new CommerceError(404, 'Payment not found');
   }
   const paidPayment = hydrateRecord<IndiaPayment>(updated);
+  let planInvoice: IndiaPlanInvoice | undefined;
   if (paidPayment.planId) {
     await grantIndiaPlanCredits({
       db,
@@ -502,13 +599,27 @@ export async function verifyIndiaUpiPayment(params: {
       metadata: { tr: paidPayment.tr, providerTxnId },
       now,
     });
+    try {
+      const invoiceResult = await generateIndiaPlanInvoice({
+        db,
+        userId,
+        planId: paidPayment.planId,
+        amountInr: paidPayment.amountInr,
+        referenceId: paidPayment.id,
+        now,
+      });
+      planInvoice = invoiceResult.invoice;
+    } catch {
+      // plan invoice is idempotent/best-effort after payment is already marked paid
+    }
   }
-  const rewardCredits = await rewardPendingReferral(db, userId, payment.id, now);
+  const rewardCredits = await rewardPendingReferral(db, userId, payment.id, now, env);
   return {
     ok: true,
     payment: paidPayment,
     mode: config.mode,
     ...(rewardCredits > 0 ? { referralRewardCredits: rewardCredits } : {}),
+    ...(planInvoice ? { planInvoice } : {}),
   };
 }
 
@@ -525,9 +636,38 @@ export async function listIndiaPaymentTransactions(params: {
 export const REFERRAL_KIND = 'india_referral';
 export const REFERRAL_REWARD_CREDITS = 50;
 const REFERRAL_CODE_PATTERN = /^BZ[A-Z0-9]{8}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type IndiaReferralRole = 'code' | 'applied';
-export type IndiaReferralStatus = 'active' | 'pending' | 'rewarded' | 'reversed';
+export interface IndiaReferralConfig {
+  rewardCredits: number;
+  referrerRewardCredits: number;
+  expiryDays: number;
+  maxPerDay: number;
+  campaignCap: number;
+}
+
+function positiveInt(value: string | undefined, fallback: number, allowZero = false): number {
+  if (typeof value !== 'string' || !value.trim()) return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < (allowZero ? 0 : 1)) return fallback;
+  return Math.floor(parsed);
+}
+
+export function resolveReferralConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): IndiaReferralConfig {
+  const rewardCredits = positiveInt(env.REFERRAL_REWARD_CREDITS, REFERRAL_REWARD_CREDITS);
+  return {
+    rewardCredits,
+    referrerRewardCredits: positiveInt(env.REFERRAL_REFERRER_REWARD_CREDITS, rewardCredits, true),
+    expiryDays: positiveInt(env.REFERRAL_EXPIRY_DAYS, 30),
+    maxPerDay: positiveInt(env.REFERRAL_MAX_PER_DAY, 10),
+    campaignCap: positiveInt(env.REFERRAL_CAMPAIGN_CAP, 100, true),
+  };
+}
+
+export type IndiaReferralRole = 'code' | 'applied' | 'referrer';
+export type IndiaReferralStatus = 'active' | 'pending' | 'rewarded' | 'reversed' | 'expired';
 
 export interface IndiaReferral {
   id: string;
@@ -540,6 +680,10 @@ export interface IndiaReferral {
   rewardedAt?: string | null;
   reversedAt?: string | null;
   reversalReason?: string | null;
+  expiresAt?: string | null;
+  expiredAt?: string | null;
+  referrerUserId?: string | null;
+  refereeUserId?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -572,17 +716,38 @@ function summarizeReferral(
   code: string,
   applied: IndiaReferral[],
   env: NodeJS.ProcessEnv,
+  rewardCredits: number = REFERRAL_REWARD_CREDITS,
 ): IndiaReferralSummary {
   const rewarded = applied.filter((item) => item.status === 'rewarded');
   return {
     code,
     shareUrl: referralShareUrl(code, env),
-    rewardCredits: REFERRAL_REWARD_CREDITS,
+    rewardCredits,
     totalRewardCredits: rewarded.reduce((sum, item) => sum + (Number(item.rewardCredits) || 0), 0),
     pendingCount: applied.filter((item) => item.status === 'pending').length,
     rewardedCount: rewarded.length,
     referrals: applied,
   };
+}
+
+type IndiaReferralGlobalStore = IndiaStore & {
+  findIndiaRecordsByFilter?: (
+    kind: string,
+    filter: Record<string, unknown>,
+  ) => Promise<Array<IndiaStoreRecord & { user?: string }>>;
+};
+
+async function lookupGlobalReferrals(
+  db: IndiaStore,
+  filter: Record<string, unknown>,
+): Promise<Array<IndiaStoreRecord & { user?: string }> | null> {
+  const lookup = (db as IndiaReferralGlobalStore).findIndiaRecordsByFilter;
+  if (typeof lookup !== 'function') return null;
+  try {
+    return await lookup(REFERRAL_KIND, filter);
+  } catch {
+    return null;
+  }
 }
 
 async function loadReferralRecords(
@@ -621,19 +786,101 @@ async function rewardPendingReferral(
   userId: string,
   paymentId: string,
   now: Date,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<number> {
+  const config = resolveReferralConfig(env);
   const { applied } = await loadReferralRecords(db, userId);
-  const pending = applied.find((item) => item.status === 'pending');
+  const pendingList = applied
+    .filter((item) => item.status === 'pending')
+    .sort((a, b) =>
+      String(a.appliedAt ?? a.createdAt ?? '').localeCompare(String(b.appliedAt ?? b.createdAt ?? '')),
+    );
+  const nowIso = now.toISOString();
+  let pending: IndiaReferral | undefined;
+  for (const candidate of pendingList) {
+    if (candidate.expiresAt && candidate.expiresAt < nowIso) {
+      await db.updateIndiaRecord(userId, REFERRAL_KIND, candidate.id, {
+        status: 'expired',
+        expiredAt: nowIso,
+        updatedAt: nowIso,
+      });
+      continue;
+    }
+    pending = candidate;
+    break;
+  }
   if (!pending) {
     return 0;
   }
+  if (config.campaignCap > 0) {
+    const globalRewarded = await lookupGlobalReferrals(db, {
+      role: 'applied',
+      code: pending.code,
+      status: 'rewarded',
+    });
+    const rewardedCount =
+      globalRewarded !== null
+        ? globalRewarded.length
+        : applied.filter((item) => item.code === pending!.code && item.status === 'rewarded')
+            .length;
+    if (rewardedCount >= config.campaignCap) {
+      await db.updateIndiaRecord(userId, REFERRAL_KIND, pending.id, {
+        status: 'expired',
+        expiredAt: nowIso,
+        updatedAt: nowIso,
+      });
+      return 0;
+    }
+  }
   const updated = await db.updateIndiaRecord(userId, REFERRAL_KIND, pending.id, {
     status: 'rewarded',
-    rewardCredits: REFERRAL_REWARD_CREDITS,
+    rewardCredits: config.rewardCredits,
     paymentId,
-    rewardedAt: now.toISOString(),
+    rewardedAt: nowIso,
+    updatedAt: nowIso,
   });
-  return updated ? REFERRAL_REWARD_CREDITS : 0;
+  if (!updated) {
+    return 0;
+  }
+  const referrerUserId =
+    typeof pending.referrerUserId === 'string' && pending.referrerUserId
+      ? pending.referrerUserId
+      : null;
+  if (referrerUserId && referrerUserId !== userId && config.referrerRewardCredits > 0) {
+    try {
+      const referrerRecords = await db.listIndiaRecords(referrerUserId, REFERRAL_KIND, {
+        limit: 200,
+      });
+      const existing = referrerRecords.find(
+        (record) =>
+          record.data?.role === 'referrer' &&
+          record.data?.refereeUserId === userId &&
+          record.data?.status === 'pending',
+      );
+      const patch = {
+        status: 'rewarded',
+        rewardCredits: config.referrerRewardCredits,
+        paymentId,
+        rewardedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      if (existing) {
+        await db.updateIndiaRecord(referrerUserId, REFERRAL_KIND, existing.id, patch);
+      } else {
+        await db.createIndiaRecord(referrerUserId, REFERRAL_KIND, {
+          role: 'referrer',
+          code: pending.code,
+          refereeUserId: userId,
+          referrerUserId,
+          appliedAt: pending.appliedAt ?? nowIso,
+          ...patch,
+        });
+      }
+    } catch {
+      // referrer ledger is user-scoped; failure must not block applicant reward
+    }
+  }
+  return config.rewardCredits;
 }
 
 export async function getOrCreateReferral(params: {
@@ -646,7 +893,7 @@ export async function getOrCreateReferral(params: {
   const now = params.now ?? new Date();
   const codeRecord = await ensureReferralCodeRecord(db, userId, now);
   const { applied } = await loadReferralRecords(db, userId);
-  return summarizeReferral(codeRecord.code, applied, env);
+  return summarizeReferral(codeRecord.code, applied, env, resolveReferralConfig(env).rewardCredits);
 }
 
 export async function listReferrals(params: {
@@ -667,6 +914,7 @@ export async function applyReferralCode(params: {
 }): Promise<{ ok: true; referral: IndiaReferral; summary: IndiaReferralSummary }> {
   const { db, userId, body = {}, env = process.env } = params;
   const now = params.now ?? new Date();
+  const config = resolveReferralConfig(env);
   const raw = requireString(body.code, 'code', { maxLength: 16 }).toUpperCase();
   if (!REFERRAL_CODE_PATTERN.test(raw)) {
     throw new CommerceError(
@@ -682,20 +930,84 @@ export async function applyReferralCode(params: {
   if (applied.some((item) => item.code === raw)) {
     throw new CommerceError(409, 'Referral code already applied');
   }
+  const dayAgo = now.getTime() - DAY_MS;
+  const recentAttempts = applied.filter((item) => {
+    const at = Date.parse(String(item.appliedAt ?? item.createdAt ?? ''));
+    return Number.isFinite(at) && at >= dayAgo;
+  }).length;
+  if (recentAttempts >= config.maxPerDay) {
+    throw new CommerceError(429, 'Too many referral attempts; try again later', {
+      code: 'referral_velocity_limit',
+      limit: config.maxPerDay,
+    });
+  }
+  let referrerUserId: string | null = null;
+  const globalCodes = await lookupGlobalReferrals(db, { role: 'code', code: raw });
+  if (globalCodes !== null) {
+    const match = globalCodes.find(
+      (record) =>
+        record.data?.role === 'code' &&
+        String(record.data?.code ?? '').toUpperCase() === raw &&
+        typeof record.user === 'string' &&
+        record.user,
+    );
+    if (!match) {
+      throw new CommerceError(404, 'Referral code not found');
+    }
+    if (match.user === userId) {
+      throw new CommerceError(400, 'You cannot apply your own referral code');
+    }
+    referrerUserId = match.user ?? null;
+  }
+  if (referrerUserId && config.campaignCap > 0) {
+    const globalRewarded = await lookupGlobalReferrals(db, {
+      role: 'applied',
+      code: raw,
+      status: 'rewarded',
+    });
+    if (globalRewarded && globalRewarded.length >= config.campaignCap) {
+      throw new CommerceError(409, 'Referral campaign cap reached', {
+        code: 'referral_campaign_cap',
+        cap: config.campaignCap,
+      });
+    }
+  }
+  const appliedAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + config.expiryDays * DAY_MS).toISOString();
   const record = await db.createIndiaRecord(userId, REFERRAL_KIND, {
     role: 'applied',
     code: raw,
     status: 'pending',
-    rewardCredits: REFERRAL_REWARD_CREDITS,
+    rewardCredits: config.rewardCredits,
     paymentId: null,
-    appliedAt: now.toISOString(),
+    appliedAt,
     rewardedAt: null,
+    expiresAt,
+    referrerUserId,
   });
+  if (referrerUserId) {
+    try {
+      await db.createIndiaRecord(referrerUserId, REFERRAL_KIND, {
+        role: 'referrer',
+        code: codeRecord.code,
+        status: 'pending',
+        rewardCredits: config.referrerRewardCredits,
+        paymentId: null,
+        refereeUserId: userId,
+        referrerUserId,
+        appliedAt,
+        rewardedAt: null,
+        expiresAt,
+      });
+    } catch {
+      // referrer ledger is user-scoped; failure must not block the applicant
+    }
+  }
   const referral = hydrateRecord<IndiaReferral>(record);
   return {
     ok: true,
     referral,
-    summary: summarizeReferral(codeRecord.code, [...applied, referral], env),
+    summary: summarizeReferral(codeRecord.code, [...applied, referral], env, config.rewardCredits),
   };
 }
 
@@ -835,6 +1147,439 @@ export async function renewIndiaPlan(params: {
     metadata: params.metadata,
     now: params.now,
   });
+}
+
+export const INDIA_PLAN_SEAT_KIND = 'india_plan_seat';
+export const INDIA_PLAN_INVOICE_KIND = 'india_plan_invoice';
+
+export interface IndiaPlanSeat {
+  id: string;
+  planId: string;
+  planName: string;
+  seatIndex: number;
+  name: string;
+  email: string;
+  userId: string | null;
+  status: 'active' | 'released';
+  referenceId: string | null;
+  assignedAt: string;
+  releasedAt?: string | null;
+}
+
+export interface IndiaPlanSeatInput {
+  name?: string;
+  email?: string;
+  userId?: string;
+}
+
+function roundInr(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function toPlanSeat(record: IndiaStoreRecord): IndiaPlanSeat {
+  const data = record.data ?? {};
+  return {
+    id: record.id,
+    planId: String(data.planId ?? ''),
+    planName: String(data.planName ?? ''),
+    seatIndex: Number(data.seatIndex) || 0,
+    name: String(data.name ?? ''),
+    email: String(data.email ?? ''),
+    userId: typeof data.userId === 'string' && data.userId ? data.userId : null,
+    status: data.status === 'released' ? 'released' : 'active',
+    referenceId: typeof data.referenceId === 'string' && data.referenceId ? data.referenceId : null,
+    assignedAt: String(data.assignedAt ?? record.createdAt ?? ''),
+    releasedAt: typeof data.releasedAt === 'string' ? data.releasedAt : null,
+  };
+}
+
+export async function listIndiaPlanSeats(params: {
+  db: IndiaStore;
+  userId: string;
+  planId?: string;
+  includeReleased?: boolean;
+}): Promise<{ seats: IndiaPlanSeat[]; planId?: string; seatLimit?: number }> {
+  const records = await params.db.listIndiaRecords(params.userId, INDIA_PLAN_SEAT_KIND, {
+    limit: 200,
+  });
+  let seats = records.map(toPlanSeat);
+  if (params.planId) {
+    seats = seats.filter((seat) => seat.planId === params.planId);
+  }
+  if (!params.includeReleased) {
+    seats = seats.filter((seat) => seat.status === 'active');
+  }
+  seats.sort((a, b) => a.planId.localeCompare(b.planId) || a.seatIndex - b.seatIndex);
+  const planId = params.planId ?? seats[0]?.planId;
+  const plan = planId ? INDIA_PAYMENT_PLANS.find((item) => item.id === planId) : undefined;
+  return {
+    seats,
+    ...(planId ? { planId } : {}),
+    ...(plan ? { seatLimit: plan.seats ?? 1 } : {}),
+  };
+}
+
+/**
+ * Allocates seats for a group/college/SME plan up to the plan's seat limit.
+ * Idempotent when `referenceId` is supplied: repeats return the seats created
+ * for that reference without allocating more.
+ */
+export async function allocateIndiaPlanSeats(params: {
+  db: IndiaStore;
+  userId: string;
+  planId: unknown;
+  seats: unknown;
+  referenceId?: unknown;
+  now?: Date;
+}): Promise<{
+  ok: true;
+  idempotent: boolean;
+  planId: string;
+  planName: string;
+  seatLimit: number;
+  allocated: IndiaPlanSeat[];
+  seats: IndiaPlanSeat[];
+}> {
+  const { db, userId } = params;
+  const now = params.now ?? new Date();
+  const planId = requireString(params.planId, 'planId', { maxLength: 80 });
+  const plan = findPlan(planId);
+  const seatLimit = plan.seats ?? 1;
+  if (!Array.isArray(params.seats) || params.seats.length === 0) {
+    throw new CommerceError(400, 'seats must be a non-empty array');
+  }
+  if (params.seats.length > seatLimit) {
+    throw new CommerceError(409, `Plan ${plan.name} allows at most ${seatLimit} seat(s)`, {
+      code: 'seat_limit_exceeded',
+      seatLimit,
+    });
+  }
+  const referenceId =
+    typeof params.referenceId === 'string' && params.referenceId.trim()
+      ? params.referenceId.trim().slice(0, 120)
+      : null;
+  const records = await db.listIndiaRecords(userId, INDIA_PLAN_SEAT_KIND, { limit: 200 });
+  const planSeats = records.map(toPlanSeat).filter((seat) => seat.planId === planId);
+  if (referenceId) {
+    const existing = planSeats.filter(
+      (seat) => seat.status === 'active' && seat.referenceId === referenceId,
+    );
+    if (existing.length > 0) {
+      return {
+        ok: true,
+        idempotent: true,
+        planId,
+        planName: plan.name,
+        seatLimit,
+        allocated: existing,
+        seats: planSeats.filter((seat) => seat.status === 'active'),
+      };
+    }
+  }
+  const active = planSeats.filter((seat) => seat.status === 'active');
+  const normalized: IndiaPlanSeatInput[] = params.seats.map((raw, index) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new CommerceError(400, `seats[${index}] must be an object`);
+    }
+    const item = raw as Record<string, unknown>;
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 120) : '';
+    const email = typeof item.email === 'string' ? item.email.trim().toLowerCase().slice(0, 160) : '';
+    const seatUserId = typeof item.userId === 'string' ? item.userId.trim().slice(0, 100) : '';
+    if (!name && !email && !seatUserId) {
+      throw new CommerceError(400, `seats[${index}] needs a name, email or userId`);
+    }
+    return { ...(name ? { name } : {}), ...(email ? { email } : {}), ...(seatUserId ? { userId: seatUserId } : {}) };
+  });
+  const seen = new Set(
+    active.flatMap((seat) => [seat.email, seat.userId].filter(Boolean).map((v) => String(v))),
+  );
+  for (const seat of normalized) {
+    const key = seat.email || seat.userId || '';
+    if (key && seen.has(key)) {
+      throw new CommerceError(409, 'Duplicate seat already allocated or repeated in request', {
+        code: 'duplicate_seat',
+      });
+    }
+    if (key) seen.add(key);
+  }
+  if (active.length + normalized.length > seatLimit) {
+    throw new CommerceError(409, `Plan ${plan.name} allows at most ${seatLimit} seat(s)`, {
+      code: 'seat_limit_exceeded',
+      seatLimit,
+    });
+  }
+  const usedIndexes = new Set(active.map((seat) => seat.seatIndex));
+  const nextIndex = (): number => {
+    for (let i = 1; i <= seatLimit; i += 1) {
+      if (!usedIndexes.has(i)) {
+        usedIndexes.add(i);
+        return i;
+      }
+    }
+    return seatLimit + 1;
+  };
+  const assignedAt = now.toISOString();
+  const allocated: IndiaPlanSeat[] = [];
+  for (const seat of normalized) {
+    const record = await db.createIndiaRecord(userId, INDIA_PLAN_SEAT_KIND, {
+      planId,
+      planName: plan.name,
+      seatIndex: nextIndex(),
+      name: seat.name ?? '',
+      email: seat.email ?? '',
+      userId: seat.userId ?? null,
+      status: 'active',
+      referenceId,
+      assignedAt,
+      releasedAt: null,
+    });
+    allocated.push(toPlanSeat(record));
+  }
+  return {
+    ok: true,
+    idempotent: false,
+    planId,
+    planName: plan.name,
+    seatLimit,
+    allocated,
+    seats: [...active, ...allocated],
+  };
+}
+
+export async function releaseIndiaPlanSeat(params: {
+  db: IndiaStore;
+  userId: string;
+  seatId: unknown;
+  now?: Date;
+}): Promise<{ ok: true; idempotent: boolean; seat: IndiaPlanSeat }> {
+  const { db, userId } = params;
+  const now = params.now ?? new Date();
+  const seatId = requireString(params.seatId, 'seatId', { maxLength: 100 });
+  const record = await db.getIndiaRecord(userId, INDIA_PLAN_SEAT_KIND, seatId);
+  if (!record) {
+    throw new CommerceError(404, `Unknown seat: ${seatId}`);
+  }
+  const seat = toPlanSeat(record);
+  if (seat.status === 'released') {
+    return { ok: true, idempotent: true, seat };
+  }
+  const updated = await db.updateIndiaRecord(userId, INDIA_PLAN_SEAT_KIND, seatId, {
+    status: 'released',
+    releasedAt: now.toISOString(),
+  });
+  if (!updated) {
+    throw new CommerceError(404, `Unknown seat: ${seatId}`);
+  }
+  return { ok: true, idempotent: false, seat: toPlanSeat(updated) };
+}
+
+export interface IndiaPlanProration {
+  planId: string;
+  planName: string;
+  priceInr: number;
+  seats: number;
+  totalDays: number;
+  remainingDays: number;
+  unusedRatio: number;
+  proratedCreditInr: number;
+  proratedChargeInr: number;
+}
+
+/**
+ * Pure mid-cycle proration helper: the unused fraction of the current period
+ * is credited against the next plan (upgrade/downgrade/seat change).
+ */
+export function calculateIndiaPlanProration(input: {
+  planId: string;
+  periodStart: string | Date;
+  periodEnd: string | Date;
+  changeAt?: string | Date;
+  seats?: number;
+}): IndiaPlanProration {
+  const planId = requireString(input.planId, 'planId', { maxLength: 80 });
+  const plan = findPlan(planId);
+  const start = new Date(input.periodStart);
+  const end = new Date(input.periodEnd);
+  const change = input.changeAt !== undefined ? new Date(input.changeAt) : new Date();
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || Number.isNaN(change.getTime())) {
+    throw new CommerceError(400, 'periodStart, periodEnd and changeAt must be valid dates');
+  }
+  if (end.getTime() <= start.getTime()) {
+    throw new CommerceError(400, 'periodEnd must be after periodStart');
+  }
+  const seatCount = Math.max(1, Math.floor(input.seats ?? 1));
+  const totalDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / DAY_MS));
+  const remainingMs = Math.min(end.getTime(), Math.max(start.getTime(), change.getTime())) - start.getTime();
+  const remainingDays = Math.max(
+    0,
+    Math.ceil((end.getTime() - Math.max(start.getTime(), change.getTime())) / DAY_MS),
+  );
+  const unusedRatio =
+    remainingMs <= 0 ? 0 : Math.min(1, Math.max(0, remainingDays / totalDays));
+  const prorated = roundInr(plan.priceInr * seatCount * unusedRatio);
+  return {
+    planId,
+    planName: plan.name,
+    priceInr: plan.priceInr,
+    seats: seatCount,
+    totalDays,
+    remainingDays,
+    unusedRatio: Math.round(unusedRatio * 10000) / 10000,
+    proratedCreditInr: prorated,
+    proratedChargeInr: prorated,
+  };
+}
+
+export interface IndiaPlanInvoice {
+  id?: string;
+  invoiceNumber: string;
+  date: string;
+  planId: string;
+  planName: string;
+  userId: string;
+  subscriptionId: string | null;
+  referenceId: string | null;
+  amountInr: number;
+  currency: 'INR';
+  gstRate: number;
+  taxableValueInr: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  totalGstInr: number;
+  grandTotalInr: number;
+  interState: boolean;
+  placeOfSupply: string;
+  sellerGstin: string;
+  buyerGstin: string;
+  status: 'issued' | 'cancelled';
+  createdAt?: string;
+}
+
+function indiaMonthPeriod(now: Date): string {
+  const ist = new Date(now.getTime() + 330 * 60 * 1000);
+  return `${ist.getUTCFullYear()}${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function indiaDateOnly(now: Date): string {
+  return new Date(now.getTime() + 330 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function planStateKey(state?: string): string {
+  return String(state ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Generates a plan-level GST invoice (plan prices are GST-inclusive). Idempotent
+ * per `referenceId`; used on verified plan payments and recurring renewals.
+ */
+export async function generateIndiaPlanInvoice(params: {
+  db: IndiaStore;
+  userId: string;
+  planId: unknown;
+  amountInr?: number | null;
+  referenceId?: string | null;
+  subscriptionId?: string | null;
+  gstRate?: number;
+  sellerState?: string;
+  buyerState?: string;
+  sellerGstin?: string;
+  buyerGstin?: string;
+  now?: Date;
+}): Promise<{ ok: true; created: boolean; invoice: IndiaPlanInvoice }> {
+  const { db, userId } = params;
+  const now = params.now ?? new Date();
+  const planId = requireString(params.planId, 'planId', { maxLength: 80 });
+  const plan = findPlan(planId);
+  const referenceId =
+    typeof params.referenceId === 'string' && params.referenceId.trim()
+      ? params.referenceId.trim().slice(0, 120)
+      : null;
+  const existingRecords = await db.listIndiaRecords(userId, INDIA_PLAN_INVOICE_KIND, {
+    limit: 200,
+  });
+  if (referenceId) {
+    const existing = existingRecords.find(
+      (record) => record.data?.referenceId === referenceId && record.data?.status !== 'cancelled',
+    );
+    if (existing) {
+      return {
+        ok: true,
+        created: false,
+        invoice: hydrateRecord<IndiaPlanInvoice>(existing),
+      };
+    }
+  }
+  const amountInr =
+    typeof params.amountInr === 'number' && Number.isFinite(params.amountInr) && params.amountInr > 0
+      ? roundInr(params.amountInr)
+      : plan.priceInr;
+  const gstRate =
+    typeof params.gstRate === 'number' && Number.isFinite(params.gstRate) && params.gstRate >= 0
+      ? params.gstRate
+      : 18;
+  const taxableValueInr = roundInr((amountInr * 100) / (100 + gstRate));
+  const totalGstInr = roundInr(amountInr - taxableValueInr);
+  const sellerState = params.sellerState?.trim() || '';
+  const buyerState = params.buyerState?.trim() || '';
+  const interState = Boolean(
+    sellerState && buyerState && planStateKey(sellerState) !== planStateKey(buyerState),
+  );
+  const cgst = interState ? 0 : roundInr(totalGstInr / 2);
+  const sgst = interState ? 0 : roundInr(totalGstInr - cgst);
+  const igst = interState ? totalGstInr : 0;
+  const period = indiaMonthPeriod(now);
+  const prefix = `BZP-${period}-`;
+  let maxSeq = 0;
+  for (const record of existingRecords) {
+    const number = String(record.data?.invoiceNumber ?? '');
+    if (!number.startsWith(prefix)) continue;
+    const seq = Number.parseInt(number.slice(prefix.length), 10);
+    if (Number.isFinite(seq)) maxSeq = Math.max(maxSeq, seq);
+  }
+  const invoiceNumber = `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
+  const invoiceData = {
+    invoiceNumber,
+    date: indiaDateOnly(now),
+    planId: plan.id,
+    planName: plan.name,
+    userId,
+    subscriptionId: params.subscriptionId ?? null,
+    referenceId,
+    amountInr,
+    currency: 'INR',
+    gstRate,
+    taxableValueInr,
+    cgst,
+    sgst,
+    igst,
+    totalGstInr,
+    grandTotalInr: amountInr,
+    interState,
+    placeOfSupply: buyerState || sellerState || 'Maharashtra',
+    sellerGstin: String(params.sellerGstin ?? '')
+      .trim()
+      .toUpperCase(),
+    buyerGstin: String(params.buyerGstin ?? '')
+      .trim()
+      .toUpperCase(),
+    status: 'issued',
+    createdAt: now.toISOString(),
+  };
+  const record = await db.createIndiaRecord(userId, INDIA_PLAN_INVOICE_KIND, invoiceData);
+  return { ok: true, created: true, invoice: hydrateRecord<IndiaPlanInvoice>(record) };
+}
+
+export async function listIndiaPlanInvoices(params: {
+  db: IndiaStore;
+  userId: string;
+}): Promise<{ invoices: IndiaPlanInvoice[] }> {
+  const records = await params.db.listIndiaRecords(params.userId, INDIA_PLAN_INVOICE_KIND, {
+    limit: 200,
+  });
+  return { invoices: records.map((record) => hydrateRecord<IndiaPlanInvoice>(record)) };
 }
 
 export async function getIndiaPaymentCredits(params: { db: IndiaStore; userId: string }): Promise<{

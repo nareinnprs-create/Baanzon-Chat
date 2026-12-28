@@ -138,9 +138,11 @@ export default function ExpertsWorkspace() {
         | 'reschedule'
         | 'payment'
         | 'settle'
+        | 'refund'
         | 'payout-approve'
         | 'payout-paid'
-        | 'payout-failed';
+        | 'payout-failed'
+        | 'payout-retry';
       slot?: string;
       payoutRef?: string;
     }) => {
@@ -155,6 +157,8 @@ export default function ExpertsWorkspace() {
           return indiaApi.rescheduleBooking(payload.id, payload.slot ?? '');
         case 'settle':
           return indiaApi.settleBookingPayment(payload.id);
+        case 'refund':
+          return indiaApi.refundBookingPayment(payload.id, {});
         case 'payout-approve':
           return indiaApi.updateBookingPayoutStatus(payload.id, { payoutStatus: 'approved' });
         case 'payout-paid':
@@ -164,6 +168,8 @@ export default function ExpertsWorkspace() {
           });
         case 'payout-failed':
           return indiaApi.updateBookingPayoutStatus(payload.id, { payoutStatus: 'failed' });
+        case 'payout-retry':
+          return indiaApi.updateBookingPayoutStatus(payload.id, { payoutStatus: 'pending' });
         default:
           return indiaApi.initiateBookingPayment(payload.id);
       }
@@ -649,6 +655,22 @@ export default function ExpertsWorkspace() {
                             }
                           >
                             {l('com_ui_india_experts_payout_approve', 'Approve payout')}
+                          </Button>
+                        )}
+                        {payoutStatus === 'failed' && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={bookingActionMutation.isLoading}
+                            onClick={() =>
+                              bookingActionMutation.mutate({
+                                id: booking.id,
+                                action: 'payout-retry',
+                              })
+                            }
+                          >
+                            {l('com_ui_india_experts_payout_retry', 'Retry payout (back to pending)')}
                           </Button>
                         )}
                         {payoutStatus === 'approved' && (

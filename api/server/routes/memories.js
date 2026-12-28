@@ -13,6 +13,8 @@ const {
   findExpiringMemories,
   recallMemories,
   createMemoryRecallEmbeddingProvider,
+  createMemoryVectorRecall,
+  backfillMemoryEmbeddings,
 } = require('@librechat/api');
 const {
   PermissionTypes,
@@ -34,6 +36,12 @@ const {
   deleteMemoryById,
   getAgent,
   getAgents,
+  getMemoriesWithVectors,
+  getMemoriesMissingEmbeddings,
+  setMemoryEmbedding,
+  createIndiaRecord,
+  listIndiaRecords,
+  updateIndiaRecord,
 } = require('~/models');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 
@@ -74,6 +82,46 @@ const opaqueMemoryHandlers = createMemoryManagementHandlers({
 });
 /** Configured from RAG_EMBEDDING_* env; null keeps deterministic recall. */
 const memoryRecallEmbeddings = createMemoryRecallEmbeddingProvider();
+
+const MEMORY_PREFS_KIND = 'memory_preferences';
+
+/** Per-user memory preferences kept alongside the opt-out flag on the user. */
+async function readMemoryPrefs(userId) {
+  const fallback = { excludeTemporaryChats: true };
+  if (typeof listIndiaRecords !== 'function') {
+    return fallback;
+  }
+  try {
+    const rows = await listIndiaRecords(userId, MEMORY_PREFS_KIND, { limit: 1, sort: 'desc' });
+    const data = rows?.[0]?.data ?? {};
+    return {
+      excludeTemporaryChats:
+        typeof data.excludeTemporaryChats === 'boolean' ? data.excludeTemporaryChats : true,
+    };
+  } catch (_error) {
+    return fallback;
+  }
+}
+
+async function writeMemoryPrefs(userId, patch) {
+  const current = await readMemoryPrefs(userId);
+  const next = { ...current, ...patch };
+  if (typeof listIndiaRecords !== 'function' || typeof createIndiaRecord !== 'function') {
+    return next;
+  }
+  try {
+    const rows = await listIndiaRecords(userId, MEMORY_PREFS_KIND, { limit: 1, sort: 'desc' });
+    const existing = rows?.[0];
+    if (existing && typeof updateIndiaRecord === 'function') {
+      await updateIndiaRecord(userId, MEMORY_PREFS_KIND, existing.id, next);
+    } else {
+      await createIndiaRecord(userId, MEMORY_PREFS_KIND, next);
+    }
+  } catch (_error) {
+    // Preference persistence is best-effort; the in-memory answer still applies.
+  }
+  return next;
+}
 
 router.use(requireJwtAuth);
 
@@ -201,6 +249,8 @@ router.get('/', checkMemoryRead, configMiddleware, async (req, res) => {
       usagePercentage = Math.min(100, Math.round((totalTokens / tokenLimit) * 100));
     }
 
+    const memoryPrefs = await readMemoryPrefs(req.user.id);
+
     res.json({
       memories: sortedMemories,
       totalTokens,
@@ -208,6 +258,7 @@ router.get('/', checkMemoryRead, configMiddleware, async (req, res) => {
       charLimit,
       usagePercentage,
       expiringSoon,
+      excludeTemporaryChats: memoryPrefs.excludeTemporaryChats,
     });
   } catch (_error) {
     res.status(500).json({ error: 'Failed to retrieve memories.' });
@@ -228,10 +279,69 @@ router.get('/recall', checkMemoryRead, configMiddleware, async (req, res) => {
     const named = await withAgentNames(projected, req.user);
     const rawQuery = typeof req.query?.q === 'string' ? req.query.q : '';
     const rawLimit = parseInt(String(req.query?.limit ?? ''), 10);
+    const limitInput = Number.isFinite(rawLimit) ? { limit: rawLimit } : {};
+    const temporary =
+      String(req.query?.temporary ?? req.query?.isTemporary ?? '').toLowerCase() === '1' ||
+      String(req.query?.temporary ?? req.query?.isTemporary ?? '').toLowerCase() === 'true';
+    if (temporary) {
+      const prefs = await readMemoryPrefs(req.user.id);
+      if (prefs.excludeTemporaryChats) {
+        return res.json({
+          memories: [],
+          mode: 'deterministic',
+          fallback: false,
+          excluded: 'temporary_chat',
+          query: rawQuery,
+          limit: Math.min(Math.max(rawLimit || 5, 1), 20),
+        });
+      }
+    }
+
+    /**
+     * Persistent index path: embed only the query and score vectors stored on
+     * the memory rows. When the store has no vectors yet, fall through to the
+     * bounded embedding rerank (or deterministic ranking).
+     */
+    if (
+      memoryRecallEmbeddings != null &&
+      typeof getMemoriesWithVectors === 'function'
+    ) {
+      const persistentRecall = createMemoryVectorRecall({
+        userId: req.user.id,
+        embedder: memoryRecallEmbeddings,
+        store: {
+          listWithVectors: ({ limit }) => getMemoriesWithVectors({ userId: req.user.id, limit }),
+        },
+      });
+      const result = await recallMemories({
+        memories: named,
+        query: rawQuery,
+        ...limitInput,
+        vectorSearch: async (params) => {
+          const hits = await persistentRecall(params);
+          if (hits == null) {
+            return null;
+          }
+          const projected = projectStoredMemories(hits, req.config?.filters);
+          return withAgentNames(projected, req.user);
+        },
+      });
+      if (result.mode === 'vector') {
+        return res.json(result);
+      }
+      const fallbackResult = await recallMemories({
+        memories: named,
+        query: rawQuery,
+        ...limitInput,
+        embeddings: memoryRecallEmbeddings,
+      });
+      return res.json(fallbackResult);
+    }
+
     const result = await recallMemories({
       memories: named,
       query: rawQuery,
-      ...(Number.isFinite(rawLimit) ? { limit: rawLimit } : {}),
+      ...limitInput,
       embeddings: memoryRecallEmbeddings,
     });
     res.json(result);
@@ -377,29 +487,83 @@ router.post('/', createMemoryMiddleware, async (req, res) => {
  * Returns 200 and { updated: true, preferences: { memories: boolean } } when successful.
  */
 router.patch('/preferences', checkMemoryOptOut, async (req, res) => {
-  const { memories } = req.body;
+  const { memories, excludeTemporaryChats } = req.body ?? {};
+  const hasMemories = memories !== undefined;
+  const hasTempExclusion = excludeTemporaryChats !== undefined;
 
-  if (typeof memories !== 'boolean') {
+  if (!hasMemories && !hasTempExclusion) {
+    return res.status(400).json({ error: 'memories or excludeTemporaryChats must be provided.' });
+  }
+  if (hasMemories && typeof memories !== 'boolean') {
     return res.status(400).json({ error: 'memories must be a boolean value.' });
+  }
+  if (hasTempExclusion && typeof excludeTemporaryChats !== 'boolean') {
+    return res.status(400).json({ error: 'excludeTemporaryChats must be a boolean value.' });
   }
 
   try {
-    const updatedUser = await toggleUserMemories(req.user.id, memories);
-
-    if (!updatedUser) {
-      return res.status(404).json({ error: 'User not found.' });
+    let memoriesEnabled = req.user?.personalization?.memories ?? true;
+    if (hasMemories) {
+      const updatedUser = await toggleUserMemories(req.user.id, memories);
+      if (!updatedUser) {
+        return res.status(404).json({ error: 'User not found.' });
+      }
+      memoriesEnabled = updatedUser.personalization?.memories ?? true;
     }
+    const prefs = hasTempExclusion
+      ? await writeMemoryPrefs(req.user.id, { excludeTemporaryChats })
+      : await readMemoryPrefs(req.user.id);
 
     res.json({
       updated: true,
       preferences: {
-        memories: updatedUser.personalization?.memories ?? true,
+        memories: memoriesEnabled,
+        excludeTemporaryChats: prefs.excludeTemporaryChats,
       },
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
+
+/**
+ * POST /memories/embeddings/backfill
+ * Embeds memories that have no persisted vector yet so recall can score the
+ * stored index instead of re-embedding candidates on every request.
+ */
+router.post(
+  '/embeddings/backfill',
+  memoryPayloadLimit,
+  checkMemoryUpdate,
+  configMiddleware,
+  async (req, res) => {
+    if (
+      memoryRecallEmbeddings == null ||
+      typeof getMemoriesMissingEmbeddings !== 'function' ||
+      typeof setMemoryEmbedding !== 'function'
+    ) {
+      return res.status(503).json({
+        code: 'NOT_CONFIGURED',
+        error: 'Memory embeddings are not configured on this deployment.',
+      });
+    }
+    const rawLimit = Number(req.body?.limit);
+    try {
+      const result = await backfillMemoryEmbeddings({
+        userId: req.user.id,
+        embedder: memoryRecallEmbeddings,
+        limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
+        store: {
+          listMissing: ({ userId, limit }) => getMemoriesMissingEmbeddings({ userId, limit }),
+          setEmbedding: (params) => setMemoryEmbedding(params),
+        },
+      });
+      res.json({ ok: true, ...result });
+    } catch (_error) {
+      res.status(500).json({ error: 'Failed to backfill memory embeddings.' });
+    }
+  },
+);
 
 router.patch(
   '/id/:id',

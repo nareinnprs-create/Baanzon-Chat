@@ -37,6 +37,8 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
     options?: t.UpdateExpirationOptions,
   ) => Promise<t.ISession>;
   countActiveSessions: (userId: string) => Promise<number>;
+  listActiveSessions: (userId: string) => Promise<t.SessionSummary[]>;
+  deleteSessionForUser: (userId: string, sessionId: string) => Promise<boolean>;
   generateRefreshToken: (session: t.ISession) => Promise<string>;
   deleteAllUserSessions: (
     userId: string | { userId: string },
@@ -341,6 +343,45 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
     }
   }
 
+  /** Lists unexpired sessions for one user without exposing the refresh-token hash. */
+  async function listActiveSessions(userId: string): Promise<t.SessionSummary[]> {
+    if (!userId) {
+      throw new SessionError('User ID is required', 'INVALID_USER_ID');
+    }
+    try {
+      const Session = mongoose.models.Session;
+      const sessions = await Session.find({
+        user: userId,
+        expiration: { $gt: new Date() },
+      })
+        .select('_id expiration tenantId createdAt lastSeenAt')
+        .sort({ lastSeenAt: -1, createdAt: -1 })
+        .lean();
+      return sessions as unknown as t.SessionSummary[];
+    } catch (error) {
+      logger.error('[listActiveSessions] Error listing sessions:', error);
+      throw new SessionError('Failed to list sessions', 'LIST_SESSIONS_FAILED');
+    }
+  }
+
+  /** Deletes one session only when it belongs to the given user. */
+  async function deleteSessionForUser(userId: string, sessionId: string): Promise<boolean> {
+    if (!userId || !sessionId) {
+      throw new SessionError('User ID and session ID are required', 'INVALID_DELETE_PARAMS');
+    }
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+      return false;
+    }
+    try {
+      const Session = mongoose.models.Session;
+      const result = await Session.deleteOne({ _id: sessionId, user: userId });
+      return (result.deletedCount ?? 0) > 0;
+    } catch (error) {
+      logger.error('[deleteSessionForUser] Error deleting session:', error);
+      throw new SessionError('Failed to delete session', 'DELETE_SESSION_FAILED');
+    }
+  }
+
   return {
     findSession,
     SessionError,
@@ -350,6 +391,8 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
     ensureSessionIndexes,
     updateExpiration,
     countActiveSessions,
+    listActiveSessions,
+    deleteSessionForUser,
     generateRefreshToken,
     deleteAllUserSessions,
   };

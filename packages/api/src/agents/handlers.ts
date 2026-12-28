@@ -696,6 +696,7 @@ const MAX_SKILL_WARNING_CODE_CHARS = 64;
 const MAX_SKILL_WARNING_MESSAGE_CHARS = 300;
 
 const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const PDF_MIME = 'application/pdf';
 
 function getCodeExecutionContext(
   configurable: Record<string, unknown>,
@@ -2064,6 +2065,33 @@ function buildImageArtifactResult(
     content: `Image: ${displayPath} (${bytes} bytes, ${mimeType})`,
     artifact: {
       content: [{ type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } }],
+    },
+  };
+}
+
+/**
+ * Builds the `read_file` success result for a PDF: a document content block
+ * (base64 PDF source) in `artifact.content` so the SDK hands the model a
+ * document instead of routing the bytes through image processing, which fails
+ * for PDFs. Mirrors the image artifact path for attachments.
+ */
+export function buildPdfArtifactResult(
+  toolCallId: string,
+  displayPath: string,
+  bytes: number,
+  base64: string,
+): ToolExecuteResult {
+  return {
+    toolCallId,
+    status: 'success',
+    content: `Document: ${displayPath} (${bytes} bytes, ${PDF_MIME})`,
+    artifact: {
+      content: [
+        {
+          type: 'document',
+          source: { type: 'base64', media_type: PDF_MIME, data: base64 },
+        },
+      ],
     },
   };
 }
@@ -4664,17 +4692,19 @@ async function handleReadFileCall(
     };
   }
 
-  const fileFiltered = IMAGE_MIMES.has(file.mimeType)
-    ? filteredBinaryFileResult(tc, req, args.path)
-    : filteredFileNameResult(tc, req, args.path);
+  const isPdf = file.mimeType === PDF_MIME;
+  const fileFiltered =
+    IMAGE_MIMES.has(file.mimeType) || isPdf
+      ? filteredBinaryFileResult(tc, req, args.path)
+      : filteredFileNameResult(tc, req, args.path);
   if (fileFiltered != null) {
     return fileFiltered;
   }
 
-  // Known binary — serve images as artifacts, others as metadata
+  // Known binary - serve images/PDFs as artifacts, others as metadata
   if (file.isBinary === true) {
-    if (IMAGE_MIMES.has(file.mimeType) && file.bytes <= MAX_BINARY_BYTES) {
-      // Stream and return as image artifact (handled below in stream path)
+    if ((IMAGE_MIMES.has(file.mimeType) || isPdf) && file.bytes <= MAX_BINARY_BYTES) {
+      // Stream and return as image/document artifact (handled below in stream path)
     } else {
       return {
         toolCallId: tc.id,
@@ -4705,7 +4735,7 @@ async function handleReadFileCall(
 
   // Early size check from DB metadata before streaming
   const isImage = IMAGE_MIMES.has(file.mimeType);
-  if (!isImage && file.bytes > MAX_READABLE_BYTES) {
+  if (!isImage && !isPdf && file.bytes > MAX_READABLE_BYTES) {
     return {
       toolCallId: tc.id,
       status: 'success',
@@ -4802,10 +4832,9 @@ async function handleReadFileCall(
           buffer.toString('base64'),
         );
       }
-
-      // TODO: PDF artifact support requires a document content block path
-      // (image_url runs image processing which fails for PDFs). Falls through
-      // to the generic binary handler below.
+      if (isPdf && buffer.length <= MAX_BINARY_BYTES) {
+        return buildPdfArtifactResult(tc.id, args.path, buffer.length, buffer.toString('base64'));
+      }
 
       return {
         toolCallId: tc.id,

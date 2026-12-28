@@ -41,4 +41,18 @@ describe('MemoryCard metadata', () => {
 
     expect(screen.queryByTestId('memory-metadata')).not.toBeInTheDocument();
   });
+
+  it('renders a project badge from metadata.projectId without duplicating the entry', () => {
+    render(
+      <MemoryCard
+        memory={memory({ metadata: { projectId: 'apollo', tags: ['work'] } })}
+        hasUpdateAccess={false}
+      />,
+    );
+
+    expect(screen.getByTestId('memory-project-badge')).toHaveTextContent('Project: apollo');
+    const metadata = screen.getByTestId('memory-metadata');
+    expect(metadata).toHaveTextContent('tags: ["work"]');
+    expect(metadata).not.toHaveTextContent('projectId: apollo');
+  });
 });

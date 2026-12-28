@@ -114,6 +114,14 @@ const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSe
 const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
 const { recordUsage } = require('~/server/services/Threads');
 const { loadTools } = require('~/app/clients/tools/util');
+const {
+  isCodingAgentToolName,
+  isCodingAgentEnabled,
+} = require('~/server/services/Tools/codingAgentTools');
+const isCodingTool = (tool) =>
+  typeof isCodingAgentToolName === 'function' && isCodingAgentToolName(tool);
+const codingAgentEnabled = () =>
+  typeof isCodingAgentEnabled === 'function' && isCodingAgentEnabled();
 const { findPluginAuthsByKeys, getRoleByName } = require('~/models');
 const { getFlowStateManager, getMCPServersRegistry } = require('~/config');
 const { getLogStores } = require('~/cache');
@@ -759,7 +767,8 @@ const isBuiltInTool = (toolName) =>
     manifestToolMap[toolName] ||
       toolkits.some((t) => t.pluginKey === toolName) ||
       nativeTools.has(toolName) ||
-      isChatFirstToolName(toolName),
+      isChatFirstToolName(toolName) ||
+      (isCodingTool(toolName) && codingAgentEnabled()),
   );
 
 /**
@@ -863,6 +872,9 @@ async function loadToolDefinitionsWrapper({
     }
     if (tool === ASK_USER_QUESTION_TOOL_NAME) {
       return checkCapability(AgentCapabilities.ask_user_question);
+    }
+    if (isCodingTool(tool)) {
+      return areToolsEnabled && codingAgentEnabled();
     }
     if (isActionTool(tool)) {
       return actionsEnabled;
@@ -1643,6 +1655,8 @@ async function loadAgentTools({
       return checkCapability(AgentCapabilities.memory);
     } else if (tool === ASK_USER_QUESTION_TOOL_NAME) {
       return checkCapability(AgentCapabilities.ask_user_question);
+    } else if (isCodingTool(tool)) {
+      return areToolsEnabled && codingAgentEnabled();
     } else if (isActionTool(tool)) {
       return actionsEnabled;
     } else if (tool?.includes(Constants.mcp_delimiter)) {

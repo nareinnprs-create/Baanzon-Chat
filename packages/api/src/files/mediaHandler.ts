@@ -91,6 +91,18 @@ function parseTimeoutMs(raw: string | undefined): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+function parsePositiveInt(raw: string | undefined): number | undefined {
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
+}
+
+function frameExtractionEnabled(raw: string | undefined): boolean {
+  const value = String(raw ?? '')
+    .trim()
+    .toLowerCase();
+  return value !== 'false' && value !== '0' && value !== 'off';
+}
+
 /**
  * POST /api/files/:file_id/analyze
  * Reads an authorized file's bytes and runs the deterministic media analysis
@@ -182,6 +194,9 @@ export async function handleAnalyzeMediaFileRequest(
     summaryModels,
     fetchImpl: deps.fetchImpl,
     timeoutMs: parseTimeoutMs(env.MEDIA_ANALYZE_TIMEOUT_MS),
+    ffmpegPath: env.FFMPEG_PATH,
+    maxVideoFrames: parsePositiveInt(env.MEDIA_VIDEO_MAX_FRAMES),
+    videoFrameExtraction: frameExtractionEnabled(env.MEDIA_VIDEO_FRAME_EXTRACTION),
   });
 
   if (!result.ok) {

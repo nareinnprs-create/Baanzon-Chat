@@ -5,6 +5,7 @@ import { User, Pencil, Calendar, EarthIcon, FileText } from 'lucide-react';
 import type { TSkill } from 'librechat-data-provider';
 import { useLocalize, useAuthContext, useSkillPermissions, useSkillActiveState } from '~/hooks';
 import SkillMarkdownRenderer from './SkillMarkdownRenderer';
+import PublishSkillButton from '../marketplace/PublishSkillButton';
 import { ShareSkill, SkillToggle } from '../buttons';
 import DeleteSkill from '../dialogs/DeleteSkill';
 import SkillTools from '../buttons/SkillTools';
@@ -89,6 +90,7 @@ export default function SkillDetail({ skill, onEdit, onDelete }: SkillDetailProp
           <SkillToggle enabled={skillEnabled} onChange={() => toggle(skill)} />
           <SkillTools skillId={skill._id} skill={skill} canRestore={permissions.canEdit} />
           <ShareSkill skill={skill} />
+          {permissions.canEdit && <PublishSkillButton skillId={skill._id} />}
           {permissions.canEdit && onEdit && (
             <TooltipAnchor
               description={localize('com_ui_edit')}

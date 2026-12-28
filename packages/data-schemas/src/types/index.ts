@@ -73,6 +73,8 @@ export * from './artifactVersion';
 export * from './workflow';
 export * from './workflowRun';
 export * from './workflowApproval';
+export * from './workflowTrigger';
+export * from './workflowControl';
 /* Devices (§45) */
 export * from './device';
 /* Subscriptions (§45) */

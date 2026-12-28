@@ -44,6 +44,12 @@ const handlerNames = [
   'listComplianceExports',
   'getComplianceExport',
   'downloadComplianceExport',
+  'ipListPolicies',
+  'ipUpsertPolicy',
+  'ipDeletePolicy',
+  'residencyListPolicies',
+  'residencyUpsertPolicy',
+  'residencyDeletePolicy',
 ];
 const mockHandlers = Object.fromEntries(
   handlerNames.map((name) => [
@@ -112,6 +118,17 @@ jest.mock('@librechat/api', () => ({
     getComplianceExport: mockHandlers.getComplianceExport,
     downloadComplianceExport: mockHandlers.downloadComplianceExport,
   })),
+  createIpAllowlistHandlers: jest.fn(() => ({
+    listPolicies: mockHandlers.ipListPolicies,
+    upsertPolicy: mockHandlers.ipUpsertPolicy,
+    deletePolicy: mockHandlers.ipDeletePolicy,
+  })),
+  createDataResidencyHandlers: jest.fn(() => ({
+    listPolicies: mockHandlers.residencyListPolicies,
+    upsertPolicy: mockHandlers.residencyUpsertPolicy,
+    deletePolicy: mockHandlers.residencyDeletePolicy,
+  })),
+  resolveResidencyDeployment: jest.fn(() => ({ region: 'IN', storageRegion: null })),
   createSystemDnsTxtResolver: jest.fn(() => jest.fn()),
   DEFAULT_DOMAIN_TXT_LABEL: '_baanzon-challenge',
   DEFAULT_DOMAIN_TXT_PREFIX: 'baanzon-verification=',
@@ -122,6 +139,7 @@ jest.mock('~/server/middleware/roles/capabilities', () => ({
 }));
 
 jest.mock('~/server/middleware', () => ({
+  requireAdminMfa: (req, res, next) => next(),
   requireJwtAuth: mockRequireJwtAuth,
   configMiddleware: mockConfigMiddleware,
 }));
@@ -165,6 +183,20 @@ describe('admin enterprise routes', () => {
         collectData: mockDb.collectComplianceData,
       }),
     );
+    expect(api.createIpAllowlistHandlers).toHaveBeenCalledWith(
+      expect.objectContaining({
+        upsertPolicy: expect.any(Function),
+        deletePolicy: expect.any(Function),
+        audit: expect.any(Function),
+      }),
+    );
+    expect(api.createDataResidencyHandlers).toHaveBeenCalledWith(
+      expect.objectContaining({
+        upsertPolicy: expect.any(Function),
+        deletePolicy: expect.any(Function),
+        getDeployment: expect.any(Function),
+      }),
+    );
   });
 
   it.each([
@@ -196,6 +228,12 @@ describe('admin enterprise routes', () => {
       'downloadComplianceExport',
       'read:users',
     ],
+    ['get', '/api/admin/enterprise/ip-allowlist', 'ipListPolicies', 'read:configs'],
+    ['post', '/api/admin/enterprise/ip-allowlist', 'ipUpsertPolicy', 'manage:configs'],
+    ['delete', '/api/admin/enterprise/ip-allowlist/p1', 'ipDeletePolicy', 'manage:configs'],
+    ['get', '/api/admin/enterprise/data-residency', 'residencyListPolicies', 'read:configs'],
+    ['post', '/api/admin/enterprise/data-residency', 'residencyUpsertPolicy', 'manage:configs'],
+    ['delete', '/api/admin/enterprise/data-residency/p1', 'residencyDeletePolicy', 'manage:configs'],
   ])('protects and delegates %s %s to %s', async (method, path, handler, capability) => {
     const app = createApp();
     const response = await request(app)[method](path).expect(200);

@@ -36,6 +36,7 @@ import FeedbackManagement from '~/components/Admin/FeedbackManagement';
 import { GeneratedImages } from '../SettingsTabs/Data/GeneratedImages';
 import { toggleControl, ThemeSetting, LangSetting } from './controls';
 import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
+import SecurityDevices from '../SettingsTabs/Account/SecurityDevices';
 import { EngineSTTSetting, EngineTTSSetting } from './SpeechControls';
 import TrainingConsent from '../SettingsTabs/Account/TrainingConsent';
 import TelemetryOptOut from '../SettingsTabs/Account/TelemetryOptOut';
@@ -860,6 +861,14 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_settings_label_backup_codes',
     show: (ctx) => ctx.isLocalProvider && ctx.twoFactorEnabled,
     Component: BackupCodesItem,
+  },
+  {
+    id: 'securityDevices',
+    tab: ACCOUNT,
+    section: 'security',
+    labelKey: 'com_ui_security_sessions_devices',
+    keywords: ['sessions', 'devices', 'login alerts', 'passkeys', 'security', 'revoke'],
+    Component: SecurityDevices,
   },
   // Account · Billing
   {

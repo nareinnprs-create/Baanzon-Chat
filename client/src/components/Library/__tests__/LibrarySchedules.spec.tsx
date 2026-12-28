@@ -7,6 +7,7 @@ const mockUseSchedulesQuery = jest.fn();
 
 jest.mock('~/data-provider', () => ({
   useSchedulesQuery: () => mockUseSchedulesQuery(),
+  useRunScheduleNowMutation: () => ({ mutate: jest.fn(), isLoading: false }),
 }));
 
 jest.mock('~/components/SidePanel/Schedules/SchedulePanel', () => ({
@@ -67,6 +68,7 @@ describe('LibrarySchedules', () => {
     renderPanel({ onCountChange });
 
     expect(screen.getByTestId('schedule-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('schedule-health-panel')).toBeInTheDocument();
     await waitFor(() => expect(onCountChange).toHaveBeenCalledWith(3));
   });
 

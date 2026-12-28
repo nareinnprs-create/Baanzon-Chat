@@ -26,10 +26,27 @@ const mockApi = {
   runIndiaPlanRenewals: jest.fn(),
   reverseIndiaPaymentCredits: jest.fn(),
   reverseIndiaCreditGrant: jest.fn(),
+  listIndiaPlanSeats: jest.fn(),
+  allocateIndiaPlanSeats: jest.fn(),
+  releaseIndiaPlanSeat: jest.fn(),
+  calculateIndiaPlanProration: jest.fn(),
+  generateIndiaPlanInvoice: jest.fn(),
+  listIndiaPlanInvoices: jest.fn(),
 };
 
 jest.mock('@librechat/api', () => mockApi);
 jest.mock('~/models', () => ({ __db: true }));
+jest.mock('@librechat/data-schemas', () => ({
+  SystemCapabilities: { ACCESS_ADMIN: 'access:admin' },
+}));
+jest.mock('~/server/middleware/roles/capabilities', () => ({
+  requireCapability: () => (req, res, next) => {
+    if (!req.user?.capabilities?.includes('access:admin')) {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+    return next();
+  },
+}));
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => next());
 jest.mock('~/server/middleware/config/app', () => (req, _res, next) => next());
 
@@ -38,12 +55,12 @@ const request = require('supertest');
 const db = require('~/models');
 
 describe('india commerce route wiring', () => {
-  function buildApp() {
+  function buildApp(user = { id: 'u1' }) {
     const router = require('./commerce');
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      req.user = { id: 'u1' };
+      req.user = user;
       next();
     });
     app.use('/api/india', router);
@@ -172,13 +189,25 @@ describe('india commerce route wiring', () => {
       grant: { id: 'g1', status: 'revoked' },
       balance: 0,
     });
-    const app = buildApp();
+    const userApp = buildApp();
+    const operatorApp = buildApp({ id: 'u1', capabilities: ['access:admin'] });
 
-    let res = await request(app).get('/api/india/payments/subscriptions');
+    let res = await request(userApp).get('/api/india/payments/subscriptions');
     expect(res.status).toBe(200);
     expect(mockApi.listIndiaPlanSubscriptions).toHaveBeenCalledWith({ db, userId: 'u1' });
 
-    res = await request(app)
+    res = await request(userApp).post('/api/india/payments/subscriptions/sub1/cancel');
+    expect(res.status).toBe(200);
+    expect(mockApi.cancelIndiaPlanSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db,
+        userId: 'u1',
+        subscriptionId: 'sub1',
+        now: expect.any(Date),
+      }),
+    );
+
+    res = await request(operatorApp)
       .post('/api/india/payments/subscriptions')
       .send({ planId: 'student-weekly' });
     expect(res.status).toBe(200);
@@ -191,24 +220,15 @@ describe('india commerce route wiring', () => {
       }),
     );
 
-    res = await request(app).post('/api/india/payments/subscriptions/sub1/cancel');
-    expect(res.status).toBe(200);
-    expect(mockApi.cancelIndiaPlanSubscription).toHaveBeenCalledWith(
-      expect.objectContaining({
-        db,
-        userId: 'u1',
-        subscriptionId: 'sub1',
-        now: expect.any(Date),
-      }),
-    );
-
-    res = await request(app).post('/api/india/payments/renewals/run').send({ maxAttempts: 2 });
+    res = await request(operatorApp)
+      .post('/api/india/payments/renewals/run')
+      .send({ maxAttempts: 2 });
     expect(res.status).toBe(200);
     expect(mockApi.runIndiaPlanRenewals).toHaveBeenCalledWith(
       expect.objectContaining({ db, userId: 'u1', maxAttempts: 2, now: expect.any(Date) }),
     );
 
-    res = await request(app)
+    res = await request(operatorApp)
       .post('/api/india/payments/refunds')
       .send({ paymentId: 'p1', reason: 'customer_request' });
     expect(res.status).toBe(200);
@@ -222,7 +242,7 @@ describe('india commerce route wiring', () => {
       }),
     );
 
-    res = await request(app)
+    res = await request(operatorApp)
       .post('/api/india/payments/grants/g1/reverse')
       .send({ reason: 'goodwill' });
     expect(res.status).toBe(200);
@@ -239,9 +259,117 @@ describe('india commerce route wiring', () => {
     mockApi.reverseIndiaPaymentCredits.mockRejectedValueOnce(
       Object.assign(new Error('Payment not found'), { status: 404 }),
     );
-    res = await request(app).post('/api/india/payments/refunds').send({ paymentId: 'missing' });
+    res = await request(operatorApp)
+      .post('/api/india/payments/refunds')
+      .send({ paymentId: 'missing' });
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'Payment not found' });
+  });
+
+  it('blocks regular users from enrollment, renewals, refunds and grant reversal', async () => {
+    const app = buildApp();
+    const requests = [
+      request(app).post('/api/india/payments/subscriptions').send({ planId: 'student-weekly' }),
+      request(app).post('/api/india/payments/renewals/run').send({}),
+      request(app).post('/api/india/payments/refunds').send({ paymentId: 'p1' }),
+      request(app).post('/api/india/payments/grants/g1/reverse').send({}),
+    ];
+    for (const res of await Promise.all(requests)) {
+      expect(res.status).toBe(403);
+    }
+    expect(mockApi.enrollIndiaPlanSubscription).not.toHaveBeenCalled();
+    expect(mockApi.runIndiaPlanRenewals).not.toHaveBeenCalled();
+    expect(mockApi.reverseIndiaPaymentCredits).not.toHaveBeenCalled();
+    expect(mockApi.reverseIndiaCreditGrant).not.toHaveBeenCalled();
+  });
+
+  it('wires plan seat, proration and plan invoice routes', async () => {
+    mockApi.listIndiaPlanSeats.mockResolvedValue({ seats: [], seatLimit: 3 });
+    mockApi.allocateIndiaPlanSeats.mockResolvedValue({
+      ok: true,
+      idempotent: false,
+      allocated: [{ id: 's1', seatIndex: 1 }],
+      seats: [{ id: 's1', seatIndex: 1 }],
+    });
+    mockApi.releaseIndiaPlanSeat.mockResolvedValue({ ok: true, idempotent: false });
+    mockApi.calculateIndiaPlanProration.mockReturnValue({ proratedCreditInr: 100 });
+    mockApi.generateIndiaPlanInvoice.mockResolvedValue({
+      ok: true,
+      created: true,
+      invoice: { invoiceNumber: 'BZP-202612-0001' },
+    });
+    mockApi.listIndiaPlanInvoices.mockResolvedValue({ invoices: [] });
+
+    const app = buildApp();
+    let res = await request(app).get(
+      '/api/india/payments/subscriptions/seats?planId=group-seat-pack',
+    );
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPlanSeats).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      planId: 'group-seat-pack',
+      includeReleased: false,
+    });
+
+    res = await request(app).post('/api/india/payments/subscriptions/seats').send({
+      planId: 'group-seat-pack',
+      seats: [{ email: 'a@example.com' }],
+      referenceId: 'order-1',
+    });
+    expect(res.status).toBe(200);
+    expect(mockApi.allocateIndiaPlanSeats).toHaveBeenCalledWith(
+      expect.objectContaining({
+        db,
+        userId: 'u1',
+        planId: 'group-seat-pack',
+        seats: [{ email: 'a@example.com' }],
+        referenceId: 'order-1',
+      }),
+    );
+
+    res = await request(app)
+      .post('/api/india/payments/subscriptions/seats/s1/release')
+      .send({});
+    expect(res.status).toBe(200);
+    expect(mockApi.releaseIndiaPlanSeat).toHaveBeenCalledWith(
+      expect.objectContaining({ db, userId: 'u1', seatId: 's1' }),
+    );
+
+    res = await request(app).post('/api/india/payments/subscriptions/proration').send({
+      planId: 'college-cohort-monthly',
+      periodStart: '2026-12-01',
+      periodEnd: '2026-12-31',
+      changeAt: '2026-12-16',
+      seats: 1,
+    });
+    expect(res.status).toBe(200);
+    expect(mockApi.calculateIndiaPlanProration).toHaveBeenCalledWith({
+      planId: 'college-cohort-monthly',
+      periodStart: '2026-12-01',
+      periodEnd: '2026-12-31',
+      changeAt: '2026-12-16',
+      seats: 1,
+    });
+
+    res = await request(app).get('/api/india/payments/subscriptions/invoices');
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPlanInvoices).toHaveBeenCalledWith({ db, userId: 'u1' });
+
+    res = await request(app).post('/api/india/payments/subscriptions/invoices').send({
+      planId: 'sme-monthly',
+      referenceId: 'pay-1',
+    });
+    expect(res.status).toBe(403);
+
+    const adminApp = buildApp({ id: 'u1', capabilities: ['access:admin'] });
+    res = await request(adminApp)
+      .post('/api/india/payments/subscriptions/invoices')
+      .send({ planId: 'sme-monthly', referenceId: 'pay-1' });
+    expect(res.status).toBe(200);
+    expect(mockApi.generateIndiaPlanInvoice).toHaveBeenCalledWith(
+      expect.objectContaining({ db, userId: 'u1', planId: 'sme-monthly', referenceId: 'pay-1' }),
+    );
   });
 
   it('wires connector list, status, connect, disconnect and execute routes', async () => {

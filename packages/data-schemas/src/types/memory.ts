@@ -42,6 +42,8 @@ export interface IMemoryEntry extends Document {
   tenantId?: string;
   /** Durable vector-store pointer; absent until the memory has been embedded. */
   embedding?: MemoryEmbedding;
+  /** Persisted embedding vector (excluded from default projections). */
+  embeddingVector?: number[];
 }
 
 export interface IMemoryEntryLean {
@@ -59,6 +61,7 @@ export interface IMemoryEntryLean {
   metadata?: Record<string, unknown>;
   __v?: number;
   embedding?: MemoryEmbedding;
+  embeddingVector?: number[];
 }
 
 // Method parameter interfaces
@@ -120,6 +123,13 @@ export interface SetMemoryEmbeddingParams {
   vectorId: string;
   model?: string;
   dimensions?: number;
+  /** Embedding vector persisted on the memory row for recall scoring. */
+  vector?: number[];
+}
+
+export interface GetMemoriesWithVectorsParams {
+  userId: string | Types.ObjectId;
+  limit?: number;
 }
 
 // Result interfaces

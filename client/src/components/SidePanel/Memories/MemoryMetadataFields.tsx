@@ -9,12 +9,14 @@ interface MemoryMetadataFieldsProps {
   confidence: string;
   expiresInDays: string;
   metadataText: string;
+  projectId?: string;
   disabled?: boolean;
   clearExpiry?: boolean;
   onSourceChange: (value: string) => void;
   onConfidenceChange: (value: string) => void;
   onExpiresInDaysChange: (value: string) => void;
   onMetadataTextChange: (value: string) => void;
+  onProjectIdChange?: (value: string) => void;
   onClearExpiry?: () => void;
   expiryHint?: React.ReactNode;
 }
@@ -26,16 +28,20 @@ export default function MemoryMetadataFields({
   confidence,
   expiresInDays,
   metadataText,
+  projectId = '',
   disabled = false,
   clearExpiry = false,
   onSourceChange,
   onConfidenceChange,
   onExpiresInDaysChange,
   onMetadataTextChange,
+  onProjectIdChange,
   onClearExpiry,
   expiryHint,
 }: MemoryMetadataFieldsProps) {
   const localize = useLocalize();
+  const projectLabelKey = localize('com_ui_project');
+  const projectLabel = projectLabelKey === 'com_ui_project' ? 'Project' : projectLabelKey;
 
   return (
     <div className="space-y-3 rounded-lg border border-border-light p-3">
@@ -111,6 +117,25 @@ export default function MemoryMetadataFields({
         </div>
         {expiryHint}
       </div>
+
+      {onProjectIdChange != null && (
+        <div className="space-y-2">
+          <Label
+            htmlFor={`${idPrefix}-project`}
+            className="text-sm font-medium text-text-primary"
+          >
+            {projectLabel}
+          </Label>
+          <Input
+            id={`${idPrefix}-project`}
+            value={projectId}
+            onChange={(e) => onProjectIdChange(e.target.value)}
+            placeholder="Optional project name or id"
+            disabled={disabled}
+            className="w-full"
+          />
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor={`${idPrefix}-metadata`} className="text-sm font-medium text-text-primary">

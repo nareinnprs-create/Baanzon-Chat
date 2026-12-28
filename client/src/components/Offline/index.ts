@@ -4,6 +4,7 @@ export { default as OfflineSettings } from './OfflineSettings';
 export { default as InstallPrompt } from './InstallPrompt';
 export { default as CameraScanButton } from './CameraScanButton';
 export { default as ShareTargetHandler } from './ShareTargetHandler';
+export { default as ShareTargetRoute } from './ShareTargetRoute';
 export {
   LOW_DATA_STORAGE_KEY,
   LOW_DATA_ATTR,

@@ -1,7 +1,8 @@
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { useRecoilValue } from 'recoil';
-import { render, screen } from '@testing-library/react';
-import { useMessagesInfiniteQuery } from '~/data-provider';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useCrossEntitySearch, useMessagesInfiniteQuery } from '~/data-provider';
 import Search from '../Search';
 
 /* react-virtualized measures nothing in jsdom; render every row flatly so the
@@ -50,11 +51,24 @@ jest.mock('react-virtualized', () => ({
 }));
 
 jest.mock('recoil', () => ({ useRecoilValue: jest.fn() }));
-jest.mock('~/data-provider', () => ({ useMessagesInfiniteQuery: jest.fn() }));
-jest.mock('~/Providers', () => ({ useFileMapContext: () => ({}) }));
+jest.mock('~/data-provider', () => ({
+  useMessagesInfiniteQuery: jest.fn(),
+  useCrossEntitySearch: jest.fn(),
+}));
+jest.mock('~/Providers', () => ({
+  useFileMapContext: () => ({}),
+  useAgentsMapContext: () => ({
+    'agent-1': {
+      id: 'agent-1',
+      name: 'Zephyrine Researcher',
+      description: 'Deep research helper',
+    },
+  }),
+}));
+const mockShowToast = jest.fn();
 jest.mock('@librechat/client', () => ({
   Spinner: () => <div data-testid="spinner" />,
-  useToastContext: () => ({ showToast: jest.fn() }),
+  useToastContext: () => ({ showToast: mockShowToast }),
 }));
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
@@ -74,6 +88,7 @@ jest.mock('~/store/fontSize', () => ({ fontSizeAtom: {} }));
 
 const mockUseRecoilValue = useRecoilValue as jest.Mock;
 const mockUseQuery = useMessagesInfiniteQuery as jest.Mock;
+const mockCrossSearch = useCrossEntitySearch as jest.Mock;
 
 const searchState = (over: Record<string, unknown> = {}) => ({
   enabled: true,
@@ -95,13 +110,48 @@ const queryResult = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const crossSearchResult = (over: Record<string, unknown> = {}) => ({
+  data: {
+    results: [
+      {
+        type: 'conversation',
+        id: 'convo-1',
+        title: 'Zephyrine planning chat',
+        updatedAt: '2025-01-15T10:00:00.000Z',
+        href: '/c/convo-1',
+      },
+      {
+        type: 'file',
+        id: 'file-1',
+        title: 'zephyrine-report.pdf',
+        updatedAt: null,
+        href: '/files?fileId=file-1',
+      },
+    ],
+  },
+  isLoading: false,
+  isFetching: false,
+  ...over,
+});
+
+function renderSearch() {
+  return render(
+    <MemoryRouter>
+      <Search />
+    </MemoryRouter>,
+  );
+}
+
 describe('Search route', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCrossSearch.mockReturnValue(crossSearchResult());
+  });
 
   it('renders result rows when data is present', () => {
     mockUseRecoilValue.mockReturnValue(searchState());
     mockUseQuery.mockReturnValue(queryResult());
-    const { container } = render(<Search />);
+    const { container } = renderSearch();
     expect(screen.getByText('row one')).toBeInTheDocument();
     expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
     expect(screen.getByTestId('virtual-list')).toHaveClass(
@@ -115,7 +165,7 @@ describe('Search route', () => {
   it('keeps results mounted while typing (does NOT flash the full spinner)', () => {
     mockUseRecoilValue.mockReturnValue(searchState({ isTyping: true }));
     mockUseQuery.mockReturnValue(queryResult());
-    render(<Search />);
+    renderSearch();
     // The whole list must stay — this is the core regression fix.
     expect(screen.getByText('row one')).toBeInTheDocument();
   });
@@ -123,7 +173,7 @@ describe('Search route', () => {
   it('shows the full spinner only on initial load with no results', () => {
     mockUseRecoilValue.mockReturnValue(searchState());
     mockUseQuery.mockReturnValue(queryResult({ isLoading: true, data: undefined }));
-    render(<Search />);
+    renderSearch();
     expect(screen.getByTestId('spinner')).toBeInTheDocument();
     expect(screen.queryByText('row one')).not.toBeInTheDocument();
   });
@@ -133,7 +183,7 @@ describe('Search route', () => {
     mockUseQuery.mockReturnValue(
       queryResult({ data: { pages: [{ messages: [], nextCursor: null }] } }),
     );
-    render(<Search />);
+    renderSearch();
     expect(screen.getAllByText('com_ui_nothing_found').length).toBeGreaterThan(0);
   });
 
@@ -145,16 +195,17 @@ describe('Search route', () => {
         isPreviousData: true,
       }),
     );
-    render(<Search />);
+    renderSearch();
     expect(screen.getByTestId('spinner')).toBeInTheDocument();
     expect(screen.queryByText('com_ui_nothing_found')).not.toBeInTheDocument();
   });
 
-  it('renders nothing when there is no query and the user is idle', () => {
-    mockUseRecoilValue.mockReturnValue(searchState({ debouncedQuery: '' }));
+  it('shows a search prompt instead of a blank route when there is no query', () => {
+    mockUseRecoilValue.mockReturnValue(searchState({ query: '', debouncedQuery: '' }));
     mockUseQuery.mockReturnValue(queryResult({ data: undefined }));
-    const { container } = render(<Search />);
-    expect(container).toBeEmptyDOMElement();
+    renderSearch();
+    expect(screen.getByRole('heading', { name: 'com_nav_search_placeholder' })).toBeInTheDocument();
+    expect(screen.getByText('com_ui_recall_search')).toBeInTheDocument();
   });
 
   it('shows the spinner during the initial debounce (query typed, not yet debounced)', () => {
@@ -162,7 +213,7 @@ describe('Search route', () => {
       searchState({ query: 'zephyrine', debouncedQuery: '', isTyping: true }),
     );
     mockUseQuery.mockReturnValue(queryResult({ data: undefined }));
-    render(<Search />);
+    renderSearch();
     expect(screen.getByTestId('spinner')).toBeInTheDocument();
   });
 
@@ -171,15 +222,58 @@ describe('Search route', () => {
     mockUseQuery.mockReturnValue(
       queryResult({ data: { pages: [{ messages: [], nextCursor: null }] } }),
     );
-    render(<Search />);
+    renderSearch();
     expect(screen.getByRole('alert')).toHaveTextContent('com_ui_nothing_found');
+  });
+
+  it('localizes the search error toast instead of hardcoding English', async () => {
+    mockUseRecoilValue.mockReturnValue(searchState());
+    mockUseQuery.mockReturnValue(queryResult({ isError: true }));
+    renderSearch();
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({
+        message: 'com_ui_error_connection',
+        status: 'error',
+      }),
+    );
+  });
+
+  it('switches to chats, files and agents tabs and highlights matches', () => {
+    mockUseRecoilValue.mockReturnValue(searchState());
+    mockUseQuery.mockReturnValue(queryResult());
+    renderSearch();
+
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'com_ui_chats' }));
+    const chatLink = screen.getByRole('link', { name: /Zephyrine planning chat/ });
+    expect(chatLink).toHaveAttribute('href', '/c/convo-1');
+    expect(chatLink.querySelector('mark')).toHaveTextContent('Zephyrine');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'com_ui_files' }));
+    const fileLink = screen.getByRole('link', { name: /report\.pdf/ });
+    expect(fileLink).toHaveAttribute('href', '/files?fileId=file-1');
+    expect(fileLink.querySelector('mark')).toHaveTextContent('zephyrine');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'com_ui_agents' }));
+    const agentLink = screen.getByRole('link', { name: /Researcher/ });
+    expect(agentLink).toHaveAttribute('href', '/agents');
+    expect(agentLink.querySelector('mark')).toHaveTextContent('Zephyrine');
+  });
+
+  it('shows an empty state on entity tabs with no matches', () => {
+    mockUseRecoilValue.mockReturnValue(searchState());
+    mockUseQuery.mockReturnValue(queryResult());
+    mockCrossSearch.mockReturnValue(crossSearchResult({ data: { results: [] } }));
+    renderSearch();
+    fireEvent.click(screen.getByRole('tab', { name: 'com_ui_chats' }));
+    expect(screen.getAllByText('com_ui_nothing_found').length).toBeGreaterThan(0);
   });
 
   it('fetches the next page when scrolled near the bottom', () => {
     const fetchNextPage = jest.fn();
     mockUseRecoilValue.mockReturnValue(searchState());
     mockUseQuery.mockReturnValue(queryResult({ hasNextPage: true, fetchNextPage }));
-    render(<Search />);
+    renderSearch();
     (globalThis as unknown as Record<string, () => void>).__triggerRowsRendered();
     expect(fetchNextPage).toHaveBeenCalled();
   });
@@ -188,7 +282,7 @@ describe('Search route', () => {
     const fetchNextPage = jest.fn();
     mockUseRecoilValue.mockReturnValue(searchState({ isTyping: true }));
     mockUseQuery.mockReturnValue(queryResult({ hasNextPage: true, fetchNextPage }));
-    render(<Search />);
+    renderSearch();
     (globalThis as unknown as Record<string, () => void>).__triggerRowsRendered();
     expect(fetchNextPage).not.toHaveBeenCalled();
   });
@@ -199,7 +293,7 @@ describe('Search route', () => {
     mockUseQuery.mockReturnValue(
       queryResult({ hasNextPage: true, isPreviousData: true, fetchNextPage }),
     );
-    render(<Search />);
+    renderSearch();
     (globalThis as unknown as Record<string, () => void>).__triggerRowsRendered();
     expect(fetchNextPage).not.toHaveBeenCalled();
   });
@@ -207,7 +301,7 @@ describe('Search route', () => {
   it('renders a trailing spacer row so the last result clears the bottom overlay', () => {
     mockUseRecoilValue.mockReturnValue(searchState());
     mockUseQuery.mockReturnValue(queryResult());
-    render(<Search />);
+    renderSearch();
     expect(screen.getByText('row one')).toBeInTheDocument();
     expect(screen.getByTestId('search-footer')).toBeInTheDocument();
   });

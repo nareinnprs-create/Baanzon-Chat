@@ -87,6 +87,39 @@ const loadPublicPricing = () =>
 const loadPublicDrawRules = () =>
   import('~/components/Marketing/PublicDrawRules').then((m) => ({ Component: m.default }));
 
+const loadPublicHelp = () =>
+  import('~/components/Marketing/PublicHelp').then((m) => ({ Component: m.default }));
+const loadPublicApiDocs = () =>
+  import('~/components/Marketing/PublicApiDocs').then((m) => ({ Component: m.default }));
+const loadPublicStatus = () =>
+  import('~/components/Marketing/PublicStatus').then((m) => ({ Component: m.default }));
+const loadPublicChangelog = () =>
+  import('~/components/Marketing/PublicChangelog').then((m) => ({ Component: m.default }));
+const loadPublicTrustCenter = () =>
+  import('~/components/Marketing/PublicTrustPages').then((m) => ({
+    Component: m.PublicTrustCenter,
+  }));
+const loadPublicDpa = () =>
+  import('~/components/Marketing/PublicTrustPages').then((m) => ({ Component: m.PublicDpa }));
+const loadPublicSubprocessors = () =>
+  import('~/components/Marketing/PublicTrustPages').then((m) => ({
+    Component: m.PublicSubprocessors,
+  }));
+const loadPublicSla = () =>
+  import('~/components/Marketing/PublicTrustPages').then((m) => ({ Component: m.PublicSla }));
+const loadPublicSupport = () =>
+  import('~/components/Marketing/PublicTrustPages').then((m) => ({ Component: m.PublicSupport }));
+const loadOnboardingCenter = () =>
+  import('~/components/Onboarding/OnboardingCenter').then((m) => ({ Component: m.default }));
+const loadAdminConsole = () =>
+  import('~/components/Admin/AdminConsole').then((m) => ({ Component: m.default }));
+const loadShareTargetRoute = () =>
+  import('~/components/Offline/ShareTargetRoute').then((m) => ({ Component: m.default }));
+const loadNotificationsRoute = () =>
+  import('~/components/Notifications/NotificationsPage').then((m) => ({ Component: m.default }));
+const loadFeatureFlagsRoute = () =>
+  import('~/components/Flags/FeatureFlagsManagement').then((m) => ({ Component: m.default }));
+
 const loadUiKit = () => import('~/components/UiKit').then((m) => ({ Component: m.default }));
 
 const loadLibraryRoute = () => import('./LibraryRoute').then((m) => ({ Component: m.default }));
@@ -105,6 +138,11 @@ const loadCollaborationRoute = () =>
   import('./CollaborationRoute').then((m) => ({ Component: m.default }));
 const loadBrowserAgentRoute = () =>
   import('./BrowserAgentRoute').then((m) => ({ Component: m.default }));
+const loadCodingAgentRoute = () =>
+  import('./CodingAgentRoute').then((m) => ({ Component: m.default }));
+const loadEvalCompareRoute = () =>
+  import('~/components/Nav/Settings/EvalComparePage').then((m) => ({ Component: m.default }));
+const loadMcpRoute = () => import('./McpRoute').then((m) => ({ Component: m.default }));
 const loadDeveloperRoute = () => import('./DeveloperRoute').then((m) => ({ Component: m.default }));
 const loadOfficeRoute = () => import('./OfficeRoute').then((m) => ({ Component: m.default }));
 const loadImageEditorRoute = () =>
@@ -180,8 +218,58 @@ export const router = createBrowserRouter(
       errorElement: <RouteErrorBoundary />,
     },
     {
+      path: '/help',
+      lazy: loadPublicHelp,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/docs',
+      lazy: loadPublicApiDocs,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/status',
+      lazy: loadPublicStatus,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/changelog',
+      lazy: loadPublicChangelog,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/trust-center',
+      lazy: loadPublicTrustCenter,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/dpa',
+      lazy: loadPublicDpa,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/subprocessors',
+      lazy: loadPublicSubprocessors,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/sla',
+      lazy: loadPublicSla,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/support',
+      lazy: loadPublicSupport,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
       path: '/ui-kit',
       lazy: loadUiKit,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: '/share',
+      lazy: loadShareTargetRoute,
       errorElement: <RouteErrorBoundary />,
     },
     {
@@ -271,6 +359,14 @@ export const router = createBrowserRouter(
             {
               path: 'search',
               element: <Search />,
+            },
+            {
+              path: 'notifications',
+              lazy: loadNotificationsRoute,
+            },
+            {
+              path: 'onboarding',
+              lazy: loadOnboardingCenter,
             },
             {
               path: 'prompts',
@@ -458,6 +554,18 @@ export const router = createBrowserRouter(
               lazy: loadBrowserAgentRoute,
             },
             {
+              path: 'coding-agent',
+              lazy: loadCodingAgentRoute,
+            },
+            {
+              path: 'evals/compare',
+              lazy: loadEvalCompareRoute,
+            },
+            {
+              path: 'mcp',
+              lazy: loadMcpRoute,
+            },
+            {
               path: 'developer',
               lazy: loadDeveloperRoute,
             },
@@ -472,6 +580,14 @@ export const router = createBrowserRouter(
             {
               path: 'admin/enterprise',
               lazy: loadEnterpriseRoute,
+            },
+            {
+              path: 'admin/flags',
+              lazy: loadFeatureFlagsRoute,
+            },
+            {
+              path: 'admin/console',
+              lazy: loadAdminConsole,
             },
             {
               path: 'agents',

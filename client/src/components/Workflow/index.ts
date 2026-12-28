@@ -28,8 +28,12 @@
 export { default as WorkflowView } from './WorkflowView';
 export { default as WorkflowEditor } from './WorkflowEditor';
 export { default as WorkflowRunPanel } from './WorkflowRunPanel';
+export { default as WorkflowApprovalsInbox } from './WorkflowApprovalsInbox';
+export { default as WorkflowRunsHistory } from './WorkflowRunsHistory';
+export { default as WorkflowTriggersPanel } from './WorkflowTriggersPanel';
 export { createInMemoryExecutor } from './api';
 export { createServerExecutor } from './serverExecutor';
+export { createWorkflowManagementApi, triggerIdOf } from './managementApi';
 export { useWorkflowRun } from './run';
 export { WORKFLOW_LABELS, formatLabel } from './labels';
 export { WORKFLOW_TEMPLATES, findWorkflowTemplate } from './templates';
@@ -63,6 +67,19 @@ export type { WorkflowEditorProps } from './WorkflowEditor';
 export type { WorkflowRunPanelProps, WorkflowRunPanelHandle } from './WorkflowRunPanel';
 export type { WorkflowViewProps } from './WorkflowView';
 export type { WorkflowRunControls } from './run';
+export type { WorkflowApprovalsInboxProps } from './WorkflowApprovalsInbox';
+export type { WorkflowRunsHistoryProps } from './WorkflowRunsHistory';
+export type { WorkflowTriggersPanelProps } from './WorkflowTriggersPanel';
+export type {
+  CreateWorkflowTriggerInput,
+  PendingWorkflowApproval,
+  PersistedWorkflowRun,
+  UpdateWorkflowTriggerInput,
+  WorkflowManagementApi,
+  WorkflowTriggerKind,
+  WorkflowTriggerMutationResult,
+  WorkflowTriggerSummary,
+} from './managementApi';
 export type {
   WorkflowStepIssue,
   WorkflowDraftState,

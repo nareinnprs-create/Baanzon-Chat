@@ -5,6 +5,7 @@ import { Provider as JotaiProvider, createStore, useAtomValue } from 'jotai';
 import type { WorkflowDraft, WorkflowRunState as WorkflowRunLifecycle } from './types';
 import type { WorkflowRunPanelHandle } from './WorkflowRunPanel';
 import type { WorkflowExecutor } from './api';
+import type { WorkflowManagementApi } from './managementApi';
 import {
   seedWorkflowAtom,
   workflowActiveRunAtom,
@@ -13,6 +14,9 @@ import {
 } from './atoms';
 import { WorkspaceShell } from '~/components/Workspace';
 import WorkflowRunPanel from './WorkflowRunPanel';
+import WorkflowApprovalsInbox from './WorkflowApprovalsInbox';
+import WorkflowRunsHistory from './WorkflowRunsHistory';
+import WorkflowTriggersPanel from './WorkflowTriggersPanel';
 import { WORKFLOW_LABELS as L } from './labels';
 import WorkflowEditor from './WorkflowEditor';
 import { toWorkflowDraft } from './state';
@@ -32,12 +36,18 @@ export interface WorkflowViewProps {
   initialWorkflow?: WorkflowDraft;
   /** Called with the validated document when the user saves. */
   onSave?: (workflow: WorkflowDraft) => void;
+  /** Optional management API; when supplied, renders inbox, history and triggers panels. */
+  managementApi?: WorkflowManagementApi;
+  /** Persisted workflow id used to scope the triggers panel. */
+  workflowId?: string;
   className?: string;
 }
 
 interface WorkflowViewContentProps {
   executor: WorkflowExecutor;
   onSave?: (workflow: WorkflowDraft) => void;
+  managementApi?: WorkflowManagementApi;
+  workflowId?: string;
   className?: string;
 }
 
@@ -63,7 +73,13 @@ function draftStatusLabel(nameValid: boolean, stepCount: number, ready: boolean)
   return L.statusNeedsFixes;
 }
 
-function WorkflowViewContent({ executor, onSave, className }: WorkflowViewContentProps) {
+function WorkflowViewContent({
+  executor,
+  onSave,
+  managementApi,
+  workflowId,
+  className,
+}: WorkflowViewContentProps) {
   const panelRef = useRef<WorkflowRunPanelHandle>(null);
   const draft = useAtomValue(workflowDraftAtom);
   const ready = useAtomValue(workflowReadyAtom);
@@ -166,6 +182,15 @@ function WorkflowViewContent({ executor, onSave, className }: WorkflowViewConten
           showControls={false}
         />
       </div>
+      {managementApi != null ? (
+        <div className="mt-4 grid gap-4 xl:grid-cols-2">
+          <WorkflowApprovalsInbox api={managementApi} />
+          <WorkflowRunsHistory api={managementApi} />
+          {workflowId != null && workflowId.trim() !== '' ? (
+            <WorkflowTriggersPanel api={managementApi} workflowId={workflowId} />
+          ) : null}
+        </div>
+      ) : null}
     </WorkspaceShell>
   );
 }
@@ -174,6 +199,8 @@ export default function WorkflowView({
   executor,
   initialWorkflow,
   onSave,
+  managementApi,
+  workflowId,
   className,
 }: WorkflowViewProps) {
   const [store] = useState(() => {
@@ -186,7 +213,13 @@ export default function WorkflowView({
 
   return (
     <JotaiProvider store={store}>
-      <WorkflowViewContent executor={executor} onSave={onSave} className={className} />
+      <WorkflowViewContent
+        executor={executor}
+        onSave={onSave}
+        managementApi={managementApi}
+        workflowId={workflowId}
+        className={className}
+      />
     </JotaiProvider>
   );
 }

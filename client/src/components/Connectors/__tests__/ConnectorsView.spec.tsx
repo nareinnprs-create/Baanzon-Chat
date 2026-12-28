@@ -6,8 +6,10 @@ import type { ConnectorCatalogEntry } from '../types';
 import {
   disconnectConnector,
   executeConnectorTool,
+  listConnectorSyncJobs,
   listConnectors,
   startConnectorOAuth,
+  startConnectorSync,
 } from '../api';
 import ConnectorsView from '../ConnectorsView';
 
@@ -18,6 +20,9 @@ jest.mock('../api', () => ({
   startConnectorOAuth: jest.fn(),
   disconnectConnector: jest.fn(),
   executeConnectorTool: jest.fn(),
+  startConnectorSync: jest.fn(),
+  listConnectorSyncJobs: jest.fn(),
+  listConnectorSyncLogs: jest.fn(),
 }));
 
 jest.mock('~/hooks', () => ({
@@ -42,6 +47,8 @@ const mockedList = listConnectors as jest.MockedFunction<typeof listConnectors>;
 const mockedStart = startConnectorOAuth as jest.MockedFunction<typeof startConnectorOAuth>;
 const mockedDisconnect = disconnectConnector as jest.MockedFunction<typeof disconnectConnector>;
 const mockedExecute = executeConnectorTool as jest.MockedFunction<typeof executeConnectorTool>;
+const mockedSync = startConnectorSync as jest.MockedFunction<typeof startConnectorSync>;
+const mockedSyncJobs = listConnectorSyncJobs as jest.MockedFunction<typeof listConnectorSyncJobs>;
 
 function makeEntry(overrides: Partial<ConnectorCatalogEntry> = {}): ConnectorCatalogEntry {
   return {
@@ -136,9 +143,42 @@ beforeEach(() => {
   mockedStart.mockReset();
   mockedDisconnect.mockReset();
   mockedExecute.mockReset();
+  mockedSync.mockReset();
+  mockedSyncJobs.mockReset().mockResolvedValue([]);
 });
 
 describe('ConnectorsView catalog', () => {
+  it('runs a sync job for a connected connector and shows its latest status', async () => {
+    mockedList.mockResolvedValue([
+      makeEntry({ status: 'connected', connection: makeConnection('github') }),
+    ]);
+    mockedSync.mockResolvedValue({
+      id: 'sync-1',
+      userId: 'user-1',
+      provider: 'github',
+      operation: 'list_repos',
+      mode: 'oauth',
+      status: 'completed',
+      startedAt: '2026-01-01T00:00:00.000Z',
+      finishedAt: '2026-01-01T00:00:01.000Z',
+      durationMs: 1000,
+      resultCount: 2,
+      error: null,
+    });
+    const { showToast } = renderView();
+    const card = await screen.findByRole('article', { name: 'GitHub' });
+    const syncButton = within(card).getByRole('button', { name: 'Sync now' });
+    fireEvent.click(syncButton);
+
+    await waitFor(() => expect(mockedSync).toHaveBeenCalledWith('github', 'list_repos'));
+    await waitFor(() =>
+      expect(screen.getByRole('article', { name: 'GitHub' }).textContent).toContain('Completed'),
+    );
+    expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'GitHub sync completed.', severity: 'success' }),
+    );
+  });
+
   it('renders connector cards with status, permissions and tools, and connects through OAuth start', async () => {
     mockedList.mockResolvedValue([
       makeEntry(),

@@ -54,14 +54,20 @@ export function sttWhisper(opts: {
   audio: Buffer;
   sampleRate?: number;
   model?: string;
+  /** Pinned language hint; Whisper auto-detect mislabels short Urdu/Indic clips. */
+  language?: string;
   signal?: AbortSignal;
 }): Promise<WhisperSttResult | null> {
   const model = opts.model || '@cf/openai/whisper-large-v3-turbo';
   const url = `https://api.cloudflare.com/client/v4/accounts/${opts.accountId}/ai/run/${model}`;
+  const language = opts.language?.trim();
   return fetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${opts.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audio: encodeWav(opts.audio, opts.sampleRate).toString('base64') }),
+    body: JSON.stringify({
+      audio: encodeWav(opts.audio, opts.sampleRate).toString('base64'),
+      ...(language && language !== 'auto' ? { language } : {}),
+    }),
     signal: opts.signal,
   })
     .then(async (res) => (res.ok ? parseWhisperResponse(await res.json().catch(() => null)) : null))

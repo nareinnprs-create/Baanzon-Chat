@@ -15,6 +15,7 @@ const { PrincipalType, SystemRoles } = require('librechat-data-provider');
  */
 
 jest.mock('~/server/middleware', () => ({
+  requireAdminMfa: (req, res, next) => next(),
   requireJwtAuth: (_req, _res, next) => next(),
 }));
 

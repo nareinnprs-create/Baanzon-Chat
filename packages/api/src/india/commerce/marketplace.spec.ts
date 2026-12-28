@@ -16,8 +16,10 @@ import {
   parseIndiaExpertBookingStatus,
   parseIndiaExpertPayoutStatus,
   rateIndiaExpert,
+  refundIndiaExpertBooking,
   requestIndiaExpertPayout,
   rescheduleIndiaExpertBooking,
+  resolveMarketplaceConfig,
   settleIndiaExpertBookingPayment,
   updateIndiaExpertBookingStatus,
   updateIndiaExpertPayoutStatus,
@@ -492,18 +494,22 @@ describe('marketplace payment status + payout ledger (D15)', () => {
     });
     expect(booking).toMatchObject({
       paymentStatus: 'unpaid',
-      paymentProvider: 'not_configured',
+      paymentProvider: 'manual',
       payoutStatus: 'not_configured',
       priceInr: 499,
       platformFeePct: 15,
-      platformFeeInr: 75,
-      payoutAmountInr: 424,
+      platformFeeInr: 74.85,
+      platformFeeGstPct: 18,
+      platformFeeGstInr: 13.47,
+      tdsPct: 1,
+      tdsInr: 4.99,
+      payoutAmountInr: 405.69,
     });
     expect(parseIndiaExpertPayoutStatus('pending')).toBe('pending');
     expect(() => parseIndiaExpertPayoutStatus('bogus')).toThrow('payoutStatus must be one of');
   });
 
-  it('initiates payment as explicit pending/not_configured and guards statuses', async () => {
+  it('initiates payment through the manual provider by default and guards statuses', async () => {
     const { store } = makeStore();
     const { booking } = await bookIndiaExpert({
       db: store,
@@ -519,15 +525,15 @@ describe('marketplace payment status + payout ledger (D15)', () => {
     });
     expect(initiated).toMatchObject({
       ok: true,
-      status: 'not_configured',
-      provider: 'not_configured',
-      configured: false,
+      status: 'pending',
+      provider: 'manual',
+      configured: true,
       paymentStatus: 'pending',
     });
     expect(initiated.booking.paymentStatus).toBe('pending');
-    expect(initiated.booking.paymentProvider).toBe('not_configured');
+    expect(initiated.booking.paymentProvider).toBe('manual');
     expect(initiated.booking.payoutStatus).toBe('not_configured');
-    expect(initiated.message).toContain('No live marketplace payment provider');
+    expect(initiated.message).toContain('manual');
 
     await updateIndiaExpertBookingStatus({
       db: store,
@@ -588,7 +594,7 @@ describe('marketplace payment status + payout ledger (D15)', () => {
       paymentStatus: 'paid',
       payoutStatus: 'pending',
       paidAt: '2026-12-26T12:00:00.000Z',
-      payoutAmountInr: 424,
+      payoutAmountInr: 405.69,
     });
 
     const refunded = await updateIndiaExpertBookingStatus({
@@ -614,9 +620,9 @@ describe('marketplace payment status + payout ledger (D15)', () => {
     });
     expect(payout).toMatchObject({
       ok: true,
-      status: 'not_configured',
-      provider: 'not_configured',
-      configured: false,
+      status: 'pending',
+      provider: 'manual',
+      configured: true,
       payoutStatus: 'pending',
     });
     expect(payout.booking.payoutRequestedAt).toBe('2026-12-26T13:00:00.000Z');
@@ -629,18 +635,20 @@ describe('marketplace payment status + payout ledger (D15)', () => {
     ).rejects.toMatchObject({ status: 409 });
 
     const ledger = await getIndiaExpertPayoutLedger({ db: store, userId: 'u1' });
-    expect(ledger.provider).toBe('not_configured');
-    expect(ledger.configured).toBe(false);
+    expect(ledger.provider).toBe('manual');
+    expect(ledger.configured).toBe(true);
     expect(ledger.entries.map((entry) => entry.bookingId).sort()).toEqual(
       [first.booking.id, second.booking.id].sort(),
     );
     expect(ledger.summary).toMatchObject({
       pendingCount: 1,
-      pendingInr: 424,
+      pendingInr: 405.69,
       cancelledCount: 1,
       notConfiguredCount: 1,
     });
-    expect(ledger.disclaimer).toContain('No live payout provider');
+    expect(ledger.entries[0].invoiceNumber).toContain('MKT-');
+    expect(ledger.entries[0].tdsInr).toBeGreaterThan(0);
+    expect(ledger.disclaimer).toContain('settled manually');
   });
 
   it('settles payment manually with idempotency, ownership and audit/usage records', async () => {
@@ -969,9 +977,9 @@ describe('marketplace payment status + payout ledger (D15)', () => {
     const ledger = await getIndiaExpertPayoutLedger({ db, userId: 'u1' });
     expect(ledger.summary).toMatchObject({
       approvedCount: 1,
-      approvedInr: 254,
+      approvedInr: 243.09,
       paidCount: 1,
-      paidInr: 424,
+      paidInr: 405.69,
       failedCount: 0,
       failedInr: 0,
       pendingCount: 0,
@@ -982,5 +990,248 @@ describe('marketplace payment status + payout ledger (D15)', () => {
       payoutPaidAt: '2026-12-26T13:00:00.000Z',
       payoutRef: 'NEFT123',
     });
+  });
+
+  it('resolves marketplace config, supports configurable fee and fails closed for unconfigured PSP', async () => {
+    expect(resolveMarketplaceConfig({} as NodeJS.ProcessEnv)).toMatchObject({
+      paymentProvider: 'manual',
+      pspConfigured: false,
+      platformFeePct: 15,
+      tdsPct: 1,
+      gstOnFeePct: 18,
+      escrowEnabled: false,
+    });
+    const pspEnv = {
+      MARKETPLACE_PAYMENT_PROVIDER: 'razorpay',
+      MARKETPLACE_PLATFORM_FEE_PCT: '10',
+      MARKETPLACE_TDS_PCT: '0',
+      MARKETPLACE_GST_ON_FEE_PCT: '0',
+    } as NodeJS.ProcessEnv;
+    expect(resolveMarketplaceConfig(pspEnv)).toMatchObject({
+      paymentProvider: 'razorpay',
+      pspConfigured: false,
+      platformFeePct: 10,
+      tdsPct: 0,
+      gstOnFeePct: 0,
+    });
+
+    const { store } = makeStore();
+    const { booking } = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST' },
+      env: {
+        MARKETPLACE_PAYMENT_PROVIDER: 'razorpay',
+        MARKETPLACE_PLATFORM_FEE_PCT: '10',
+        MARKETPLACE_TDS_PCT: '0',
+        MARKETPLACE_GST_ON_FEE_PCT: '0',
+      } as NodeJS.ProcessEnv,
+    });
+    expect(booking).toMatchObject({
+      platformFeePct: 10,
+      platformFeeInr: 49.9,
+      platformFeeGstInr: 0,
+      tdsInr: 0,
+      payoutAmountInr: 449.1,
+    });
+    await expect(
+      initiateIndiaExpertPayment({
+        db: store,
+        userId: 'u1',
+        bookingId: booking.id,
+        env: {
+          MARKETPLACE_PAYMENT_PROVIDER: 'razorpay',
+        } as NodeJS.ProcessEnv,
+      }),
+    ).rejects.toMatchObject({ status: 503, details: { code: 'psp_not_configured' } });
+
+    const initiated = await initiateIndiaExpertPayment({
+      db: store,
+      userId: 'u1',
+      bookingId: booking.id,
+      env: {
+        MARKETPLACE_PAYMENT_PROVIDER: 'razorpay',
+        MARKETPLACE_PSP_KEY: 'key',
+        MARKETPLACE_PSP_CHECKOUT_URL: 'https://psp.example/checkout',
+        UPI_VPA: 'shop@upi',
+      } as NodeJS.ProcessEnv,
+    });
+    expect(initiated).toMatchObject({
+      status: 'pending',
+      provider: 'razorpay',
+      configured: true,
+      checkout: {
+        url: 'https://psp.example/checkout',
+        amountInr: 499,
+        currency: 'INR',
+        provider: 'razorpay',
+      },
+    });
+    const repeat = await initiateIndiaExpertPayment({
+      db: store,
+      userId: 'u1',
+      bookingId: booking.id,
+      env: {
+        MARKETPLACE_PAYMENT_PROVIDER: 'razorpay',
+        MARKETPLACE_PSP_KEY: 'key',
+        MARKETPLACE_PSP_CHECKOUT_URL: 'https://psp.example/checkout',
+      } as NodeJS.ProcessEnv,
+    });
+    expect(repeat).toMatchObject({ idempotent: true, provider: 'razorpay' });
+
+    const manual = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'DSA' },
+    });
+    const manualInit = await initiateIndiaExpertPayment({
+      db: store,
+      userId: 'u1',
+      bookingId: manual.booking.id,
+      env: { MARKETPLACE_PAYMENT_PROVIDER: 'manual', UPI_VPA: 'shop@upi' } as NodeJS.ProcessEnv,
+    });
+    expect(manualInit.paymentLink).toContain('upi://pay?');
+  });
+
+  it('refunds bookings idempotently, blocks paid-out refunds and rolls back when audit fails', async () => {
+    const { store, rows } = makeStore();
+    const db = Object.assign(store, { createUsageRecord: jest.fn().mockResolvedValue({}) });
+    const { booking } = await bookIndiaExpert({
+      db,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST' },
+    });
+    await settleIndiaExpertBookingPayment({
+      db,
+      userId: 'u1',
+      bookingId: booking.id,
+      body: { paymentRef: 'UTR1' },
+    });
+    const refunded = await refundIndiaExpertBooking({
+      db,
+      userId: 'u1',
+      bookingId: booking.id,
+      body: { reason: 'Expert unavailable', refundRef: 'RF1' },
+    });
+    expect(refunded).toMatchObject({
+      ok: true,
+      idempotent: false,
+      paymentStatus: 'refunded',
+      payoutStatus: 'cancelled',
+      refundAmountInr: 499,
+      auditId: expect.any(String),
+      booking: {
+        paymentStatus: 'refunded',
+        payoutStatus: 'cancelled',
+        refundReason: 'Expert unavailable',
+        refundRef: 'RF1',
+      },
+    });
+    const repeat = await refundIndiaExpertBooking({
+      db,
+      userId: 'u1',
+      bookingId: booking.id,
+    });
+    expect(repeat).toMatchObject({ ok: true, idempotent: true, paymentStatus: 'refunded' });
+    const audits = [...rows.values()].filter(
+      (row) => row.kind === INDIA_MARKETPLACE_AUDIT_KIND && row.data.action === 'payment.refunded',
+    );
+    expect(audits).toHaveLength(1);
+
+    const second = await bookIndiaExpert({
+      db,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'DSA' },
+    });
+    await settleIndiaExpertBookingPayment({
+      db,
+      userId: 'u1',
+      bookingId: second.booking.id,
+    });
+    await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { payoutStatus: 'approved' },
+    });
+    await updateIndiaExpertPayoutStatus({
+      db,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { payoutStatus: 'paid', payoutRef: 'NEFT1' },
+    });
+    await expect(
+      refundIndiaExpertBooking({ db, userId: 'u1', bookingId: second.booking.id }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    // audit failure rolls back settlement
+    const failing = makeStore();
+    let calls = 0;
+    const failingDb: IndiaStore = {
+      ...failing.store,
+      async createIndiaRecord(userId, kind, data) {
+        if (kind === INDIA_MARKETPLACE_AUDIT_KIND) {
+          calls += 1;
+          throw new Error('audit down');
+        }
+        return failing.store.createIndiaRecord(userId, kind, data);
+      },
+    };
+    const third = await bookIndiaExpert({
+      db: failingDb,
+      userId: 'u1',
+      expertId: 'upsc-mentor',
+      body: { topic: 'UPSC' },
+    });
+    await expect(
+      settleIndiaExpertBookingPayment({
+        db: failingDb,
+        userId: 'u1',
+        bookingId: third.booking.id,
+      }),
+    ).rejects.toMatchObject({ status: 500, details: { code: 'audit_unavailable' } });
+    expect(calls).toBe(1);
+    const afterRollback = await failingDb.getIndiaRecord(
+      'u1',
+      'india_expert_booking',
+      third.booking.id,
+    );
+    expect(afterRollback?.data.paymentStatus).toBe('unpaid');
+  });
+
+  it('enforces escrow release on completed sessions when enabled', async () => {
+    const { store } = makeStore();
+    const env = { MARKETPLACE_ESCROW_ENABLED: 'true' } as NodeJS.ProcessEnv;
+    const { booking } = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST' },
+      env,
+    });
+    await settleIndiaExpertBookingPayment({
+      db: store,
+      userId: 'u1',
+      bookingId: booking.id,
+      env,
+    });
+    await updateIndiaExpertBookingStatus({
+      db: store,
+      userId: 'u1',
+      bookingId: booking.id,
+      body: { status: 'confirmed' },
+    });
+    await expect(
+      requestIndiaExpertPayout({
+        db: store,
+        userId: 'u1',
+        bookingId: booking.id,
+        env,
+      }),
+    ).rejects.toMatchObject({ status: 409, details: { code: 'escrow_release_pending' } });
   });
 });

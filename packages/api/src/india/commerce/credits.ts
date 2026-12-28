@@ -14,10 +14,26 @@ export type IndiaUsageAction =
   | 'udhaar.reminder'
   | 'connector.execute'
   | 'template.apply'
+  | 'document.ocr'
+  | 'messaging.send'
+  | 'trust.citations.verify'
+  | 'language.transform'
   | 'student.exam.generate'
   | 'student.exam.attempt'
+  | 'student.medical.attempt'
+  | 'student.engineering.lab_report'
+  | 'student.engineering.viva'
+  | 'student.engineering.solve'
+  | 'student.placement.resume'
+  | 'student.placement.mock_interview'
+  | 'student.coding.practice'
+  | 'student.coding.judge'
   | 'research.paper.create'
   | 'research.business_plan'
+  | 'research.thesis.originality'
+  | 'research.thesis.format'
+  | 'research.dpr.generate'
+  | 'research.citation.lookup'
   | 'marketplace.booking';
 
 /**
@@ -31,10 +47,26 @@ export const DEFAULT_INDIA_ACTION_COSTS: Record<IndiaUsageAction, number> = {
   'udhaar.reminder': 1,
   'connector.execute': 2,
   'template.apply': 1,
+  'document.ocr': 3,
+  'messaging.send': 1,
+  'trust.citations.verify': 1,
+  'language.transform': 1,
   'student.exam.generate': 3,
   'student.exam.attempt': 1,
+  'student.medical.attempt': 1,
+  'student.engineering.lab_report': 3,
+  'student.engineering.viva': 1,
+  'student.engineering.solve': 3,
+  'student.placement.resume': 2,
+  'student.placement.mock_interview': 2,
+  'student.coding.practice': 2,
+  'student.coding.judge': 1,
   'research.paper.create': 2,
   'research.business_plan': 5,
+  'research.thesis.originality': 3,
+  'research.thesis.format': 2,
+  'research.dpr.generate': 5,
+  'research.citation.lookup': 1,
   'marketplace.booking': 5,
 };
 
@@ -326,7 +358,9 @@ export async function computeIndiaCreditBalanceBreakdown(params: {
     .reduce((sum, record) => sum + (Number(record.data.credits) || 0), 0);
   const grantedCredits = activeGrants.reduce((sum, grant) => sum + grant.credits, 0);
   const rewardedReferrals = referrals.filter(
-    (record) => record.data.role === 'applied' && record.data.status === 'rewarded',
+    (record) =>
+      (record.data.role === 'applied' || record.data.role === 'referrer') &&
+      record.data.status === 'rewarded',
   );
   const referralCredits = rewardedReferrals.reduce(
     (sum, record) => sum + (Number(record.data.rewardCredits) || 0),

@@ -76,6 +76,8 @@ const { initializeGitHubSkillSync } = require('./services/Skills/sync');
 const { initializeAgentTriggerService } = require('./services/Agents/triggers');
 const { resumeAgentEventDetachedAction } = require('./services/Agents/detachedActionResume');
 const { initializeScheduleEngine, recordExpiredScheduleApproval } = require('./services/Schedules');
+const { startWorkflowScheduler } = require('./services/Workflows/scheduler');
+const { startWorkflowRecovery } = require('./services/Workflows/recovery');
 const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { startExpiredFileSweep } = require('./services/Files/process');
 const { initializeTaskScheduler } = require('./services/Tasks');
@@ -379,18 +381,9 @@ const startServer = async () => {
     if (!serverReady) {
       return res.status(503).send('NOT_READY');
     }
-    // Enriched health: critical deps gate the status, the rest is informational
-    // (CF health monitors/alerting key off the HTTP status).
-    const checks = { server: 'ok' };
-    let critical = true;
-    try {
-      await mongoose.connection.db.admin().command({ ping: 1 });
-      checks.mongodb = 'ok';
-    } catch {
-      checks.mongodb = 'down';
-      critical = false;
-    }
-    return res.status(critical ? 200 : 503).json({ status: critical ? 'ok' : 'degraded', checks });
+    const { collectReadinessChecks } = require('./services/health/readyz');
+    const { httpStatus, body } = await collectReadinessChecks({ mongoose });
+    return res.status(httpStatus).json(body);
   });
 
   /* Middleware */
@@ -409,6 +402,8 @@ const startServer = async () => {
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
   app.use(metricsMiddleware);
   app.use(noIndex);
+  /* Dodo webhook signatures cover raw bytes: keep this mount before express.json. */
+  app.use('/api/billing/webhook', express.raw({ type: '*/*', limit: '256kb' }));
   app.use(express.json({ limit: '3mb' }));
   app.use(express.urlencoded({ extended: true, limit: '3mb' }));
   app.use(handleJsonParseError);
@@ -480,6 +475,7 @@ const startServer = async () => {
   app.use('/api/admin/config', routes.adminConfig);
   app.use('/api/admin/code-environments', routes.adminCodeEnvironments);
   app.use('/api/code-environments', routes.codeEnvironments);
+  app.use('/api/coding-agent', routes.codingAgent);
   app.use('/api/admin/langfuse', routes.adminLangfuse);
   app.use('/api/admin/grants', routes.adminGrants);
   app.use('/api/admin/groups', routes.adminGroups);
@@ -605,6 +601,7 @@ const startServer = async () => {
 
   /** Student-plan expiry and ID-image retention run on the app's own timers. */
   require('./services/billing/jobs').startBillingJobs();
+  require('./services/Retention/scheduler').startRetentionScheduler();
 
   configureGenerationStreams();
 
@@ -656,6 +653,17 @@ const startServer = async () => {
           '[schedules] write routes are PERMANENTLY unavailable in this process: the engine did not arm. ' +
             'Resolve the cause logged above and restart.',
         );
+      }
+      try {
+        startWorkflowRecovery();
+        startWorkflowScheduler();
+      } catch (workflowErr) {
+        logger.error('[workflows] background runner start failed:', workflowErr);
+      }
+      if (typeof routes.publicApi?.resumePendingBatches === 'function') {
+        void Promise.resolve()
+          .then(() => routes.publicApi.resumePendingBatches())
+          .catch((batchErr) => logger.error('[publicApi] resumePendingBatches failed:', batchErr));
       }
       serverReady = true;
       logger.info('Server readiness checks passing.');

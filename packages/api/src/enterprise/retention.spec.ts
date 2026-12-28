@@ -22,7 +22,17 @@ const report: RetentionPurgeReport = {
     uploads: '2024-12-01T00:00:00.000Z',
     audit: '2024-01-01T00:00:00.000Z',
   },
-  counts: { conversations: 2, messages: 5, files: 1, auditEntries: 3 },
+  counts: {
+    conversations: 2,
+    messages: 5,
+    files: 1,
+    auditEntries: 3,
+    memories: 0,
+    artifacts: 0,
+    workflows: 0,
+    indiaRecords: 0,
+    meiliDocuments: 0,
+  },
 };
 
 function createReq(overrides: Partial<ServerRequest> = {}): ServerRequest {

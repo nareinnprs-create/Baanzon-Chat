@@ -195,6 +195,19 @@ import {
   WORKFLOW_RUN_LIST_MAX_LIMIT,
   type WorkflowRunMethods,
 } from './workflowRun';
+import {
+  createWorkflowTriggerMethods,
+  WORKFLOW_TRIGGER_LIST_DEFAULT_LIMIT,
+  WORKFLOW_TRIGGER_LIST_MAX_LIMIT,
+  WORKFLOW_TRIGGER_DUE_MAX_LIMIT,
+  type WorkflowTriggerMethods,
+} from './workflowTrigger';
+import {
+  createWorkflowControlMethods,
+  WORKFLOW_CONTROL_LIST_DEFAULT_LIMIT,
+  WORKFLOW_CONTROL_LIST_MAX_LIMIT,
+  type WorkflowControlMethods,
+} from './workflowControl';
 import { createDeviceMethods, type DeviceMethods } from './device';
 import { createSubscriptionMethods, type SubscriptionMethods } from './subscription';
 import { createFlagOverrideMethods, type FlagOverrideMethods } from './flagOverride';
@@ -298,6 +311,10 @@ import { createScimMethods, type ScimMethods } from './scim';
 import { createEnterpriseAuditMethods, type EnterpriseAuditMethods } from './enterpriseAudit';
 import { createRetentionPolicyMethods, type RetentionPolicyMethods } from './retentionPolicy';
 import {
+  createEnterprisePolicyMethods,
+  type EnterprisePolicyMethods,
+} from './enterprisePolicy';
+import {
   createDomainVerificationMethods,
   type DomainVerificationMethods,
 } from './domainVerification';
@@ -400,6 +417,8 @@ export type AllMethods = UserMethods &
   ArtifactVersionMethods &
   WorkflowMethods &
   WorkflowRunMethods &
+  WorkflowTriggerMethods &
+  WorkflowControlMethods &
   DeviceMethods &
   SubscriptionMethods &
   PushSubscriptionMethods &
@@ -424,6 +443,7 @@ export type AllMethods = UserMethods &
   ScimMethods &
   EnterpriseAuditMethods &
   RetentionPolicyMethods &
+  EnterprisePolicyMethods &
   DomainVerificationMethods &
   ComplianceExportMethods &
   AudioOverviewMethods &
@@ -666,6 +686,8 @@ export function createMethods(
     ...createArtifactVersionMethods(mongoose),
     ...createWorkflowMethods(mongoose),
     ...createWorkflowRunMethods(mongoose),
+    ...createWorkflowTriggerMethods(mongoose),
+    ...createWorkflowControlMethods(mongoose),
     ...createDeviceMethods(mongoose),
     ...createSubscriptionMethods(mongoose),
     ...createPushSubscriptionMethods(mongoose),
@@ -696,6 +718,7 @@ export function createMethods(
     ...createScimMethods(mongoose),
     ...createEnterpriseAuditMethods(mongoose),
     ...createRetentionPolicyMethods(mongoose),
+    ...createEnterprisePolicyMethods(mongoose),
     ...createDomainVerificationMethods(mongoose),
     ...createComplianceExportMethods(mongoose),
     ...createAudioOverviewMethods(mongoose),
@@ -768,6 +791,8 @@ export type {
   ArtifactVersionMethods,
   WorkflowMethods,
   WorkflowRunMethods,
+  WorkflowTriggerMethods,
+  WorkflowControlMethods,
   DeviceMethods,
   SubscriptionMethods,
   UsageRecordMethods,
@@ -815,6 +840,7 @@ export type {
   ScimMethods,
   EnterpriseAuditMethods,
   RetentionPolicyMethods,
+  EnterprisePolicyMethods,
   DomainVerificationMethods,
   ComplianceExportMethods,
   AudioOverviewMethods,
@@ -847,4 +873,9 @@ export {
   slugifyWorkflowName,
   WORKFLOW_RUN_LIST_DEFAULT_LIMIT,
   WORKFLOW_RUN_LIST_MAX_LIMIT,
+  WORKFLOW_TRIGGER_LIST_DEFAULT_LIMIT,
+  WORKFLOW_TRIGGER_LIST_MAX_LIMIT,
+  WORKFLOW_TRIGGER_DUE_MAX_LIMIT,
+  WORKFLOW_CONTROL_LIST_DEFAULT_LIMIT,
+  WORKFLOW_CONTROL_LIST_MAX_LIMIT,
 };

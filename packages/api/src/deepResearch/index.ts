@@ -2,6 +2,12 @@ export { resolveDeepResearchSettings, DEEP_RESEARCH_DEFAULTS } from './config';
 export { createDeepResearchRunner } from './executor';
 export { createDeepResearchHandlers } from './handlers';
 export {
+  createDeepResearchPageReader,
+  htmlToReadableText,
+  isPrivatePageAddress,
+} from './pageReader';
+export type { DeepResearchPageReaderOptions } from './pageReader';
+export {
   buildSearxngSearchUrl,
   createDeepResearchLlm,
   createDeepResearchSearchProvider,
@@ -21,7 +27,12 @@ export type {
   DeepResearchEmittedEvent,
   DeepResearchEventEmitter,
   DeepResearchLlmCaller,
+  DeepResearchPageReadResult,
+  DeepResearchPageReader,
   DeepResearchPlanInput,
+  DeepResearchRunRecord,
+  DeepResearchRunStore,
+  DeepResearchRunSummary,
   DeepResearchRunner,
   DeepResearchRunnerDeps,
   DeepResearchRunInput,

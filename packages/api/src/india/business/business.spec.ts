@@ -4,11 +4,17 @@ import type { ServerRequest } from '~/types/http';
 import {
   amountInWordsInr,
   applyPayment,
+  buildB2cRateSummary,
   buildBusinessReport,
+  buildEInvoiceExport,
+  buildGstr1Json,
+  buildGstr3bSummary,
+  buildHsnSummary,
   buildInvoice,
   buildUpiUri,
   buildWhatsAppShare,
   calculateGst,
+  computeGstinChecksum,
   computeInvoiceStatus,
   decorateInvoice,
   exportAccountingCsv,
@@ -17,10 +23,17 @@ import {
   exportInvoiceHtml,
   exportInvoiceXml,
   generateInvoiceNumber,
+  gstinStateCode,
+  indiaDateIso,
   isInterState,
   isValidGstin,
   type InvoiceData,
 } from './billing';
+import {
+  AccountingSyncError,
+  createAccountingSyncAdapter,
+  resolveAccountingSyncConfig,
+} from './accounting';
 import {
   buildReminderMessage,
   buildUdhaarEntry,
@@ -37,7 +50,7 @@ const USER_ID = '507f1f77bcf86cd799439011';
 const NOW = new Date('2026-12-22T10:00:00.000Z');
 
 const BILL_TEXT = `Sharma Kirana Store
-GSTIN: 27ABCDE1234F1Z5
+GSTIN: 27ABCDE1234F1Z0
 Invoice No: INV-204
 Date: 21/12/2026
 Rice 5kg 500.00
@@ -248,8 +261,150 @@ describe('G2 Bharat Billing', () => {
     expect(() =>
       buildInvoice({ customerName: 'Ravi', lineItems: [], customerGstin: 'BAD' }),
     ).toThrow(BusinessValidationError);
-    expect(isValidGstin('27ABCDE1234F1Z5')).toBe(true);
+    expect(isValidGstin('27ABCDE1234F1Z0')).toBe(true);
     expect(isValidGstin('27ABCDE1234F1Z')).toBe(false);
+    expect(isValidGstin('27ABCDE1234F1Z5')).toBe(false); // wrong checksum
+    expect(isValidGstin('00ABCDE1234F1Z1')).toBe(false); // invalid state code
+    expect(computeGstinChecksum('27ABCDE1234F1Z')).toBe('0');
+    expect(gstinStateCode('27ABCDE1234F1Z0')).toBe('27');
+    expect(isInterState('MH', 'Maharashtra')).toBe(false);
+    expect(isInterState('DL', 'HR')).toBe(true);
+  });
+
+  it('uses IST calendar month for numbering and default invoice dates', () => {
+    const utcBoundary = new Date('2026-12-31T20:00:00.000Z'); // 2027-01-01 01:30 IST
+    expect(indiaDateIso(utcBoundary)).toBe('2027-01-01');
+    expect(generateInvoiceNumber('invoice', [], utcBoundary)).toBe('INV-202701-0001');
+    expect(
+      generateInvoiceNumber('invoice', ['INV-202701-0004'], new Date('2026-12-31T18:29:00.000Z')),
+    ).toBe('INV-202612-0001');
+    const invoice = buildInvoice(
+      {
+        customerName: 'Ravi',
+        lineItems: [{ description: 'Service', qty: 1, rate: 100, gstRate: 18 }],
+      },
+      { now: utcBoundary },
+    );
+    expect(invoice.date).toBe('2027-01-01');
+    expect(invoice.invoiceNumber).toBe('INV-202701-0001');
+  });
+
+  it('builds credit/debit notes, HSN summary, B2C rate aggregates and GSTR exports', () => {
+    const b2b = baseInvoice({
+      invoiceNumber: 'INV-202612-0001',
+      date: '2026-12-20',
+      customerGstin: '27ABCDE1234F1Z0',
+      customerState: 'Maharashtra',
+      sellerState: 'Maharashtra',
+      sellerGstin: '27ABCDE1234F1Z0',
+      interState: false,
+      cgst: 90,
+      sgst: 90,
+      igst: 0,
+      lineItems: [
+        {
+          description: 'Service',
+          hsn: '9983',
+          qty: 1,
+          rate: 1000,
+          gstRate: 18,
+          taxable: 1000,
+          gst: 180,
+          cgst: 90,
+          sgst: 90,
+          igst: 0,
+          total: 1180,
+        },
+      ],
+    });
+    const b2c = baseInvoice({
+      invoiceNumber: 'INV-202612-0002',
+      date: '2026-12-21',
+      customerName: 'Sita',
+      customerGstin: '',
+      customerState: 'Karnataka',
+      sellerState: 'Maharashtra',
+      interState: true,
+      cgst: 0,
+      sgst: 0,
+      igst: 180,
+    });
+    expect(() =>
+      buildInvoice({
+        docType: 'credit_note',
+        customerName: 'Ravi',
+        lineItems: [{ description: 'Return', qty: 1, rate: 100, gstRate: 18 }],
+      }),
+    ).toThrow(BusinessValidationError);
+    const credit = buildInvoice(
+      {
+        docType: 'credit_note',
+        originalInvoiceNumber: 'INV-202612-0001',
+        originalInvoiceDate: '2026-12-20',
+        reason: 'Rate difference',
+        customerName: 'Ravi',
+        customerGstin: '27ABCDE1234F1Z0',
+        sellerState: 'Maharashtra',
+        customerState: 'Maharashtra',
+        lineItems: [{ description: 'Return', hsn: '9983', qty: 1, rate: 100, gstRate: 18 }],
+      },
+      { now: NOW },
+    );
+    expect(credit.invoiceNumber).toBe('CN-202612-0001');
+    expect(credit.originalInvoiceNumber).toBe('INV-202612-0001');
+    expect(credit.reason).toBe('Rate difference');
+
+    const hsn = buildHsnSummary([b2b, b2c, credit]);
+    const hsn9983 = hsn.find((row) => row.hsn === '9983')!;
+    expect(hsn9983.taxable).toBe(1900);
+    expect(hsn9983.totalGst).toBe(342);
+
+    const b2cRates = buildB2cRateSummary([b2b, b2c]);
+    expect(b2cRates).toHaveLength(1);
+    expect(b2cRates[0]).toMatchObject({
+      rate: 18,
+      supplyType: 'INTER',
+      taxable: 1000,
+      igst: 180,
+    });
+
+    const gstr1 = buildGstr1Json([b2b, b2c, credit], { gstin: '27ABCDE1234F1Z0' });
+    expect(gstr1.fp).toBe('122026');
+    expect(gstr1.b2b).toHaveLength(1);
+    expect(gstr1.b2b[0].ctin).toBe('27ABCDE1234F1Z0');
+    expect(gstr1.b2b[0].inv[0].idt).toBe('20-12-2026');
+    expect(gstr1.b2cs[0]).toMatchObject({ sply_ty: 'INTER', rt: 18, txval: 1000, iamt: 180 });
+    expect(gstr1.hsn.data.length).toBe(1);
+    expect(gstr1.cdnr[0].nt[0]).toMatchObject({
+      ntty: 'C',
+      inum: 'INV-202612-0001',
+      idt: '20-12-2026',
+    });
+
+    const gstr3b = buildGstr3bSummary(
+      [b2b, b2c, credit],
+      [{ amount: 500, gstAmount: 90, cgst: 45, sgst: 45, igst: 0 }],
+    );
+    expect(gstr3b.outward).toMatchObject({
+      invoiceCount: 3,
+      taxableValue: 1900,
+      cgst: 81,
+      sgst: 81,
+      igst: 180,
+    });
+    expect(gstr3b.itc).toMatchObject({ taxableValue: 410, cgst: 45, sgst: 45, igst: 0 });
+    expect(gstr3b.netPayable).toEqual({ igst: 180, cgst: 36, sgst: 36, total: 252 });
+
+    const einvoice = buildEInvoiceExport(b2b, { env: {} });
+    expect(einvoice.configured).toBe(false);
+    expect(einvoice.payload.TranDtls.SupTyp).toBe('B2B');
+    expect(einvoice.payload.DocDtls.Dt).toBe('20-12-2026');
+    expect(einvoice.payload.ItemList[0]).toMatchObject({ HsnCd: '9983', GstRt: 18 });
+    expect(einvoice.qrData.DocNo).toBe('INV-202612-0001');
+    const irpReady = buildEInvoiceExport(b2b, {
+      env: { IRP_CLIENT_ID: 'id', IRP_CLIENT_SECRET: 'secret' },
+    });
+    expect(irpReady.configured).toBe(true);
   });
 
   it('generates sequential invoice numbers per doc type and month', () => {
@@ -394,7 +549,7 @@ describe('G2 Bharat Billing', () => {
     const invoice = baseInvoice({
       customerName: 'Ravi & Sons <Retail>',
       sellerName: 'Sharma "Store"',
-      sellerGstin: '27ABCDE1234F1Z5',
+      sellerGstin: '27ABCDE1234F1Z0',
       invoiceNumber: 'INV-202612-0001',
       notes: 'Pay <before> due date',
     });
@@ -404,7 +559,7 @@ describe('G2 Bharat Billing', () => {
     expect(html).toContain('INV-202612-0001');
     expect(html).toContain('Ravi &amp; Sons &lt;Retail&gt;');
     expect(html).toContain('Sharma &quot;Store&quot;');
-    expect(html).toContain('27ABCDE1234F1Z5');
+    expect(html).toContain('27ABCDE1234F1Z0');
     expect(html).toContain('IGST');
     expect(html).toContain('INR 1180.00');
     expect(html).toContain('One Thousand One Hundred Eighty Rupees Only');
@@ -424,7 +579,7 @@ describe('G2 Bharat Billing', () => {
     const intra = baseInvoice({
       invoiceNumber: 'INV-202612-0002',
       date: '2026-12-21',
-      customerGstin: '27ABCDE1234F1Z5',
+      customerGstin: '27ABCDE1234F1Z0',
       customerState: 'Maharashtra',
       sellerState: 'Maharashtra',
       interState: false,
@@ -461,7 +616,7 @@ describe('G2 Bharat Billing', () => {
     expect(gstrLines[1]).toContain('"180.00"');
     expect(gstrLines[2]).toContain('"INV-202612-0002"');
     expect(gstrLines[2]).toContain('"B2B"');
-    expect(gstrLines[2]).toContain('"27ABCDE1234F1Z5"');
+    expect(gstrLines[2]).toContain('"27ABCDE1234F1Z0"');
     expect(gstrLines[2]).toContain('"90.00"');
     expect(gstrLines[2]).toContain('"1180.00"');
 
@@ -639,7 +794,7 @@ describe('G4 Bill OCR, Expenses & Cashflow', () => {
       date: '2026-12-21',
       amount: 525,
       gstAmount: 25,
-      gstin: '27ABCDE1234F1Z5',
+      gstin: '27ABCDE1234F1Z0',
       invoiceNumber: 'INV-204',
       category: 'Food & Dining',
       confidence: 1,
@@ -649,7 +804,7 @@ describe('G4 Bill OCR, Expenses & Cashflow', () => {
     );
 
     const cgstBill = parseBillText(`Metro Office Supplies
-GSTIN 07ABCDE1234F1Z5
+GSTIN 07ABCDE1234F1Z2
 Bill No: B-77
 Date: 2026-12-05
 Printer paper 2000
@@ -661,7 +816,7 @@ Total: 2360`);
       date: '2026-12-05',
       amount: 2360,
       gstAmount: 360,
-      gstin: '07ABCDE1234F1Z5',
+      gstin: '07ABCDE1234F1Z2',
       invoiceNumber: 'B-77',
       category: 'Office & Supplies',
     });
@@ -983,7 +1138,7 @@ describe('createBusinessHandlers', () => {
           name: 'Ravi',
           phone: '9876543210',
           state: 'Karnataka',
-          gstin: '29ABCDE1234F1Z5',
+          gstin: '29ABCDE1234F1ZW',
         },
       }),
       customerRes.res,
@@ -1332,5 +1487,248 @@ describe('createBusinessHandlers', () => {
       expenseCount: 3,
       gst: { output: 0, input: 140, netPayable: -140 },
     });
+  });
+
+  it('fails closed for OCR in production when not configured and records GST split expenses', async () => {
+    const prodAdapter = createOcrAdapter({ env: { NODE_ENV: 'production' } });
+    expect(prodAdapter).toMatchObject({ configured: false, mode: 'unconfigured' });
+    await expect(prodAdapter.extractText({ imageBase64: 'abc' })).resolves.toEqual({
+      text: '',
+      configured: false,
+      mode: 'unconfigured',
+    });
+
+    const { store } = createFakeStore();
+    const prodHandlers = createBusinessHandlers({
+      store,
+      env: { NODE_ENV: 'production' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const ocrRes = mockResponse();
+    await prodHandlers.createExpenseFromBill(
+      serverRequest({ body: { imageBase64: 'abc' } }),
+      ocrRes.res,
+    );
+    expect(ocrRes.statusCode).toBe(503);
+    expect(ocrRes.body).toMatchObject({ code: 'ocr_not_configured', mode: 'unconfigured' });
+
+    const intra = buildExpense({ vendor: 'Airtel', amount: 500, gstAmount: 90 });
+    expect(intra).toMatchObject({ cgst: 45, sgst: 45, igst: 0 });
+    const inter = buildExpense({
+      vendor: 'Airtel',
+      amount: 500,
+      gstAmount: 90,
+      interState: true,
+    });
+    expect(inter).toMatchObject({ cgst: 0, sgst: 0, igst: 90 });
+    expect(() =>
+      buildExpense({ vendor: 'Airtel', amount: 500, gstAmount: 90, cgst: 10, sgst: 10, igst: 0 }),
+    ).toThrow(BusinessValidationError);
+    const explicit = buildExpense({
+      vendor: 'Airtel',
+      amount: 500,
+      gstAmount: 90,
+      cgst: 20,
+      sgst: 20,
+      igst: 50,
+      gstin: '27ABCDE1234F1Z0',
+    });
+    expect(explicit).toMatchObject({ cgst: 20, sgst: 20, igst: 50, gstin: '27ABCDE1234F1Z0' });
+
+    const accounting = exportAccountingCsv({
+      invoices: [],
+      expenses: [
+        { date: '2026-12-10', vendor: 'Airtel', amount: 500, gstAmount: 90, cgst: 20, sgst: 20, igst: 50 },
+      ],
+    });
+    expect(accounting).toContain('"20.00","20.00","50.00","90.00"');
+  });
+
+  it('enforces campaign consent store and production default deny for the business copilot', async () => {
+    const denied = await generateWhatsAppCopilot(
+      { intent: 'campaign', context: { headline: 'Sale' } },
+      { requireOptIn: true },
+    );
+    expect(denied.optIn.allowed).toBe(false);
+    expect(denied.text).toBe('');
+
+    const { store } = createFakeStore();
+    const prodHandlers = createBusinessHandlers({
+      store,
+      env: { NODE_ENV: 'production' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const deniedRes = mockResponse();
+    await prodHandlers.whatsappCopilot(
+      serverRequest({ body: { intent: 'campaign', context: { headline: 'Sale' } } }),
+      deniedRes.res,
+    );
+    expect(deniedRes.statusCode).toBe(200);
+    expect(deniedRes.body?.text).toBe('');
+    expect(deniedRes.body?.consent).toMatchObject({
+      required: true,
+      source: 'default',
+      allowed: false,
+    });
+
+    const recordRes = mockResponse();
+    await prodHandlers.recordConsent(
+      serverRequest({ body: { phone: '9876543210', optedIn: true, campaignId: 'diwali' } }),
+      recordRes.res,
+    );
+    expect(recordRes.statusCode).toBe(201);
+    const listRes = mockResponse();
+    await prodHandlers.listConsents(serverRequest(), listRes.res);
+    expect(listRes.body?.consents).toHaveLength(1);
+
+    const allowedRes = mockResponse();
+    await prodHandlers.whatsappCopilot(
+      serverRequest({
+        body: { intent: 'campaign', campaignId: 'diwali', context: { headline: 'Sale' } },
+      }),
+      allowedRes.res,
+    );
+    expect(allowedRes.body?.text).not.toBe('');
+    expect(allowedRes.body?.consent).toMatchObject({
+      required: true,
+      source: 'store',
+      optedIn: true,
+      allowed: true,
+    });
+
+    const optOutRes = mockResponse();
+    await prodHandlers.recordConsent(
+      serverRequest({ body: { phone: '9876543210', optedIn: false, campaignId: 'diwali' } }),
+      optOutRes.res,
+    );
+    // newest consent record wins when store returns newest-first
+    const explicitDeny = mockResponse();
+    await prodHandlers.whatsappCopilot(
+      serverRequest({ body: { intent: 'campaign', optedIn: false, context: { headline: 'Sale' } } }),
+      explicitDeny.res,
+    );
+    expect(explicitDeny.body?.text).toBe('');
+    expect(explicitDeny.body?.consent).toMatchObject({ source: 'request', allowed: false });
+  });
+
+  it('exposes GSTR JSON, e-invoice export and env-gated accounting sync handlers', async () => {
+    const { store } = createFakeStore();
+    const handlers = createBusinessHandlers({
+      store,
+      env: { NODE_ENV: 'test' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const createRes = mockResponse();
+    await handlers.createInvoice(
+      serverRequest({
+        body: {
+          customerName: 'Ravi',
+          sellerState: 'Maharashtra',
+          customerState: 'Maharashtra',
+          sellerGstin: '27ABCDE1234F1Z0',
+          lineItems: [{ description: 'Service', hsn: '9983', qty: 1, rate: 1000, gstRate: 18 }],
+        },
+      }),
+      createRes.res,
+    );
+    expect(createRes.statusCode).toBe(201);
+    const invoiceId = (createRes.body?.invoice as Record<string, unknown>).id as string;
+
+    const gstr1Res = mockResponse();
+    await handlers.exportGstr1Json(serverRequest({ query: { period: '122026' } }), gstr1Res.res);
+    expect(gstr1Res.headers['Content-Type']).toContain('application/json');
+    expect(JSON.parse(String(gstr1Res.sent)).fp).toBe('122026');
+
+    const gstr3bRes = mockResponse();
+    await handlers.exportGstr3bJson(serverRequest(), gstr3bRes.res);
+    expect(JSON.parse(String(gstr3bRes.sent)).outward.invoiceCount).toBe(1);
+
+    const einvoiceRes = mockResponse();
+    await handlers.exportInvoice(
+      serverRequest({ params: { id: invoiceId }, query: { format: 'einvoice' } }),
+      einvoiceRes.res,
+    );
+    expect(JSON.parse(String(einvoiceRes.sent)).payload.DocDtls.No).toContain('INV-');
+    expect(JSON.parse(String(einvoiceRes.sent)).irp.status).toBe('not_submitted');
+
+    const unconfigured = mockResponse();
+    await handlers.syncInvoiceAccounting(
+      serverRequest({ params: { id: invoiceId } }),
+      unconfigured.res,
+    );
+    expect(unconfigured.statusCode).toBe(503);
+    expect(unconfigured.body?.code).toBe('accounting_sync_not_configured');
+  });
+});
+
+describe('accounting sync adapter', () => {
+  it('resolves config and fails closed when missing env', async () => {
+    const empty = resolveAccountingSyncConfig({} as NodeJS.ProcessEnv);
+    expect(empty.configured).toBe(false);
+    expect(empty.missing).toEqual(expect.arrayContaining(['ACCOUNTING_SYNC_PROVIDER', 'TALLY_SYNC_URL']));
+    const adapter = createAccountingSyncAdapter({ env: {} as NodeJS.ProcessEnv });
+    const invoice = baseInvoice();
+    await expect(adapter.syncInvoice(invoice)).rejects.toBeInstanceOf(AccountingSyncError);
+    await expect(adapter.syncInvoice(invoice)).rejects.toMatchObject({ status: 503 });
+
+    const zohoMissing = resolveAccountingSyncConfig({
+      ACCOUNTING_SYNC_PROVIDER: 'zoho',
+      ZOHO_BOOKS_API_URL: 'https://zoho.example/books/v3',
+    } as NodeJS.ProcessEnv);
+    expect(zohoMissing.configured).toBe(false);
+    expect(zohoMissing.missing).toEqual(
+      expect.arrayContaining(['ZOHO_BOOKS_ACCESS_TOKEN', 'ZOHO_BOOKS_ORGANIZATION_ID']),
+    );
+  });
+
+  it('pushes Tally XML and Zoho JSON when configured and maps provider failures', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ reference: 'ref-1' }) });
+    const tally = createAccountingSyncAdapter({
+      env: {
+        ACCOUNTING_SYNC_PROVIDER: 'tally',
+        TALLY_SYNC_URL: 'https://tally.example/import',
+        TALLY_SYNC_TOKEN: 'tok',
+      } as NodeJS.ProcessEnv,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(tally.configured).toBe(true);
+    const invoice = baseInvoice();
+    const result = await tally.syncInvoice(invoice);
+    expect(result).toMatchObject({ ok: true, provider: 'tally', reference: 'ref-1' });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://tally.example/import',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer tok' }),
+      }),
+    );
+
+    const zohoFetch = jest.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ invoice_id: 'Z-1' }) });
+    const zoho = createAccountingSyncAdapter({
+      env: {
+        ACCOUNTING_SYNC_PROVIDER: 'zoho',
+        ZOHO_BOOKS_API_URL: 'https://zoho.example/books/v3/',
+        ZOHO_BOOKS_ACCESS_TOKEN: 'ztok',
+        ZOHO_BOOKS_ORGANIZATION_ID: 'org1',
+      } as NodeJS.ProcessEnv,
+      fetchImpl: zohoFetch as unknown as typeof fetch,
+    });
+    const zohoResult = await zoho.syncInvoice(invoice);
+    expect(zohoResult).toMatchObject({ provider: 'zoho', reference: 'Z-1' });
+    expect(zohoFetch).toHaveBeenCalledWith(
+      'https://zoho.example/books/v3/invoices',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Zoho-oauthtoken ztok',
+          'X-Zoho-Organization-Id': 'org1',
+        }),
+      }),
+    );
+
+    const failing = createAccountingSyncAdapter({
+      env: { ACCOUNTING_SYNC_PROVIDER: 'tally', TALLY_SYNC_URL: 'https://tally.example/import' } as NodeJS.ProcessEnv,
+      fetchImpl: jest.fn().mockResolvedValue({ ok: false, status: 500 }) as unknown as typeof fetch,
+    });
+    await expect(failing.syncInvoice(invoice)).rejects.toMatchObject({ status: 502 });
   });
 });

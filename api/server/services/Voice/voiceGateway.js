@@ -10,7 +10,12 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const { WebSocketServer } = require('ws');
 const { logger } = require('@librechat/data-schemas');
-const { createVoiceGateway, buildVoiceConfig } = require('@librechat/api');
+const {
+  createVoiceGateway,
+  buildVoiceConfig,
+  transcribeWithBhashini,
+  isBhashiniConfigured,
+} = require('@librechat/api');
 const { synthesize } = require('~/server/services/Voice/ttsLadder');
 const loadCustomConfig = require('~/server/services/Config/loadCustomConfig');
 const { saveMessage, getMessages, saveConvo, getConvo } = require('~/models');
@@ -163,6 +168,14 @@ async function attachVoiceGateway(server) {
     return null;
   }
 
+  const bhashiniStt =
+    typeof isBhashiniConfigured === 'function' &&
+    isBhashiniConfigured(process.env) &&
+    typeof transcribeWithBhashini === 'function'
+      ? ({ audio, language, sampleRate }) =>
+          transcribeWithBhashini({ audio, language, sampleRate, env: process.env })
+      : undefined;
+
   const gateway = createVoiceGateway({
     config,
     cf: { accountId, token },
@@ -172,6 +185,7 @@ async function attachVoiceGateway(server) {
     usedSeconds,
     addSeconds: (userId, tier, seconds) => addSeconds(userId, tier, seconds),
     synthesize,
+    ...(bhashiniStt ? { bhashiniStt } : {}),
     store: {
       loadContext: (userId, cid) =>
         loadContext(userId, cid).catch((err) => {

@@ -120,7 +120,16 @@ export function createWorkflowMethods(mongoose: typeof import('mongoose')): Work
       return false;
     }
 
+    if (mongoose.models.WorkflowTrigger) {
+      await mongoose.models.WorkflowTrigger.deleteMany({ workflowId });
+    }
     if (mongoose.models.WorkflowRun) {
+      if (mongoose.models.WorkflowControl) {
+        const runIds = await mongoose.models.WorkflowRun.find({ workflowId }).distinct('runId');
+        if (runIds.length > 0) {
+          await mongoose.models.WorkflowControl.deleteMany({ runId: { $in: runIds } });
+        }
+      }
       await mongoose.models.WorkflowRun.deleteMany({ workflowId });
     }
     return true;

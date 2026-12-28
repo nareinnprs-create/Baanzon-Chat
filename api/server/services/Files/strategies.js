@@ -20,6 +20,7 @@ const {
   getCloudFrontDownloadURL,
   deleteFileFromCloudFront,
   uploadGoogleVertexMistralOCR,
+  isCloudFrontUrlSigningEnabled,
 } = require('@librechat/api');
 const {
   getFirebaseURL,
@@ -52,12 +53,33 @@ const imageServiceDeps = {
   updateFile,
 };
 
+/**
+ * OCR/document-parser sources process uploads transiently and never persist a
+ * blob, so deleting their metadata record is a safe no-op instead of a missing
+ * strategy error.
+ */
+async function deleteTransientFile() {
+  return undefined;
+}
+
+/** Explicit safe error for sources that cannot encode image payloads. */
+async function unsupportedImageEncoding() {
+  const error = new Error('Image encoding is not supported for this storage source');
+  error.code = 'ENCODING_NOT_SUPPORTED';
+  throw error;
+}
+
 const s3ImageService = new ImageService(saveBufferToS3, imageServiceDeps);
 const uploadImageToS3 = (params) => s3ImageService.uploadImage(params);
 const prepareImageURLS3 = (_req, file) => s3ImageService.prepareImageURL(file);
 const processS3Avatar = (params) => s3ImageService.processAvatar(params);
 
-const cloudFrontImageService = new ImageService(saveBufferToCloudFront, imageServiceDeps);
+/** Signed-URL image mode is env-gated via imageSigning="url" + CloudFront keys. */
+const signCloudFront = () =>
+  typeof isCloudFrontUrlSigningEnabled === 'function' && isCloudFrontUrlSigningEnabled();
+const saveCloudFrontBuffer = (params) =>
+  saveBufferToCloudFront({ ...params, sign: signCloudFront() });
+const cloudFrontImageService = new ImageService(saveCloudFrontBuffer, imageServiceDeps);
 const uploadImageToCloudFront = (params) => cloudFrontImageService.uploadImage(params);
 const prepareCloudFrontImageURL = (_req, file) => cloudFrontImageService.prepareImageURL(file);
 const processCloudFrontAvatar = (params) => cloudFrontImageService.processAvatar(params);
@@ -130,11 +152,13 @@ const s3Strategy = () => ({
  * Uses S3 for storage, CloudFront for URL delivery
  */
 const cloudfrontStrategy = () => ({
-  handleFileUpload: uploadFileToCloudFront,
-  saveURL: saveURLToCloudFrontWithMetadata,
-  getFileURL: getCloudFrontURL,
+  handleFileUpload: (params) =>
+    uploadFileToCloudFront({ ...params, sign: signCloudFront() }),
+  saveURL: (params) =>
+    saveURLToCloudFrontWithMetadata({ ...params, sign: signCloudFront() }),
+  getFileURL: (params) => getCloudFrontURL({ ...params, sign: signCloudFront() }),
   deleteFile: deleteFileFromCloudFront,
-  saveBuffer: saveBufferToCloudFront,
+  saveBuffer: saveCloudFrontBuffer,
   prepareImagePayload: prepareCloudFrontImageURL,
   processAvatar: processCloudFrontAvatar,
   handleImageUpload: uploadImageToCloudFront,
@@ -174,7 +198,7 @@ const vectorStrategy = () => ({
   /** @type {typeof uploadLocalImage | null} */
   handleImageUpload: null,
   /** @type {typeof prepareImagesLocal | null} */
-  prepareImagePayload: null,
+  prepareImagePayload: unsupportedImageEncoding,
   /** @type {typeof getLocalFileStream | null} */
   getDownloadStream: null,
   handleFileUpload: uploadVectors,
@@ -198,7 +222,7 @@ const openAIStrategy = () => ({
   /** @type {typeof uploadLocalImage | null} */
   handleImageUpload: null,
   /** @type {typeof prepareImagesLocal | null} */
-  prepareImagePayload: null,
+  prepareImagePayload: unsupportedImageEncoding,
   deleteFile: deleteOpenAIFile,
   handleFileUpload: uploadOpenAIFile,
   getDownloadStream: getOpenAIFileStream,
@@ -221,7 +245,7 @@ const codeOutputStrategy = () => ({
   /** @type {typeof uploadLocalImage | null} */
   handleImageUpload: null,
   /** @type {typeof prepareImagesLocal | null} */
-  prepareImagePayload: null,
+  prepareImagePayload: unsupportedImageEncoding,
   deleteFile: deleteCodeEnvFile,
   handleFileUpload: uploadCodeEnvFile,
   getDownloadStream: getCodeOutputDownloadStream,
@@ -239,9 +263,9 @@ const mistralOCRStrategy = () => ({
   /** @type {typeof uploadLocalImage | null} */
   handleImageUpload: null,
   /** @type {typeof prepareImagesLocal | null} */
-  prepareImagePayload: null,
+  prepareImagePayload: unsupportedImageEncoding,
   /** @type {typeof deleteLocalFile | null} */
-  deleteFile: null,
+  deleteFile: deleteTransientFile,
   /** @type {typeof getLocalFileStream | null} */
   getDownloadStream: null,
   handleFileUpload: uploadMistralOCR,
@@ -259,9 +283,9 @@ const azureMistralOCRStrategy = () => ({
   /** @type {typeof uploadLocalImage | null} */
   handleImageUpload: null,
   /** @type {typeof prepareImagesLocal | null} */
-  prepareImagePayload: null,
+  prepareImagePayload: unsupportedImageEncoding,
   /** @type {typeof deleteLocalFile | null} */
-  deleteFile: null,
+  deleteFile: deleteTransientFile,
   /** @type {typeof getLocalFileStream | null} */
   getDownloadStream: null,
   handleFileUpload: uploadAzureMistralOCR,
@@ -279,9 +303,9 @@ const vertexMistralOCRStrategy = () => ({
   /** @type {typeof uploadLocalImage | null} */
   handleImageUpload: null,
   /** @type {typeof prepareImagesLocal | null} */
-  prepareImagePayload: null,
+  prepareImagePayload: unsupportedImageEncoding,
   /** @type {typeof deleteLocalFile | null} */
-  deleteFile: null,
+  deleteFile: deleteTransientFile,
   /** @type {typeof getLocalFileStream | null} */
   getDownloadStream: null,
   handleFileUpload: uploadGoogleVertexMistralOCR,
@@ -299,9 +323,9 @@ const documentParserStrategy = () => ({
   /** @type {typeof uploadLocalImage | null} */
   handleImageUpload: null,
   /** @type {typeof prepareImagesLocal | null} */
-  prepareImagePayload: null,
+  prepareImagePayload: unsupportedImageEncoding,
   /** @type {typeof deleteLocalFile | null} */
-  deleteFile: null,
+  deleteFile: deleteTransientFile,
   /** @type {typeof getLocalFileStream | null} */
   getDownloadStream: null,
   /** OCR rescues a PDF whose text layer is empty (a scan). */

@@ -19,6 +19,33 @@ import { useLocalize } from '~/hooks';
 
 type ConnectorAction = 'connect' | 'disconnect' | 'execute';
 
+interface ConnectorOperationOption {
+  id: string;
+  name: string;
+}
+
+function connectorOperations(connector: Connector): ConnectorOperationOption[] {
+  const raw = (connector as { operations?: unknown }).operations;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const result: ConnectorOperationOption[] = [];
+  for (const entry of raw) {
+    if (typeof entry === 'string' && entry.trim()) {
+      result.push({ id: entry.trim(), name: entry.trim() });
+    } else if (entry != null && typeof entry === 'object') {
+      const record = entry as Record<string, unknown>;
+      if (typeof record.id === 'string' && record.id.trim()) {
+        result.push({
+          id: record.id.trim(),
+          name: typeof record.name === 'string' && record.name.trim() ? record.name : record.id,
+        });
+      }
+    }
+  }
+  return result;
+}
+
 function extractConnectors(data: unknown): Connector[] {
   if (Array.isArray(data)) {
     return data as Connector[];
@@ -56,6 +83,7 @@ export default function ConnectorsWorkspace() {
   const [statusResults, setStatusResults] = useState<Record<string, unknown>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusBusy, setStatusBusy] = useState<string | null>(null);
+  const [selectedOperations, setSelectedOperations] = useState<Record<string, string>>({});
 
   const connectorsQuery = useQuery(['india', 'connectors'], () => indiaApi.getConnectors(), {
     staleTime: 30_000,
@@ -64,14 +92,22 @@ export default function ConnectorsWorkspace() {
   const connectors = extractConnectors(connectorsQuery.data);
 
   const actionMutation = useMutation(
-    (payload: { provider: string; action: ConnectorAction }) => {
+    (payload: {
+      provider: string;
+      action: ConnectorAction;
+      operation?: string;
+      params?: Record<string, unknown>;
+    }) => {
       if (payload.action === 'connect') {
         return indiaApi.connectConnector(payload.provider);
       }
       if (payload.action === 'disconnect') {
         return indiaApi.disconnectConnector(payload.provider);
       }
-      return indiaApi.executeConnector(payload.provider, {});
+      return indiaApi.executeConnector(payload.provider, {
+        ...(payload.operation ? { operation: payload.operation } : {}),
+        params: payload.params ?? {},
+      });
     },
     {
       onSuccess: (data, variables) => {
@@ -164,6 +200,8 @@ export default function ConnectorsWorkspace() {
                 const mode = connector.mode != null ? String(connector.mode) : undefined;
                 const status = statusResults[key];
                 const busy = actionMutation.isLoading || statusBusy === key;
+                const operations = connectorOperations(connector);
+                const selectedOperation = selectedOperations[key] ?? operations[0]?.id ?? '';
                 return (
                   <li
                     key={key}
@@ -205,13 +243,36 @@ export default function ConnectorsWorkspace() {
                         )}
                       </div>
                     </div>
+                    {operations.length > 0 && (
+                      <label className="flex flex-col gap-1 text-xs text-text-secondary">
+                        <span>{l('com_ui_india_connectors_operation', 'Operation')}</span>
+                        <select
+                          aria-label={`${l('com_ui_india_connectors_operation', 'Operation')} ${name}`}
+                          className="rounded-md border border-border-light bg-surface-primary px-2 py-1 text-xs text-text-primary"
+                          value={selectedOperation}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setSelectedOperations((prev) => ({
+                              ...prev,
+                              [key]: event.target.value,
+                            }))
+                          }
+                        >
+                          {operations.map((operation) => (
+                            <option key={operation.id} value={operation.id}>
+                              {operation.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <div className="flex flex-wrap gap-1.5">
                       <Button
                         type="button"
                         variant="default"
                         size="sm"
                         aria-label={`${l('com_ui_india_connectors_connect', 'Connect')} ${name}`}
-                        disabled={busy}
+                        disabled={busy || mode === 'unconfigured'}
                         onClick={() => actionMutation.mutate({ provider: key, action: 'connect' })}
                       >
                         {l('com_ui_india_connectors_connect', 'Connect')}
@@ -232,11 +293,18 @@ export default function ConnectorsWorkspace() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        aria-label={`${l('com_ui_india_connectors_execute', 'Execute mock operation')} ${name}`}
-                        disabled={busy}
-                        onClick={() => actionMutation.mutate({ provider: key, action: 'execute' })}
+                        aria-label={`${l('com_ui_india_connectors_execute_operation', 'Execute operation')} ${name}`}
+                        disabled={busy || !connector.connected || !selectedOperation}
+                        onClick={() =>
+                          actionMutation.mutate({
+                            provider: key,
+                            action: 'execute',
+                            operation: selectedOperation,
+                            params: {},
+                          })
+                        }
                       >
-                        {l('com_ui_india_connectors_execute', 'Execute mock operation')}
+                        {l('com_ui_india_connectors_execute_operation', 'Execute operation')}
                       </Button>
                       <Button
                         type="button"

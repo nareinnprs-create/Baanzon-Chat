@@ -31,6 +31,8 @@ type ShareTargetHandlerProps = {
   search?: string;
   /** Custom handler; defaults to seeding a new-chat draft and navigating to `/c/new`. */
   onShare?: (payload: SharedPayload) => void;
+  /** Called instead of hiding the strip when the user dismisses it. */
+  onDismiss?: () => void;
   className?: string;
 };
 
@@ -41,6 +43,7 @@ type ShareTargetHandlerProps = {
 export default function ShareTargetHandler({
   search,
   onShare,
+  onDismiss,
   className,
 }: ShareTargetHandlerProps) {
   const localize = useLocalize();
@@ -105,7 +108,10 @@ export default function ShareTargetHandler({
         type="button"
         data-testid="share-target-dismiss"
         aria-label={copy('com_ui_dismiss', 'Dismiss')}
-        onClick={() => setPayload(null)}
+        onClick={() => {
+          setPayload(null);
+          onDismiss?.();
+        }}
         className={cn(
           'inline-flex size-11 items-center justify-center rounded-lg text-text-secondary',
           'transition-colors hover:bg-surface-hover',

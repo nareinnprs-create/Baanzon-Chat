@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { logger } from '@librechat/data-schemas';
 
 export type MediaKind = 'image' | 'audio' | 'video';
@@ -8,12 +12,185 @@ export interface MediaAnalysisSegment {
   endMs?: number;
 }
 
+export type VideoFrameAnalysisStatus = 'completed' | 'unavailable' | 'skipped';
+
 export interface MediaAnalysis {
   kind: MediaKind;
   mimeType: string;
   transcript: string;
   summary: string;
   segments: MediaAnalysisSegment[];
+  /** Number of video key frames sent to the vision model. */
+  frameCount?: number;
+  /** Whether video frame extraction contributed to the analysis. */
+  frameAnalysis?: VideoFrameAnalysisStatus;
+}
+
+export interface MediaFrame {
+  dataUrl: string;
+  timestampMs: number;
+}
+
+export type VideoFrameExtractionResult =
+  | { ok: true; frames: MediaFrame[] }
+  | {
+      ok: false;
+      reason: 'ffmpeg_unavailable' | 'extraction_failed' | 'disabled' | 'empty';
+      message: string;
+    };
+
+export type FfmpegRunner = (
+  file: string,
+  args: string[],
+  options?: { timeout?: number },
+) => Promise<{ stdout?: string; stderr?: string }>;
+
+export interface ExtractVideoFramesOptions {
+  ffmpegPath?: string;
+  maxFrames?: number;
+  timeoutMs?: number;
+  runCommand?: FfmpegRunner;
+}
+
+export const VIDEO_FRAME_LIMITS = {
+  defaultFrames: 4,
+  maxFrames: 8,
+  frameWidth: 640,
+  timeoutMs: 20000,
+} as const;
+
+const defaultFfmpegRunner: FfmpegRunner = (file, args, options) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      file,
+      args,
+      {
+        timeout: options?.timeout ?? VIDEO_FRAME_LIMITS.timeoutMs,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
+      },
+    );
+  });
+
+function clampFrameCount(value: number | undefined): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return VIDEO_FRAME_LIMITS.defaultFrames;
+  }
+  return Math.min(VIDEO_FRAME_LIMITS.maxFrames, Math.max(1, Math.floor(parsed)));
+}
+
+function videoExtension(mimeType: string): string {
+  switch (normalizeMime(mimeType)) {
+    case 'video/webm':
+      return 'webm';
+    case 'video/quicktime':
+      return 'mov';
+    case 'video/x-matroska':
+      return 'mkv';
+    default:
+      return 'mp4';
+  }
+}
+
+/**
+ * Extracts a bounded number of key frames from a video using ffmpeg when it is
+ * installed. Fails explicitly instead of fabricating frames when ffmpeg is
+ * missing or the clip cannot be decoded.
+ */
+export async function extractVideoFrames(
+  buffer: Buffer,
+  mimeType: string,
+  options: ExtractVideoFramesOptions = {},
+): Promise<VideoFrameExtractionResult> {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    return { ok: false, reason: 'empty', message: 'The video file is empty.' };
+  }
+  const maxFrames = clampFrameCount(options.maxFrames);
+  const timeoutMs =
+    Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) > 0
+      ? Math.min(Number(options.timeoutMs), 60000)
+      : VIDEO_FRAME_LIMITS.timeoutMs;
+  const ffmpegPath = options.ffmpegPath?.trim() || 'ffmpeg';
+  const runCommand = options.runCommand ?? defaultFfmpegRunner;
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'baanzon-media-'));
+  const inputPath = path.join(tempDir, `input.${videoExtension(mimeType)}`);
+  const outputPattern = path.join(tempDir, 'frame_%03d.jpg');
+  try {
+    await fs.writeFile(inputPath, buffer);
+    const args = [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      inputPath,
+      '-vf',
+      `fps=1,scale='min(${VIDEO_FRAME_LIMITS.frameWidth},iw)':-2`,
+      '-frames:v',
+      String(maxFrames),
+      '-q:v',
+      '5',
+      outputPattern,
+    ];
+    try {
+      await runCommand(ffmpegPath, args, { timeout: timeoutMs });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      const message = error instanceof Error ? error.message : String(error);
+      if (code === 'ENOENT' || /ENOENT|not recognized|not found/i.test(message)) {
+        return {
+          ok: false,
+          reason: 'ffmpeg_unavailable',
+          message: 'Video frame extraction is not available (ffmpeg is not installed).',
+        };
+      }
+      logger.warn(`[media] ffmpeg frame extraction failed: ${message}`);
+      return {
+        ok: false,
+        reason: 'extraction_failed',
+        message: 'Video frames could not be extracted from this file.',
+      };
+    }
+    const entries = (await fs.readdir(tempDir))
+      .filter((name) => /^frame_\d+\.jpg$/.test(name))
+      .sort();
+    const frames: MediaFrame[] = [];
+    for (let index = 0; index < entries.length && frames.length < maxFrames; index += 1) {
+      const bytes = await fs.readFile(path.join(tempDir, entries[index]));
+      if (bytes.length === 0) {
+        continue;
+      }
+      frames.push({
+        dataUrl: `data:image/jpeg;base64,${bytes.toString('base64')}`,
+        timestampMs: frames.length * 1000,
+      });
+    }
+    if (frames.length === 0) {
+      return {
+        ok: false,
+        reason: 'empty',
+        message: 'No video frames could be extracted from this file.',
+      };
+    }
+    return { ok: true, frames };
+  } catch (error) {
+    logger.warn(`[media] video frame extraction error: ${(error as Error).message}`);
+    return {
+      ok: false,
+      reason: 'extraction_failed',
+      message: 'Video frames could not be extracted from this file.',
+    };
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 export const MEDIA_ANALYSIS_LIMITS = {
@@ -50,6 +227,16 @@ export interface AnalyzeMediaInput {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   maxBytes?: number;
+  /** ffmpeg binary override for video frame extraction. */
+  ffmpegPath?: string;
+  /** Bounded key-frame count for video analysis (1-8, default 4). */
+  maxVideoFrames?: number;
+  /** Set false to keep video analysis transcript-only. */
+  videoFrameExtraction?: boolean;
+  /** Test seam for the ffmpeg process runner. */
+  ffmpegRunner?: FfmpegRunner;
+  /** Test seam for frame extraction. */
+  extractVideoFramesImpl?: typeof extractVideoFrames;
 }
 
 export type AnalyzeMediaResult =
@@ -605,12 +792,202 @@ async function analyzeTranscribable(
   };
 }
 
+const VIDEO_FRAME_SYSTEM_PROMPT =
+  'You analyse key frames extracted from a video. Return only a JSON object with keys "summary", "transcript" and "segments". ' +
+  '"summary" is a concise description of what happens in the video. "transcript" is any on-screen text visible in the frames, or an empty string. ' +
+  '"segments" is an empty array unless the frames clearly show distinct timed moments. Never invent events not visible in the frames.';
+
+async function analyzeVideoFrames(
+  input: AnalyzeMediaInput,
+  frames: MediaFrame[],
+  baseUrl: string,
+  apiKey: string,
+  models: string[],
+  timeoutMs: number,
+): Promise<{ summary: string; transcript: string; segments: MediaAnalysisSegment[] } | null> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const messages = [
+    { role: 'system', content: VIDEO_FRAME_SYSTEM_PROMPT },
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `Analyze these ${frames.length} video key frames and return the JSON object.`,
+        },
+        ...frames.map((frame) => ({
+          type: 'image_url',
+          image_url: { url: frame.dataUrl, detail: 'auto' },
+        })),
+      ],
+    },
+  ];
+  for (const model of models) {
+    try {
+      const reply = await requestChat(
+        fetchImpl,
+        baseUrl,
+        apiKey,
+        { model, max_tokens: 1200, temperature: 0, messages },
+        timeoutMs,
+      );
+      if (!reply) {
+        continue;
+      }
+      const parsed = parseAnalysisReply(reply);
+      if (!parsed.summary && !parsed.transcript && parsed.segments.length === 0) {
+        continue;
+      }
+      return parsed;
+    } catch (error) {
+      logger.warn(`[media] video frame analysis failed: ${(error as Error).message}`);
+    }
+  }
+  return null;
+}
+
+async function analyzeVideo(
+  input: AnalyzeMediaInput,
+  mimeType: string,
+  gateway: { baseUrl: string; apiKey: string; cfAccountId: string; cfToken: string },
+  visionModels: string[],
+  audioModels: string[],
+  summaryModels: string[],
+): Promise<AnalyzeMediaResult> {
+  const timeoutMs = input.timeoutMs ?? MEDIA_ANALYSIS_LIMITS.timeoutMs;
+  const visionReady = Boolean(gateway.baseUrl && gateway.apiKey && visionModels.length > 0);
+  const transcriptionReady = Boolean(
+    ((gateway.baseUrl && gateway.apiKey) || (gateway.cfAccountId && gateway.cfToken)) &&
+      audioModels.length > 0,
+  );
+  if (!visionReady && !transcriptionReady) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'NOT_CONFIGURED',
+      message: 'Media analysis is not configured right now.',
+    };
+  }
+
+  let extraction: VideoFrameExtractionResult | null = null;
+  if (visionReady && input.videoFrameExtraction !== false) {
+    const extractor = input.extractVideoFramesImpl ?? extractVideoFrames;
+    extraction = await extractor(input.buffer, mimeType, {
+      ffmpegPath: input.ffmpegPath,
+      maxFrames: input.maxVideoFrames,
+      timeoutMs: Math.min(timeoutMs, VIDEO_FRAME_LIMITS.timeoutMs),
+      runCommand: input.ffmpegRunner,
+    });
+  }
+  const frameAnalysis: VideoFrameAnalysisStatus = extraction
+    ? extraction.ok
+      ? 'completed'
+      : 'unavailable'
+    : 'skipped';
+
+  let transcript = '';
+  let segments: MediaAnalysisSegment[] = [];
+  let transcriptionFailure: AnalyzeMediaResult | null = null;
+  let generatedSummary = '';
+  if (transcriptionReady) {
+    const transcribed = await analyzeTranscribable(
+      input,
+      'video',
+      gateway,
+      mimeType,
+      audioModels,
+      summaryModels,
+    );
+    if (transcribed.ok) {
+      transcript = transcribed.analysis.transcript;
+      segments = transcribed.analysis.segments;
+      generatedSummary = transcribed.analysis.summary;
+    } else {
+      transcriptionFailure = transcribed;
+    }
+  }
+
+  if (extraction?.ok && extraction.frames.length > 0 && visionReady) {
+    const visual = await analyzeVideoFrames(
+      input,
+      extraction.frames,
+      gateway.baseUrl,
+      gateway.apiKey,
+      visionModels,
+      timeoutMs,
+    );
+    if (visual) {
+      const finalTranscript = transcript || visual.transcript;
+      const summary =
+        visual.summary ||
+        generatedSummary ||
+        summarizeTranscript(finalTranscript) ||
+        visual.segments.map((segment) => segment.text).join(' ');
+      return {
+        ok: true,
+        status: 200,
+        analysis: {
+          kind: 'video',
+          mimeType,
+          transcript: finalTranscript,
+          summary,
+          segments: segments.length > 0 ? segments : visual.segments,
+          frameCount: extraction.frames.length,
+          frameAnalysis: 'completed',
+        },
+      };
+    }
+  }
+
+  if (transcriptionReady) {
+    if (transcriptionFailure) {
+      return transcriptionFailure;
+    }
+    return {
+      ok: true,
+      status: 200,
+      analysis: {
+        kind: 'video',
+        mimeType,
+        transcript,
+        summary: generatedSummary || summarizeTranscript(transcript),
+        segments,
+        frameCount: 0,
+        frameAnalysis,
+      },
+    };
+  }
+
+  // Vision-only configuration: extraction is the only path, so surface why it
+  // did not produce an analysis instead of fabricating one.
+  if (extraction && !extraction.ok) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'NOT_CONFIGURED',
+      message:
+        extraction.reason === 'ffmpeg_unavailable'
+          ? 'Video frame extraction is not available on this server (ffmpeg is missing) and audio transcription is not configured.'
+          : extraction.message,
+    };
+  }
+  return {
+    ok: false,
+    status: 502,
+    error: 'UPSTREAM_ERROR',
+    message: 'Could not analyze the video file right now. Please try again.',
+  };
+}
+
 /**
  * Deterministic media understanding helper for uploaded image/audio/video files.
  * Uses the configured Opraiz gateway (OPRAIZ_BASEURL/OPRAIZ_API_KEY):
  * - images: vision chat-completions chain -> summary + OCR transcript
  * - audio/video: `/audio/transcriptions` chain -> transcript + timed segments,
  *   then an optional chat-model summary (extractive fallback).
+ * - video with a vision model also extracts bounded key frames with ffmpeg and
+ *   includes them in the vision request; without ffmpeg it stays transcript-only
+ *   (or returns explicit NOT_CONFIGURED when transcription is absent).
  * Returns explicit 503 NOT_CONFIGURED when credentials or models are absent and
  * never fabricates transcript/summary content on upstream failure.
  */
@@ -665,6 +1042,26 @@ export async function analyzeMedia(input: AnalyzeMediaInput): Promise<AnalyzeMed
     return analyzeImage(input, baseUrl, apiKey, resolved.mimeType, visionModels);
   }
 
+  const transcriptionModels =
+    audioModels.length > 0 ? audioModels : cleanModels([...DEFAULT_AUDIO_MODELS]);
+  if (resolved.kind === 'video') {
+    if (transcriptionModels.length === 0 && visionModels.length === 0) {
+      return {
+        ok: false,
+        status: 503,
+        error: 'NOT_CONFIGURED',
+        message: 'No audio transcription or vision model is available right now.',
+      };
+    }
+    return analyzeVideo(
+      input,
+      resolved.mimeType,
+      { baseUrl, apiKey, cfAccountId, cfToken },
+      visionModels,
+      transcriptionModels,
+      summaryModels,
+    );
+  }
   if ((!baseUrl || !apiKey) && (!cfAccountId || !cfToken)) {
     return {
       ok: false,
@@ -673,8 +1070,7 @@ export async function analyzeMedia(input: AnalyzeMediaInput): Promise<AnalyzeMed
       message: 'Media analysis is not configured right now.',
     };
   }
-  const models = audioModels.length > 0 ? audioModels : cleanModels([...DEFAULT_AUDIO_MODELS]);
-  if (models.length === 0) {
+  if (transcriptionModels.length === 0) {
     return {
       ok: false,
       status: 503,
@@ -687,7 +1083,7 @@ export async function analyzeMedia(input: AnalyzeMediaInput): Promise<AnalyzeMed
     resolved.kind,
     { baseUrl, apiKey, cfAccountId, cfToken },
     resolved.mimeType,
-    models,
+    transcriptionModels,
     summaryModels,
   );
 }

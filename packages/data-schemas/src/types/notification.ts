@@ -63,4 +63,6 @@ export interface ListNotificationsOptions {
   limit?: number;
   /** Rows to skip before the first returned row (offset paging). */
   skip?: number;
+  /** Opaque cursor returned by a previous page (`nextCursor`). Takes precedence over skip. */
+  cursor?: string;
 }

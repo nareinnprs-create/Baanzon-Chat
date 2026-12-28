@@ -1,5 +1,5 @@
 const express = require('express');
-const { createAdminLangfuseHandlers } = require('@librechat/api');
+const { createAdminLangfuseHandlers, createRouteAudit } = require('@librechat/api');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const {
   hasConfigCapability,
@@ -7,7 +7,7 @@ const {
 } = require('~/server/middleware/roles/capabilities');
 const { invalidateConfigCaches } = require('~/server/services/Config');
 const configMiddleware = require('~/server/middleware/config/app');
-const { requireJwtAuth } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa } = require('~/server/middleware');
 const db = require('~/models');
 
 const router = express.Router();
@@ -46,11 +46,18 @@ const handlers = createAdminLangfuseHandlers({
 // `configMiddleware` runs last so unauthorized callers are rejected before the
 // config resolves; credential verification reads the deployment's Langfuse
 // headers off `req.config`, so without it proxied hosts reject every request.
-router.use(requireJwtAuth, requireAdminAccess, requireLangfuseManage, configMiddleware);
+router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess, requireLangfuseManage, configMiddleware);
+
+const auditLangfuse = (action) =>
+  createRouteAudit({
+    recordAuditEntry: db.recordAuditEntry,
+    action,
+    target: { type: 'langfuse_connection', name: 'langfuse' },
+  });
 
 router.get('/connection', handlers.getConnection);
 router.get('/connection/session/:conversationId', handlers.getSessionLink);
-router.put('/connection', handlers.updateConnection);
-router.post('/connection/test', handlers.testConnection);
+router.put('/connection', auditLangfuse('admin.langfuse_updated'), handlers.updateConnection);
+router.post('/connection/test', auditLangfuse('admin.langfuse_tested'), handlers.testConnection);
 
 module.exports = router;

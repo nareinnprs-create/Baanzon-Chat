@@ -433,6 +433,32 @@ describe('WorkflowView', () => {
     expect(screen.getAllByText(/approval_rejected/).length).toBeGreaterThan(0);
   });
 
+  it('forwards a typed reject reason from the pending approval panel', async () => {
+    const reject = jest.fn();
+    const executor: WorkflowExecutor = {
+      startRun(_workflow, callbacks) {
+        callbacks.onApprovalRequested?.({
+          id: 'gate',
+          type: 'approval',
+          input: { prompt: 'Proceed?' },
+        });
+        return { pause() {}, resume() {}, cancel() {}, approve: jest.fn(), reject };
+      },
+    };
+    render(
+      <WorkflowView
+        executor={executor}
+        initialWorkflow={documentWith([{ id: 'gate', type: 'approval', input: {} }])}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: L.runStart }));
+    fireEvent.change(screen.getByLabelText(L.approvalRejectReasonLabel), {
+      target: { value: 'not ready' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: L.approvalReject }));
+    expect(reject).toHaveBeenCalledWith('not ready');
+  });
+
   it('calls approve/reject on the injected handle from the pending approval panel', async () => {
     const approve = jest.fn();
     const reject = jest.fn();

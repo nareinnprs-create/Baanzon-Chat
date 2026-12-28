@@ -29,8 +29,8 @@ export default function UsageAnalyticsPanel() {
   const totalRecords = data?.totalRecords ?? 0;
   const scopeLabels: Record<string, string> = {
     user: localize('com_ui_user'),
-    organization: 'Organization',
-    workspace: 'Workspace',
+    organization: localize('com_ui_enterprise_scope_organization'),
+    workspace: localize('com_ui_enterprise_scope_workspace'),
   };
 
   const updateFilter = (key: keyof AdminUsageFilters, value: string) => {
@@ -46,7 +46,9 @@ export default function UsageAnalyticsPanel() {
     {
       id: 'scope',
       header: localizeKey(localize, 'com_ui_enterprise_usage_scope'),
-      cell: (row) => <span className="text-text-secondary">{row.scope}</span>,
+      cell: (row) => (
+        <span className="text-text-secondary">{scopeLabels[row.scope] ?? row.scope}</span>
+      ),
     },
     {
       id: 'unit',

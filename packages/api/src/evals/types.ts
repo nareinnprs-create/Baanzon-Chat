@@ -7,9 +7,31 @@ import type {
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
 
+/** One persisted step in an eval case's execution trace. */
+export type EvalTraceStep = {
+  type:
+    | 'model'
+    | 'tool'
+    | 'skill'
+    | 'memory'
+    | 'subagent'
+    | 'hitl'
+    | 'background'
+    | 'error';
+  name?: string;
+  args?: Record<string, unknown>;
+  result?: string;
+  durationMs?: number;
+  iteration?: number;
+  meta?: Record<string, unknown>;
+};
+
 /** One DI-injected transport invocation the eval runner calls per case. */
 export type EvalTargetOutput = {
   output: string;
+  /** Execution trace, returned when the caller asks for it (includeTrace). */
+  steps?: EvalTraceStep[];
+  durationMs?: number;
 };
 
 /**
@@ -19,8 +41,16 @@ export type EvalTargetOutput = {
  * wires `createNoTransportEvalInvokers()`, which fails runs with `no transport`.
  */
 export interface EvalTargetInvokers {
-  invokeAgent(params: { agentId: string; input: string }): Promise<EvalTargetOutput>;
-  invokeWorkflow(params: { workflowId: string; input: string }): Promise<EvalTargetOutput>;
+  invokeAgent(params: {
+    agentId: string;
+    input: string;
+    includeTrace?: boolean;
+  }): Promise<EvalTargetOutput>;
+  invokeWorkflow(params: {
+    workflowId: string;
+    input: string;
+    includeTrace?: boolean;
+  }): Promise<EvalTargetOutput>;
 }
 
 /** The data-schemas eval-run methods the service depends on. */

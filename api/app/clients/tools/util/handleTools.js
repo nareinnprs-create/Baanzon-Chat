@@ -38,6 +38,12 @@ const {
 } = require('librechat-data-provider');
 const { createChatFirstTools } = require('~/server/services/Tools/chatFirstTools');
 const {
+  createCodingAgentTools,
+  isCodingAgentToolName,
+} = require('~/server/services/Tools/codingAgentTools');
+const isCodingToolName = (tool) =>
+  typeof isCodingAgentToolName === 'function' && isCodingAgentToolName(tool);
+const {
   availableTools,
   manifestToolMap,
   // Basic Tools
@@ -574,6 +580,18 @@ const loadTools = async ({
         serverName,
         config: serverConfig,
       });
+      continue;
+    }
+
+    if (isCodingToolName(tool)) {
+      requestedTools[tool] = async () => {
+        const instances = await createCodingAgentTools({
+          toolNames: [tool],
+          userId: user,
+          req: options.req,
+        });
+        return instances[0] ?? [];
+      };
       continue;
     }
 

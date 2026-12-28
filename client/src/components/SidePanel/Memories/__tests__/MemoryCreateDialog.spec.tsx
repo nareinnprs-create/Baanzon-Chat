@@ -85,6 +85,25 @@ describe('MemoryCreateDialog metadata fields', () => {
     });
   });
 
+  it('merges the project field into metadata.projectId on create', () => {
+    render(
+      <MemoryCreateDialog open onOpenChange={jest.fn()}>
+        <button type="button">{openLabel}</button>
+      </MemoryCreateDialog>,
+    );
+
+    fireEvent.change(screen.getByLabelText('com_ui_key'), { target: { value: 'apollo_note' } });
+    fireEvent.change(screen.getByLabelText('com_ui_value'), { target: { value: 'ships in March' } });
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'apollo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_create_memory' }));
+
+    expect(mockCreateMemory).toHaveBeenCalledWith({
+      key: 'apollo_note',
+      value: 'ships in March',
+      metadata: { projectId: 'apollo' },
+    });
+  });
+
   it('shows an error and does not create when metadata JSON is invalid', () => {
     render(
       <MemoryCreateDialog open onOpenChange={jest.fn()}>

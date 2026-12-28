@@ -1,0 +1,19 @@
+{
+  "version": "1.1.0",
+  "notes": "What changed in this release",
+  "pub_date": "2026-12-28T00:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "REPLACE_WITH_SIGNATURE_FROM_EXE_SIG_FILE",
+      "url": "https://baanzonchat.opraiz.com/desktop/releases/Baanzon.Chat_1.1.0_x64-setup.exe"
+    },
+    "darwin-aarch64": {
+      "signature": "REPLACE_WITH_SIGNATURE_FROM_APP_TAR_GZ_SIG_FILE",
+      "url": "https://baanzonchat.opraiz.com/desktop/releases/Baanzon.Chat_1.1.0_aarch64.app.tar.gz"
+    },
+    "linux-x86_64": {
+      "signature": "REPLACE_WITH_SIGNATURE_FROM_APPIMAGE_TAR_GZ_SIG_FILE",
+      "url": "https://baanzonchat.opraiz.com/desktop/releases/Baanzon.Chat_1.1.0_amd64.AppImage.tar.gz"
+    }
+  }
+}

@@ -73,4 +73,35 @@ describe('MarketingLayout mobile menu', () => {
     fireEvent.click(within(menu).getByRole('link', { name: 'com_marketing_pricing' }));
     expect(document.getElementById('mobile-marketing-menu')).toBeNull();
   });
+
+  it('links to public help, docs, status and changelog in the footer', () => {
+    renderLayout();
+    const footer = screen.getByRole('contentinfo');
+    expect(within(footer).getByRole('link', { name: 'com_nav_help' })).toHaveAttribute(
+      'href',
+      '/help',
+    );
+    expect(within(footer).getByRole('link', { name: 'API docs' })).toHaveAttribute('href', '/docs');
+    expect(within(footer).getByRole('link', { name: 'Status' })).toHaveAttribute('href', '/status');
+    expect(within(footer).getByRole('link', { name: "What's new" })).toHaveAttribute(
+      'href',
+      '/changelog',
+    );
+  });
+
+  it('links to the public trust, DPA, subprocessors, SLA and support pages in the footer', () => {
+    renderLayout();
+    const footer = screen.getByRole('contentinfo');
+    expect(within(footer).getByRole('link', { name: 'Trust Center' })).toHaveAttribute(
+      'href',
+      '/trust-center',
+    );
+    expect(within(footer).getByRole('link', { name: 'DPA' })).toHaveAttribute('href', '/dpa');
+    expect(within(footer).getByRole('link', { name: 'Subprocessors' })).toHaveAttribute(
+      'href',
+      '/subprocessors',
+    );
+    expect(within(footer).getByRole('link', { name: 'SLA' })).toHaveAttribute('href', '/sla');
+    expect(within(footer).getByRole('link', { name: 'Support' })).toHaveAttribute('href', '/support');
+  });
 });

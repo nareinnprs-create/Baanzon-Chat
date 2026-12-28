@@ -1,35 +1,18 @@
 import { useContext, useMemo } from 'react';
+import { useSetAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { ThemeContext } from '@librechat/client';
 import { CHAT_FIRST_TOOLS } from 'librechat-data-provider';
 import type { CommandPaletteItem } from './types';
 import useNewChat from '~/hooks/Chat/useNewChat';
+import { settingsDialogOpenAtom } from '~/components/Nav/Settings/state';
 
-/**
- * Opens the existing settings dialog. Settings is a shell dialog opened from
- * the user menu rather than a route, so the palette reuses the same triggers
- * the keyboard-shortcut handler clicks instead of inventing a second opener.
- */
-function openSettingsDialog() {
-  const trigger = document.querySelector<HTMLElement>('[data-testid="nav-user"]');
-  if (trigger == null) {
-    return;
-  }
-  if (trigger.getAttribute('aria-expanded') !== 'true') {
-    trigger.click();
-    window.setTimeout(() => {
-      document.querySelector<HTMLElement>('[data-testid="nav-settings"]')?.click();
-    }, 150);
-    return;
-  }
-  document.querySelector<HTMLElement>('[data-testid="nav-settings"]')?.click();
-}
-
-/** Default action set — real navigation/theme/chat wiring for the palette host. */
+/** Default action set - real navigation/theme/chat wiring for the palette host. */
 export default function useCommandPaletteActions(): CommandPaletteItem[] {
   const navigate = useNavigate();
   const { startNewChat } = useNewChat();
   const { resolvedMode, setTheme } = useContext(ThemeContext);
+  const setSettingsOpen = useSetAtom(settingsDialogOpenAtom);
 
   return useMemo<CommandPaletteItem[]>(() => {
     const base: CommandPaletteItem[] = [
@@ -55,7 +38,7 @@ export default function useCommandPaletteActions(): CommandPaletteItem[] {
         group: 'actions',
         labelKey: 'com_ui_command_palette_action_open_settings',
         keywords: ['settings', 'preferences', 'config', 'account'],
-        run: () => openSettingsDialog(),
+        run: () => setSettingsOpen(true),
       },
       {
         id: 'toggle-theme',
@@ -141,6 +124,139 @@ export default function useCommandPaletteActions(): CommandPaletteItem[] {
         keywords: ['tools', 'hub', 'workspace', 'all tools', 'go', 'navigate'],
         run: () => navigate('/tools'),
       },
+      {
+        id: 'nav-library',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_library',
+        keywords: ['library', 'bookmarks', 'prompts', 'schedules', 'go', 'navigate'],
+        run: () => navigate('/library'),
+      },
+      {
+        id: 'nav-files',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_files',
+        keywords: ['files', 'uploads', 'documents', 'go', 'navigate'],
+        run: () => navigate('/files'),
+      },
+      {
+        id: 'nav-artifacts',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_artifacts',
+        keywords: ['artifacts', 'go', 'navigate'],
+        run: () => navigate('/artifacts'),
+      },
+      {
+        id: 'nav-chat-first-audit',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_chat_first_audit',
+        keywords: ['chat-first', 'audit', 'activity', 'history', 'go', 'navigate'],
+        run: () => navigate('/chat-first/audit'),
+      },
+      {
+        id: 'nav-admin-enterprise',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_admin_enterprise',
+        keywords: ['admin', 'enterprise', 'scim', 'audit', 'retention', 'go', 'navigate'],
+        run: () => navigate('/admin/enterprise'),
+      },
+      {
+        id: 'nav-admin-console',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_admin_console',
+        keywords: ['admin', 'console', 'groups', 'roles', 'workspaces', 'organizations', 'sso'],
+        run: () => navigate('/admin/console'),
+      },
+      {
+        id: 'nav-admin-flags',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_admin_flags',
+        keywords: ['admin', 'feature flags', 'flags', 'go', 'navigate'],
+        run: () => navigate('/admin/flags'),
+      },
+      {
+        id: 'nav-offline',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_offline',
+        keywords: ['offline', 'low-data', 'cache', 'sync', 'go', 'navigate'],
+        run: () => navigate('/offline'),
+      },
+      {
+        id: 'nav-pricing',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_pricing',
+        keywords: ['pricing', 'plans', 'billing', 'go', 'navigate'],
+        run: () => navigate('/pricing'),
+      },
+      {
+        id: 'nav-help',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_help',
+        keywords: ['help', 'support', 'faq', 'go', 'navigate'],
+        run: () => navigate('/help'),
+      },
+      {
+        id: 'nav-docs',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_docs',
+        keywords: ['docs', 'api', 'documentation', 'go', 'navigate'],
+        run: () => navigate('/docs'),
+      },
+      {
+        id: 'nav-status',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_status',
+        keywords: ['status', 'uptime', 'service', 'go', 'navigate'],
+        run: () => navigate('/status'),
+      },
+      {
+        id: 'nav-changelog',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_changelog',
+        keywords: ['changelog', 'whats new', 'release', 'go', 'navigate'],
+        run: () => navigate('/changelog'),
+      },
+      {
+        id: 'nav-notifications',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_notifications',
+        keywords: ['notifications', 'inbox', 'alerts', 'go', 'navigate'],
+        run: () => navigate('/notifications'),
+      },
+      {
+        id: 'nav-developer',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_developer',
+        keywords: ['developer', 'api keys', 'webhooks', 'usage', 'playground', 'go', 'navigate'],
+        run: () => navigate('/developer'),
+      },
+      {
+        id: 'nav-onboarding',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_onboarding',
+        keywords: ['onboarding', 'getting started', 'checklist', 'import', 'tour', 'go', 'navigate'],
+        run: () => navigate('/onboarding'),
+      },
+      {
+        id: 'nav-trust-center',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_trust_center',
+        keywords: ['trust', 'security', 'legal', 'dpa', 'subprocessors', 'go', 'navigate'],
+        run: () => navigate('/trust-center'),
+      },
+      {
+        id: 'nav-sla',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_sla',
+        keywords: ['sla', 'service level', 'availability', 'go', 'navigate'],
+        run: () => navigate('/sla'),
+      },
+      {
+        id: 'nav-support',
+        group: 'navigation',
+        labelKey: 'com_ui_command_palette_nav_support',
+        keywords: ['support', 'contact', 'help', 'go', 'navigate'],
+        run: () => navigate('/support'),
+      },
     ];
     const toolItems: CommandPaletteItem[] = CHAT_FIRST_TOOLS.map((tool) => ({
       id: `tool-${tool.id}`,
@@ -150,5 +266,5 @@ export default function useCommandPaletteActions(): CommandPaletteItem[] {
       run: () => navigate(tool.route),
     }));
     return [...base, ...toolItems];
-  }, [navigate, resolvedMode, setTheme, startNewChat]);
+  }, [navigate, resolvedMode, setSettingsOpen, setTheme, startNewChat]);
 }

@@ -82,6 +82,11 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       maxlength: 128,
       select: false,
     },
+    /** Bumped on password reset; access tokens carry the value and stale tokens are rejected. */
+    passwordVersion: {
+      type: Number,
+      default: undefined,
+    },
     avatar: {
       type: String,
       required: false,

@@ -7,6 +7,7 @@
     "icon": "./assets/icon.png",
     "backgroundColor": "#303438",
     "scheme": "baanzonchat",
+    "plugins": ["./plugins/withAndroidShareText"],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.opraiz.baanzonchat",

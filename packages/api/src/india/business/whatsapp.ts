@@ -46,6 +46,8 @@ export interface WhatsAppCopilotResult {
 export interface WhatsAppCopilotOptions {
   llm?: BusinessLlm;
   signal?: AbortSignal;
+  /** When true, campaign sends with omitted `optedIn` are denied (production/consent-store mode). */
+  requireOptIn?: boolean;
 }
 
 const INTENTS: CopilotIntent[] = ['reply', 'product', 'campaign', 'review', 'order_status'];
@@ -227,7 +229,10 @@ export async function generateWhatsAppCopilot(
   const optIn: CopilotOptInGuard = {
     required: intent === 'campaign',
     optedIn,
-    allowed: !(intent === 'campaign' && optedIn === false),
+    allowed: !(
+      intent === 'campaign' &&
+      (optedIn === false || (optedIn === null && options.requireOptIn === true))
+    ),
     campaignId: cleanText(input.campaignId, 60) || null,
   };
   if (!optIn.allowed) {

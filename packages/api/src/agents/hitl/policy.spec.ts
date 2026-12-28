@@ -120,16 +120,68 @@ describe('resolveToolApprovalPolicy', () => {
     expect(resolveToolApprovalPolicy({ endpoint, attachedCodeEnvironment: true })).toBe(endpoint);
   });
 
-  test('ignores the reserved agent/skills layers for now (behaviour-preserving)', () => {
+  test('applies per-agent overrides and skill tightening over the endpoint policy', () => {
     const endpoint: TToolApprovalPolicy = { enabled: true, mode: 'bypass' };
     const resolved = resolveToolApprovalPolicy({
       endpoint,
-      agent: { enabled: true, mode: 'default', ask: ['shell'] },
+      agent: { enabled: false, mode: 'default', ask: ['shell'], reason: 'agent review' },
+      skills: [{ deny: ['delete_*'] }, { ask: ['shell', 'write_*'] }],
+    });
+    expect(resolved).toEqual({
+      enabled: true,
+      mode: 'default',
+      ask: ['shell', 'write_*'],
+      deny: ['delete_*'],
+      reason: 'agent review',
+    });
+    // Endpoint object is never mutated.
+    expect(endpoint).toEqual({ enabled: true, mode: 'bypass' });
+  });
+
+  test('skills cannot widen allow, flip mode, or loosen the policy', () => {
+    const endpoint: TToolApprovalPolicy = {
+      enabled: true,
+      mode: 'default',
+      allow: ['read_*'],
+      deny: ['rm'],
+    };
+    const resolved = resolveToolApprovalPolicy({
+      endpoint,
+      skills: [{ mode: 'bypass', allow: ['*'], reason: 'skill wants bypass' }],
+    });
+    expect(resolved).toBe(endpoint);
+  });
+
+  test('agent layer cannot flip the endpoint kill switch off or on', () => {
+    const disabled: TToolApprovalPolicy = { enabled: false };
+    expect(
+      resolveToolApprovalPolicy({ endpoint: disabled, agent: { enabled: true, ask: ['*'] } }),
+    ).toBe(disabled);
+    expect(
+      resolveToolApprovalPolicy({
+        agent: { enabled: true, mode: 'default', ask: ['*'] },
+        skills: [{ deny: ['*'] }],
+      }),
+    ).toBeUndefined();
+  });
+
+  test('agent and skill layers apply on top of the BYOM baseline', () => {
+    const resolved = resolveToolApprovalPolicy({
+      attachedCodeEnvironment: true,
+      agent: { mode: 'default', ask: ['run_code'] },
       skills: [{ deny: ['delete_*'] }],
     });
-    // Until merge lands, the result must still be exactly the endpoint policy so
-    // enabling the seam can't change runtime behaviour.
-    expect(resolved).toBe(endpoint);
+    expect(resolved).toEqual({
+      enabled: true,
+      mode: 'default',
+      ask: ['run_code'],
+      deny: ['delete_*'],
+    });
+  });
+
+  test('preserves object identity when no agent/skill layers are supplied', () => {
+    const endpoint: TToolApprovalPolicy = { enabled: true, mode: 'bypass' };
+    expect(resolveToolApprovalPolicy({ endpoint, skills: [] })).toBe(endpoint);
   });
 });
 

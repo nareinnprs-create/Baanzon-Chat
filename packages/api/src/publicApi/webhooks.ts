@@ -1,8 +1,213 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, encodeCursor } from '@librechat/data-schemas';
 import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import type { Request, Response } from 'express';
 import type { PublicApiRequest } from './auth';
 import { sendOpenAIError } from './errors';
+
+export interface HostAddress {
+  address: string;
+  family?: number;
+}
+
+export type HostResolver = (hostname: string) => Promise<HostAddress[]>;
+
+export type WebhookUrlValidationResult =
+  | { ok: true; url: string; addresses: HostAddress[] }
+  | { ok: false; reason: string };
+
+const defaultResolveHost: HostResolver = async (hostname) => {
+  const results = await dnsLookup(hostname, { all: true, verbatim: true });
+  return results.map((entry) => ({ address: entry.address, family: entry.family }));
+};
+
+function isPrivateIPv4(address: string): boolean {
+  const parts = address.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && parts[2] === 2) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && parts[2] === 100) ||
+    (a === 203 && b === 0 && parts[2] === 113) ||
+    a >= 224
+  );
+}
+
+function expandIPv6(address: string): number[] | null {
+  let value = address.toLowerCase().split('%')[0];
+  const v4Match = value.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4Match) {
+    const octets = v4Match[1].split('.').map(Number);
+    if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return null;
+    }
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    value = `${value.slice(0, -v4Match[1].length)}${high}:${low}`;
+  }
+  const halves = value.split('::');
+  if (halves.length > 2) {
+    return null;
+  }
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  let groups: string[];
+  if (halves.length === 2) {
+    const missing = 8 - (head.length + tail.length);
+    if (missing < 0) {
+      return null;
+    }
+    groups = [...head, ...Array<string>(missing).fill('0'), ...tail];
+  } else {
+    groups = head;
+  }
+  if (groups.length !== 8) {
+    return null;
+  }
+  const numbers = groups.map((group) => parseInt(group, 16));
+  if (numbers.some((n) => Number.isNaN(n) || n < 0 || n > 0xffff)) {
+    return null;
+  }
+  return numbers;
+}
+
+function ipv4FromGroups(high: number, low: number): string {
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join('.');
+}
+
+function isPrivateIPv6(address: string): boolean {
+  const groups = expandIPv6(address);
+  if (!groups) {
+    return true;
+  }
+  const allZero = groups.every((group) => group === 0);
+  if (allZero) {
+    return true;
+  }
+  if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) {
+    return true;
+  }
+  /** IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96) forms. */
+  if (groups.slice(0, 5).every((group) => group === 0) && (groups[5] === 0xffff || groups[5] === 0)) {
+    return isPrivateIPv4(ipv4FromGroups(groups[6], groups[7]));
+  }
+  /** NAT64 well-known prefix 64:ff9b::/96. */
+  if (groups[0] === 0x64 && groups[1] === 0xff9b && groups.slice(2, 6).every((g) => g === 0)) {
+    return isPrivateIPv4(ipv4FromGroups(groups[6], groups[7]));
+  }
+  if ((groups[0] & 0xfe00) === 0xfc00) {
+    return true;
+  }
+  if ((groups[0] & 0xffc0) === 0xfe80 || (groups[0] & 0xffc0) === 0xfec0) {
+    return true;
+  }
+  if ((groups[0] & 0xff00) === 0xff00) {
+    return true;
+  }
+  if (groups[0] === 0x2001 && groups[1] === 0x0db8) {
+    return true;
+  }
+  if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) {
+    return true;
+  }
+  return false;
+}
+
+/** True for loopback, private, link-local, metadata, multicast and reserved addresses. */
+export function isPrivateAddress(address: string): boolean {
+  if (typeof address !== 'string') {
+    return true;
+  }
+  const trimmed = address.trim().replace(/^\[|\]$/g, '').split('%')[0];
+  const family = isIP(trimmed);
+  if (family === 4) {
+    return isPrivateIPv4(trimmed);
+  }
+  if (family === 6) {
+    return isPrivateIPv6(trimmed);
+  }
+  return true;
+}
+
+function isBlockedHostname(hostname: string): boolean {
+  const host = hostname.replace(/\.$/, '').toLowerCase();
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.home.arpa') ||
+    host === 'metadata' ||
+    host === 'metadata.google.internal' ||
+    host === 'instance-data'
+  );
+}
+
+/**
+ * SSRF guard for webhook destinations: http(s) only, no embedded credentials,
+ * and every DNS answer (or literal IP) must be public. Injectable `resolveHost`
+ * keeps DNS deterministic in tests.
+ */
+export async function validateWebhookUrl(
+  rawUrl: string,
+  options: { resolveHost?: HostResolver } = {},
+): Promise<WebhookUrlValidationResult> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { ok: false, reason: 'invalid_url' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, reason: 'unsupported_protocol' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: 'credentials_not_allowed' };
+  }
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+  if (!hostname) {
+    return { ok: false, reason: 'missing_hostname' };
+  }
+  if (isBlockedHostname(hostname)) {
+    return { ok: false, reason: 'blocked_hostname' };
+  }
+  const literalFamily = isIP(hostname);
+  if (literalFamily !== 0) {
+    if (isPrivateAddress(hostname)) {
+      return { ok: false, reason: 'private_address' };
+    }
+    return { ok: true, url: parsed.toString(), addresses: [{ address: hostname, family: literalFamily }] };
+  }
+  const resolveHost = options.resolveHost ?? defaultResolveHost;
+  let addresses: HostAddress[];
+  try {
+    addresses = await resolveHost(hostname);
+  } catch {
+    return { ok: false, reason: 'dns_resolution_failed' };
+  }
+  if (!Array.isArray(addresses) || addresses.length === 0) {
+    return { ok: false, reason: 'dns_resolution_failed' };
+  }
+  for (const entry of addresses) {
+    const address = typeof entry === 'string' ? entry : entry?.address;
+    if (!address || isIP(address) === 0 || isPrivateAddress(address)) {
+      return { ok: false, reason: 'private_address' };
+    }
+  }
+  return { ok: true, url: parsed.toString(), addresses };
+}
 
 export const WEBHOOK_EVENTS = [
   '*',
@@ -37,6 +242,7 @@ export interface WebhookDeliveryRecord {
   userId?: unknown;
   event: string;
   eventId: string;
+  idempotencyKey?: string;
   status: string;
   attempts: number;
   responseStatus?: number;
@@ -63,6 +269,8 @@ export interface WebhookStore {
     userId: string;
     tenantId?: string;
     active?: boolean;
+    limit?: number;
+    cursor?: string;
   }): Promise<WebhookRecord[]>;
   getWebhook(id: string, userId: string): Promise<WebhookRecord | null>;
   updateWebhook(
@@ -83,6 +291,7 @@ export interface WebhookStore {
     tenantId?: string;
     event: string;
     eventId: string;
+    idempotencyKey?: string;
     requestBody?: Record<string, unknown>;
   }): Promise<WebhookDeliveryRecord>;
   updateWebhookDelivery(
@@ -100,7 +309,7 @@ export interface WebhookStore {
   listWebhookDeliveries(
     webhookId: string,
     userId: string,
-    options?: { limit?: number },
+    options?: { limit?: number; cursor?: string },
   ): Promise<WebhookDeliveryRecord[]>;
 }
 
@@ -111,6 +320,8 @@ export interface WebhookDispatcherDeps {
   now?: () => Date;
   timeoutMs?: number;
   retryDelaysMs?: number[];
+  maxRedirects?: number;
+  resolveHost?: HostResolver;
   logger?: Pick<typeof logger, 'error' | 'warn'>;
 }
 
@@ -188,7 +399,58 @@ export function createWebhookDispatcher(deps: WebhookDispatcherDeps) {
   const now = deps.now ?? (() => new Date());
   const timeoutMs = deps.timeoutMs ?? 10_000;
   const retryDelaysMs = deps.retryDelaysMs ?? [0, 1_000, 5_000];
+  const maxRedirects = deps.maxRedirects ?? 3;
+  const resolveHost = deps.resolveHost;
   const log = deps.logger ?? logger;
+  /** In-process idempotency guard for stores without unique-key upserts. */
+  const inflightDeliveries = new Map<string, Promise<WebhookDeliveryRecord | null>>();
+
+  async function fetchWithRedirectChecks(
+    rawUrl: string,
+    init: { headers: Record<string, string>; body: string; signal: AbortSignal },
+  ): Promise<globalThis.Response> {
+    let currentUrl = rawUrl;
+    let method = 'POST';
+    let body: string | undefined = init.body;
+    const headers: Record<string, string> = { ...init.headers };
+    for (let redirects = 0; ; redirects++) {
+      const target = await validateWebhookUrl(currentUrl, { resolveHost });
+      if (!target.ok) {
+        throw new Error(`Blocked webhook target: ${target.reason}`);
+      }
+      const response = await fetchImpl(target.url, {
+        method,
+        headers,
+        body,
+        signal: init.signal,
+        redirect: 'manual',
+      });
+      if (![301, 302, 303, 307, 308].includes(response.status)) {
+        return response;
+      }
+      const location = response.headers?.get?.('location');
+      if (!location) {
+        return response;
+      }
+      if (redirects >= maxRedirects) {
+        throw new Error('Too many webhook redirects');
+      }
+      const nextUrl = new URL(location, target.url).toString();
+      const nextTarget = await validateWebhookUrl(nextUrl, { resolveHost });
+      if (!nextTarget.ok) {
+        throw new Error(`Blocked webhook redirect: ${nextTarget.reason}`);
+      }
+      currentUrl = nextTarget.url;
+      if (
+        response.status === 303 ||
+        ((response.status === 301 || response.status === 302) && method === 'POST')
+      ) {
+        method = 'GET';
+        body = undefined;
+        delete headers['Content-Type'];
+      }
+    }
+  }
 
   async function attemptDelivery(params: {
     webhook: WebhookRecord;
@@ -209,8 +471,7 @@ export function createWebhookDispatcher(deps: WebhookDispatcherDeps) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetchImpl(params.webhook.url, {
-        method: 'POST',
+      const response = await fetchWithRedirectChecks(params.webhook.url, {
         headers: {
           'Content-Type': 'application/json',
           'User-Agent': 'Baanzon-Webhooks/1.0',
@@ -250,36 +511,56 @@ export function createWebhookDispatcher(deps: WebhookDispatcherDeps) {
     event: string;
     eventId: string;
     data: Record<string, unknown>;
+    idempotencyKey?: string;
   }): Promise<WebhookDeliveryRecord | null> {
     const webhookId = toId(params.webhook);
     const userId = params.webhook.userId != null ? String(params.webhook.userId) : '';
-    const delivery = await deps.store.createWebhookDelivery({
-      webhookId,
-      userId,
-      tenantId: params.webhook.tenantId,
-      event: params.event,
-      eventId: params.eventId,
-      requestBody: params.data,
-    });
-    const deliveryId = toId(delivery);
-    let latest: WebhookDeliveryRecord | null = delivery;
-    for (let i = 0; i < retryDelaysMs.length; i++) {
-      if (retryDelaysMs[i] > 0) {
-        await sleep(retryDelaysMs[i]);
-      }
-      latest = await attemptDelivery({
-        webhook: params.webhook,
-        deliveryId,
+    const idempotencyKey = params.idempotencyKey ?? params.eventId;
+    const dedupeKey = `${webhookId}:${idempotencyKey}`;
+    const existing = inflightDeliveries.get(dedupeKey);
+    if (existing) {
+      return existing;
+    }
+    const run = (async () => {
+      const delivery = await deps.store.createWebhookDelivery({
+        webhookId,
+        userId,
+        tenantId: params.webhook.tenantId,
         event: params.event,
         eventId: params.eventId,
-        payload: params.data,
-        attempt: i + 1,
+        idempotencyKey,
+        requestBody: params.data,
       });
-      if (latest?.status === 'delivered') {
-        break;
+      /** A duplicate emit returns the stored row; never send the same event twice. */
+      if (delivery.status === 'delivered' || (delivery.attempts ?? 0) > 0) {
+        return delivery;
       }
+      const deliveryId = toId(delivery);
+      let latest: WebhookDeliveryRecord | null = delivery;
+      for (let i = 0; i < retryDelaysMs.length; i++) {
+        if (retryDelaysMs[i] > 0) {
+          await sleep(retryDelaysMs[i]);
+        }
+        latest = await attemptDelivery({
+          webhook: params.webhook,
+          deliveryId,
+          event: params.event,
+          eventId: params.eventId,
+          payload: params.data,
+          attempt: i + 1,
+        });
+        if (latest?.status === 'delivered') {
+          break;
+        }
+      }
+      return latest;
+    })();
+    inflightDeliveries.set(dedupeKey, run);
+    try {
+      return await run;
+    } finally {
+      inflightDeliveries.delete(dedupeKey);
     }
-    return latest;
   }
 
   async function emit(params: {
@@ -287,8 +568,9 @@ export function createWebhookDispatcher(deps: WebhookDispatcherDeps) {
     tenantId?: string;
     event: string;
     data?: Record<string, unknown>;
+    eventId?: string;
   }): Promise<{ eventId: string; deliveries: WebhookDeliveryRecord[] }> {
-    const eventId = `evt_${randomUUID()}`;
+    const eventId = params.eventId ?? `evt_${randomUUID()}`;
     const webhooks = await deps.store.listWebhooks({
       userId: params.userId,
       tenantId: params.tenantId,
@@ -307,6 +589,7 @@ export function createWebhookDispatcher(deps: WebhookDispatcherDeps) {
             event: params.event,
             eventId,
             data: params.data ?? {},
+            idempotencyKey: eventId,
           });
           return delivery;
         } catch (error) {
@@ -355,17 +638,14 @@ export async function emitWebhookEvent(
 export function createWebhookHandlers(deps: {
   store: WebhookStore;
   dispatcher: WebhookDispatcher;
-  validateUrl?: (url: string) => boolean;
+  validateUrl?: (url: string) => boolean | Promise<boolean>;
+  resolveHost?: HostResolver;
 }) {
   const validateUrl =
     deps.validateUrl ??
-    ((url: string) => {
-      try {
-        const parsed = new URL(url);
-        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-      } catch {
-        return false;
-      }
+    (async (url: string) => {
+      const result = await validateWebhookUrl(url, { resolveHost: deps.resolveHost });
+      return result.ok;
     });
 
   function userId(req: Request): string | null {
@@ -387,6 +667,14 @@ export function createWebhookHandlers(deps: {
     return events.length === input.length ? [...new Set(events)] : null;
   }
 
+  function pageParams(req: Request): { limit: number; cursor?: string } {
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 200) : 50;
+    const rawCursor = req.query.cursor;
+    const cursor = typeof rawCursor === 'string' && rawCursor.length > 0 ? rawCursor : undefined;
+    return { limit, ...(cursor ? { cursor } : {}) };
+  }
+
   async function list(req: Request, res: Response): Promise<void> {
     const uid = userId(req);
     if (!uid) {
@@ -394,8 +682,31 @@ export function createWebhookHandlers(deps: {
       return;
     }
     try {
-      const webhooks = await deps.store.listWebhooks({ userId: uid, tenantId: tenantId(req) });
-      res.status(200).json({ object: 'list', data: webhooks.map((w) => serializeWebhook(w)) });
+      const { limit, cursor } = pageParams(req);
+      const webhooks = await deps.store.listWebhooks({
+        userId: uid,
+        tenantId: tenantId(req),
+        limit: limit + 1,
+        ...(cursor ? { cursor } : {}),
+      });
+      const hasMore = webhooks.length > limit;
+      const page = hasMore ? webhooks.slice(0, limit) : webhooks;
+      const last = page[page.length - 1];
+      const nextCursor =
+        hasMore && last != null
+          ? encodeCursor(
+              (last as { createdAt?: Date | string }).createdAt,
+              (last as { _id?: unknown })._id ?? (last as { id?: unknown }).id,
+            )
+          : null;
+      const data = page.map((w) => serializeWebhook(w));
+      res.status(200).json({
+        object: 'list',
+        data,
+        items: data,
+        has_more: hasMore,
+        nextCursor,
+      });
     } catch (error) {
       logger.error('[webhooks] Error listing webhooks:', error);
       sendOpenAIError(res, 500, 'Failed to list webhooks', 'server_error');
@@ -410,8 +721,14 @@ export function createWebhookHandlers(deps: {
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
     const url = typeof body.url === 'string' ? body.url.trim() : '';
-    if (!url || !validateUrl(url)) {
-      sendOpenAIError(res, 400, 'A valid http(s) url is required');
+    if (!url || !(await validateUrl(url))) {
+      sendOpenAIError(
+        res,
+        400,
+        'A valid public http(s) url is required',
+        'invalid_request_error',
+        'invalid_webhook_url',
+      );
       return;
     }
     const events = parseEvents(body.events);
@@ -485,8 +802,14 @@ export function createWebhookHandlers(deps: {
       patch.name = body.name.trim();
     }
     if (body.url !== undefined) {
-      if (typeof body.url !== 'string' || !validateUrl(body.url.trim())) {
-        sendOpenAIError(res, 400, 'A valid http(s) url is required');
+      if (typeof body.url !== 'string' || !(await validateUrl(body.url.trim()))) {
+        sendOpenAIError(
+          res,
+          400,
+          'A valid public http(s) url is required',
+          'invalid_request_error',
+          'invalid_webhook_url',
+        );
         return;
       }
       patch.url = body.url.trim();
@@ -580,12 +903,30 @@ export function createWebhookHandlers(deps: {
       sendOpenAIError(res, 404, 'Webhook not found', 'invalid_request_error', 'not_found');
       return;
     }
-    const limit = Number(req.query.limit);
+    const { limit, cursor } = pageParams(req);
     try {
       const rows = await deps.store.listWebhookDeliveries(req.params.id, uid, {
-        limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+        limit: limit + 1,
+        ...(cursor ? { cursor } : {}),
       });
-      res.status(200).json({ object: 'list', data: rows.map(serializeDelivery) });
+      const hasMore = rows.length > limit;
+      const page = hasMore ? rows.slice(0, limit) : rows;
+      const last = page[page.length - 1];
+      const nextCursor =
+        hasMore && last != null
+          ? encodeCursor(
+              (last as { createdAt?: Date | string }).createdAt,
+              (last as { _id?: unknown })._id ?? (last as { id?: unknown }).id,
+            )
+          : null;
+      const data = page.map(serializeDelivery);
+      res.status(200).json({
+        object: 'list',
+        data,
+        items: data,
+        has_more: hasMore,
+        nextCursor,
+      });
     } catch (error) {
       logger.error('[webhooks] Error listing deliveries:', error);
       sendOpenAIError(res, 500, 'Failed to list deliveries', 'server_error');

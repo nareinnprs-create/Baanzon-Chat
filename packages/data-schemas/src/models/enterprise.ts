@@ -2,12 +2,14 @@ import type { Model } from 'mongoose';
 import type {
   IComplianceExport,
   IDomainVerification,
+  IEnterprisePolicy,
   IRetentionPolicy,
   IScimToken,
 } from '~/types/enterprise';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
 import domainVerificationSchema from '~/schema/domainVerification';
 import complianceExportSchema from '~/schema/complianceExport';
+import enterprisePolicySchema from '~/schema/enterprisePolicy';
 import retentionPolicySchema from '~/schema/retentionPolicy';
 import scimTokenSchema from '~/schema/scimToken';
 
@@ -21,6 +23,7 @@ export function ensureEnterpriseModels(mongoose: typeof import('mongoose')): {
   RetentionPolicy: Model<IRetentionPolicy>;
   DomainVerification: Model<IDomainVerification>;
   ComplianceExport: Model<IComplianceExport>;
+  EnterprisePolicy: Model<IEnterprisePolicy>;
 } {
   if (!mongoose.models.ScimToken) {
     applyTenantIsolation(scimTokenSchema);
@@ -38,10 +41,15 @@ export function ensureEnterpriseModels(mongoose: typeof import('mongoose')): {
     applyTenantIsolation(complianceExportSchema);
     mongoose.model<IComplianceExport>('ComplianceExport', complianceExportSchema);
   }
+  if (!mongoose.models.EnterprisePolicy) {
+    applyTenantIsolation(enterprisePolicySchema);
+    mongoose.model<IEnterprisePolicy>('EnterprisePolicy', enterprisePolicySchema);
+  }
   return {
     ScimToken: mongoose.models.ScimToken as Model<IScimToken>,
     RetentionPolicy: mongoose.models.RetentionPolicy as Model<IRetentionPolicy>,
     DomainVerification: mongoose.models.DomainVerification as Model<IDomainVerification>,
     ComplianceExport: mongoose.models.ComplianceExport as Model<IComplianceExport>,
+    EnterprisePolicy: mongoose.models.EnterprisePolicy as Model<IEnterprisePolicy>,
   };
 }

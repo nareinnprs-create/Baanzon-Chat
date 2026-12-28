@@ -1,12 +1,25 @@
-export type ConnectorProviderId =
-  | 'google-drive'
-  | 'gmail'
-  | 'google-calendar'
-  | 'slack'
-  | 'notion'
-  | 'github'
-  | 'dropbox'
-  | 'linear';
+/** Provider ids come from the server catalog; unknown ids fall back to generic UI. */
+export type ConnectorProviderId = string;
+
+export type ConnectorCategory =
+  | 'storage'
+  | 'email'
+  | 'calendar'
+  | 'messaging'
+  | 'docs'
+  | 'code'
+  | 'tasks'
+  | 'crm'
+  | 'support'
+  | 'payments'
+  | 'commerce'
+  | 'design'
+  | 'analytics'
+  | 'marketing'
+  | 'finance'
+  | 'video'
+  | 'project'
+  | 'social';
 
 export type ConnectorAuthMode = 'oauth' | 'mock' | 'unavailable';
 
@@ -50,7 +63,7 @@ export interface ConnectorCatalogEntry {
   id: ConnectorProviderId;
   name: string;
   description: string;
-  category: 'storage' | 'email' | 'calendar' | 'messaging' | 'docs' | 'code' | 'tasks';
+  category: ConnectorCategory;
   mode: ConnectorAuthMode;
   configured: boolean;
   status: ConnectorDisplayStatus;
@@ -75,4 +88,29 @@ export interface ConnectorToolExecutionResponse {
   operation: string;
   mode: 'oauth' | 'mock';
   result: unknown;
+}
+
+export interface ConnectorSyncJob {
+  id: string;
+  userId: string;
+  provider: ConnectorProviderId;
+  operation: string;
+  mode: 'oauth' | 'mock';
+  status: 'completed' | 'failed';
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  resultCount: number | null;
+  error: string | null;
+}
+
+export interface ConnectorSyncLogEntry {
+  id: string;
+  jobId: string | null;
+  userId: string;
+  provider: ConnectorProviderId;
+  operation: string | null;
+  level: 'info' | 'error';
+  message: string;
+  createdAt: string;
 }

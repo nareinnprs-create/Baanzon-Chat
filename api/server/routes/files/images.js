@@ -36,6 +36,7 @@ const {
 } = require('~/server/services/Files/routing');
 const { checkPermission } = require('~/server/services/PermissionService');
 const { hasCapability } = require('~/server/middleware/roles/capabilities');
+const { validateMagicBytes, assertSafeUpload } = require('~/server/utils/magicBytes');
 const db = require('~/models');
 
 const router = express.Router();
@@ -55,6 +56,36 @@ router.post('/', async (req, res) => {
 
   try {
     req.file.originalname = sanitizeFilename(req.file.originalname);
+    const magicError = await validateMagicBytes(
+      req.file.path,
+      req.file.mimetype,
+      req.file.originalname,
+    );
+    if (magicError) {
+      return res.status(400).json({ message: magicError });
+    }
+    try {
+      await assertSafeUpload(
+        {
+          path: req.file.path,
+          mimetype: req.file.mimetype,
+          originalname: req.file.originalname,
+          size: req.file.size,
+        },
+        {
+          scannerUrl: process.env.UPLOAD_SCAN_URL,
+          timeoutMs: Number(process.env.UPLOAD_SCAN_TIMEOUT_MS) || undefined,
+          skipMagicBytes: true,
+        },
+      );
+    } catch (scanError) {
+      if (scanError?.name === 'UploadScanError') {
+        return res
+          .status(scanError.statusCode || 400)
+          .json({ message: scanError.message, code: scanError.code });
+      }
+      throw scanError;
+    }
     const isAssistants = isAssistantsEndpoint(metadata.endpoint);
 
     /* Authorization runs before anything reads the target agent, matching the file

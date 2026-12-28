@@ -3,6 +3,7 @@ import { CalendarClock } from 'lucide-react';
 import { EmptyState } from '@librechat/client';
 import { Permissions, PermissionTypes } from 'librechat-data-provider';
 import SchedulePanel from '~/components/SidePanel/Schedules/SchedulePanel';
+import ScheduleHealthPanel from './ScheduleHealthPanel';
 import { useSchedulesQuery } from '~/data-provider';
 import { useHasAccess, useLocalize } from '~/hooks';
 
@@ -20,6 +21,7 @@ function LibrarySchedulesContent({ onCountChange }: LibrarySchedulesProps) {
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col">
+      <ScheduleHealthPanel />
       <SchedulePanel />
     </div>
   );

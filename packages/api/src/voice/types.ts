@@ -53,6 +53,8 @@ export interface VoiceConfig {
   eagerEotThreshold?: number;
   /** Unset = whisper decodes every turn; 'en' opts into the flux-only fast path. */
   sttLanguage?: string;
+  /** Server-only capability flag; never included in the client payload. */
+  bhashiniConfigured?: boolean;
   tierMinutes: Record<VoiceTier, number>;
 }
 

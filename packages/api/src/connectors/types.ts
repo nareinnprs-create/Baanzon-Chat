@@ -7,6 +7,89 @@ export const CONNECTOR_PROVIDERS = [
   'github',
   'dropbox',
   'linear',
+  'google-docs',
+  'google-sheets',
+  'google-slides',
+  'google-forms',
+  'google-meet',
+  'google-tasks',
+  'google-contacts',
+  'google-analytics',
+  'google-ads',
+  'youtube',
+  'microsoft-365',
+  'outlook',
+  'microsoft-teams',
+  'onedrive',
+  'sharepoint',
+  'microsoft-excel',
+  'microsoft-todo',
+  'jira',
+  'confluence',
+  'asana',
+  'trello',
+  'clickup',
+  'monday',
+  'airtable',
+  'basecamp',
+  'wrike',
+  'smartsheet',
+  'coda',
+  'todoist',
+  'evernote',
+  'hubspot',
+  'salesforce',
+  'zendesk',
+  'intercom',
+  'freshdesk',
+  'pipedrive',
+  'zoho-crm',
+  'mailchimp',
+  'activecampaign',
+  'helpscout',
+  'servicenow',
+  'stripe',
+  'shopify',
+  'paypal',
+  'square',
+  'quickbooks',
+  'xero',
+  'woocommerce',
+  'bigcommerce',
+  'figma',
+  'miro',
+  'canva',
+  'box',
+  'zoom',
+  'discord',
+  'twilio',
+  'webex',
+  'gitlab',
+  'bitbucket',
+  'azure-devops',
+  'sentry',
+  'datadog',
+  'pagerduty',
+  'circleci',
+  'vercel',
+  'netlify',
+  'npm',
+  'dockerhub',
+  'calendly',
+  'typeform',
+  'survey-monkey',
+  'docusign',
+  'amazon-s3',
+  'cloudflare',
+  'posthog',
+  'mixpanel',
+  'amplitude',
+  'klaviyo',
+  'telegram',
+  'linkedin',
+  'twitter-x',
+  'facebook',
+  'instagram',
 ] as const;
 
 export type ConnectorProviderId = (typeof CONNECTOR_PROVIDERS)[number];
@@ -66,11 +149,48 @@ export interface ConnectorToolDefinition {
   parameters: ConnectorJsonSchema;
 }
 
+export type ConnectorProviderCategory =
+  | 'storage'
+  | 'email'
+  | 'calendar'
+  | 'messaging'
+  | 'docs'
+  | 'code'
+  | 'tasks'
+  | 'crm'
+  | 'support'
+  | 'payments'
+  | 'commerce'
+  | 'design'
+  | 'analytics'
+  | 'marketing'
+  | 'finance'
+  | 'video'
+  | 'project'
+  | 'social';
+
+export interface ConnectorRestOperationSpec {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Relative path on the provider base URL; `{param}` placeholders are filled from params. */
+  path: string;
+  /** Map of path placeholder -> tool param name. */
+  pathParams?: Record<string, string>;
+  /** Map of tool param name -> query string key. */
+  query?: Record<string, string>;
+  /** `'params'` sends the tool params object as the JSON body. */
+  body?: 'params';
+}
+
+export interface ConnectorRestConfig {
+  baseUrl: string;
+  operations: Record<string, ConnectorRestOperationSpec>;
+}
+
 export interface ConnectorProviderDefinition {
   id: ConnectorProviderId;
   name: string;
   description: string;
-  category: 'storage' | 'email' | 'calendar' | 'messaging' | 'docs' | 'code' | 'tasks';
+  category: ConnectorProviderCategory;
   envPrefix: string;
   authUrl: string;
   tokenUrl: string;
@@ -82,6 +202,8 @@ export interface ConnectorProviderDefinition {
   tokenAuthStyle: 'body' | 'basic';
   permissions: string[];
   operations: ConnectorToolDefinition[];
+  /** Generic REST adapter metadata for providers without a bespoke client. */
+  rest?: ConnectorRestConfig;
 }
 
 export interface ConnectorOAuthConfig {
@@ -198,6 +320,31 @@ export interface ConnectorToolExecutionResult {
   operation: string;
   mode: 'oauth' | 'mock';
   result: unknown;
+}
+
+export interface ConnectorSyncJob {
+  id: string;
+  userId: string;
+  provider: ConnectorProviderId;
+  operation: string;
+  mode: 'oauth' | 'mock';
+  status: 'completed' | 'failed';
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  resultCount: number | null;
+  error: string | null;
+}
+
+export interface ConnectorSyncLogEntry {
+  id: string;
+  jobId: string | null;
+  userId: string;
+  provider: ConnectorProviderId;
+  operation: string | null;
+  level: 'info' | 'error';
+  message: string;
+  createdAt: string;
 }
 
 export interface OAuthStatePayload {

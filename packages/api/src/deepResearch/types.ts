@@ -17,6 +17,21 @@ export interface DeepResearchSearchResult {
   title: string;
   url?: string;
   snippet?: string;
+  /** Bounded page content read for this source (CRW scrape or direct fetch). */
+  content?: string;
+}
+
+export interface DeepResearchPageReadResult {
+  title?: string;
+  text: string;
+}
+
+/**
+ * Page-read seam for the "read" step. Returns bounded readable text or null;
+ * absent means the runner synthesizes from search snippets only.
+ */
+export interface DeepResearchPageReader {
+  read(url: string, signal: AbortSignal): Promise<DeepResearchPageReadResult | null>;
 }
 
 /**
@@ -81,6 +96,42 @@ export interface DeepResearchRunner {
 export interface DeepResearchRunnerDeps {
   searchProvider?: DeepResearchSearchProvider;
   llm?: DeepResearchLlmCaller;
+  pageReader?: DeepResearchPageReader;
+}
+
+/** Saved run record persisted through the injected run store. */
+export interface DeepResearchRunRecord {
+  id: string;
+  topic: string;
+  templateId?: string;
+  scope?: TDeepResearchScope;
+  status: string;
+  plan?: TDeepResearchPlan;
+  report?: TDeepResearchReport;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DeepResearchRunSummary {
+  id: string;
+  topic: string;
+  status: string;
+  templateId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  sectionCount?: number;
+  citationCount?: number;
+}
+
+/** Persistence seam for saved runs (history list/detail/export). */
+export interface DeepResearchRunStore {
+  save(
+    userId: string,
+    run: Omit<DeepResearchRunRecord, 'id' | 'createdAt' | 'updatedAt'>,
+  ): Promise<DeepResearchRunRecord>;
+  list(userId: string, limit?: number): Promise<DeepResearchRunSummary[]>;
+  get(userId: string, id: string): Promise<DeepResearchRunRecord | null>;
+  remove(userId: string, id: string): Promise<boolean>;
 }
 
 export interface DeepResearchHandlers {
@@ -94,10 +145,22 @@ export interface DeepResearchHandlers {
   askReport: (req: ServerRequest, res: Response) => Promise<Response>;
   /** `POST /report/export`: returns the report as Markdown or JSON. */
   exportReport: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** `POST /runs`: save a run snapshot. */
+  saveRun: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** `GET /runs`: list the caller's saved runs. */
+  listRuns: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** `GET /runs/:runId`: one saved run with plan/report. */
+  getRun: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** `DELETE /runs/:runId`: delete one saved run. */
+  deleteRun: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** `GET /runs/:runId/export`: export a saved run's report (markdown/json). */
+  exportRun: (req: ServerRequest, res: Response) => Promise<Response>;
 }
 
 export interface DeepResearchHandlersDeps {
   runner: DeepResearchRunner;
+  /** Optional saved-run persistence; routes answer 503 when absent. */
+  runStore?: DeepResearchRunStore;
   /** Observability hook fired with citation validation issues after build/export. */
   onCitationIssues?: (issues: DeepResearchCitationIssue[], report: TDeepResearchReport) => void;
 }

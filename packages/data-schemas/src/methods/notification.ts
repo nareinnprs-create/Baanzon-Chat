@@ -5,6 +5,7 @@ import type {
   CreateNotificationInput,
   ListNotificationsOptions,
 } from '~/types/notification';
+import { decodeCursor, encodeCursor } from '~/utils/cursor';
 import { isValidObjectIdString } from '~/utils/objectId';
 
 /** Default page size for a notification feed. */
@@ -26,9 +27,18 @@ function normalizeSkip(skip: number | undefined): number {
   return Math.floor(skip);
 }
 
+export interface NotificationPage {
+  items: INotification[];
+  nextCursor: string | null;
+}
+
 export interface NotificationMethods {
   createNotification(input: CreateNotificationInput): Promise<INotification>;
   listNotifications(userId: string, options?: ListNotificationsOptions): Promise<INotification[]>;
+  listNotificationsPage(
+    userId: string,
+    options?: Omit<ListNotificationsOptions, 'skip'>,
+  ): Promise<NotificationPage>;
   countUnreadNotifications(userId: string): Promise<number>;
   markNotificationRead(userId: string, notificationId: string): Promise<INotification | null>;
   /** Marks every unread notification read; returns how many changed. */
@@ -62,16 +72,40 @@ export function createNotificationMethods(
     if (!isValidObjectIdString(userId)) {
       return [];
     }
-    const filter: { userId: string; read?: boolean } = { userId };
+    const filter: Record<string, unknown> = { userId };
     if (options?.unreadOnly) {
       filter.read = false;
+    }
+    const cursor = decodeCursor(options?.cursor);
+    if (cursor) {
+      filter.$or = [
+        { createdAt: { $lt: cursor.createdAt } },
+        { createdAt: cursor.createdAt, _id: { $lt: cursor.id } },
+      ];
     }
     return await Notification()
       .find(filter)
       .sort({ createdAt: -1, _id: -1 })
-      .skip(normalizeSkip(options?.skip))
+      .skip(cursor ? 0 : normalizeSkip(options?.skip))
       .limit(normalizeLimit(options?.limit))
       .lean<INotification[]>();
+  }
+
+  async function listNotificationsPage(
+    userId: string,
+    options?: Omit<ListNotificationsOptions, 'skip'>,
+  ): Promise<NotificationPage> {
+    const limit = normalizeLimit(options?.limit);
+    const rows = await listNotifications(userId, {
+      ...options,
+      limit: limit + 1,
+    });
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const last = items[items.length - 1];
+    const nextCursor =
+      hasMore && last != null ? encodeCursor(last.createdAt, last._id) : null;
+    return { items, nextCursor };
   }
 
   async function countUnreadNotifications(userId: string): Promise<number> {
@@ -119,6 +153,7 @@ export function createNotificationMethods(
   return {
     createNotification,
     listNotifications,
+    listNotificationsPage,
     countUnreadNotifications,
     markNotificationRead,
     markAllNotificationsRead,

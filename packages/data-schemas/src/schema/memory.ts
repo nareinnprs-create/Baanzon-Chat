@@ -91,9 +91,20 @@ const MemoryEntrySchema: Schema<IMemoryEntry> = new Schema({
     type: MemoryEmbeddingSchema,
     default: undefined,
   },
+  /**
+   * Persisted embedding vector for the memory text. Kept on the row (and out of
+   * default projections) so recall scores stored vectors with one query
+   * embedding instead of re-embedding every candidate on each request.
+   */
+  embeddingVector: {
+    type: [Number],
+    default: undefined,
+    select: false,
+  },
 });
 
 MemoryEntrySchema.index({ userId: 1, agentId: 1, key: 1 });
+MemoryEntrySchema.index({ userId: 1, 'embedding.vectorId': 1 });
 /** Expired memories are removed by MongoDB itself (TTL sweep runs every ~60s). */
 MemoryEntrySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 

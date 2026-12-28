@@ -36,6 +36,7 @@ jest.mock('~/server/services/Files/strategies', () => ({
  *  bytes from disk and is covered by its own dedicated tests. */
 jest.mock('~/server/utils/magicBytes', () => ({
   validateMagicBytes: jest.fn(),
+  assertSafeUpload: jest.fn().mockResolvedValue({ safe: true, scanner: 'skipped' }),
 }));
 
 jest.mock('~/server/controllers/assistants/helpers', () => ({

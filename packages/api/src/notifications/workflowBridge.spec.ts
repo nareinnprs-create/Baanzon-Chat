@@ -60,7 +60,7 @@ function flush(): Promise<void> {
 
 function makeFakeService(creates: Array<{ userId: string; title: string }>): NotificationsService {
   return {
-    list: async () => ({ notifications: [], unreadCount: 0, hasMore: false }),
+    list: async () => ({ notifications: [], items: [], nextCursor: null, unreadCount: 0, hasMore: false }),
     create: async (userId, request) => {
       creates.push({ userId, title: request.title });
       return {

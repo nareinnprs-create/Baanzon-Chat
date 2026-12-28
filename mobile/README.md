@@ -17,9 +17,12 @@ workspace.
 | `src/bridge.ts` | Injected WebView bridge, message parsing, token expiry helper |
 | `src/devices.ts` | `POST /api/devices` / `PATCH /api/devices/:id` registration with Bearer token |
 | `src/push.ts` | `GET /api/push` config + `POST /api/push/subscribe` with Bearer token |
+| `src/nativePush.ts` | Optional `expo-notifications` adapter: detects the linked Expo native modules (`ExpoPushTokenManager`, `ExpoNotificationPermissionsModule`) on `globalThis.expo.modules` without importing the package, requests permission, stores the FCM/APNs token on the device row (`pushToken`/`pushProvider`), reports `unavailable`/`unsupported` instead of pretending |
+| `plugins/withAndroidShareText.js` | Expo config plugin that forwards Android `ACTION_SEND` `EXTRA_TEXT` as `baanzonchat://share?text=…` (reuses the existing Linking/deep-link path) |
+| `eas.json` | EAS build/submit profiles (`development`, `preview`, `production`); no project id until `eas init` |
 | `src/safeArea.tsx` | Safe-area provider/frame and light status bar |
 | `src/Overlay.tsx` | Loading overlay and offline/error overlay with Retry and Open in browser |
-| `scripts/selfcheck.ts` | Assert-based checks for links, bridge, devices and push logic |
+| `scripts/selfcheck.ts` | Assert-based checks for links, bridge, devices, push and share-plugin logic |
 
 ## Behaviour
 
@@ -38,10 +41,11 @@ workspace.
   resolve outside the app origin. Android registers a `VIEW` intent filter for
   `baanzonchat://`; iOS registers the URL scheme.
 - **Share to app**: Android registers an `ACTION_SEND` / `text/plain` intent
-  filter. The intent launches the app, but reading `Intent.EXTRA_TEXT` in JS
-  requires a native module or config plugin (not included because no native
-  dependency may be added); until then shared text is not forwarded into the
-  WebView.
+  filter. The local config plugin `plugins/withAndroidShareText.js` (registered
+  in `app.json`) patches the generated Kotlin `MainActivity` so `onCreate` and
+  `onNewIntent` rewrite shared text into `baanzonchat://share?text=<encoded>`.
+  React Native `Linking` then delivers it through the existing deep-link path to
+  the web `/share` route (`ShareTargetRoute`), with no new npm dependency.
 - **Bridge** (`src/bridge.ts`): injected before content load and after load,
   only on the app origin. It exposes `window.__baanzonBridge` to:
   - read/create a persistent `deviceId` in `localStorage['baanzon.deviceId']`
@@ -63,7 +67,14 @@ workspace.
   support and `GET /api/push` returns `{ enabled: true, publicKey }`; the
   subscription JSON is posted to `POST /api/push/subscribe` with the Bearer
   token. Android WebView and iOS WKWebView normally do not expose `PushManager`,
-  so native notifications need `expo-notifications` + FCM/APNs (external work).
+  so `src/nativePush.ts` adds the native seam: when `expo-notifications` is
+  installed and linked it asks permission, reads the FCM/APNs token (or an Expo
+  token when `extra.eas.projectId`/`projectId` is supplied) and `PATCH`es the
+  existing device row with `pushToken` + `pushProvider`. The server stores the
+  token (`Device.pushToken`, never echoed back) and returns `pushProvider`; if
+  the module is missing or the server does not echo `pushProvider`, the adapter
+  returns `unavailable`/`unsupported` and does not claim registration. Delivery
+  (FCM/APNs credentials, a native sender) is still external.
 - **Foreground refresh**: on `AppState` `active`, the token is refreshed when
   missing or within two minutes of expiry, and device heartbeat/push sync are
   re-run.
@@ -128,17 +139,21 @@ npx eas-cli build --platform ios --profile production
   be reused only if its signing details are supplied. For iOS, an Apple
   Developer account, distribution certificate and provisioning profile are
   required.
-- **EAS config**: add `eas.json` (e.g. `npx eas-cli build:configure`) before
-  EAS builds.
+- **EAS config**: `eas.json` profiles exist, but `owner`/`extra.eas.projectId`
+  are not set; run `npx eas-cli init` / `eas build:configure` with an Expo
+  account and log in before cloud builds.
 - **iOS capabilities**: `UIBackgroundModes: ["remote-notification"]` is set,
   but the Push Notifications capability/APNs key must be enabled in the Apple
   Developer portal and Xcode during signing.
-- **Native push**: add a push module (e.g. `expo-notifications`), Firebase
-  `google-services.json`, FCM server credentials and an APNs key, then extend
-  `src/push.ts` to register the native token.
-- **Share-to-app payload**: add a config plugin/native module to forward
-  `ACTION_SEND` `EXTRA_TEXT` into the WebView (and map it to the `/share`
-  route below).
+- **Native push**: `src/nativePush.ts` is ready, but `expo-notifications` is not
+  installed (no dependency was added in this change). Install it with Expo's
+  version resolver, add its config plugin, supply Firebase
+  `google-services.json` (Android) and an APNs key / `GoogleService-Info.plist`
+  or APNs auth key (iOS), and set the Expo project id for Expo push tokens.
+  These credential files are gitignored and must come from EAS secrets/operator.
+- **Share-to-app payload**: handled by `plugins/withAndroidShareText.js`; run
+  `npx expo prebuild --platform android --clean` and verify on a device that
+  sharing text opens `/share` with the text prefilled.
 - **Store submission**: replace `assets/icon.png` / `assets/adaptive-icon.png`
   with 1024x1024 sources if required, prepare screenshots, privacy policy and
   Play/App Store data-safety answers (camera, microphone, photos, notifications,
@@ -147,8 +162,9 @@ npx eas-cli build --platform ios --profile production
 ## Related web-app wiring (not in `mobile/`)
 
 - `client/vite.config.ts` PWA manifest declares `share_target` (`GET /share`
-  with `title`, `text`, `url`). The client router currently only has
-  `share/:shareId`; a `/share` route that reads those query params and opens
-  the composer/new chat with the shared text must be added by the route owner.
-- Deep links target existing web routes (e.g. `/c/new`, `/voice`,
-  `/deep-research`); `/share?...` will 404 until the route above exists.
+  with `title`, `text`, `url`) and `client/src/routes/index.tsx` now serves
+  `/share` via `ShareTargetRoute` (renders `ShareTargetHandler`). Android
+  share-sheet text maps to the same `/share?text=…` URL.
+- Deep links target existing web routes (`/c/new`, `/voice`, `/deep-research`,
+  `/share`); the PWA manifest's fourth shortcut (`Scan document`) currently
+  points at `/offline`, not a camera-scan deep link.

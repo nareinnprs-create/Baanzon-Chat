@@ -218,6 +218,106 @@ router.get('/:conversationId', async (req, res) => {
   }
 });
 
+const FALLBACK_TITLE_MAX_LENGTH = 60;
+
+function contentToTitleText(content) {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return '';
+  }
+  return content
+    .map((part) => {
+      if (typeof part === 'string') {
+        return part;
+      }
+      if (part != null && typeof part === 'object' && typeof part.text === 'string') {
+        return part.text;
+      }
+      return '';
+    })
+    .filter((part) => part.length > 0)
+    .join(' ');
+}
+
+function deriveFallbackTitleFromText(text) {
+  const normalized = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) {
+    return null;
+  }
+  if (normalized.length <= FALLBACK_TITLE_MAX_LENGTH) {
+    return normalized;
+  }
+  return `${normalized.slice(0, FALLBACK_TITLE_MAX_LENGTH).trimEnd()}…`;
+}
+
+/**
+ * Fallback title for endpoints whose client cannot generate a title (or when
+ * generation failed/timed out): reuse the stored title, otherwise derive one
+ * from the first user message and persist it so reloads keep the same title.
+ */
+async function resolveFallbackConversationTitle(req, conversationId) {
+  const userId = req.user?.id;
+  if (!userId || typeof db.getConvo !== 'function') {
+    return null;
+  }
+  let convo = null;
+  try {
+    convo = await db.getConvo(userId, conversationId);
+  } catch (error) {
+    logger.warn('[gen_title] fallback convo lookup failed', error);
+    return null;
+  }
+  if (!convo) {
+    return null;
+  }
+  const existingTitle = typeof convo.title === 'string' ? convo.title.trim() : '';
+  if (existingTitle && existingTitle !== 'New Chat') {
+    return existingTitle;
+  }
+  let messages = [];
+  if (typeof db.getMessages === 'function') {
+    try {
+      messages =
+        (await db.getMessages(
+          { conversationId, user: userId },
+          'text content isCreatedByUser',
+          { limit: 10 },
+        )) ?? [];
+    } catch (error) {
+      logger.warn('[gen_title] fallback message lookup failed', error);
+    }
+  }
+  const firstUserMessage = messages.find(
+    (message) => message?.isCreatedByUser !== false && (message?.text || message?.content),
+  );
+  const derived =
+    deriveFallbackTitleFromText(firstUserMessage?.text) ??
+    deriveFallbackTitleFromText(contentToTitleText(firstUserMessage?.content)) ??
+    existingTitle ??
+    'New Chat';
+  if (typeof db.saveConvo === 'function') {
+    try {
+      await db.saveConvo(
+        {
+          userId,
+          isTemporary: convo.isTemporary,
+          expiredAt: convo.expiredAt,
+          interfaceConfig: req.config?.interfaceConfig,
+        },
+        { conversationId, title: derived },
+        { context: 'api/server/routes/convos.js#gen_title_fallback', noUpsert: true },
+      );
+    } catch (error) {
+      logger.warn('[gen_title] fallback title persist failed', error);
+    }
+  }
+  return derived;
+}
+
 router.get('/gen_title/:conversationId', async (req, res) => {
   const { conversationId } = req.params;
   const titleCache = getLogStores(CacheKeys.GEN_TITLE);
@@ -234,6 +334,10 @@ router.get('/gen_title/:conversationId', async (req, res) => {
         break;
       }
     }
+  }
+
+  if (!title) {
+    title = await resolveFallbackConversationTitle(req, conversationId);
   }
 
   if (title) {

@@ -265,7 +265,9 @@ describe('CanvasRoute artifact wiring', () => {
       expect(compare).toHaveBeenCalledWith('art-1', { from: 1, to: 2 });
 
       fireEvent.click(screen.getByRole('button', { name: L.restoreVersion }));
-      await waitFor(() => expect(restore).toHaveBeenCalledWith('art-1', 1));
+      await waitFor(() =>
+        expect(restore).toHaveBeenCalledWith('art-1', 1, { expectedVersion: 2 }),
+      );
       expect(await screen.findByDisplayValue('Old title')).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: L.exportDocument }));

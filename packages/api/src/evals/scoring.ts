@@ -1,4 +1,12 @@
 import type { TEvalAssertion, TEvalCase, TEvalCaseScore } from 'librechat-data-provider';
+import type { EvalTraceStep } from './types';
+
+/** Per-case score plus optional trace/output persisted in the run's scores JSON. */
+export type EvalCaseScoreWithTrace = TEvalCaseScore & {
+  output?: string;
+  durationMs?: number;
+  steps?: EvalTraceStep[];
+};
 
 /** One dataset case paired with what the invoker returned for it. */
 export interface EvalCaseResult {
@@ -6,11 +14,13 @@ export interface EvalCaseResult {
   output?: string;
   /** Set when the invoker itself threw; the case fails on this alone. */
   error?: string;
+  steps?: EvalTraceStep[];
+  durationMs?: number;
 }
 
 export interface EvalDatasetVerdict {
   status: 'passed' | 'failed';
-  scores: TEvalCaseScore[];
+  scores: EvalCaseScoreWithTrace[];
 }
 
 function jsonDeepEqual(a: unknown, b: unknown): boolean {
@@ -222,14 +232,27 @@ export function scoreCaseResults(results: EvalCaseResult[]): EvalDatasetVerdict 
     };
   }
   const scores = results.map((result) => {
+    const trace =
+      result.steps && result.steps.length > 0
+        ? { steps: result.steps }
+        : {};
+    const timing = result.durationMs != null ? { durationMs: result.durationMs } : {};
     if (result.error !== undefined) {
       return {
         name: result.evalCase.name,
         passed: false,
         failures: [result.error],
+        ...trace,
+        ...timing,
       };
     }
-    return scoreCase(result.evalCase, result.output ?? '');
+    const hasTrace = Boolean(result.steps && result.steps.length > 0);
+    return {
+      ...scoreCase(result.evalCase, result.output ?? ''),
+      ...(hasTrace && result.output !== undefined ? { output: result.output } : {}),
+      ...trace,
+      ...timing,
+    };
   });
   return {
     status: scores.every((score) => score.passed) ? 'passed' : 'failed',

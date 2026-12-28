@@ -74,10 +74,13 @@ export function createNotificationsHandlers(
       }
 
       const query = req.query as Record<string, unknown>;
+      const cursor =
+        typeof query.cursor === 'string' && query.cursor.length > 0 ? query.cursor : undefined;
       const page = await service.list(userId, {
         limit: parsePositiveInt(query.limit),
         page: parsePositiveInt(query.page),
         unreadOnly: parseBoolean(query.unreadOnly),
+        ...(cursor ? { cursor } : {}),
       });
       return res.status(200).json({ ...page, settings });
     } catch (err) {

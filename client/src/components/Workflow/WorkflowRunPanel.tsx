@@ -1,6 +1,6 @@
-import { forwardRef, useImperativeHandle } from 'react';
+import { forwardRef, useImperativeHandle, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { Alert, Button, EmptyState, Progress, Spinner } from '@librechat/client';
+import { Alert, Button, EmptyState, Input, Label, Progress, Spinner } from '@librechat/client';
 import {
   CheckCircle2,
   Circle,
@@ -184,6 +184,7 @@ const WorkflowRunPanel = forwardRef<WorkflowRunPanelHandle, WorkflowRunPanelProp
     const history = useAtomValue(workflowRunHistoryAtom);
     const activeRun = useAtomValue(workflowActiveRunAtom);
     const dispatch = useSetAtom(dispatchWorkflowAtom);
+    const [rejectReason, setRejectReason] = useState('');
 
     useImperativeHandle(
       ref,
@@ -311,6 +312,17 @@ const WorkflowRunPanel = forwardRef<WorkflowRunPanelHandle, WorkflowRunPanelProp
                 <p className="text-sm text-text-secondary">
                   {activeRun.pendingApproval.prompt || L.approvalPending}
                 </p>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="workflow-approval-reject-reason">
+                    {L.approvalRejectReasonLabel}
+                  </Label>
+                  <Input
+                    id="workflow-approval-reject-reason"
+                    value={rejectReason}
+                    placeholder={L.approvalRejectReasonPlaceholder}
+                    onChange={(event) => setRejectReason(event.target.value)}
+                  />
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="button" size="sm" onClick={controls.approve}>
                     {L.approvalApprove}
@@ -319,7 +331,11 @@ const WorkflowRunPanel = forwardRef<WorkflowRunPanelHandle, WorkflowRunPanelProp
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => controls.reject()}
+                    onClick={() => {
+                      const reason = rejectReason.trim();
+                      controls.reject(reason || undefined);
+                      setRejectReason('');
+                    }}
                   >
                     {L.approvalReject}
                   </Button>

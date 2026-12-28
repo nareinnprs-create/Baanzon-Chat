@@ -11,7 +11,7 @@ procedures and the honest gaps.
 | Endpoint       | Source                            | Behaviour                                                                                                                                                                                                                                                                                                                  |
 | -------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /livez`   | `api/server/index.js`             | Always `200 OK` once the process is up. Liveness only; no dependency checks.                                                                                                                                                                                                                                               |
-| `GET /readyz`  | `api/server/index.js`             | `503 NOT_READY` until boot completes; then pings MongoDB (`admin().command({ping:1})`). Returns `200 {"status":"ok","checks":{"server":"ok","mongodb":"ok"}}` or `503 {"status":"degraded","checks":{"server":"ok","mongodb":"down"}}`. Only MongoDB gates readiness today; Meilisearch/Redis/LLM gateway are not checked. |
+| `GET /readyz`  | `api/server/index.js` + `api/server/services/health/readyz.js` | `503 NOT_READY` until boot completes; then checks MongoDB (`admin().command({ping:1})`, critical) plus optional Meilisearch (`MEILI_HOST/health`), Redis (`USE_REDIS` + `ioredisClient.ping()`) and the LLM gateway (`OPRAIZ_BASEURL`/`READYZ_LLM_PROBE_URL` `/models`). MongoDB down returns `503 {"status":"degraded","checks":{...}}`; an optional dependency down returns HTTP `200` with `"status":"degraded"` and a `degraded` array (each check is `ok`/`down`/`disabled`, 1.5s timeout) so Cloudflare health monitors keep the slot in rotation. |
 | `GET /metrics` | `packages/api/src/app/metrics.ts` | Prometheus text output behind bearer auth: `Authorization: Bearer $METRICS_SECRET`. If `METRICS_SECRET` is unset every request gets `401` and startup logs a warning.                                                                                                                                                      |
 
 Metric families exposed (from `packages/api/src/app/metrics.ts`): HTTP requests /
@@ -172,7 +172,7 @@ single active slot). State that is process-local today:
 | Chat-first rate limiter     | `packages/api/src/chatFirst/safety.ts` (`createChatFirstRateLimiter`)                   | In-memory sliding window per user; resets on restart; each replica/slot has its own counter, so N replicas allow up to N x limit.             | Move to shared Redis store (sliding window `ZREMRANGEBYSCORE`/`ZCARD`/`ZADD` in a Lua script, or Redis `INCR`+expire fixed window). Requires async `check` and updating `api/server/routes/chatFirst.js` and tests. |
 | Chat-first approval tokens  | `packages/api/src/chatFirst/safety.ts`                                                  | HMAC-signed, stateless, 5 min TTL, bound to user/tool/name/canonical input hash. Single-use is not enforced (replay within TTL is possible).  | Set `CHAT_FIRST_APPROVAL_SECRET` on every replica; optionally add a Redis jti store to reject replays.                                                                                                              |
 | SSE / collab hub            | `packages/api/src/collab/events.ts`                                                     | In-process subscriber map; events only reach clients connected to the same process.                                                           | Needs Redis pub/sub (or sticky sessions + shared channel) so events reach all replicas.                                                                                                                             |
-| Scheduler / leader election | `packages/api/src/cluster/LeaderElection.ts`, `packages/api/src/workflows/scheduler.ts` | Leader election exists in packages but schedule/workflow runs are not proven safe across concurrent replicas.                                 | Enable Redis-backed leader election and ensure every scheduler loop runs only on the leader, or run a single dedicated worker.                                                                                      |
+| Scheduler / leader election | `packages/api/src/cluster/LeaderElection.ts` (exported as `isLeader` from `@librechat/api`), `api/server/services/leader.js`, `api/server/services/Retention/scheduler.js` | Leader-guarded in-process timers: billing student expiry/cleanup (`billing/jobs.js`), task reminders/briefs/digests (`Tasks/index.js` -> `startTaskScheduler` `isLeader`), GitHub skill sync (`Skills/sync.js` -> scheduler `isLeader`) and automatic retention purge (`Retention/scheduler.js`). Each tick re-checks `isLeader()`; without Redis it resolves `true` (single-process fallback). Workflow triggers/schedules use atomic per-run claims in Mongo. | For multi-replica, enable Redis (`USE_REDIS=true` + `REDIS_URI`/host) so only the elected leader runs these timers; rate limiter, SSE hub and generation job state still need shared Redis/sticky routing. |
 | Generation jobs / streams   | `api/server/index.js`, `packages/api/src/app/metrics.ts`                                | In-memory job manager + graceful drain; resume relies on process state/cache.                                                                 | Requires shared job state/cache (Redis via `USE_REDIS`/`REDIS_URI`) before running concurrent replicas.                                                                                                             |
 | General cache / keyv        | `api/server/experimental.js`, `packages/api/src/cache`                                  | Works with Redis when `USE_REDIS=true` (`REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD` or `REDIS_URI`); without Redis falls back to memory/Mongo. | Configure Redis before scaling.                                                                                                                                                                                     |
 
@@ -182,6 +182,20 @@ and `CHAT_FIRST_APPROVAL_SECRET` is explicitly set.
 
 ## 7. Background jobs: retries and idempotency (R10)
 
+- **Retention purge**: `api/server/services/Retention/scheduler.js`
+  (`startRetentionScheduler`) runs every enabled enterprise retention policy on
+  a leader-guarded interval (`RETENTION_SCHEDULER_INTERVAL_MS`, default 6h, `0`
+  disables). Policy windows cover conversations/messages, uploads, audit prefix,
+  and optional extended fields `memoryDays`, `artifactDays`, `workflowDays`,
+  `indiaRecordDays`; live runs also call the best-effort Meili cleanup hook.
+  Each policy failure is logged and isolated. Manual runs remain at
+  `/api/admin/enterprise/retention`.
+- **Migrations / indexes**: `runBootMigrations` in `api/server/index.js` applies
+  the versioned ledger migrations (chat project workspace index, workflow
+  controls/triggers/runs/workflows, notifications, India records, artifacts)
+  even with `MONGO_AUTO_INDEX=false`. Standalone/CI runner:
+  `node scripts/run-migrations.js [--tenant] [--verify]` (exits non-zero on
+  failure or when a tenant-scoped collection lacks a `tenantId` index).
 - **Schedules / workflows**: planned/executed via chat-first actions and
   workflow scheduler; failures return structured `ok:false`/`code` and are
   audited. No generic durable retry queue/DLQ is implemented — retry by
@@ -280,7 +294,7 @@ where noted in tests. Baseline single 1 GB pod; lockfile upgrades are blocked
 | Area                      | Budget / guard                                                             | Where enforced                |
 | ------------------------- | -------------------------------------------------------------------------- | ----------------------------- |
 | `/livez`                  | p95 < 100 ms                                                               | target                        |
-| `/readyz`                 | p95 < 500 ms (single Mongo ping)                                           | target                        |
+| `/readyz`                 | p95 < 2 s (Mongo ping + optional checks capped at 1.5 s each)              | target                        |
 | Chat-first execute        | 30 requests/min/user default (`CHAT_FIRST_EXECUTE_RATE_LIMIT`)             | route limiter                 |
 | Chat-first prompt         | max 50,000 chars (`MAX_PROMPT_CHARS`)                                      | `execute.ts` validation       |
 | Tool output               | max 100,000 chars, structured truncation (`MAX_TOOL_OUTPUT_CHARS`)         | `capToolResult` + tests       |
@@ -292,7 +306,7 @@ where noted in tests. Baseline single 1 GB pod; lockfile upgrades are blocked
 | Mongo queries per request | avoid serial N+1 on startup/auth/message-loading; batch reads              | code review + metrics         |
 | Backup window             | nightly dump + uploads tar + Meili dump; watch duration in `db-backup.log` | ops                           |
 
-Hot-path notes: health checks are cheap (Mongo ping only); chat-first execute
+Hot-path notes: `/readyz` runs the Mongo ping plus optional Meili/Redis/LLM probes in parallel with per-probe timeouts; chat-first execute
 audits are async best-effort; `capToolResult` truncates oversized data before
 serializing response; rate limiter is O(limit) per user.
 

@@ -1,0 +1,23 @@
+{
+  "com_ui_shared_link_edit": "Edit link settings",
+  "com_ui_shared_link_edit_title": "Edit shared link",
+  "com_ui_shared_link_edit_description": "Change when this link expires or require a password. Existing access is kept when a field is left unchanged.",
+  "com_ui_shared_link_expiry_column": "Expiry",
+  "com_ui_shared_link_expiry_keep": "Keep current expiry",
+  "com_ui_shared_link_expiry_never": "Never expires",
+  "com_ui_shared_link_expiry_24h": "Expires in 24 hours",
+  "com_ui_shared_link_expiry_7d": "Expires in 7 days",
+  "com_ui_shared_link_expiry_30d": "Expires in 30 days",
+  "com_ui_shared_link_expired": "Expired",
+  "com_ui_shared_link_no_expiry": "Never",
+  "com_ui_shared_link_password": "Password",
+  "com_ui_shared_link_password_keep": "Leave blank to keep the current password",
+  "com_ui_shared_link_password_placeholder": "Set a password (4+ characters)",
+  "com_ui_shared_link_password_remove": "Remove password protection",
+  "com_ui_shared_link_updated": "Shared link updated.",
+  "com_ui_shared_link_update_error": "Could not update the shared link.",
+  "com_ui_shared_link_deleted_undo": "\"{{title}}\" link deleted.",
+  "com_ui_shared_link_undo": "Undo",
+  "com_ui_shared_link_restored": "Shared link restored.",
+  "com_ui_shared_link_save": "Save changes"
+}

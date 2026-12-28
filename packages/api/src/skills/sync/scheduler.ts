@@ -31,9 +31,22 @@ function getSources(config: SkillSyncConfig | undefined) {
 export function startGitHubSkillSyncScheduler(params: {
   getConfig: () => MaybePromise<SkillSyncConfig | undefined>;
   runner: GitHubSkillSyncRunner;
+  /** Leadership gate; when it resolves false the scheduled sync is skipped. Defaults to true. */
+  isLeader?: () => Promise<boolean>;
 }): GitHubSkillSyncScheduler {
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
+  const checkLeader = async (): Promise<boolean> => {
+    if (params.isLeader == null) {
+      return true;
+    }
+    try {
+      return await params.isLeader();
+    } catch (error) {
+      logger.warn('[GitHubSkillSync] Leadership check failed:', error);
+      return false;
+    }
+  };
 
   const getConfig = async (): Promise<SkillSyncConfig | undefined> => {
     try {
@@ -57,6 +70,9 @@ export function startGitHubSkillSyncScheduler(params: {
     const config = await getConfig();
     const github = config?.github;
     if (!github?.enabled || getSources(config).length === 0) {
+      return config;
+    }
+    if (!(await checkLeader())) {
       return config;
     }
     try {
@@ -88,9 +104,11 @@ export function startGitHubSkillSyncScheduler(params: {
   void (async () => {
     const config = await getConfig();
     if (config?.github?.enabled && config.github.runOnStartup && getSources(config).length > 0) {
-      void params.runner.runOnce().catch((error) => {
-        logger.error('[GitHubSkillSync] Scheduled startup run failed:', error);
-      });
+      void checkLeader()
+        .then((leader) => (leader ? params.runner.runOnce() : undefined))
+        .catch((error) => {
+          logger.error('[GitHubSkillSync] Scheduled startup run failed:', error);
+        });
     }
     scheduleNext(config);
   })();

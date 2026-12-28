@@ -1287,8 +1287,12 @@ export function getArtifactVersion(
 export function restoreArtifactVersion(
   id: string,
   version: number,
+  payload?: { expectedVersion?: number },
 ): Promise<{ version: ArtifactVersionDetail; restoredFrom: number }> {
-  return request.post(artifactsUrl(`/${id}/versions/${version}/restore`));
+  return request.post(
+    artifactsUrl(`/${id}/versions/${version}/restore`),
+    payload && Object.keys(payload).length > 0 ? payload : undefined,
+  );
 }
 
 export function compareArtifactVersions(

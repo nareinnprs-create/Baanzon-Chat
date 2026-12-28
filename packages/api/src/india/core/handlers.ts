@@ -1,3 +1,4 @@
+import { encodeCursor } from '@librechat/data-schemas';
 import type { Response } from 'express';
 import type {
   DocumentAction,
@@ -34,6 +35,13 @@ import { getLocalDateKey, isValidTaskTimezone } from '../../tasks/time';
 import { buildTransformPrompt, createOpraizCompleter } from './llm';
 import { buildDocumentAction, processDocument } from './documents';
 import { buildTodayDashboard } from './today';
+import {
+  createIndiaCreditGuard,
+  type IndiaCreditCharge,
+  type IndiaCreditEnforcementDeps,
+  type IndiaUsageAction,
+} from '../commerce/credits';
+import type { IndiaStore } from '../commerce/errors';
 
 const KIND_DOCUMENT = 'india_document';
 const KIND_HABIT = 'india_habit';
@@ -54,6 +62,7 @@ export interface IndiaCoreHandlerDeps {
   now?: () => Date;
   fetchImpl?: typeof fetch;
   llm?: LlmCompleter;
+  enforcement?: IndiaCreditEnforcementDeps;
 }
 
 export interface IndiaCoreHandlers {
@@ -180,10 +189,22 @@ function wrap(
       if (res.headersSent) {
         return;
       }
+      const err = error as { message?: string; status?: number; details?: Record<string, unknown> };
+      const status =
+        typeof err?.status === 'number' && err.status >= 400 && err.status < 600
+          ? err.status
+          : 500;
       const message = error instanceof Error ? error.message : 'Internal error';
-      res.status(500).json({ error: message });
+      res.status(status).json({ error: message, ...(err?.details ?? {}) });
     }
   };
+}
+
+function requestIndiaConfig(req: ServerRequest): unknown {
+  const config = (
+    req as unknown as { config?: { india?: unknown; config?: { india?: unknown } } }
+  ).config;
+  return config?.india ?? config?.config?.india;
 }
 
 export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHandlers {
@@ -192,6 +213,50 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
   const now = deps.now ?? (() => new Date());
   const fetchImpl = deps.fetchImpl;
   const llm = deps.llm ?? createOpraizCompleter(env, fetchImpl);
+  const creditGuard = createIndiaCreditGuard({
+    db: db as unknown as IndiaStore,
+    env: deps.enforcement?.env ?? (env as NodeJS.ProcessEnv),
+    config: deps.enforcement?.config,
+    resolvePlan: deps.enforcement?.resolvePlan,
+    recordUsage: deps.enforcement?.recordUsage,
+    now,
+  });
+
+  async function runCharged<T>(
+    req: ServerRequest,
+    userId: string,
+    action: IndiaUsageAction,
+    metadata: Record<string, unknown>,
+    execute: () => Promise<T>,
+  ): Promise<T> {
+    const config = requestIndiaConfig(req);
+    const charge: IndiaCreditCharge | null = await creditGuard.charge({
+      userId,
+      action,
+      metadata,
+      config,
+    });
+    try {
+      const result = await execute();
+      if (charge) {
+        await creditGuard.recordUsage({
+          userId,
+          action,
+          credits: charge.credits,
+          chargeId: charge.id,
+          metadata,
+        });
+      }
+      return result;
+    } catch (error) {
+      await creditGuard.refund({
+        userId,
+        charge,
+        reason: error instanceof Error ? error.message : 'action_failed',
+      });
+      throw error;
+    }
+  }
 
   function requireUser(req: ServerRequest, res: Response): string | null {
     const userId = userIdOf(req);
@@ -326,6 +391,10 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
     }),
 
     transformLanguage: wrap(async (req, res) => {
+      const userId = requireUser(req, res);
+      if (!userId) {
+        return;
+      }
       const body = bodyOf(req);
       const text = nonEmptyString(body.text);
       if (!text) {
@@ -342,31 +411,39 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         res.status(400).json({ error: 'mode must be standard, hinglish or transliterate' });
         return;
       }
-      const result = transformLanguage({
-        text,
-        targetLanguage,
-        ...(modeRaw ? { mode: modeRaw as TransformMode } : {}),
-      });
-      if (llm && result.sourceLanguage !== result.language && result.mode !== 'transliterate') {
-        try {
-          const transformed = await llm.complete(
-            buildTransformPrompt({
-              text,
-              targetLanguage: result.language,
-              mode: result.mode,
-              sourceLanguage: result.sourceLanguage,
-            }),
-          );
-          const cleaned = transformed?.trim();
-          if (cleaned) {
-            res.json({ ...result, text: cleaned });
-            return;
+      const payload = await runCharged(
+        req,
+        userId,
+        'language.transform',
+        { targetLanguage, mode: modeRaw ?? 'standard' },
+        async () => {
+          const result = transformLanguage({
+            text,
+            targetLanguage,
+            ...(modeRaw ? { mode: modeRaw as TransformMode } : {}),
+          });
+          if (llm && result.sourceLanguage !== result.language && result.mode !== 'transliterate') {
+            try {
+              const transformed = await llm.complete(
+                buildTransformPrompt({
+                  text,
+                  targetLanguage: result.language,
+                  mode: result.mode,
+                  sourceLanguage: result.sourceLanguage,
+                }),
+              );
+              const cleaned = transformed?.trim();
+              if (cleaned) {
+                return { ...result, text: cleaned };
+              }
+            } catch {
+              /* fall back to the deterministic map */
+            }
           }
-        } catch {
-          /* fall back to the deterministic map */
-        }
-      }
-      res.json(result);
+          return result;
+        },
+      );
+      res.json(payload);
     }),
 
     getMessagingStatus: wrap(async (_req, res) => {
@@ -511,7 +588,38 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         res.status(400).json({ error: 'text is required' });
         return;
       }
-      const result = await sendOutboundMessage({ channel, to, text, env, fetchImpl });
+      const charge = await creditGuard.charge({
+        userId,
+        action: 'messaging.send',
+        metadata: { channel },
+        config: requestIndiaConfig(req),
+      });
+      let result: Awaited<ReturnType<typeof sendOutboundMessage>>;
+      try {
+        result = await sendOutboundMessage({ channel, to, text, env, fetchImpl });
+      } catch (error) {
+        await creditGuard.refund({
+          userId,
+          charge,
+          reason: error instanceof Error ? error.message : 'send_failed',
+        });
+        throw error;
+      }
+      if (!result.ok) {
+        await creditGuard.refund({
+          userId,
+          charge,
+          reason: result.error || 'send_failed',
+        });
+      } else if (charge) {
+        await creditGuard.recordUsage({
+          userId,
+          action: 'messaging.send',
+          credits: charge.credits,
+          chargeId: charge.id,
+          metadata: { channel },
+        });
+      }
       if (result.ok) {
         try {
           const atIso = now().toISOString();
@@ -804,11 +912,30 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
       }
       const typeFilter = queryOf(req, 'type');
       const limit = parseLimit(queryOf(req, 'limit'), 50, 200);
-      const records = await db.listIndiaRecords(userId, KIND_DOCUMENT, {
+      const cursor = queryOf(req, 'cursor');
+      const options = {
         limit,
+        ...(cursor ? { cursor } : {}),
         ...(typeFilter ? { filter: { type: typeFilter } } : {}),
-      });
-      res.json({ documents: records.map(toWireDocument) });
+      };
+      let records: IndiaRecordLike[];
+      let nextCursor: string | null = null;
+      if (typeof db.listIndiaRecordsPage === 'function') {
+        const page = await db.listIndiaRecordsPage(userId, KIND_DOCUMENT, options);
+        records = page.items;
+        nextCursor = page.nextCursor;
+      } else {
+        const rows = await db.listIndiaRecords(userId, KIND_DOCUMENT, {
+          ...options,
+          limit: limit + 1,
+        });
+        const hasMore = rows.length > limit;
+        records = hasMore ? rows.slice(0, limit) : rows;
+        const last = records[records.length - 1];
+        nextCursor = hasMore && last ? encodeCursor(last.createdAt, last.id) : null;
+      }
+      const documents = records.map(toWireDocument);
+      res.json({ documents, items: documents, nextCursor, hasMore: nextCursor != null });
     }),
 
     deleteDocument: wrap(async (req, res) => {
@@ -841,21 +968,43 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         res.status(400).json({ error: 'text or image is required' });
         return;
       }
-      const processed = await processDocument({
-        input: { text, imageBase64, imageUrl, fileName, language },
-        env,
-        fetchImpl,
-        now,
-      });
-      const record = await db.createIndiaRecord(userId, KIND_DOCUMENT, {
-        ...processed,
-      });
-      const document = toWireDocument(record);
-      await recordAudit(userId, 'documents.ocr', {
-        documentId: document.id,
-        type: document.type,
-        mode: processed.mode,
-      });
+      const document = await runCharged(
+        req,
+        userId,
+        'document.ocr',
+        { hasText: Boolean(text), hasImage: Boolean(imageBase64 || imageUrl) },
+        async () => {
+          const processed = await processDocument({
+            input: { text, imageBase64, imageUrl, fileName, language },
+            env,
+            fetchImpl,
+            now,
+          });
+          if (processed.mode === 'unconfigured') {
+            const error = new Error(processed.ocrError || 'OCR provider is not configured') as Error & {
+              status?: number;
+              details?: Record<string, unknown>;
+            };
+            error.status = 503;
+            error.details = {
+              code: 'ocr_not_configured',
+              configured: processed.configured,
+              mode: processed.mode,
+            };
+            throw error;
+          }
+          const record = await db.createIndiaRecord(userId, KIND_DOCUMENT, {
+            ...processed,
+          });
+          const wire = toWireDocument(record);
+          await recordAudit(userId, 'documents.ocr', {
+            documentId: wire.id,
+            type: wire.type,
+            mode: processed.mode,
+          });
+          return wire;
+        },
+      );
       res.status(201).json({ document });
     }),
 
@@ -946,7 +1095,26 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         return;
       }
       const limit = parseLimit(queryOf(req, 'limit'), 50, 200);
-      const records = await db.listIndiaRecords(userId, KIND_TRUST_AUDIT, { limit });
+      const cursor = queryOf(req, 'cursor');
+      let records: IndiaRecordLike[];
+      let nextCursor: string | null = null;
+      if (typeof db.listIndiaRecordsPage === 'function') {
+        const page = await db.listIndiaRecordsPage(userId, KIND_TRUST_AUDIT, {
+          limit,
+          ...(cursor ? { cursor } : {}),
+        });
+        records = page.items;
+        nextCursor = page.nextCursor;
+      } else {
+        const rows = await db.listIndiaRecords(userId, KIND_TRUST_AUDIT, {
+          limit: limit + 1,
+          ...(cursor ? { cursor } : {}),
+        });
+        const hasMore = rows.length > limit;
+        records = hasMore ? rows.slice(0, limit) : rows;
+        const last = records[records.length - 1];
+        nextCursor = hasMore && last ? encodeCursor(last.createdAt, last.id) : null;
+      }
       const entries = records.map((record) => ({
         id: record.id,
         action: typeof record.data?.action === 'string' ? record.data.action : 'unknown',
@@ -954,7 +1122,7 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         detail: record.data?.detail ?? null,
         createdAt: record.createdAt,
       }));
-      res.json({ entries });
+      res.json({ entries, items: entries, nextCursor, hasMore: nextCursor != null });
     }),
 
     verifyCitations: wrap(async (req, res) => {
@@ -972,10 +1140,17 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         res.status(400).json({ error: 'sources must be an array' });
         return;
       }
-      const result = verifyCitations({
-        text,
-        sources: Array.isArray(body.sources) ? body.sources : undefined,
-      });
+      const result = await runCharged(
+        req,
+        userId,
+        'trust.citations.verify',
+        { sourceCount: Array.isArray(body.sources) ? body.sources.length : 0 },
+        async () =>
+          verifyCitations({
+            text,
+            sources: Array.isArray(body.sources) ? body.sources : undefined,
+          }),
+      );
       res.json(result);
     }),
   };

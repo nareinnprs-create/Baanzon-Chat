@@ -40,6 +40,7 @@ jest.mock('~/server/middleware/roles/capabilities', () => ({
 }));
 
 jest.mock('~/server/middleware', () => ({
+  requireAdminMfa: (req, res, next) => next(),
   requireJwtAuth: mockRequireJwtAuth,
 }));
 

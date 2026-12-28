@@ -100,13 +100,14 @@ function createFakeDb() {
 
 function createApp(
   db: ReturnType<typeof createFakeDb>,
-  options: { env?: EnvLike; llm?: LlmCompleter } = {},
+  options: { env?: EnvLike; llm?: LlmCompleter; enforcement?: Record<string, unknown> } = {},
 ) {
   const handlers = createIndiaCoreHandlers({
     db: db as unknown as IndiaCoreDb,
     env: options.env ?? { NODE_ENV: 'test' },
     now: () => FIXED_NOW,
     ...(options.llm ? { llm: options.llm } : {}),
+    ...(options.enforcement ? { enforcement: options.enforcement as never } : {}),
   });
   const h = handlers as unknown as Record<string, express.RequestHandler>;
   const app = express();
@@ -549,5 +550,104 @@ describe('India core handlers', () => {
       configured: false,
       error: 'not_configured',
     });
+
+    const ocr = await request(app)
+      .post('/api/india/documents/ocr')
+      .send({ imageBase64: 'abc' });
+    expect(ocr.status).toBe(503);
+    expect(ocr.body).toMatchObject({ code: 'ocr_not_configured', mode: 'unconfigured' });
+    expect(
+      [...db.records.values()].filter((record) => record.kind === 'india_document'),
+    ).toHaveLength(0);
+  });
+
+  it('meters OCR, messaging send, citation verify and language transform when enforcement is enabled', async () => {
+    const db = createFakeDb();
+    const createUsageRecord = jest.fn();
+    const enforcedDb = Object.assign(db, {
+      getUserById: jest.fn(async () => ({ subscriptionTier: 'pro', subscriptionStatus: 'active' })),
+      createUsageRecord,
+      updateIndiaRecordIf: async (
+        userId: string,
+        kind: string,
+        id: string,
+        expected: Record<string, unknown>,
+        patch: Record<string, unknown>,
+      ) => {
+        const row = db.records.get(id);
+        if (!row || row.user !== userId || row.kind !== kind) return null;
+        for (const [key, value] of Object.entries(expected)) {
+          if (row.data[key] !== value) return null;
+        }
+        row.data = { ...row.data, ...patch };
+        return { ...row, data: { ...row.data } };
+      },
+    });
+    const app = createApp(enforcedDb, {
+      env: { NODE_ENV: 'production', INDIA_ENFORCEMENT_ENABLED: 'true' },
+      enforcement: {
+        env: { NODE_ENV: 'production', INDIA_ENFORCEMENT_ENABLED: 'true' },
+        resolvePlan: async () => 'pro',
+        recordUsage: async ({
+          userId,
+          action,
+          credits,
+          metadata,
+        }: {
+          userId: string;
+          action: string;
+          credits: number;
+          metadata?: Record<string, unknown>;
+        }) => {
+          createUsageRecord({
+            scope: 'user',
+            userId,
+            key: `india.${action}`,
+            value: credits,
+            unit: 'credit',
+            metadata,
+          });
+        },
+      },
+    });
+    // no credits yet -> 402 before doing work
+    const denied = await request(app)
+      .post('/api/india/language/transform')
+      .send({ text: 'Hello', targetLanguage: 'hi' });
+    expect(denied.status).toBe(402);
+    expect(denied.body).toMatchObject({ code: 'insufficient_credits' });
+
+    // grant credits and retry: charges usage and records platform usage
+    await db.createIndiaRecord(USER_ID, 'india_credit_grant', {
+      credits: 20,
+      source: 'manual',
+      status: 'granted',
+      referenceId: 'test-grant',
+      expiresAt: null,
+    });
+    const allowed = await request(app)
+      .post('/api/india/language/transform')
+      .send({ text: 'Hello', targetLanguage: 'hi' });
+    expect(allowed.status).toBe(200);
+    const usage = [...db.records.values()].filter((record) => record.kind === 'india_credit_usage');
+    expect(usage.some((record) => record.data.action === 'language.transform')).toBe(true);
+    expect(createUsageRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'india.language.transform', unit: 'credit' }),
+    );
+
+    const citations = await request(app)
+      .post('/api/india/trust/citations/verify')
+      .send({ text: 'Claim [1]', sources: ['https://example.com'] });
+    expect(citations.status).toBe(200);
+    const send = await request(app)
+      .post('/api/india/messaging/send')
+      .send({ channel: 'telegram', to: '55', text: 'hi' });
+    expect(send.body.ok).toBe(false);
+    // failed/unconfigured send refunds its charge
+    const usageAfter = [...db.records.values()].filter(
+      (record) => record.kind === 'india_credit_usage',
+    );
+    const sendUsage = usageAfter.find((record) => record.data.action === 'messaging.send');
+    expect(sendUsage?.data.status).toBe('refunded');
   });
 });

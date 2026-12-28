@@ -13,6 +13,7 @@ blue-green apply). State lives on the pod's NFS volume and is what DR protects.
 | Blue-green slots | pod | blue `/workspace/baanzon`:3090, green `/workspace/baanzon-next`:3091; `/workspace/data/active-port` selects; inactive slot is instant rollback |
 | Gate | pod `/workspace/gate/pod-gate.js`:3080 | Cloudflared target; always proxies the active slot |
 | CI rebuild | `.github/workflows/deploy.yml` | Fresh tarball + `npm ci` + readyz gate + flip; pod `.env` carried forward from the active slot |
+| Mongo migrations / indexes | repo `scripts/run-migrations.js` + boot `runBootMigrations` | Versioned ledger migrations (`_baanzon_migrations`) create the chat-project workspace, workflow controls/triggers/runs/workflows, notification, India-record and artifact indexes on boot even with `MONGO_AUTO_INDEX=false`; `--tenant` runs offline tenant-index migration, `--verify` checks every tenant-scoped collection has a `tenantId` index (non-zero exit on gaps). Optional deploy pre-step: `node scripts/run-migrations.js --tenant` before flipping the slot |
 
 ## Incident procedures
 

@@ -1,4 +1,4 @@
-import { detectLanguage, encodeWav, parseWhisperResponse } from './sttWhisper';
+import { detectLanguage, encodeWav, parseWhisperResponse, sttWhisper } from './sttWhisper';
 
 describe('sttWhisper helpers', () => {
   it('encodeWav writes a 44-byte PCM16 mono header', () => {
@@ -34,6 +34,32 @@ describe('sttWhisper helpers', () => {
       text: 'hello',
       language: 'en',
     });
+  });
+
+  it('passes a pinned language hint to Whisper and encodes WAV audio', async () => {
+    const originalFetch = global.fetch;
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ result: { text: 'hello', transcription_info: { language: 'ur' } } }),
+    }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const result = await sttWhisper({
+        accountId: 'acct',
+        token: 'token',
+        audio: Buffer.alloc(320, 1),
+        sampleRate: 16000,
+        language: 'ur',
+      });
+      expect(result).toEqual({ text: 'hello', language: 'ur' });
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toContain('/accounts/acct/ai/run/@cf/openai/whisper-large-v3-turbo');
+      const body = JSON.parse(String(init.body));
+      expect(body.language).toBe('ur');
+      expect(typeof body.audio).toBe('string');
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 
   it.each([

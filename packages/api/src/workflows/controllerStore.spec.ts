@@ -434,3 +434,102 @@ describe('createRedisWorkflowControllerStore', () => {
     expect(record?.state).toBe('paused');
   });
 });
+
+describe('createInMemoryWorkflowControllerStore with durable store', () => {
+  function makeDurable() {
+    const rows = new Map<string, WorkflowControlRecord>();
+    const key = (userId: string, runId: string) => `${userId}:${runId}`;
+    const durableStore: WorkflowControlDurableStore = {
+      save(record) {
+        rows.set(key(record.userId, record.runId), { ...record });
+      },
+      get(userId, runId) {
+        return rows.get(key(userId, runId)) ?? null;
+      },
+      delete(userId, runId) {
+        rows.delete(key(userId, runId));
+      },
+    };
+    return { rows, durableStore };
+  }
+
+  it('persists state/checkpoints and records orphan control requests durably', async () => {
+    const { durableStore } = makeDurable();
+    const owner = createInMemoryWorkflowControllerStore({ durableStore });
+    const controller = makeController();
+    await owner.register('u1', 'r1', controller);
+    await owner.saveState('u1', 'r1', {
+      state: 'awaiting_approval',
+      pendingApproval: { stepId: 'gate', prompt: 'Ship?', requestedAt: '2026-01-01T00:00:00Z' },
+    });
+    await owner.saveCheckpoint('u1', 'r1', {
+      steps: { a: { status: 'succeeded' } },
+      nextStepId: 'gate',
+      variables: { count: 1 },
+    });
+
+    // A fresh store (simulating a restarted process) reads the durable record.
+    const restarted = createInMemoryWorkflowControllerStore({ durableStore });
+    const loaded = await restarted.getState('u1', 'r1');
+    expect(loaded).toMatchObject({
+      state: 'awaiting_approval',
+      pendingApproval: { stepId: 'gate' },
+      checkpoint: { nextStepId: 'gate', variables: { count: 1 } },
+    });
+
+    // No local controller: approve is recorded as a durable request, not dropped.
+    expect(await restarted.approve('u1', 'r1')).toBe(true);
+    const pending = await restarted.getState('u1', 'r1');
+    expect(pending?.requestedAction).toMatchObject({ action: 'approve' });
+
+    // Atomic claim returns the request once; a second worker gets null.
+    const claimed = await restarted.claimRequestedAction?.(
+      'u1',
+      'r1',
+      pending!.requestedAction!.at,
+    );
+    expect(claimed?.requestedAction?.action).toBe('approve');
+    expect(
+      await restarted.claimRequestedAction?.('u1', 'r1', pending!.requestedAction!.at),
+    ).toBeNull();
+
+    // Recovery applies a recorded action and clears it.
+    await restarted.saveState('u1', 'r1', {
+      requestedAction: { action: 'approve', at: '2026-01-01T00:00:05Z' },
+    });
+    const replacement = makeController();
+    const recovered = await restarted.recover('u1', 'r1', replacement);
+    expect(replacement.calls).toEqual(['approve']);
+    expect(recovered?.requestedAction).toBeUndefined();
+    expect(await restarted.pause('u1', 'missing')).toBe(false);
+
+    await restarted.release('u1', 'r1');
+    await restarted.saveState('u1', 'r1', { state: 'completed', pendingApproval: null });
+    expect(await restarted.pause('u1', 'r1')).toBe(false);
+  });
+
+  it('records cancel/pause/resume requests for crashed owners and applies them on recover', async () => {
+    const { durableStore } = makeDurable();
+    const owner = createInMemoryWorkflowControllerStore({ durableStore });
+    await owner.register('u1', 'r2', makeController());
+    await owner.saveCheckpoint('u1', 'r2', { steps: {}, nextStepId: 'b' });
+
+    const caller = createInMemoryWorkflowControllerStore({ durableStore });
+    expect(await caller.cancel('u1', 'r2', 'owner gone')).toBe(true);
+    const state = await caller.getState('u1', 'r2');
+    expect(state?.requestedAction).toMatchObject({ action: 'cancel', reason: 'owner gone' });
+    expect(state?.state).toBe('cancelled');
+
+    const replacement = makeController();
+    const recovered = await caller.recover('u1', 'r2', replacement);
+    expect(replacement.calls).toContain('cancel:owner gone');
+    expect(recovered?.requestedAction).toBeUndefined();
+  });
+
+  it('passes durableStore through createWorkflowControllerStore without Redis', async () => {
+    const { durableStore } = makeDurable();
+    const store = createWorkflowControllerStore({ durableStore });
+    await store.saveState('u1', 'r3', { state: 'paused' });
+    expect((await durableStore.get('u1', 'r3'))?.state).toBe('paused');
+  });
+});

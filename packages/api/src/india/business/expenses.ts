@@ -6,6 +6,7 @@ import {
 } from './types';
 import {
   PAYMENT_METHODS,
+  gstinStateCode,
   parseNumeric,
   round2,
   type InvoiceData,
@@ -38,6 +39,12 @@ export interface ExpenseInput {
   invoiceNumber?: string;
   gstin?: string;
   confidence?: number | string;
+  gstRate?: number | string;
+  cgst?: number | string;
+  sgst?: number | string;
+  igst?: number | string;
+  interState?: boolean;
+  buyerState?: string;
 }
 
 export interface ExpenseData {
@@ -46,6 +53,10 @@ export interface ExpenseData {
   category: string;
   amount: number;
   gstAmount: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  gstRate?: number;
   paymentMode: PaymentMethod;
   note: string;
   source: ExpenseSource;
@@ -402,6 +413,47 @@ export function buildExpense(input: ExpenseInput, options: { now?: Date } = {}):
   if (gstAmount > amount) {
     throw new BusinessValidationError('gstAmount cannot exceed amount');
   }
+  const gstin = String(input.gstin ?? '')
+    .trim()
+    .toUpperCase()
+    .slice(0, 20);
+  let cgst = 0;
+  let sgst = 0;
+  let igst = 0;
+  const hasSplit = input.cgst !== undefined || input.sgst !== undefined || input.igst !== undefined;
+  if (hasSplit) {
+    const cRaw = input.cgst === undefined ? 0 : parseNumeric(input.cgst);
+    const sRaw = input.sgst === undefined ? 0 : parseNumeric(input.sgst);
+    const iRaw = input.igst === undefined ? 0 : parseNumeric(input.igst);
+    if (cRaw === null || sRaw === null || iRaw === null || cRaw < 0 || sRaw < 0 || iRaw < 0) {
+      throw new BusinessValidationError('cgst, sgst and igst must be 0 or more');
+    }
+    cgst = round2(cRaw);
+    sgst = round2(sRaw);
+    igst = round2(iRaw);
+    if (Math.abs(round2(cgst + sgst + igst) - gstAmount) > 0.01) {
+      throw new BusinessValidationError('cgst + sgst + igst must equal gstAmount');
+    }
+  } else if (gstAmount > 0) {
+    const supplierCode = gstinStateCode(gstin);
+    const buyerStateCode = gstinStateCode(input.buyerState) ?? null;
+    const interState =
+      input.interState ??
+      Boolean(supplierCode && buyerStateCode && supplierCode !== buyerStateCode);
+    if (interState) {
+      igst = gstAmount;
+    } else {
+      cgst = round2(gstAmount / 2);
+      sgst = round2(gstAmount - cgst);
+    }
+  }
+  const taxable = round2(amount - gstAmount);
+  const derivedRate =
+    gstAmount > 0 && taxable > 0 ? round2((gstAmount * 100) / taxable) : 0;
+  const gstRateRaw = input.gstRate === undefined ? derivedRate : parseNumeric(input.gstRate);
+  if (gstRateRaw === null || gstRateRaw < 0 || gstRateRaw > 100) {
+    throw new BusinessValidationError('gstRate must be between 0 and 100');
+  }
   const paymentMode = (input.paymentMode ?? 'other') as PaymentMethod;
   if (!PAYMENT_METHODS.includes(paymentMode)) {
     throw new BusinessValidationError(
@@ -429,6 +481,10 @@ export function buildExpense(input: ExpenseInput, options: { now?: Date } = {}):
         .slice(0, 60) || 'General',
     amount,
     gstAmount,
+    cgst,
+    sgst,
+    igst,
+    gstRate: round2(gstRateRaw),
     paymentMode,
     note: String(input.note ?? '')
       .trim()
@@ -437,10 +493,7 @@ export function buildExpense(input: ExpenseInput, options: { now?: Date } = {}):
     invoiceNumber: String(input.invoiceNumber ?? '')
       .trim()
       .slice(0, 40),
-    gstin: String(input.gstin ?? '')
-      .trim()
-      .toUpperCase()
-      .slice(0, 20),
+    gstin,
     confidence,
   };
 }
@@ -451,18 +504,27 @@ export function createOcrAdapter(
     apiKey?: string;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
+    env?: NodeJS.ProcessEnv;
+    nodeEnv?: string;
   } = {},
 ): OcrAdapter {
   const url = String(options.url ?? '').trim();
   const apiKey = String(options.apiKey ?? '').trim();
   const configured = Boolean(url);
-  const mode: 'live' | 'mock' = configured ? 'live' : 'mock';
+  const nodeEnv = options.nodeEnv ?? options.env?.NODE_ENV ?? process.env.NODE_ENV ?? 'development';
+  const production = nodeEnv === 'production';
+  // Fail closed in production: never fall back to mock extraction text.
+  const mode: 'live' | 'mock' | 'unconfigured' = configured
+    ? 'live'
+    : production
+      ? 'unconfigured'
+      : 'mock';
   return {
     configured,
     mode,
     async extractText(input: OcrExtractInput): Promise<OcrExtractResult> {
       if (!configured) {
-        return { text: '', configured: false, mode: 'mock' };
+        return { text: '', configured: false, mode };
       }
       if (!input?.imageBase64) {
         return { text: '', configured: true, mode: 'live' };

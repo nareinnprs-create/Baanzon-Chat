@@ -27,6 +27,114 @@ function headersOf(init?: RequestInit): Record<string, string> {
 }
 
 describe('executeConnectorOperation with mocked fetch', () => {
+  it('runs generic REST operations for catalog providers with mocked fetch', async () => {
+    const { fetchImpl, calls } = mockFetch((url, init) => {
+      if (url.includes('/rest/api/3/search/JIRA-1')) {
+        return jsonResponse({ id: 'JIRA-1', key: 'JIRA-1', fields: { summary: 'Fix login' } });
+      }
+      if (url.includes('/rest/api/3/search') && init?.method === 'POST') {
+        return jsonResponse({ id: 'JIRA-3', key: 'JIRA-3', self: url });
+      }
+      if (url.includes('/rest/api/3/search')) {
+        return jsonResponse({ issues: [{ id: 'JIRA-1' }] });
+      }
+      return jsonResponse({});
+    });
+    const provider = getConnectorProviderDefinition('jira');
+
+    const list = await executeConnectorOperation({
+      provider,
+      operation: 'list_items',
+      params: { limit: 5 },
+      accessToken: 'jira-token',
+      mode: 'oauth',
+      fetchImpl,
+    });
+    expect(list).toEqual({ issues: [{ id: 'JIRA-1' }] });
+    expect(calls[0][0]).toBe('https://api.atlassian.com/ex/jira/rest/api/3/search?limit=5');
+    expect(headersOf(calls[0][1]).Authorization).toBe('Bearer jira-token');
+
+    await executeConnectorOperation({
+      provider,
+      operation: 'search_items',
+      params: { query: 'login bug', limit: 10 },
+      accessToken: 'jira-token',
+      mode: 'oauth',
+      fetchImpl,
+    });
+    expect(calls[1][0]).toBe(
+      'https://api.atlassian.com/ex/jira/rest/api/3/search?q=login+bug&limit=10',
+    );
+
+    const one = await executeConnectorOperation({
+      provider,
+      operation: 'get_item',
+      params: { id: 'JIRA-1' },
+      accessToken: 'jira-token',
+      mode: 'oauth',
+      fetchImpl,
+    });
+    expect(one).toMatchObject({ key: 'JIRA-1' });
+    expect(calls[2][0]).toBe('https://api.atlassian.com/ex/jira/rest/api/3/search/JIRA-1');
+
+    await executeConnectorOperation({
+      provider,
+      operation: 'create_item',
+      params: { title: 'New issue', description: 'Details' },
+      accessToken: 'jira-token',
+      mode: 'oauth',
+      fetchImpl,
+    });
+    expect(calls[3][0]).toBe('https://api.atlassian.com/ex/jira/rest/api/3/search');
+    expect(calls[3][1]?.method).toBe('POST');
+    expect(JSON.parse(String(calls[3][1]?.body))).toEqual({
+      title: 'New issue',
+      description: 'Details',
+    });
+
+    await expect(
+      executeConnectorOperation({
+        provider,
+        operation: 'search_items',
+        params: {},
+        accessToken: 'jira-token',
+        mode: 'oauth',
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_params' });
+    await expect(
+      executeConnectorOperation({
+        provider,
+        operation: 'get_item',
+        params: {},
+        accessToken: 'jira-token',
+        mode: 'oauth',
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_params' });
+  });
+
+  it('returns deterministic mock data for generic providers', async () => {
+    const provider = getConnectorProviderDefinition('jira');
+    const list = (await executeConnectorOperation({
+      provider,
+      operation: 'list_items',
+      params: { limit: 1 },
+      mode: 'mock',
+      fetchImpl: jest.fn() as unknown as ConnectorFetch,
+    })) as { items: Array<{ id: string }>; demo: boolean };
+    expect(list.demo).toBe(true);
+    expect(list.items).toHaveLength(1);
+    const created = await executeConnectorOperation({
+      provider,
+      operation: 'create_item',
+      params: { title: 'Demo' },
+      mode: 'mock',
+      fetchImpl: jest.fn() as unknown as ConnectorFetch,
+    });
+    expect(created).toMatchObject({ created: true, demo: true });
+  });
+
   it('searches and reads Google Drive files', async () => {
     const { fetchImpl, calls } = mockFetch((url) => {
       if (url.includes('/export') || url.includes('alt=media')) {

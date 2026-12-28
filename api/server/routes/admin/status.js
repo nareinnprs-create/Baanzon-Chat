@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const { createAdminStatusHandlers } = require('@librechat/api');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
-const { requireJwtAuth } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa } = require('~/server/middleware');
 const { getAppConfig } = require('~/server/services/Config');
 
 const router = express.Router();
@@ -23,7 +23,7 @@ const handlers = createAdminStatusHandlers({
   getConfig: async () => getAppConfig({ baseOnly: true }),
 });
 
-router.use(requireJwtAuth, requireAdminAccess, requireReadConfigs);
+router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess, requireReadConfigs);
 
 router.get('/', handlers.getStatus);
 

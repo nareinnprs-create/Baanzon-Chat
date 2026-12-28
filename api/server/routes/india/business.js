@@ -24,6 +24,7 @@ const llm =
 const ocr = createOcrAdapter({
   url: process.env.OCR_API_URL,
   apiKey: process.env.OCR_API_KEY,
+  env: process.env,
 });
 
 /**
@@ -43,6 +44,7 @@ const handlers = createBusinessHandlers({
   ocr,
   upiVpa: process.env.UPI_VPA,
   businessName: process.env.BUSINESS_NAME,
+  env: process.env,
   enforcement: {
     env: process.env,
     resolvePlan: async (userId) => {
@@ -75,7 +77,10 @@ router.get('/invoices/:id', handlers.getInvoice);
 router.patch('/invoices/:id', handlers.updateInvoice);
 router.post('/invoices/:id/payment', handlers.recordPayment);
 router.get('/invoices/:id/export', handlers.exportInvoice);
+router.post('/invoices/:id/sync-accounting', handlers.syncInvoiceAccounting);
 router.get('/reports/gst.csv', handlers.exportGstCsv);
+router.get('/reports/gstr1.json', handlers.exportGstr1Json);
+router.get('/reports/gstr3b.json', handlers.exportGstr3bJson);
 router.get('/reports/accounting.csv', handlers.exportAccountingCsv);
 router.get('/reports', handlers.getReports);
 router.get('/customers', handlers.listCustomers);
@@ -87,5 +92,7 @@ router.get('/expenses', handlers.listExpenses);
 router.post('/expenses', handlers.createExpense);
 router.post('/expenses/from-bill', handlers.createExpenseFromBill);
 router.get('/cashflow', handlers.getCashflow);
+router.get('/consents', handlers.listConsents);
+router.post('/consents', handlers.recordConsent);
 
 module.exports = router;

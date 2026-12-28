@@ -1,8 +1,9 @@
 import { useState, lazy, Suspense } from 'react';
 import { Spinner, useMediaQuery } from '@librechat/client';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
-import { ArrowLeft, FileText, FolderTree, Sparkles } from 'lucide-react';
+import { ArrowLeft, FileText, FolderTree, Sparkles, Store } from 'lucide-react';
 import { Navigate, useNavigate, useParams, useLocation, useSearchParams } from 'react-router-dom';
+import { MARKETPLACE_LABELS } from '~/components/Skills/marketplace/labels';
 import SkillFileViewer from '~/components/Skills/display/SkillFileViewer';
 import { CreateSkillForm, SkillForm } from '~/components/Skills/forms';
 import { useHasAccess, useAuthContext, useLocalize } from '~/hooks';
@@ -14,6 +15,7 @@ import { useGetSkillByIdQuery } from '~/data-provider';
 
 /** Loaded on demand — the node tree and editor are heavy and only used by the Files tab. */
 const SkillTreeWorkspace = lazy(() => import('~/components/Skills/tree/SkillTreeWorkspace'));
+const MarketplacePanel = lazy(() => import('~/components/Skills/marketplace/MarketplacePanel'));
 
 /**
  * Skill detail / edit / create route content.
@@ -154,7 +156,7 @@ function DetailView({ skillId }: { skillId: string }) {
 function EditView({ skillId }: { skillId: string }) {
   const localize = useLocalize();
   const navigate = useNavigate();
-  const [panel, setPanel] = useState<'details' | 'files'>('details');
+  const [panel, setPanel] = useState<'details' | 'files' | 'marketplace'>('details');
 
   return (
     <div className="flex h-full w-full flex-col bg-presentation">
@@ -185,16 +187,21 @@ function EditView({ skillId }: { skillId: string }) {
               label: localize('com_ui_files'),
               icon: <FolderTree className="size-3.5" aria-hidden="true" />,
             },
+            {
+              id: 'marketplace',
+              label: localize(MARKETPLACE_LABELS.heading),
+              icon: <Store className="size-3.5" aria-hidden="true" />,
+            },
           ]}
           activeTab={panel}
-          onTabChange={(id) => setPanel(id as 'details' | 'files')}
-          contentClassName={panel === 'files' ? 'overflow-hidden' : 'overflow-y-auto'}
+          onTabChange={(id) => setPanel(id as 'details' | 'files' | 'marketplace')}
+          contentClassName={panel === 'details' ? 'overflow-y-auto' : 'overflow-hidden'}
         >
           {panel === 'details' ? (
             <div className="mx-auto w-full max-w-4xl p-4 sm:p-6">
               <SkillForm skillId={skillId} />
             </div>
-          ) : (
+          ) : panel === 'files' ? (
             <div className="h-full min-h-0">
               <Suspense
                 fallback={
@@ -207,6 +214,21 @@ function EditView({ skillId }: { skillId: string }) {
                 }
               >
                 <SkillTreeWorkspace skillId={skillId} />
+              </Suspense>
+            </div>
+          ) : (
+            <div className="h-full min-h-0 overflow-y-auto">
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center">
+                    <Spinner
+                      className="text-text-secondary"
+                      aria-label={localize('com_ui_loading')}
+                    />
+                  </div>
+                }
+              >
+                <MarketplacePanel kind="skill" />
               </Suspense>
             </div>
           )}

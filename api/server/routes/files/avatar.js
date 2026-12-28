@@ -13,7 +13,7 @@ const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { resizeAvatar } = require('~/server/services/Files/images/avatar');
 const { getFileStrategy } = require('~/server/utils/getFileStrategy');
 const { filterFile } = require('~/server/services/Files/process');
-const { validateMagicBytes } = require('~/server/utils/magicBytes');
+const { validateMagicBytes, assertSafeUpload } = require('~/server/utils/magicBytes');
 
 const router = express.Router();
 
@@ -28,6 +28,28 @@ router.post('/', async (req, res) => {
     );
     if (magicError) {
       return res.status(400).json({ message: magicError });
+    }
+    try {
+      await assertSafeUpload(
+        {
+          path: req.file.path,
+          mimetype: req.file.mimetype,
+          originalname: req.file.originalname,
+          size: req.file.size,
+        },
+        {
+          scannerUrl: process.env.UPLOAD_SCAN_URL,
+          timeoutMs: Number(process.env.UPLOAD_SCAN_TIMEOUT_MS) || undefined,
+          skipMagicBytes: true,
+        },
+      );
+    } catch (scanError) {
+      if (scanError?.name === 'UploadScanError') {
+        return res
+          .status(scanError.statusCode || 400)
+          .json({ message: scanError.message, code: scanError.code });
+      }
+      throw scanError;
     }
     if (hasActiveFileFieldPolicy(req.config?.filters, ['name', 'content'])) {
       const finding = inspectContent(extractFileContent({ name: req.file.originalname }), {

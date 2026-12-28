@@ -19,6 +19,8 @@ const abortMiddleware = require('./abortMiddleware');
 const checkInviteUser = require('./checkInviteUser');
 const requireJwtAuth = require('./requireJwtAuth');
 const { requireRumProxyAuth } = require('./requireJwtAuth');
+const checkIpAllowlist = require('./ipAllowlist');
+const requireAdminMfa = require('./requireAdminMfa');
 const configMiddleware = require('./config/app');
 const validateModel = require('./validateModel');
 const moderateText = require('./moderateText');
@@ -47,6 +49,8 @@ module.exports = {
   validateModel,
   requireJwtAuth,
   requireRumProxyAuth,
+  checkIpAllowlist,
+  requireAdminMfa,
   setTwoFactorTempUser,
   checkInviteUser,
   requireLdapAuth,

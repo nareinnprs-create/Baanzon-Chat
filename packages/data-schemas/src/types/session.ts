@@ -47,6 +47,15 @@ export interface DeleteAllSessionsOptions {
   currentSessionId?: string;
 }
 
+/** Safe projection of a session row for user-facing session lists (no token hash). */
+export interface SessionSummary {
+  _id: unknown;
+  expiration: Date;
+  tenantId?: string;
+  createdAt?: Date;
+  lastSeenAt?: Date;
+}
+
 export interface SessionResult {
   session: Partial<ISession>;
   refreshToken: string;

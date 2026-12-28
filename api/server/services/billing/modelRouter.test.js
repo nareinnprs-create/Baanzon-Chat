@@ -9,6 +9,8 @@ const {
   CHAINS,
   RAW_FAILOVER,
   FALLBACK,
+  getModelCatalog,
+  getModelMetadata,
 } = require('./modelRouter');
 
 describe('five public models resolve per tier', () => {
@@ -190,6 +192,40 @@ describe('unknown concrete model ids', () => {
   it('uses the requested tier for the fallback chain', () => {
     const routed = routeModel('pro', '@cf/meta/llama-3.1-8b-instruct-fp8');
     expect(routed.model).toBe(CHAINS['baanzon-intelligence'].pro[0]);
+  });
+});
+
+describe('model catalog cost/latency surface', () => {
+  it('exposes every public model with lane, cost/latency and tier chain metadata', () => {
+    const catalog = getModelCatalog('pro');
+    expect(catalog).toHaveLength(PUBLIC_MODELS.length);
+    for (const entry of catalog) {
+      expect(entry).toMatchObject({
+        slug: expect.any(String),
+        label: expect.any(String),
+        lanes: expect.any(Array),
+        costTier: expect.stringMatching(/^(low|medium|high)$/),
+        estimatedLatencyMs: expect.any(Number),
+        model: expect.stringMatching(/^@cf\//),
+        chain: expect.any(Array),
+        maxContextTokens: expect.any(Number),
+        max_tokens: expect.any(Number),
+      });
+      expect(entry.chain).toEqual(resolveModelChain('pro', entry.slug));
+    }
+    const code = catalog.find((entry) => entry.slug === 'baanzon-code');
+    expect(code.model).toBe(routeModel('pro', 'baanzon-code').model);
+    expect(code.maxContextTokens).toBe(240000);
+  });
+
+  it('resolves metadata for public slugs, aliases and concrete chain ids', () => {
+    expect(getModelMetadata('baanzon-reasoning')).toMatchObject({
+      slug: 'baanzon-reasoning',
+      costTier: 'high',
+    });
+    expect(getModelMetadata('baanzon-flash')?.slug).toBe('baanzon-intelligence');
+    expect(getModelMetadata('@cf/zai-org/glm-5.3')?.slug).toBeDefined();
+    expect(getModelMetadata('unknown-model')).toBeNull();
   });
 });
 

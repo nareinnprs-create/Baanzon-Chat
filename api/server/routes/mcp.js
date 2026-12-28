@@ -56,7 +56,7 @@ const { getUserPluginAuthValue } = require('~/server/services/PluginService');
 const { maybeUninstallOAuthMCP } = require('~/server/services/MCP/oauthCleanup');
 const { invalidateCachedTools, getAppConfig } = require('~/server/services/Config');
 const { updateMCPServerTools } = require('~/server/services/Config/mcp');
-const { reinitMCPServer } = require('~/server/services/Tools/mcp');
+const { reinitMCPServer, loadMCPServerCatalogs } = require('~/server/services/Tools/mcp');
 const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSessionRefresh');
 const { getLogStores } = require('~/cache');
 const db = require('~/models');
@@ -104,6 +104,273 @@ const checkMCPCreate = generateCheckAccess({
  * Get all MCP tools available to the user
  * Returns only MCP tools, completely decoupled from regular LibreChat tools
  */
+/**
+ * Built-in MCP catalog. Each entry carries a schema-valid default config that
+ * can be installed into the user's DB-backed servers with optional overrides
+ * (e.g. filesystem roots, custom URL). Remote entries rely on OAuth/custom
+ * auth after install; stdio entries run locally.
+ */
+const MCP_CATALOG = [
+  {
+    id: 'filesystem',
+    name: 'Filesystem',
+    description: 'Read, write and search files inside directories you allow.',
+    category: 'developer',
+    transport: 'stdio',
+    docsUrl: 'https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem',
+    config: {
+      type: 'stdio',
+      title: 'Filesystem',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-filesystem', '.'],
+    },
+  },
+  {
+    id: 'memory',
+    name: 'Memory',
+    description: 'Persistent knowledge-graph memory across conversations.',
+    category: 'productivity',
+    transport: 'stdio',
+    docsUrl: 'https://github.com/modelcontextprotocol/servers/tree/main/src/memory',
+    config: {
+      type: 'stdio',
+      title: 'Memory',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-memory'],
+    },
+  },
+  {
+    id: 'sequential-thinking',
+    name: 'Sequential Thinking',
+    description: 'Structured step-by-step reasoning helper.',
+    category: 'productivity',
+    transport: 'stdio',
+    docsUrl: 'https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking',
+    config: {
+      type: 'stdio',
+      title: 'Sequential Thinking',
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-sequential-thinking'],
+    },
+  },
+  {
+    id: 'fetch',
+    name: 'Fetch',
+    description: 'Fetch and convert web pages to markdown for the model.',
+    category: 'web',
+    transport: 'stdio',
+    docsUrl: 'https://github.com/modelcontextprotocol/servers/tree/main/src/fetch',
+    config: {
+      type: 'stdio',
+      title: 'Fetch',
+      command: 'uvx',
+      args: ['mcp-server-fetch'],
+    },
+  },
+  {
+    id: 'github',
+    name: 'GitHub',
+    description: 'Repositories, issues, pull requests and code search via GitHub MCP.',
+    category: 'developer',
+    transport: 'streamable-http',
+    docsUrl: 'https://github.com/github/github-mcp-server',
+    config: {
+      type: 'streamable-http',
+      title: 'GitHub',
+      url: 'https://api.githubcopilot.com/mcp/',
+    },
+  },
+  {
+    id: 'notion',
+    name: 'Notion',
+    description: 'Search and read Notion pages and databases.',
+    category: 'docs',
+    transport: 'streamable-http',
+    docsUrl: 'https://developers.notion.com/docs/mcp',
+    config: {
+      type: 'streamable-http',
+      title: 'Notion',
+      url: 'https://mcp.notion.com/mcp',
+    },
+  },
+  {
+    id: 'linear',
+    name: 'Linear',
+    description: 'Issues, projects and cycles from Linear.',
+    category: 'productivity',
+    transport: 'streamable-http',
+    docsUrl: 'https://linear.app/docs/mcp',
+    config: {
+      type: 'streamable-http',
+      title: 'Linear',
+      url: 'https://mcp.linear.app/mcp',
+    },
+  },
+  {
+    id: 'slack',
+    name: 'Slack',
+    description: 'Search channels, read messages and post updates in Slack.',
+    category: 'messaging',
+    transport: 'streamable-http',
+    docsUrl: 'https://api.slack.com/docs/mcp',
+    config: {
+      type: 'streamable-http',
+      title: 'Slack',
+      url: 'https://mcp.slack.com/mcp',
+    },
+  },
+];
+
+function normalizeCatalogName(value) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function findCatalogEntry(catalogId) {
+  return MCP_CATALOG.find((entry) => entry.id === String(catalogId ?? '').trim().toLowerCase());
+}
+
+function catalogEntryMatchesServer(entry, serverName, serverConfig) {
+  const normalizedServer = normalizeCatalogName(serverName);
+  const normalizedTitle = normalizeCatalogName(serverConfig?.title);
+  return (
+    normalizedServer === entry.id ||
+    normalizedTitle === normalizeCatalogName(entry.name) ||
+    normalizedServer === normalizeCatalogName(entry.name)
+  );
+}
+
+/**
+ * GET /api/mcp/catalog
+ * Lists the built-in MCP catalog merged with the caller's installed servers
+ * and their recovered tool counts (reuses the bounded catalog recovery).
+ */
+router.get('/catalog', requireJwtAuth, checkMCPUsePermissions, async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: 'User not authenticated' });
+    }
+    let configs = {};
+    try {
+      configs = (await resolveAllMcpConfigs(userId, req.user)) ?? {};
+    } catch (error) {
+      logger.warn('[MCP Catalog] Could not resolve installed servers:', error?.message);
+    }
+    const installedEntries = Object.entries(configs);
+    const toolCounts = {};
+    if (installedEntries.length > 0 && typeof loadMCPServerCatalogs === 'function') {
+      try {
+        const user = createSafeUser(req.user) ?? req.user;
+        const result = await loadMCPServerCatalogs({
+          user,
+          servers: installedEntries.map(([serverName, serverConfig]) => ({
+            serverName,
+            serverConfig,
+          })),
+        });
+        const serverTools = result?.serverTools;
+        if (serverTools && typeof serverTools.forEach === 'function') {
+          serverTools.forEach((tools, serverName) => {
+            toolCounts[serverName] = Object.keys(tools ?? {}).length;
+          });
+        }
+      } catch (error) {
+        logger.warn('[MCP Catalog] Tool recovery unavailable:', error?.message);
+      }
+    }
+
+    const catalog = MCP_CATALOG.map((entry) => {
+      const installed = installedEntries
+        .filter(([serverName, serverConfig]) =>
+          catalogEntryMatchesServer(entry, serverName, serverConfig),
+        )
+        .map(([serverName, serverConfig]) => ({
+          serverName,
+          title: serverConfig?.title ?? entry.name,
+          toolCount: toolCounts[serverName] ?? null,
+        }));
+      return {
+        id: entry.id,
+        name: entry.name,
+        description: entry.description,
+        category: entry.category,
+        transport: entry.transport,
+        docsUrl: entry.docsUrl,
+        defaultConfig: entry.config,
+        installed: installed.length > 0,
+        installedServers: installed,
+      };
+    });
+
+    const installedServers = installedEntries.map(([serverName, serverConfig]) => ({
+      serverName,
+      title: serverConfig?.title ?? serverName,
+      description: serverConfig?.description ?? '',
+      toolCount: toolCounts[serverName] ?? null,
+    }));
+
+    return res.json({ catalog, installedServers });
+  } catch (error) {
+    logger.error('[MCP Catalog] Failed to list catalog', error);
+    return res.status(500).json({ error: 'Failed to load MCP catalog' });
+  }
+});
+
+/**
+ * POST /api/mcp/catalog/:catalogId/install
+ * Installs a catalog entry as a user-managed MCP server, delegating to the
+ * existing create controller (schema validation, inspection, OBO gate).
+ */
+router.post('/catalog/:catalogId/install', requireJwtAuth, checkMCPCreate, async (req, res) => {
+  try {
+    const entry = findCatalogEntry(req.params.catalogId);
+    if (!entry) {
+      return res.status(404).json({ error: 'Catalog entry not found' });
+    }
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ error: 'User not authenticated' });
+    }
+    let configs = {};
+    try {
+      configs = (await resolveAllMcpConfigs(userId, req.user)) ?? {};
+    } catch (_error) {
+      configs = {};
+    }
+    const existing = Object.entries(configs).find(([serverName, serverConfig]) =>
+      catalogEntryMatchesServer(entry, serverName, serverConfig),
+    );
+    if (existing) {
+      return res.status(409).json({
+        error: `${entry.name} is already installed`,
+        serverName: existing[0],
+      });
+    }
+    const overrides = req.body?.config;
+    if (
+      overrides !== undefined &&
+      (overrides == null || typeof overrides !== 'object' || Array.isArray(overrides))
+    ) {
+      return res.status(400).json({ error: 'config must be an object' });
+    }
+    const mergedConfig = { ...entry.config, ...(overrides ?? {}) };
+    const originalBody = req.body;
+    req.body = { ...(originalBody ?? {}), config: mergedConfig };
+    try {
+      return await createMCPServerController(req, res);
+    } finally {
+      req.body = originalBody;
+    }
+  } catch (error) {
+    logger.error('[MCP Catalog] Failed to install catalog entry', error);
+    return res.status(500).json({ error: 'Failed to install MCP server' });
+  }
+});
+
 router.get('/tools', requireJwtAuth, checkMCPUsePermissions, async (req, res) => {
   return getMCPTools(req, res);
 });

@@ -48,6 +48,7 @@ jest.mock('~/models', () => ({
   deleteFiles: jest.fn(),
   getFiles: jest.fn(),
   updateFileUsage: jest.fn(),
+  spendTokens: jest.fn().mockResolvedValue(undefined),
 }));
 
 const { getConvo, getFiles, getMessages, saveConvo, saveMessage } = require('~/models');
@@ -3636,5 +3637,78 @@ describe('BaseClient compaction turns', () => {
     expect(updateSpy).not.toHaveBeenCalled();
     expect(CompactClient.currentMessages.map((message) => message.messageId)).toEqual(['u1', 'a1']);
     expect(compactionHistory[1].tokenCount).toBe(7);
+  });
+});
+
+describe('BaseClient default token usage hooks', () => {
+  const { spendTokens } = require('~/models');
+
+  beforeEach(() => {
+    spendTokens.mockClear();
+  });
+
+  test('getTokenCountForResponse estimates tokens from string and array content', () => {
+    const count = BaseClientClass.prototype.getTokenCountForResponse({
+      content: 'Hello world, this is a token count test.',
+    });
+    expect(count).toBeGreaterThan(0);
+
+    const arrayCount = BaseClientClass.prototype.getTokenCountForResponse({
+      content: [
+        { type: 'text', text: 'first part' },
+        { type: 'text', text: 'second part' },
+      ],
+    });
+    expect(arrayCount).toBeGreaterThan(0);
+    expect(BaseClientClass.prototype.getTokenCountForResponse({ content: '' })).toBe(0);
+  });
+
+  test('recordTokenUsage records prompt/completion tokens and reasoning tokens via spendTokens', async () => {
+    const client = Object.create(BaseClientClass.prototype);
+    client.responseMessageId = 'msg-1';
+    client.conversationId = 'convo-1';
+    client.user = 'user-1';
+    client.options = {};
+
+    await client.recordTokenUsage({
+      model: 'gpt-4o',
+      usage: { reasoning_tokens: 7 },
+      balance: { enabled: true },
+      transactions: { enabled: true },
+      promptTokens: 10,
+      completionTokens: 20,
+      messageId: 'msg-1',
+    });
+
+    expect(spendTokens).toHaveBeenCalledTimes(2);
+    expect(spendTokens).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        model: 'gpt-4o',
+        context: 'message',
+        messageId: 'msg-1',
+        conversationId: 'convo-1',
+        user: 'user-1',
+      }),
+      { promptTokens: 10, completionTokens: 20 },
+    );
+    expect(spendTokens).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ context: 'reasoning', messageId: 'msg-1' }),
+      { completionTokens: 7 },
+    );
+  });
+
+  test('recordTokenUsage swallows spendTokens errors', async () => {
+    spendTokens.mockRejectedValueOnce(new Error('db down'));
+    const client = Object.create(BaseClientClass.prototype);
+    client.options = {};
+    await expect(
+      client.recordTokenUsage({
+        model: 'gpt-4o',
+        promptTokens: 1,
+        completionTokens: 2,
+      }),
+    ).resolves.toBeUndefined();
   });
 });
