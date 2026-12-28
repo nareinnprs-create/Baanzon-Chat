@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 const { randomUUID } = require('crypto');
 const {
   createWorkflowEngine,

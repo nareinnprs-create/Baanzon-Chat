@@ -32,14 +32,17 @@ describe('usage.revokePack', () => {
     await usage.revokePack('u1', 500);
 
     expect(mongoose.connection.db.collection).toHaveBeenCalledWith('users');
-    expect(updateOne).toHaveBeenCalledTimes(1);
-    const [filter, pipeline] = updateOne.mock.calls[0];
-    expect(String(filter._id)).toBe('u1');
-    expect(Array.isArray(pipeline)).toBe(true);
-    const serialized = JSON.stringify(pipeline);
-    expect(serialized).toContain('"$max":[0');
-    expect(serialized).toContain('"$subtract"');
-    expect(serialized).toContain('packExpiresAt');
+    expect(updateOne).toHaveBeenCalledTimes(3);
+    const [incFilter, incUpdate] = updateOne.mock.calls[0];
+    expect(String(incFilter._id)).toBe('u1');
+    expect(incUpdate).toEqual({ $inc: { packCredits: -500 } });
+    const [floorFilter, floorUpdate] = updateOne.mock.calls[1];
+    expect(String(floorFilter._id)).toBe('u1');
+    expect(floorUpdate).toEqual({ $max: { packCredits: 0 } });
+    const [expiryFilter, expiryUpdate] = updateOne.mock.calls[2];
+    expect(String(expiryFilter._id)).toBe('u1');
+    expect(expiryFilter.packCredits).toEqual({ $lte: 0 });
+    expect(expiryUpdate).toEqual({ $set: { packExpiresAt: null } });
   });
 
   it('ignores invalid or non-positive credit amounts', async () => {

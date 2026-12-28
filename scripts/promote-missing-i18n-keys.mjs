@@ -91,7 +91,6 @@ export const PROMOTED_KEYS = {
   com_ui_sync_now: 'Sync now',
 };
 
-const KEY_PATTERN = /com_ui_[a-z0-9_]+/g;
 const SOURCE_EXT = /\.(tsx?|jsx?)$/;
 const TEST_FILE = /(__tests__|\.(test|spec)\.(tsx?|jsx?)$)/;
 

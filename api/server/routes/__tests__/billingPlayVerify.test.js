@@ -47,7 +47,7 @@ const PACK_PRODUCT = 'baanzon_pack_pro';
 
 function installGoogleFetch(orderId = 'GPA.ORDER-1') {
   const calls = { publisherGets: 0 };
-  global.fetch = jest.fn(async (url, options = {}) => {
+  global.fetch = jest.fn(async (url, _options = {}) => {
     const target = String(url);
     if (target.includes('oauth2.googleapis.com')) {
       return {

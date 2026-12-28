@@ -427,14 +427,14 @@ class BaseClient {
         { promptTokens, completionTokens },
       );
 
-      const reasoningTokens =
-        usage && typeof usage === 'object'
-          ? typeof usage.reasoning_tokens === 'number'
-            ? usage.reasoning_tokens
-            : typeof usage.completion_tokens_details?.reasoning_tokens === 'number'
-              ? usage.completion_tokens_details.reasoning_tokens
-              : null
-          : null;
+      let reasoningTokens = null;
+      if (usage && typeof usage === 'object') {
+        if (typeof usage.reasoning_tokens === 'number') {
+          reasoningTokens = usage.reasoning_tokens;
+        } else if (typeof usage.completion_tokens_details?.reasoning_tokens === 'number') {
+          reasoningTokens = usage.completion_tokens_details.reasoning_tokens;
+        }
+      }
       if (reasoningTokens != null) {
         await db.spendTokens(
           {

@@ -73,11 +73,13 @@ describe('admin routes MFA enforcement', () => {
 
   it('allows an admin session with 2FA enabled', async () => {
     mockUser = { id: 'admin-1', role: 'ADMIN', twoFactorEnabled: true };
-    await request(createApp()).get('/api/admin/audit-log').expect(200);
+    const response = await request(createApp()).get('/api/admin/audit-log');
+    expect(response.status).toBe(200);
   });
 
   it('allows the break-glass env override', async () => {
     process.env.ADMIN_MFA_REQUIRED = 'false';
-    await request(createApp()).get('/api/admin/audit-log').expect(200);
+    const response = await request(createApp()).get('/api/admin/audit-log');
+    expect(response.status).toBe(200);
   });
 });

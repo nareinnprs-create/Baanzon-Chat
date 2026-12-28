@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import type { ConnectorSyncItem } from './types';
 import { RagError } from './errors';
 

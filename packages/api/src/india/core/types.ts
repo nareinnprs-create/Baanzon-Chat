@@ -19,8 +19,6 @@ export interface IndiaRecordPageLike<T> {
   nextCursor: string | null;
 }
 
-import type { IndiaCreditEnforcementDeps } from '../commerce/credits';
-
 export interface IndiaCoreDb {
   createIndiaRecord(
     userId: string,
