@@ -8,12 +8,20 @@ const mockHandlers = {
   disconnect: jest.fn((req, res) => res.json({ handler: 'disconnect' })),
   getTools: jest.fn((req, res) => res.json({ handler: 'getTools' })),
   executeTool: jest.fn((req, res) => res.json({ handler: 'executeTool' })),
-  startSync: jest.fn((req, res) => res.json({ handler: 'startSync', provider: req.params.provider })),
+  startSync: jest.fn((req, res) =>
+    res.json({ handler: 'startSync', provider: req.params.provider }),
+  ),
   listSyncJobs: jest.fn((req, res) =>
-    res.json({ handler: 'listSyncJobs', provider: req.params.provider || req.query.provider || null }),
+    res.json({
+      handler: 'listSyncJobs',
+      provider: req.params.provider || req.query.provider || null,
+    }),
   ),
   listSyncLogs: jest.fn((req, res) =>
-    res.json({ handler: 'listSyncLogs', provider: req.params.provider || req.query.provider || null }),
+    res.json({
+      handler: 'listSyncLogs',
+      provider: req.params.provider || req.query.provider || null,
+    }),
   ),
 };
 

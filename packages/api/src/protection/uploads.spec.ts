@@ -1,14 +1,11 @@
-import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
-import {
-  assertSafeUpload,
-  scanUpload,
-  UploadScanError,
-  validateUploadMagicBytes,
-} from './uploads';
+import { promises as fs } from 'fs';
+import { assertSafeUpload, scanUpload, UploadScanError, validateUploadMagicBytes } from './uploads';
 
-const PNG_HEADER = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
+const PNG_HEADER = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0,
+]);
 
 function okResponse(payload: unknown) {
   return {
@@ -37,7 +34,9 @@ describe('upload scanning seam', () => {
 
   it('validates magic bytes for known binary types and lets text pass', () => {
     expect(validateUploadMagicBytes(PNG_HEADER, 'image/png')).toBeNull();
-    expect(validateUploadMagicBytes(Buffer.from('not a png'), 'image/png')).toContain('does not match');
+    expect(validateUploadMagicBytes(Buffer.from('not a png'), 'image/png')).toContain(
+      'does not match',
+    );
     expect(validateUploadMagicBytes(Buffer.from('hello'), 'text/plain', 'notes.txt')).toBeNull();
   });
 
@@ -95,7 +94,10 @@ describe('upload scanning seam', () => {
     await expect(
       assertSafeUpload(
         { buffer: PNG_HEADER, mimetype: 'image/png' },
-        { scannerUrl: 'https://scanner.test/scan', fetchImpl: badStatus as unknown as typeof fetch },
+        {
+          scannerUrl: 'https://scanner.test/scan',
+          fetchImpl: badStatus as unknown as typeof fetch,
+        },
       ),
     ).rejects.toBeInstanceOf(UploadScanError);
   });

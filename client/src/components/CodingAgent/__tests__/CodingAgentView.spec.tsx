@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import CodingAgentView from '../CodingAgentView';
-import type { CodingAgentClient } from '../api';
 import type { CodingAgentStatus } from '../types';
+import type { CodingAgentClient } from '../api';
+import CodingAgentView from '../CodingAgentView';
 
 const STATUS: CodingAgentStatus = {
   enabled: true,
@@ -149,7 +149,9 @@ describe('CodingAgentView', () => {
     expect(output).toHaveTextContent('[exit code: 0]');
 
     fireEvent.click(screen.getByRole('button', { name: 'Run tests' }));
-    await waitFor(() => expect(screen.getByTestId('command-output')).toHaveTextContent('Tests: 3 passed'));
+    await waitFor(() =>
+      expect(screen.getByTestId('command-output')).toHaveTextContent('Tests: 3 passed'),
+    );
   });
 
   it('shows diffs and reports PR status including not_configured', async () => {
@@ -162,7 +164,9 @@ describe('CodingAgentView', () => {
       expect(screen.getByTestId('diff-output')).toHaveTextContent('+const answer = 42;'),
     );
 
-    fireEvent.change(screen.getByLabelText('Pull request title'), { target: { value: 'Fix answer' } });
+    fireEvent.change(screen.getByLabelText('Pull request title'), {
+      target: { value: 'Fix answer' },
+    });
     fireEvent.change(screen.getByLabelText('Head branch'), { target: { value: 'feature/fix' } });
     fireEvent.click(screen.getByLabelText('Approve mutating actions'));
     fireEvent.click(screen.getByRole('button', { name: 'Create pull request' }));

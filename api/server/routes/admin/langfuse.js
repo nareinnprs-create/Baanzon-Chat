@@ -46,7 +46,13 @@ const handlers = createAdminLangfuseHandlers({
 // `configMiddleware` runs last so unauthorized callers are rejected before the
 // config resolves; credential verification reads the deployment's Langfuse
 // headers off `req.config`, so without it proxied hosts reject every request.
-router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess, requireLangfuseManage, configMiddleware);
+router.use(
+  requireJwtAuth,
+  requireAdminMfa,
+  requireAdminAccess,
+  requireLangfuseManage,
+  configMiddleware,
+);
 
 const auditLangfuse = (action) =>
   createRouteAudit({

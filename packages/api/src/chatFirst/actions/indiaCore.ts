@@ -1262,6 +1262,7 @@ export function createIndiaCoreActionHandlers(
         providerId,
         body,
         env,
+        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
       });
       return {
         ok: true,

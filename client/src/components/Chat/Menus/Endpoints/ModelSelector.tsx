@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { TooltipAnchor } from '@librechat/client';
 import { getConfigDefaults, isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
-import type { TranslationKeys } from '~/hooks';
 import type { EffortLevel } from './modelRoutingMeta';
 import type { ModelSelectorProps } from '~/common';
+import type { TranslationKeys } from '~/hooks';
 import {
   EFFORT_LABELS,
   EFFORT_LEVELS,
@@ -26,9 +26,9 @@ import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcut
 import { ModelSelectorChatProvider } from './ModelSelectorChatContext';
 import { formatContextLimit, isAgentSpec } from './capabilities';
 import { getSelectedIcon, getDisplayValue } from './utils';
+import { ChatContext } from '~/Providers/ChatContext';
 import { CustomMenu as Menu } from './CustomMenu';
 import DialogManager from './DialogManager';
-import { ChatContext } from '~/Providers/ChatContext';
 import { useLocalize } from '~/hooks';
 
 const defaultInterface = getConfigDefaults().interface;
@@ -275,8 +275,7 @@ function ModelSelectorContent() {
                 {routeLabel}
               </span>
               <span className="truncate">
-                {localize('com_ui_fallback_chain' as TranslationKeys)}:{' '}
-                {fallbackLabels.join(' → ')}
+                {localize('com_ui_fallback_chain' as TranslationKeys)}: {fallbackLabels.join(' → ')}
               </span>
               {routeMeta && (
                 <span className="text-text-tertiary">{costLatencyLabel(routeMeta)}</span>

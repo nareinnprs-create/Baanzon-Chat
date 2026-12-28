@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Spinner } from '@librechat/client';
 import { Download, History, RefreshCw, Trash2 } from 'lucide-react';
@@ -158,7 +159,11 @@ export default function DeepResearchHistory({
         </div>
       ) : null}
       {error ? (
-        <p role="alert" className="text-xs text-destructive" data-testid="deep-research-history-error">
+        <p
+          role="alert"
+          className="text-destructive text-xs"
+          data-testid="deep-research-history-error"
+        >
           {error}
         </p>
       ) : null}
@@ -169,7 +174,10 @@ export default function DeepResearchHistory({
       ) : null}
 
       {runs.length > 0 ? (
-        <ul className="flex max-h-64 flex-col gap-1 overflow-auto" data-testid="deep-research-history-list">
+        <ul
+          className="flex max-h-64 flex-col gap-1 overflow-auto"
+          data-testid="deep-research-history-list"
+        >
           {runs.map((run) => (
             <li key={run.id} className="flex items-center gap-2">
               <button
@@ -190,7 +198,7 @@ export default function DeepResearchHistory({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-8 shrink-0 text-text-secondary hover:text-destructive"
+                className="hover:text-destructive size-8 shrink-0 text-text-secondary"
                 aria-label={`${label('com_ui_delete', 'Delete')} ${run.topic || run.id}`}
                 onClick={() => void handleDelete(run.id)}
                 data-testid={`deep-research-history-delete-${run.id}`}
@@ -209,7 +217,7 @@ export default function DeepResearchHistory({
         </div>
       ) : null}
       {actionError ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-destructive text-xs">
           {actionError}
         </p>
       ) : null}
@@ -276,7 +284,10 @@ export default function DeepResearchHistory({
             </ul>
           ) : (
             <p className="text-xs text-text-secondary">
-              {label('com_ui_deep_research_run_plan_only', 'This run has a plan but no report yet.')}
+              {label(
+                'com_ui_deep_research_run_plan_only',
+                'This run has a plan but no report yet.',
+              )}
             </p>
           )}
         </div>

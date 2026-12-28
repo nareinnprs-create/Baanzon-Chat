@@ -51,10 +51,7 @@ export interface WorkflowTriggerMethods {
   ): Promise<IWorkflowTrigger | null>;
   deleteWorkflowTrigger(triggerId: string, userId: string): Promise<boolean>;
   /** Enabled scheduled triggers whose next fire instant is at or before `now`. */
-  listDueWorkflowTriggers(
-    now: Date,
-    options?: { limit?: number },
-  ): Promise<IWorkflowTrigger[]>;
+  listDueWorkflowTriggers(now: Date, options?: { limit?: number }): Promise<IWorkflowTrigger[]>;
   /**
    * Atomically claims a due trigger: advances `nextRunAt`/`lastRunAt` only when
    * the row is still due, so two replicas cannot fire the same occurrence.

@@ -61,10 +61,7 @@ export interface RagHandlers {
     documentId: string,
   ): Promise<HandlerResult<boolean>>;
   retrieve(params: RetrieveParams): Promise<HandlerResult<RetrievedSnippet[]>>;
-  reindexCollection(
-    userId: string,
-    collectionId: string,
-  ): Promise<HandlerResult<ReindexResult>>;
+  reindexCollection(userId: string, collectionId: string): Promise<HandlerResult<ReindexResult>>;
   syncConnector(params: ConnectorSyncParams): Promise<HandlerResult<ConnectorSyncResult>>;
 }
 

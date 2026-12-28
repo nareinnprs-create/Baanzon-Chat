@@ -101,7 +101,13 @@ describe('collectReadinessChecks', () => {
     const fetchImpl = jest.fn(async () => {
       throw new Error('ECONNREFUSED');
     });
-    const api = { ioredisClient: { ping: jest.fn(async () => { throw new Error('redis down'); }) } };
+    const api = {
+      ioredisClient: {
+        ping: jest.fn(async () => {
+          throw new Error('redis down');
+        }),
+      },
+    };
     const result = await collectReadinessChecks({
       mongoose: makeMongoose(true),
       api,

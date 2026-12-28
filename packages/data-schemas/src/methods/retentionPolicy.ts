@@ -367,14 +367,14 @@ export function createRetentionPolicyMethods(
 
       const contentOwnerIds = scope === 'user' ? [targetId] : workspaceUserIds;
       const ownerFilter = (field: string): Record<string, unknown> =>
-        contentOwnerIds.length > 0
-          ? { [field]: { $in: contentOwnerIds } }
-          : { _id: { $in: [] } };
+        contentOwnerIds.length > 0 ? { [field]: { $in: contentOwnerIds } } : { _id: { $in: [] } };
 
       // Memories (extended coverage): purge stale entries owned by the target user(s).
       let memoriesCount = 0;
       if (memoryCutoff) {
-        const MemoryEntry = mongoose.models.MemoryEntry as Model<Record<string, unknown>> | undefined;
+        const MemoryEntry = mongoose.models.MemoryEntry as
+          | Model<Record<string, unknown>>
+          | undefined;
         if (MemoryEntry) {
           const filter: FilterQuery<Record<string, unknown>> = {
             ...tenantMatch(tenantId),
@@ -420,9 +420,7 @@ export function createRetentionPolicyMethods(
             ...ownerFilter('createdBy'),
             updatedAt: { $lt: workflowCutoff },
           };
-          const stale = await Workflow.find(filter)
-            .select('_id')
-            .lean<Array<{ _id: unknown }>>();
+          const stale = await Workflow.find(filter).select('_id').lean<Array<{ _id: unknown }>>();
           const staleIds = stale.map((row) => row._id);
           if (dryRun) {
             workflowsCount = staleIds.length;
@@ -431,10 +429,11 @@ export function createRetentionPolicyMethods(
               const Trigger = mongoose.models.WorkflowTrigger as
                 | Model<Record<string, unknown>>
                 | undefined;
-              const Run = mongoose.models.WorkflowRun as
-                | Model<Record<string, unknown>>
-                | undefined;
-              await Trigger?.deleteMany({ ...tenantMatch(tenantId), workflowId: { $in: staleIds } });
+              const Run = mongoose.models.WorkflowRun as Model<Record<string, unknown>> | undefined;
+              await Trigger?.deleteMany({
+                ...tenantMatch(tenantId),
+                workflowId: { $in: staleIds },
+              });
               await Run?.deleteMany({ ...tenantMatch(tenantId), workflowId: { $in: staleIds } });
             }
             const result = await Workflow.deleteMany({ _id: { $in: staleIds } });

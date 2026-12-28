@@ -1,5 +1,5 @@
-import { compareEvalRunScores, extractTraceSteps } from '../evalCompare';
 import type { EvalRunWithTrace } from '../evalCompare';
+import { compareEvalRunScores, extractTraceSteps } from '../evalCompare';
 
 const run = (id: string, scores: EvalRunWithTrace['scores']): EvalRunWithTrace => ({
   id,
@@ -30,12 +30,8 @@ describe('compareEvalRunScores', () => {
     ]);
     const result = compareEvalRunScores(baseline, candidate);
     expect(result.status).toBe('failed');
-    expect(result.regressions).toEqual([
-      { name: 'math', baseline: 'passed', candidate: 'failed' },
-    ]);
-    expect(result.improvements).toEqual([
-      { name: 'old', baseline: 'failed', candidate: 'passed' },
-    ]);
+    expect(result.regressions).toEqual([{ name: 'math', baseline: 'passed', candidate: 'failed' }]);
+    expect(result.improvements).toEqual([{ name: 'old', baseline: 'failed', candidate: 'passed' }]);
     expect(result.baselinePassRate).toBeCloseTo(2 / 3);
     expect(result.candidatePassRate).toBeCloseTo(2 / 3);
   });

@@ -102,6 +102,9 @@ describe('MarketingLayout mobile menu', () => {
       '/subprocessors',
     );
     expect(within(footer).getByRole('link', { name: 'SLA' })).toHaveAttribute('href', '/sla');
-    expect(within(footer).getByRole('link', { name: 'Support' })).toHaveAttribute('href', '/support');
+    expect(within(footer).getByRole('link', { name: 'Support' })).toHaveAttribute(
+      'href',
+      '/support',
+    );
   });
 });

@@ -1,7 +1,7 @@
-import type { TranslationKeys } from '~/hooks';
 import type { EvalRunWithTrace } from './evalCompare';
-import { useEvalRuns } from '~/data-provider';
+import type { TranslationKeys } from '~/hooks';
 import EvalComparePanel from './EvalComparePanel';
+import { useEvalRuns } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 
 /**

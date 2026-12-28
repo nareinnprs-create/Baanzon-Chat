@@ -1,10 +1,10 @@
 import { useContext } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { buildLoginRedirectUrl } from 'librechat-data-provider';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthContext, AuthContextProvider, useAuthContext } from '~/hooks/AuthContext';
+import ShareTargetHandler, { parseShareParams } from './ShareTargetHandler';
 import { localizeOrFallback } from '~/components/ChatFirst/utils';
 import useLocalize from '~/hooks/useLocalize';
-import ShareTargetHandler, { parseShareParams } from './ShareTargetHandler';
 
 function ShareTargetRouteContent() {
   const localize = useLocalize();

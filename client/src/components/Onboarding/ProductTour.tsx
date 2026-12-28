@@ -126,9 +126,7 @@ export default function ProductTour({
           <h2 id={titleId} className="mt-1 text-lg font-semibold text-text-primary">
             {localize(current.titleKey)}
           </h2>
-          <p className="mt-2 text-sm leading-6 text-text-secondary">
-            {localize(current.bodyKey)}
-          </p>
+          <p className="mt-2 text-sm leading-6 text-text-secondary">{localize(current.bodyKey)}</p>
           <div className="mt-4 flex gap-1.5" aria-hidden="true">
             {STEPS.map((_, index) => (
               <span

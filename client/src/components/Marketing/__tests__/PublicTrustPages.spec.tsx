@@ -40,7 +40,9 @@ describe('public trust and legal pages', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('1. Scope and roles')).toBeInTheDocument();
     expect(
-      screen.getAllByRole('link', { name: /Subprocessors/ }).some((link) => link.getAttribute('href') === '/subprocessors'),
+      screen
+        .getAllByRole('link', { name: /Subprocessors/ })
+        .some((link) => link.getAttribute('href') === '/subprocessors'),
     ).toBe(true);
   });
 

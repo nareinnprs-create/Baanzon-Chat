@@ -17,9 +17,9 @@ import {
   SKILL_DESCRIPTION_MAX_LENGTH,
 } from 'librechat-data-provider';
 import type { TSkill, TSkillWarning, TUpdateSkillPayload } from 'librechat-data-provider';
+import { invocationModeFrontmatter, invocationModeOf } from '../utils/invocationMode';
 import { useGetSkillQuery, useUpdateSkillMutation } from '~/data-provider';
 import { useLocalize, useSkillPermissions } from '~/hooks';
-import { invocationModeFrontmatter, invocationModeOf } from '../utils/invocationMode';
 import InvocationModePicker from './InvocationModePicker';
 import SkillContentEditor from './SkillContentEditor';
 import CategorySelector from './CategorySelector';

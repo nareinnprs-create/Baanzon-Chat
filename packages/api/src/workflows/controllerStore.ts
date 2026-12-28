@@ -307,14 +307,7 @@ export function createInMemoryWorkflowControllerStore(
   const controllers = new Map<string, WorkflowControllableRun>();
   const records = new Map<string, WorkflowControlRecord>();
 
-  function lookup(userId: string, runId: string): WorkflowControllableRun | undefined {
-    return controllers.get(controlKey(userId, runId));
-  }
-
-  async function readRecord(
-    userId: string,
-    runId: string,
-  ): Promise<WorkflowControlRecord | null> {
+  async function readRecord(userId: string, runId: string): Promise<WorkflowControlRecord | null> {
     const key = controlKey(userId, runId);
     const cached = records.get(key);
     if (cached != null) {

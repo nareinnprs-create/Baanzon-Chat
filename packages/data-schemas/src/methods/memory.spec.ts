@@ -487,9 +487,7 @@ describe('memory embeddings', () => {
     expect(withVectors[0].embedding?.dimensions).toBe(3);
     expect(withVectors[0].embedding?.model).toBe('embed-small');
 
-    const raw = await MemoryEntry.findOne({ _id: stored._id })
-      .select('+embeddingVector')
-      .lean();
+    const raw = await MemoryEntry.findOne({ _id: stored._id }).select('+embeddingVector').lean();
     expect(raw?.embeddingVector).toEqual([0.5, 0.25, 0.75]);
   });
 

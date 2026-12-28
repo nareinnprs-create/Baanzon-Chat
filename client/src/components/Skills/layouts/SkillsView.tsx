@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import { useState, lazy, Suspense } from 'react';
 import { Spinner, useMediaQuery } from '@librechat/client';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';

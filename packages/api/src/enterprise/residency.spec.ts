@@ -33,9 +33,9 @@ describe('data residency evaluation', () => {
     expect(normalizeResidencyConstraint({ region: 'IN', allowedProviders: 'openai' }).ok).toBe(
       false,
     );
-    expect(normalizeResidencyConstraint({ region: 'IN', allowedProviders: ['bad provider'] }).ok).toBe(
-      false,
-    );
+    expect(
+      normalizeResidencyConstraint({ region: 'IN', allowedProviders: ['bad provider'] }).ok,
+    ).toBe(false);
   });
 
   it('requires matching deployment, storage and provider regions', () => {
@@ -150,13 +150,15 @@ describe('data residency evaluation', () => {
         residency: { region: 'IN' },
       },
     ];
-    expect(resolveEffectiveResidencyPolicy(policies, { userId: 'u1', tenantId: 'tenant-a' })?.id).toBe(
-      'user',
-    );
-    expect(resolveEffectiveResidencyPolicy(policies, { userId: 'u2', tenantId: 'tenant-a' })?.id).toBe(
-      'ws',
-    );
-    expect(resolveEffectiveResidencyPolicy(policies, { userId: 'u2', tenantId: 'tenant-b' })).toBeUndefined();
+    expect(
+      resolveEffectiveResidencyPolicy(policies, { userId: 'u1', tenantId: 'tenant-a' })?.id,
+    ).toBe('user');
+    expect(
+      resolveEffectiveResidencyPolicy(policies, { userId: 'u2', tenantId: 'tenant-a' })?.id,
+    ).toBe('ws');
+    expect(
+      resolveEffectiveResidencyPolicy(policies, { userId: 'u2', tenantId: 'tenant-b' }),
+    ).toBeUndefined();
   });
 });
 

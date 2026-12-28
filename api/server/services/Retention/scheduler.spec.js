@@ -44,7 +44,15 @@ describe('retention scheduler', () => {
     ]);
     mockRunPurge
       .mockResolvedValueOnce({
-        counts: { conversations: 2, messages: 5, memories: 1, artifacts: 2, workflows: 1, indiaRecords: 3, meiliDocuments: 4 },
+        counts: {
+          conversations: 2,
+          messages: 5,
+          memories: 1,
+          artifacts: 2,
+          workflows: 1,
+          indiaRecords: 3,
+          meiliDocuments: 4,
+        },
       })
       .mockResolvedValueOnce({ counts: { conversations: 1 } });
 

@@ -34,11 +34,7 @@
 export { default as DeepResearchView } from './DeepResearchView';
 export { default as DeepResearchHistory } from './DeepResearchHistory';
 export { createDeepResearchHistoryApi } from './history';
-export type {
-  DeepResearchHistoryApi,
-  SavedRunRecord,
-  SavedRunSummary,
-} from './history';
+export type { DeepResearchHistoryApi, SavedRunRecord, SavedRunSummary } from './history';
 export { default as PlanEditor } from './PlanEditor';
 export { default as ProgressTimeline } from './ProgressTimeline';
 export { default as ReportView } from './ReportView';

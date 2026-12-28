@@ -114,9 +114,7 @@ export default function MemoryEditDialog({
           ? JSON.stringify(memory.metadata, null, 2)
           : '',
       );
-      setProjectId(
-        typeof memory.metadata?.projectId === 'string' ? memory.metadata.projectId : '',
-      );
+      setProjectId(typeof memory.metadata?.projectId === 'string' ? memory.metadata.projectId : '');
     }
   }
 
@@ -174,7 +172,11 @@ export default function MemoryEditDialog({
           ? patch.metadata
           : {};
       patch.metadata = { ...base, projectId: project };
-    } else if (patch.metadata && typeof patch.metadata === 'object' && !Array.isArray(patch.metadata)) {
+    } else if (
+      patch.metadata &&
+      typeof patch.metadata === 'object' &&
+      !Array.isArray(patch.metadata)
+    ) {
       const { projectId: _removed, ...rest } = patch.metadata as Record<string, unknown>;
       patch.metadata = Object.keys(rest).length > 0 ? rest : null;
     }

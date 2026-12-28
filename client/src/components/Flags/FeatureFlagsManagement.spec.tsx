@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/extend-expect';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { AuthContext } from '~/hooks/AuthContext';
 import FeatureFlagsManagement from './FeatureFlagsManagement';
+import { AuthContext } from '~/hooks/AuthContext';
 
 const mockShowToast = jest.fn();
 const mockOrgsQuery = jest.fn();
@@ -27,7 +27,14 @@ jest.mock('@librechat/client', () => ({
   useToastContext: () => ({ showToast: mockShowToast }),
 }));
 
-const org = { id: 'org-1', name: 'Acme', slug: 'acme', ownerId: 'u1', status: 'active', isPersonal: false };
+const org = {
+  id: 'org-1',
+  name: 'Acme',
+  slug: 'acme',
+  ownerId: 'u1',
+  status: 'active',
+  isPersonal: false,
+};
 
 beforeEach(() => {
   jest.clearAllMocks();

@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 import { BookOpen, CircleHelp, LifeBuoy, MessageSquare, ShieldCheck } from 'lucide-react';
 import { useDocumentTitle, useLocalize } from '~/hooks';
-import MarketingLayout from './MarketingLayout';
 import { localizeMarketing as copy } from './copy';
+import MarketingLayout from './MarketingLayout';
 
 const TOPICS = [
   {

@@ -5,9 +5,9 @@ import { Button, TooltipAnchor } from '@librechat/client';
 import { Pencil, Pin, User, Calendar, EarthIcon, Sparkles } from 'lucide-react';
 import type { TSkill } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
-import { useLocalize, useAuthContext } from '~/hooks';
 import PublishSkillButton from '../marketplace/PublishSkillButton';
 import { invocationModeOf } from '../utils/invocationMode';
+import { useLocalize, useAuthContext } from '~/hooks';
 import DeleteSkill from '../dialogs/DeleteSkill';
 import SkillTools from '../buttons/SkillTools';
 import { ShareSkill } from '../buttons';
@@ -76,8 +76,7 @@ const SkillDetailHeader = ({ skill, showActions = true }: SkillDetailHeaderProps
           )}
           <span className="flex items-center gap-1">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
-            {localize('com_ui_invoked_by')}:{' '}
-            {localize(invocationLabelMap[invocationModeOf(skill)])}
+            {localize('com_ui_invoked_by')}: {localize(invocationLabelMap[invocationModeOf(skill)])}
           </span>
           {formattedDate && (
             <time className="flex items-center gap-1" dateTime={skill.createdAt}>

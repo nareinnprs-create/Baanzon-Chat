@@ -122,13 +122,9 @@ describe('storage strategy delete/encode coverage', () => {
     api.isCloudFrontUrlSigningEnabled.mockReturnValue(true);
     const strategy = getStrategyFunctions(FileSources.cloudfront);
     await strategy.getFileURL({ userId: 'u1', fileName: 'a.png' });
-    expect(api.getCloudFrontURL).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sign: true }),
-    );
+    expect(api.getCloudFrontURL).toHaveBeenLastCalledWith(expect.objectContaining({ sign: true }));
     api.isCloudFrontUrlSigningEnabled.mockReturnValue(false);
     await strategy.getFileURL({ userId: 'u1', fileName: 'a.png' });
-    expect(api.getCloudFrontURL).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sign: false }),
-    );
+    expect(api.getCloudFrontURL).toHaveBeenLastCalledWith(expect.objectContaining({ sign: false }));
   });
 });

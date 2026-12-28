@@ -127,8 +127,6 @@ describe('DeveloperWorkspace new tabs', () => {
   it('shows the honest OAuth apps empty state', () => {
     render(<DeveloperWorkspace />);
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_oauth' }));
-    expect(screen.getByTestId('developer-oauth')).toHaveTextContent(
-      'com_ui_developer_oauth_empty',
-    );
+    expect(screen.getByTestId('developer-oauth')).toHaveTextContent('com_ui_developer_oauth_empty');
   });
 });

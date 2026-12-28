@@ -3,15 +3,15 @@ import { useAtomValue } from 'jotai';
 import throttle from 'lodash/throttle';
 import { useRecoilValue } from 'recoil';
 import { Link } from 'react-router-dom';
-import { Bot, FileText, MessageSquare, Search as SearchIcon } from 'lucide-react';
 import { Spinner, useToastContext } from '@librechat/client';
 import { List, CellMeasurer, CellMeasurerCache } from 'react-virtualized';
-import type { Index, ListRowProps } from 'react-virtualized';
+import { Bot, FileText, MessageSquare, Search as SearchIcon } from 'lucide-react';
 import type { TMessage, TSearchAllRecordType } from 'librechat-data-provider';
+import type { Index, ListRowProps } from 'react-virtualized';
 import type { TranslationKeys } from '~/hooks';
+import { useCrossEntitySearch, useMessagesInfiniteQuery } from '~/data-provider';
 import { useElementSize, useLocalize, useAuthContext } from '~/hooks';
 import SearchMessage from '~/components/Chat/Messages/SearchMessage';
-import { useCrossEntitySearch, useMessagesInfiniteQuery } from '~/data-provider';
 import { useAgentsMapContext, useFileMapContext } from '~/Providers';
 import { fontSizeAtom } from '~/store/fontSize';
 import { cn } from '~/utils';
@@ -374,9 +374,7 @@ export default function Search() {
         <h2 className="text-lg font-medium text-text-primary">
           {localize('com_nav_search_placeholder')}
         </h2>
-        <p className="max-w-md text-sm text-text-secondary">
-          {localize('com_ui_recall_search')}
-        </p>
+        <p className="max-w-md text-sm text-text-secondary">{localize('com_ui_recall_search')}</p>
       </div>
     );
   }

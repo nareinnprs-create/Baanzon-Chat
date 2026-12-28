@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Download, Info, Search } from 'lucide-react';
 import { Navigate, useSearchParams } from 'react-router-dom';
+import { AlertCircle, Download, Info, Search } from 'lucide-react';
 import {
   Button,
   Input,
@@ -24,9 +24,9 @@ import type {
 } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { clearAgentFilters, shouldRecoverAgentFilters } from './agentFilters';
-import { buildInsightsUsersCsv, downloadCsv } from './exportInsights';
 import { useGetStartupConfig, useInsightsQuery } from '~/data-provider';
 import { useAuthContext, useDocumentTitle, useLocalize } from '~/hooks';
+import { buildInsightsUsersCsv, downloadCsv } from './exportInsights';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import { LocalizedDateRangePicker } from '~/components/ui';
 import { getRollingDateRange } from './dateRange';
@@ -830,10 +830,7 @@ export default function InsightsView() {
               data-testid="insights-export-csv"
               onClick={() => {
                 const stamp = new Date().toISOString().slice(0, 10);
-                downloadCsv(
-                  `insights-users-${stamp}.csv`,
-                  buildInsightsUsersCsv(data),
-                );
+                downloadCsv(`insights-users-${stamp}.csv`, buildInsightsUsersCsv(data));
               }}
             >
               <Download className="size-3.5" aria-hidden="true" />

@@ -233,7 +233,12 @@ describe('admin enterprise routes', () => {
     ['delete', '/api/admin/enterprise/ip-allowlist/p1', 'ipDeletePolicy', 'manage:configs'],
     ['get', '/api/admin/enterprise/data-residency', 'residencyListPolicies', 'read:configs'],
     ['post', '/api/admin/enterprise/data-residency', 'residencyUpsertPolicy', 'manage:configs'],
-    ['delete', '/api/admin/enterprise/data-residency/p1', 'residencyDeletePolicy', 'manage:configs'],
+    [
+      'delete',
+      '/api/admin/enterprise/data-residency/p1',
+      'residencyDeletePolicy',
+      'manage:configs',
+    ],
   ])('protects and delegates %s %s to %s', async (method, path, handler, capability) => {
     const app = createApp();
     const response = await request(app)[method](path).expect(200);

@@ -2,6 +2,7 @@ const mockCreateDeepResearchHandlers = jest.fn();
 const mockCreateDeepResearchRunner = jest.fn();
 const mockCreateDeepResearchSearchProvider = jest.fn();
 const mockCreateDeepResearchLlm = jest.fn();
+const mockCreateDeepResearchPageReader = jest.fn();
 const mockResolveModelChain = jest.fn();
 
 jest.mock('@librechat/api', () => ({
@@ -9,6 +10,7 @@ jest.mock('@librechat/api', () => ({
   createDeepResearchRunner: (...args) => mockCreateDeepResearchRunner(...args),
   createDeepResearchSearchProvider: (...args) => mockCreateDeepResearchSearchProvider(...args),
   createDeepResearchLlm: (...args) => mockCreateDeepResearchLlm(...args),
+  createDeepResearchPageReader: (...args) => mockCreateDeepResearchPageReader(...args),
 }));
 
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => next());
@@ -36,10 +38,16 @@ describe('deepResearch route wiring', () => {
       buildReport: jest.fn(),
       askReport: jest.fn(),
       exportReport: jest.fn((_req, res) => res.status(200).json({ exported: true })),
+      saveRun: jest.fn((_req, res) => res.status(201).json({ run: {} })),
+      listRuns: jest.fn((_req, res) => res.json({ runs: [] })),
+      getRun: jest.fn((_req, res) => res.json({ run: {} })),
+      deleteRun: jest.fn((_req, res) => res.json({ deleted: true })),
+      exportRun: jest.fn((_req, res) => res.json({ exported: true })),
     });
     mockCreateDeepResearchRunner.mockReset().mockReturnValue({ runner: true });
     mockCreateDeepResearchSearchProvider.mockReset().mockReturnValue({ provider: true });
     mockCreateDeepResearchLlm.mockReset().mockReturnValue({ llm: true });
+    mockCreateDeepResearchPageReader.mockReset().mockReturnValue({ pageReader: true });
     mockResolveModelChain.mockReset().mockReturnValue(['chain-model']);
     for (const key of envKeys) {
       originalEnv[key] = process.env[key];
@@ -76,9 +84,11 @@ describe('deepResearch route wiring', () => {
     expect(mockCreateDeepResearchRunner).toHaveBeenCalledWith({
       searchProvider: { provider: true },
       llm: { llm: true },
+      pageReader: { pageReader: true },
     });
     expect(mockCreateDeepResearchHandlers).toHaveBeenCalledWith({
       runner: { runner: true },
+      runStore: expect.any(Object),
     });
   });
 
@@ -101,6 +111,7 @@ describe('deepResearch route wiring', () => {
     expect(mockCreateDeepResearchRunner).toHaveBeenCalledWith({
       searchProvider: { provider: true },
       llm: undefined,
+      pageReader: { pageReader: true },
     });
   });
 

@@ -1,6 +1,6 @@
-import { WorkspaceShell } from '~/components/Workspace';
-import { localizeOrFallback } from '~/components/ChatFirst/utils';
 import { CameraScanButton, OfflineSettings } from '~/components/Offline';
+import { localizeOrFallback } from '~/components/ChatFirst/utils';
+import { WorkspaceShell } from '~/components/Workspace';
 import useLocalize from '~/hooks/useLocalize';
 
 /** Route shell for offline/low-data settings, camera scan and cache controls. */

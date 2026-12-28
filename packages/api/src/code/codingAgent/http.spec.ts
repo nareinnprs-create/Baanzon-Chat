@@ -1,8 +1,8 @@
-import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCodingAgentService } from './service';
+import { promises as fs } from 'node:fs';
 import { codingAgentErrorStatus, createCodingAgentHttpHandlers } from './http';
+import { createCodingAgentService } from './service';
 
 function createResponse() {
   const res = {

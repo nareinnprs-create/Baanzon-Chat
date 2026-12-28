@@ -126,8 +126,7 @@ export default function MemoryCreateDialog({
       ...(project
         ? {
             metadata: {
-              ...(metadataResult.patch.metadata &&
-              typeof metadataResult.patch.metadata === 'object'
+              ...(metadataResult.patch.metadata && typeof metadataResult.patch.metadata === 'object'
                 ? metadataResult.patch.metadata
                 : {}),
               projectId: project,

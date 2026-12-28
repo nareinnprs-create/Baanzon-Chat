@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import type { IWorkflowTriggerDocument } from '~/types/workflowTrigger';
 import { createDomainVerificationMethods } from './domainVerification';
 import { createComplianceExportMethods } from './complianceExport';
 import { auditChainKey, createAuditLogMethods } from './auditLog';
@@ -9,15 +10,15 @@ import { createEnterpriseAuditMethods } from './enterpriseAudit';
 import { createChatProjectModel } from '~/models/chatProject';
 import { createConversationModel } from '~/models/convo';
 import { createAuditLogModel } from '~/models/auditLog';
+import { createArtifactModel } from '~/models/artifact';
+import { createWorkflowModel } from '~/models/workflow';
 import { createMessageModel } from '~/models/message';
+import { createMemoryModel } from '~/models/memory';
+import { createIndiaRecordMethods } from './india';
 import { createGroupModel } from '~/models/group';
 import { createFileModel } from '~/models/file';
 import { createUserModel } from '~/models/user';
-import { createMemoryModel } from '~/models/memory';
-import { createArtifactModel } from '~/models/artifact';
-import { createWorkflowModel } from '~/models/workflow';
 import { createScimMethods } from './scim';
-import { createIndiaRecordMethods } from './india';
 
 const hashScimToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -444,7 +445,7 @@ describe('retention policy methods and purge', () => {
       createdBy: user,
       tenantId: 'tenant-a',
     });
-    await (WorkflowTrigger as mongoose.Model<any>).create({
+    await (WorkflowTrigger as mongoose.Model<IWorkflowTriggerDocument>).create({
       workflowId: workflow._id,
       createdBy: user,
       tenantId: 'tenant-a',

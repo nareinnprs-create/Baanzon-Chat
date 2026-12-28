@@ -1,4 +1,5 @@
 import type WebSocketType from 'ws';
+import type { BhashiniSttResult, BhashiniTtsResult } from './providers/bhashini';
 import {
   CLIENT_SAMPLE_RATE,
   PLAYBACK_SAMPLE_RATE,
@@ -9,15 +10,14 @@ import {
   type VoiceTurn,
   type VoiceTier,
 } from './types';
+import { detectLanguage, encodeWav, sttWhisper } from './providers/sttWhisper';
 import { streamChat, type VoiceChatMessage } from './providers/llmOpraiz';
 import { openNovaStt, type NovaSttOptions } from './providers/sttNova';
-import { detectLanguage, encodeWav, sttWhisper } from './providers/sttWhisper';
+import { normalizeVoiceLang, resolveVoiceLang } from './transcript';
 import { openFluxStt, type FluxStt } from './providers/sttFlux';
 import { openAuraTts, type AuraTts } from './providers/ttsAura';
 import { createSentenceSplitter } from './providers/sentences';
-import type { BhashiniSttResult, BhashiniTtsResult } from './providers/bhashini';
 import { normalizeTier, remainingSeconds } from './caps';
-import { normalizeVoiceLang, resolveVoiceLang } from './transcript';
 
 /**
  * Voice turn orchestrator: one pod-side state machine per connected client.

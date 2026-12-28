@@ -1,10 +1,7 @@
 import { InvocationMode } from 'librechat-data-provider';
 import type { SkillFrontmatter, TSkill } from 'librechat-data-provider';
 
-type InvocationFields = Pick<
-  TSkill,
-  'invocationMode' | 'disableModelInvocation' | 'userInvocable'
->;
+type InvocationFields = Pick<TSkill, 'invocationMode' | 'disableModelInvocation' | 'userInvocable'>;
 
 /**
  * Derives the picker value from the persisted invocation columns. The legacy

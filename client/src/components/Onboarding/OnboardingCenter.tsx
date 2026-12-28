@@ -1,18 +1,15 @@
 import { useState } from 'react';
-import { useAtom, useSetAtom } from 'jotai';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Compass, Sparkles } from 'lucide-react';
 import { Button } from '@librechat/client';
+import { useAtom, useSetAtom } from 'jotai';
+import { ArrowLeft, Compass, Sparkles } from 'lucide-react';
 import { CHAT_FIRST_ROLE_PRESETS, type ChatFirstRoleId } from 'librechat-data-provider';
-import {
-  chatFirstRoleAtom,
-  completeRoleOnboardingAtom,
-} from '~/components/ChatFirst/state';
+import { chatFirstRoleAtom, completeRoleOnboardingAtom } from '~/components/ChatFirst/state';
 import { getChatFirstIcon, localizeOrFallback } from '~/components/ChatFirst/utils';
 import OnboardingChecklist from './OnboardingChecklist';
+import { useDocumentTitle, useLocalize } from '~/hooks';
 import ImportWizard from './ImportWizard';
 import ProductTour from './ProductTour';
-import { useDocumentTitle, useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 /** Onboarding center: role setup, checklist, product tour replay and import wizard. */

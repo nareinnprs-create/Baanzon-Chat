@@ -1,5 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { Cron } from 'croner';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import type { WorkflowLogger, WorkflowTrigger } from './types';
 import { computeNextWorkflowRun } from './scheduler';
 
@@ -159,7 +159,10 @@ export function normalizeWorkflowTriggerConfig(raw: unknown): WorkflowTriggerCon
 
 /** Converts a stored trigger config into the pure scheduler's trigger shape. */
 export function toSchedulerTrigger(
-  config: Pick<WorkflowTriggerConfig, 'type' | 'at' | 'everyMs' | 'anchor' | 'expression' | 'timezone'>,
+  config: Pick<
+    WorkflowTriggerConfig,
+    'type' | 'at' | 'everyMs' | 'anchor' | 'expression' | 'timezone'
+  >,
 ): WorkflowTrigger | null {
   switch (config.type) {
     case 'once':

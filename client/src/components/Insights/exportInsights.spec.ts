@@ -1,12 +1,18 @@
-import { buildInsightsUsersCsv, downloadCsv, mergeInsightsUsers } from './exportInsights';
 import type { TInsightsResponse } from 'librechat-data-provider';
+import { buildInsightsUsersCsv, downloadCsv, mergeInsightsUsers } from './exportInsights';
 
 const data = {
   agents: [],
   summary: { totalUsers: 2, totalConversations: 3, totalMessages: 5, totalTokens: 100 },
   daily: [],
   topUsers: [
-    { userId: 'u1', name: 'Ada, "Lovelace"', email: 'ada@example.com', conversations: 2, messages: 4 },
+    {
+      userId: 'u1',
+      name: 'Ada, "Lovelace"',
+      email: 'ada@example.com',
+      conversations: 2,
+      messages: 4,
+    },
     { userId: 'u2', name: 'Grace', email: 'grace@example.com', conversations: 1, messages: 1 },
   ],
   churnedUsers: [

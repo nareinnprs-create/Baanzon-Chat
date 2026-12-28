@@ -513,14 +513,14 @@ export async function verifyIndiaUpiPayment(params: {
       throw new CommerceError(400, 'UPI provider returned an invalid payment amount');
     }
     if (typeof responseAmount === 'number' && Math.abs(responseAmount - payment.amountInr) > 1e-9) {
-      throw new CommerceError(
-        400,
-        'Payment amount does not match the UPI provider verification',
-      );
+      throw new CommerceError(400, 'Payment amount does not match the UPI provider verification');
     }
     const responseTr = firstNonEmptyString(payload.tr, payload.paymentReference);
     if (responseTr && responseTr !== payment.tr) {
-      throw new CommerceError(400, 'Payment reference does not match the UPI provider verification');
+      throw new CommerceError(
+        400,
+        'Payment reference does not match the UPI provider verification',
+      );
     }
     const responseRef = firstNonEmptyString(
       payload.providerTxnId,
@@ -536,7 +536,10 @@ export async function verifyIndiaUpiPayment(params: {
     }
     const reference = responseRef || supplied;
     if (!reference) {
-      throw new CommerceError(400, 'UPI provider verification did not return a transaction reference');
+      throw new CommerceError(
+        400,
+        'UPI provider verification did not return a transaction reference',
+      );
     }
     if (!UPI_REFERENCE_PATTERN.test(reference)) {
       throw new CommerceError(
@@ -653,9 +656,7 @@ function positiveInt(value: string | undefined, fallback: number, allowZero = fa
   return Math.floor(parsed);
 }
 
-export function resolveReferralConfig(
-  env: NodeJS.ProcessEnv = process.env,
-): IndiaReferralConfig {
+export function resolveReferralConfig(env: NodeJS.ProcessEnv = process.env): IndiaReferralConfig {
   const rewardCredits = positiveInt(env.REFERRAL_REWARD_CREDITS, REFERRAL_REWARD_CREDITS);
   return {
     rewardCredits,
@@ -793,7 +794,9 @@ async function rewardPendingReferral(
   const pendingList = applied
     .filter((item) => item.status === 'pending')
     .sort((a, b) =>
-      String(a.appliedAt ?? a.createdAt ?? '').localeCompare(String(b.appliedAt ?? b.createdAt ?? '')),
+      String(a.appliedAt ?? a.createdAt ?? '').localeCompare(
+        String(b.appliedAt ?? b.createdAt ?? ''),
+      ),
     );
   const nowIso = now.toISOString();
   let pending: IndiaReferral | undefined;
@@ -1283,12 +1286,17 @@ export async function allocateIndiaPlanSeats(params: {
     }
     const item = raw as Record<string, unknown>;
     const name = typeof item.name === 'string' ? item.name.trim().slice(0, 120) : '';
-    const email = typeof item.email === 'string' ? item.email.trim().toLowerCase().slice(0, 160) : '';
+    const email =
+      typeof item.email === 'string' ? item.email.trim().toLowerCase().slice(0, 160) : '';
     const seatUserId = typeof item.userId === 'string' ? item.userId.trim().slice(0, 100) : '';
     if (!name && !email && !seatUserId) {
       throw new CommerceError(400, `seats[${index}] needs a name, email or userId`);
     }
-    return { ...(name ? { name } : {}), ...(email ? { email } : {}), ...(seatUserId ? { userId: seatUserId } : {}) };
+    return {
+      ...(name ? { name } : {}),
+      ...(email ? { email } : {}),
+      ...(seatUserId ? { userId: seatUserId } : {}),
+    };
   });
   const seen = new Set(
     active.flatMap((seat) => [seat.email, seat.userId].filter(Boolean).map((v) => String(v))),
@@ -1401,7 +1409,11 @@ export function calculateIndiaPlanProration(input: {
   const start = new Date(input.periodStart);
   const end = new Date(input.periodEnd);
   const change = input.changeAt !== undefined ? new Date(input.changeAt) : new Date();
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || Number.isNaN(change.getTime())) {
+  if (
+    Number.isNaN(start.getTime()) ||
+    Number.isNaN(end.getTime()) ||
+    Number.isNaN(change.getTime())
+  ) {
     throw new CommerceError(400, 'periodStart, periodEnd and changeAt must be valid dates');
   }
   if (end.getTime() <= start.getTime()) {
@@ -1409,13 +1421,13 @@ export function calculateIndiaPlanProration(input: {
   }
   const seatCount = Math.max(1, Math.floor(input.seats ?? 1));
   const totalDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / DAY_MS));
-  const remainingMs = Math.min(end.getTime(), Math.max(start.getTime(), change.getTime())) - start.getTime();
+  const remainingMs =
+    Math.min(end.getTime(), Math.max(start.getTime(), change.getTime())) - start.getTime();
   const remainingDays = Math.max(
     0,
     Math.ceil((end.getTime() - Math.max(start.getTime(), change.getTime())) / DAY_MS),
   );
-  const unusedRatio =
-    remainingMs <= 0 ? 0 : Math.min(1, Math.max(0, remainingDays / totalDays));
+  const unusedRatio = remainingMs <= 0 ? 0 : Math.min(1, Math.max(0, remainingDays / totalDays));
   const prorated = roundInr(plan.priceInr * seatCount * unusedRatio);
   return {
     planId,
@@ -1513,7 +1525,9 @@ export async function generateIndiaPlanInvoice(params: {
     }
   }
   const amountInr =
-    typeof params.amountInr === 'number' && Number.isFinite(params.amountInr) && params.amountInr > 0
+    typeof params.amountInr === 'number' &&
+    Number.isFinite(params.amountInr) &&
+    params.amountInr > 0
       ? roundInr(params.amountInr)
       : plan.priceInr;
   const gstRate =

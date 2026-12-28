@@ -230,7 +230,13 @@ function normalizeCatalogName(value) {
 }
 
 function findCatalogEntry(catalogId) {
-  return MCP_CATALOG.find((entry) => entry.id === String(catalogId ?? '').trim().toLowerCase());
+  return MCP_CATALOG.find(
+    (entry) =>
+      entry.id ===
+      String(catalogId ?? '')
+        .trim()
+        .toLowerCase(),
+  );
 }
 
 function catalogEntryMatchesServer(entry, serverName, serverConfig) {

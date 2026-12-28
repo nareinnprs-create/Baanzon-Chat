@@ -29,18 +29,16 @@ export default function EvalRunDetails({ scores }: { scores: EvalScoreWithTrace[
               )}
               <span>
                 <span className="font-medium text-text-primary">{score.name}</span>
-                {!score.passed && score.failures.length > 0 && (
-                  <>: {score.failures.join('; ')}</>
-                )}
+                {!score.passed && score.failures.length > 0 && <>: {score.failures.join('; ')}</>}
                 {score.durationMs != null && (
-                  <span className="ml-1 text-text-tertiary">· {score.durationMs}ms</span>
+                  <span className="ml-1 text-text-tertiary">{`· ${score.durationMs}ms`}</span>
                 )}
               </span>
             </div>
             {steps.length > 0 && (
               <details className="ml-4 rounded-md border border-border-light bg-surface-primary/70 px-2 py-1">
                 <summary className="cursor-pointer select-none text-[11px] font-medium text-text-secondary">
-                  {steps.length} step{steps.length === 1 ? '' : 's'}
+                  {`${steps.length} step${steps.length === 1 ? '' : 's'}`}
                 </summary>
                 <ol className="mt-1 space-y-1">
                   {steps.map((step, stepIndex) => (

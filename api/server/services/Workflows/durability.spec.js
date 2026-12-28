@@ -53,12 +53,7 @@ jest.mock('~/models', () => ({
 }));
 
 const models = require('~/models');
-const {
-  getEngine,
-  startDetachedRun,
-  recoverDetachedRun,
-  controllerStore,
-} = require('./engine');
+const { getEngine, startDetachedRun, recoverDetachedRun, controllerStore } = require('./engine');
 
 const userId = '507f1f77bcf86cd799439011';
 const workflowId = '507f1f77bcf86cd799439012';

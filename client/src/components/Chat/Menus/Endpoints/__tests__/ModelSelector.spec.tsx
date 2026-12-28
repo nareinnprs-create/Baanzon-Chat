@@ -218,7 +218,11 @@ describe('ModelSelector', () => {
     };
     mockContext = makeContext({
       modelSpecs: [baanzonSpec],
-      selectedValues: { endpoint: 'Opraiz', model: 'baanzon-reasoning', modelSpec: 'baanzon-reasoning' },
+      selectedValues: {
+        endpoint: 'Opraiz',
+        model: 'baanzon-reasoning',
+        modelSpec: 'baanzon-reasoning',
+      },
     });
     render(<ModelSelector startupConfig={startupConfig} />);
 

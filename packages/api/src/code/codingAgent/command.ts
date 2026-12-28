@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync, promises as fs, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { CodingAgentError } from './types';
 import type { CodingWorkspace } from './workspace';
 import { normalizeWorkspacePath } from './workspace';
+import { CodingAgentError } from './types';
 
 export const CODING_MAX_COMMAND_LENGTH = 32 * 1024;
 export const CODING_DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
@@ -289,7 +289,8 @@ export function validateCommand(
   }
   const cwd = resolve(workspaceRoot, cwdRelative === '' ? '.' : cwdRelative);
   const inside =
-    cwd === workspaceRoot || (cwd.startsWith(workspaceRoot) && /^[\\/]/.test(cwd.slice(workspaceRoot.length)));
+    cwd === workspaceRoot ||
+    (cwd.startsWith(workspaceRoot) && /^[\\/]/.test(cwd.slice(workspaceRoot.length)));
   if (!inside) {
     throw new CodingAgentError('forbidden', 'Working directory escapes the workspace');
   }
@@ -445,10 +446,14 @@ export function createLocalCommandRunner(): CommandRunner {
           }
           const stdout = truncateUtf8(Buffer.concat(stdoutChunks).toString('utf8'), maxOutputBytes);
           const stderrRaw = Buffer.concat(stderrChunks).toString('utf8');
-          const stderr = truncateUtf8(stderrRaw, maxOutputBytes - Buffer.byteLength(stdout, 'utf8'));
+          const stderr = truncateUtf8(
+            stderrRaw,
+            maxOutputBytes - Buffer.byteLength(stdout, 'utf8'),
+          );
           resolvePromise({
             stdout,
-            stderr: timedOut && stderr.length === 0 ? `Command timed out after ${timeoutMs}ms` : stderr,
+            stderr:
+              timedOut && stderr.length === 0 ? `Command timed out after ${timeoutMs}ms` : stderr,
             exitCode: code,
             ...(signal != null ? { signal } : {}),
             timedOut,
@@ -536,7 +541,14 @@ export interface DetectedTestRunner {
 }
 
 const SAFE_SCRIPT_NAME = /^[A-Za-z0-9:_-]{1,64}$/;
-const TEST_SCRIPT_PRIORITY = ['test', 'test:unit', 'test:ci', 'test:integration', 'lint', 'typecheck'];
+const TEST_SCRIPT_PRIORITY = [
+  'test',
+  'test:unit',
+  'test:ci',
+  'test:integration',
+  'lint',
+  'typecheck',
+];
 
 export async function detectTestRunner(workspace: CodingWorkspace): Promise<DetectedTestRunner> {
   let packageManager: CodingPackageManager = 'npm';
@@ -568,7 +580,13 @@ export async function detectTestRunner(workspace: CodingWorkspace): Promise<Dete
     packageJson = null;
   }
   if (packageJson == null) {
-    return { packageManager, scripts: {}, recommended: null, testScripts: [], hasPackageJson: false };
+    return {
+      packageManager,
+      scripts: {},
+      recommended: null,
+      testScripts: [],
+      hasPackageJson: false,
+    };
   }
   const rawScripts = packageJson.scripts;
   const scripts: Record<string, string> = {};
@@ -579,8 +597,8 @@ export async function detectTestRunner(workspace: CodingWorkspace): Promise<Dete
       }
     }
   }
-  const testScripts = Object.keys(scripts).filter(
-    (name) => /^(test|lint|typecheck|e2e|vitest|jest)(:|$)/.test(name),
+  const testScripts = Object.keys(scripts).filter((name) =>
+    /^(test|lint|typecheck|e2e|vitest|jest)(:|$)/.test(name),
   );
   const recommended =
     TEST_SCRIPT_PRIORITY.find((name) => name in scripts) ?? testScripts[0] ?? null;

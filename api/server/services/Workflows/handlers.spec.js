@@ -76,7 +76,7 @@ jest.mock('@librechat/api', () => {
         if (
           !expression ||
           parts.length !== 5 ||
-          /[^0-9*,\/\s-]/.test(expression) ||
+          new RegExp('[^0-9*,/\\s-]').test(expression) ||
           parts[0] === '99'
         ) {
           throw new Error('Invalid cron expression or timezone');
@@ -101,8 +101,7 @@ jest.mock('@librechat/api', () => {
         const next =
           base > now.getTime()
             ? base
-            : base +
-              (Math.floor((now.getTime() - base) / config.everyMs) + 1) * config.everyMs;
+            : base + (Math.floor((now.getTime() - base) / config.everyMs) + 1) * config.everyMs;
         return { anchor, nextRunAt: new Date(next) };
       }
       return { nextRunAt: new Date(now.getTime() + 3_600_000) };
@@ -340,7 +339,10 @@ describe('workflow pause/resume handlers', () => {
       { user: { _id: userId }, query: { status: 'succeeded', limit: '10' } },
       res,
     );
-    expect(listWorkflowRunsForUser).toHaveBeenCalledWith(userId, { status: 'succeeded', limit: 10 });
+    expect(listWorkflowRunsForUser).toHaveBeenCalledWith(userId, {
+      status: 'succeeded',
+      limit: 10,
+    });
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({ runs });
 
@@ -364,7 +366,10 @@ describe('workflow pause/resume handlers', () => {
         updatedAt: '2026-01-01T00:00:00Z',
       },
     ]);
-    getWorkflowRun.mockResolvedValueOnce({ runId: 'run-1', workflowId: { toString: () => 'wf-1' } });
+    getWorkflowRun.mockResolvedValueOnce({
+      runId: 'run-1',
+      workflowId: { toString: () => 'wf-1' },
+    });
     getWorkflow.mockResolvedValueOnce({ _id: 'wf-1', name: 'Release' });
     const res = mockRes();
     await handlers.listPendingApprovals({ user: { _id: userId }, query: { limit: '5' } }, res);
@@ -567,17 +572,11 @@ describe('workflow pause/resume handlers', () => {
 
     deleteWorkflowTrigger.mockResolvedValueOnce(true);
     const deleted = mockRes();
-    await handlers.deleteTrigger(
-      { user: { _id: userId }, params: { triggerId: 't1' } },
-      deleted,
-    );
+    await handlers.deleteTrigger({ user: { _id: userId }, params: { triggerId: 't1' } }, deleted);
     expect(deleted.status).toHaveBeenCalledWith(200);
     deleteWorkflowTrigger.mockResolvedValueOnce(false);
     const missing = mockRes();
-    await handlers.deleteTrigger(
-      { user: { _id: userId }, params: { triggerId: 'nope' } },
-      missing,
-    );
+    await handlers.deleteTrigger({ user: { _id: userId }, params: { triggerId: 'nope' } }, missing);
     expect(missing.status).toHaveBeenCalledWith(404);
   });
 

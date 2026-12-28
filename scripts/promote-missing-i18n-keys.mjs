@@ -220,7 +220,10 @@ function humanizeKey(key) {
   const suffix = key.replace(/^com_ui_/, '');
   const words = suffix.split('_').filter(Boolean);
   const text = words
-    .map((word, index) => WORD_CASE[word] ?? (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word))
+    .map(
+      (word, index) =>
+        WORD_CASE[word] ?? (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word),
+    )
     .join(' ');
   return text || key;
 }

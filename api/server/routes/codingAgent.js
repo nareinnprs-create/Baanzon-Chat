@@ -49,7 +49,8 @@ function buildService(req) {
         appConfig,
         env: process.env,
         userId: req.user?.id ?? '',
-        conversationId: typeof req.body?.conversationId === 'string' ? req.body.conversationId : null,
+        conversationId:
+          typeof req.body?.conversationId === 'string' ? req.body.conversationId : null,
         environmentId: typeof req.body?.environmentId === 'string' ? req.body.environmentId : null,
         authHeaders: async () => getCodeApiAuthHeaders(req),
       });

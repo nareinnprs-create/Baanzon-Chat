@@ -1,5 +1,6 @@
-import { promises as dns } from 'node:dns';
+/* eslint-disable no-nested-ternary */
 import { isIP } from 'node:net';
+import { promises as dns } from 'node:dns';
 import { logger } from '@librechat/data-schemas';
 import type { DeepResearchPageReadResult, DeepResearchPageReader } from './types';
 
@@ -51,7 +52,9 @@ function isPrivateIpv4(address: string): boolean {
 
 /** True for loopback, private, link-local and metadata targets (fail-closed). */
 export function isPrivatePageAddress(address: string): boolean {
-  const normalized = String(address ?? '').trim().toLowerCase();
+  const normalized = String(address ?? '')
+    .trim()
+    .toLowerCase();
   if (!normalized) {
     return true;
   }
@@ -62,7 +65,12 @@ export function isPrivatePageAddress(address: string): boolean {
   if (isIP(withoutZone) === 6) {
     if (withoutZone === '::1' || withoutZone === '::') return true;
     if (withoutZone.startsWith('fc') || withoutZone.startsWith('fd')) return true;
-    if (withoutZone.startsWith('fe8') || withoutZone.startsWith('fe9') || withoutZone.startsWith('fea') || withoutZone.startsWith('feb')) {
+    if (
+      withoutZone.startsWith('fe8') ||
+      withoutZone.startsWith('fe9') ||
+      withoutZone.startsWith('fea') ||
+      withoutZone.startsWith('feb')
+    ) {
       return true;
     }
     const mapped = withoutZone.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
@@ -75,7 +83,10 @@ export function isPrivatePageAddress(address: string): boolean {
 }
 
 function isPrivateHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
   if (!host) return true;
   if (host === 'localhost' || host.endsWith('.localhost')) return true;
   if (host.endsWith('.local') || host.endsWith('.internal')) return true;
@@ -86,7 +97,9 @@ function isPrivateHostname(hostname: string): boolean {
   return false;
 }
 
-async function defaultResolveHost(hostname: string): Promise<Array<{ address: string; family?: number }>> {
+async function defaultResolveHost(
+  hostname: string,
+): Promise<Array<{ address: string; family?: number }>> {
   return dns.lookup(hostname, { all: true, verbatim: true });
 }
 
@@ -146,7 +159,9 @@ function decodeEntities(text: string): string {
 
 export function htmlToReadableText(html: string): { title?: string; text: string } {
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? decodeEntities(titleMatch[1].replace(/<[^>]+>/g, ' ')).trim() : undefined;
+  const title = titleMatch
+    ? decodeEntities(titleMatch[1].replace(/<[^>]+>/g, ' ')).trim()
+    : undefined;
   const text = decodeEntities(
     html
       .replace(/<(script|style|noscript|svg|iframe|template)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
@@ -160,10 +175,7 @@ export function htmlToReadableText(html: string): { title?: string; text: string
   return { ...(title ? { title } : {}), text };
 }
 
-function readBoundedText(
-  response: Response,
-  maxBytes: number,
-): Promise<string> {
+function readBoundedText(response: Response, maxBytes: number): Promise<string> {
   const body = (response as Response & { body?: ReadableStream<Uint8Array> | null }).body;
   if (!body || typeof body.getReader !== 'function') {
     return response.text().then((text) => text.slice(0, maxBytes));
@@ -256,7 +268,10 @@ function extractCrwText(payload: unknown): { title?: string; text: string } | nu
   if (!text) {
     return null;
   }
-  const title = typeof metadata?.title === 'string' && metadata.title.trim() ? metadata.title.trim() : undefined;
+  const title =
+    typeof metadata?.title === 'string' && metadata.title.trim()
+      ? metadata.title.trim()
+      : undefined;
   return { ...(title ? { title } : {}), text };
 }
 
@@ -279,7 +294,10 @@ export function createDeepResearchPageReader(
   const crwBase = (options.crwApiUrl ?? '').trim().replace(/\/+$/, '');
   const crwKey = (options.crwApiKey ?? '').trim();
 
-  const readViaCrw = async (url: URL, signal: AbortSignal): Promise<DeepResearchPageReadResult | null> => {
+  const readViaCrw = async (
+    url: URL,
+    signal: AbortSignal,
+  ): Promise<DeepResearchPageReadResult | null> => {
     if (!crwBase) {
       return null;
     }
@@ -306,10 +324,16 @@ export function createDeepResearchPageReader(
     if (!extracted) {
       return null;
     }
-    return { ...(extracted.title ? { title: extracted.title } : {}), text: extracted.text.slice(0, maxChars) };
+    return {
+      ...(extracted.title ? { title: extracted.title } : {}),
+      text: extracted.text.slice(0, maxChars),
+    };
   };
 
-  const readDirect = async (initialUrl: URL, signal: AbortSignal): Promise<DeepResearchPageReadResult | null> => {
+  const readDirect = async (
+    initialUrl: URL,
+    signal: AbortSignal,
+  ): Promise<DeepResearchPageReadResult | null> => {
     let current = initialUrl;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
       const response = await doFetch(current.toString(), {
@@ -347,7 +371,8 @@ export function createDeepResearchPageReader(
       if (!raw.trim()) {
         return null;
       }
-      const isHtml = contentType.includes('html') || /<html[\s>]/i.test(raw) || /<body[\s>]/i.test(raw);
+      const isHtml =
+        contentType.includes('html') || /<html[\s>]/i.test(raw) || /<body[\s>]/i.test(raw);
       const parsed = isHtml ? htmlToReadableText(raw) : { text: raw.trim() };
       if (!parsed.text) {
         return null;

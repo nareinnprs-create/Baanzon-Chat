@@ -231,9 +231,7 @@ export default function MemoryPanel() {
     const projectMemories =
       activeProject === PROJECT_ALL
         ? partitionMemories
-        : partitionMemories.filter(
-            (memory) => memory.metadata?.projectId === activeProject,
-          );
+        : partitionMemories.filter((memory) => memory.metadata?.projectId === activeProject);
     return matchSorter(projectMemories, searchQuery, {
       keys: ['key', 'value'],
     });

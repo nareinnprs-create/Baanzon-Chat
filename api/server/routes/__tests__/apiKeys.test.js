@@ -252,7 +252,11 @@ describe('agent API key routes', () => {
           action: 'apikey.created',
           outcome: 'success',
           actor: expect.objectContaining({ type: 'user', id: 'user-1' }),
-          target: expect.objectContaining({ type: 'api_key', id: created.body.id, name: 'audited' }),
+          target: expect.objectContaining({
+            type: 'api_key',
+            id: created.body.id,
+            name: 'audited',
+          }),
         }),
       );
       const createdEntry = JSON.stringify(recordAuditEntry.mock.calls.at(-1)[0]);

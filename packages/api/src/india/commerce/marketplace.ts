@@ -30,7 +30,12 @@ export const INDIA_EXPERT_TDS_PCT = 1;
 export const INDIA_EXPERT_GST_ON_FEE_PCT = 18;
 export const INDIA_MARKETPLACE_AUDIT_KIND = 'india_marketplace_audit';
 
-export type MarketplacePaymentProvider = 'manual' | 'razorpay' | 'phonepe' | 'paytm' | 'not_configured';
+export type MarketplacePaymentProvider =
+  | 'manual'
+  | 'razorpay'
+  | 'phonepe'
+  | 'paytm'
+  | 'not_configured';
 
 export interface MarketplaceConfig {
   paymentProvider: MarketplacePaymentProvider;
@@ -62,9 +67,7 @@ function envFlag(value: string | undefined, fallback: boolean): boolean {
  * (operator-settled) flow; a PSP provider is only usable when its checkout
  * URL and key are both configured (otherwise initiation fails closed).
  */
-export function resolveMarketplaceConfig(
-  env: NodeJS.ProcessEnv = process.env,
-): MarketplaceConfig {
+export function resolveMarketplaceConfig(env: NodeJS.ProcessEnv = process.env): MarketplaceConfig {
   const rawProvider = (env.MARKETPLACE_PAYMENT_PROVIDER ?? '').trim().toLowerCase();
   const provider: MarketplacePaymentProvider =
     rawProvider === 'razorpay' || rawProvider === 'phonepe' || rawProvider === 'paytm'
@@ -89,12 +92,7 @@ export function resolveMarketplaceConfig(
       50,
     ),
     tdsPct: envNumber(env.MARKETPLACE_TDS_PCT, INDIA_EXPERT_TDS_PCT, 0, 10),
-    gstOnFeePct: envNumber(
-      env.MARKETPLACE_GST_ON_FEE_PCT,
-      INDIA_EXPERT_GST_ON_FEE_PCT,
-      0,
-      28,
-    ),
+    gstOnFeePct: envNumber(env.MARKETPLACE_GST_ON_FEE_PCT, INDIA_EXPERT_GST_ON_FEE_PCT, 0, 28),
     escrowEnabled: envFlag(env.MARKETPLACE_ESCROW_ENABLED, false),
   };
 }
@@ -230,7 +228,11 @@ function payoutSplit(
 function marketplaceInvoiceNumber(bookingId: string, timestamp: string): string {
   const ist = new Date(new Date(timestamp).getTime() + 330 * 60 * 1000);
   const period = `${ist.getUTCFullYear()}${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
-  const suffix = bookingId.replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase() || 'BOOKING';
+  const suffix =
+    bookingId
+      .replace(/[^A-Za-z0-9]/g, '')
+      .slice(-8)
+      .toUpperCase() || 'BOOKING';
   return `MKT-${period}-${suffix}`;
 }
 
@@ -256,8 +258,14 @@ function buildMarketplaceInvoice(booking: IndiaExpertBooking): MarketplaceInvoic
   const sgst = booking.interState ? 0 : roundInr(gst - cgst);
   const igst = booking.interState ? gst : 0;
   return {
-    invoiceNumber: booking.invoiceNumber ?? marketplaceInvoiceNumber(booking.id, booking.paidAt ?? booking.createdAt ?? new Date().toISOString()),
-    date: booking.invoiceDate ?? booking.paidAt?.slice(0, 10) ?? booking.createdAt?.slice(0, 10) ?? '',
+    invoiceNumber:
+      booking.invoiceNumber ??
+      marketplaceInvoiceNumber(
+        booking.id,
+        booking.paidAt ?? booking.createdAt ?? new Date().toISOString(),
+      ),
+    date:
+      booking.invoiceDate ?? booking.paidAt?.slice(0, 10) ?? booking.createdAt?.slice(0, 10) ?? '',
     grossInr: gross,
     gstRate,
     taxableValueInr: taxable,
@@ -297,7 +305,8 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
       ? data.platformFeePct
       : INDIA_EXPERT_PLATFORM_FEE_PCT;
   const split = payoutSplit(priceInr, platformFeePct, {
-    tdsPct: typeof data.tdsPct === 'number' && Number.isFinite(data.tdsPct) ? data.tdsPct : undefined,
+    tdsPct:
+      typeof data.tdsPct === 'number' && Number.isFinite(data.tdsPct) ? data.tdsPct : undefined,
     gstOnFeePct:
       typeof data.platformFeeGstPct === 'number' && Number.isFinite(data.platformFeeGstPct)
         ? data.platformFeeGstPct
@@ -356,9 +365,7 @@ function bookingFromRecord(record: IndiaStoreRecord): IndiaExpertBooking {
       typeof data.platformFeeInr === 'number' ? data.platformFeeInr : split.platformFeeInr,
     platformFeeGstPct: split.platformFeeGstPct,
     platformFeeGstInr:
-      typeof data.platformFeeGstInr === 'number'
-        ? data.platformFeeGstInr
-        : split.platformFeeGstInr,
+      typeof data.platformFeeGstInr === 'number' ? data.platformFeeGstInr : split.platformFeeGstInr,
     tdsPct: split.tdsPct,
     tdsInr: typeof data.tdsInr === 'number' ? data.tdsInr : split.tdsInr,
     payoutAmountInr:
@@ -907,7 +914,8 @@ export async function bookIndiaExpert(params: {
     slot,
     status: 'requested',
     paymentStatus: 'unpaid',
-    paymentProvider: config.paymentProvider === 'not_configured' ? 'not_configured' : config.paymentProvider,
+    paymentProvider:
+      config.paymentProvider === 'not_configured' ? 'not_configured' : config.paymentProvider,
     leadStatus: 'new',
     priceInr: seed.priceInr,
     currency: 'INR',
@@ -1162,7 +1170,12 @@ export async function initiateIndiaExpertPayment(params: {
     const vpa = (env.UPI_VPA ?? '').trim();
     if (vpa) {
       try {
-        const reference = `MKT${booking.id.replace(/[^A-Za-z0-9]/g, '').slice(-10).toUpperCase() || 'BOOKING'}`;
+        const reference = `MKT${
+          booking.id
+            .replace(/[^A-Za-z0-9]/g, '')
+            .slice(-10)
+            .toUpperCase() || 'BOOKING'
+        }`;
         paymentLink = buildUpiUri({
           pa: vpa,
           pn: (env.UPI_PAYEE_NAME ?? '').trim() || 'Baanzon Chat',
@@ -1330,7 +1343,9 @@ export async function getIndiaExpertPayoutLedger(params: {
         ...(booking.payoutApprovedAt ? { payoutApprovedAt: booking.payoutApprovedAt } : {}),
         ...(booking.payoutPaidAt ? { payoutPaidAt: booking.payoutPaidAt } : {}),
         ...(booking.payoutFailedAt ? { payoutFailedAt: booking.payoutFailedAt } : {}),
-        ...(booking.payoutFailureReason ? { payoutFailureReason: booking.payoutFailureReason } : {}),
+        ...(booking.payoutFailureReason
+          ? { payoutFailureReason: booking.payoutFailureReason }
+          : {}),
         ...(booking.payoutRef ? { payoutRef: booking.payoutRef } : {}),
         ...(booking.refundedAt ? { refundedAt: booking.refundedAt } : {}),
         ...(booking.refundReason ? { refundReason: booking.refundReason } : {}),
@@ -1871,7 +1886,8 @@ export async function refundIndiaExpertBooking(params: {
     ...record.data,
     paymentStatus: 'refunded',
     payoutStatus: 'cancelled',
-    escrowStatus: booking.escrowStatus === 'held' ? 'refunded' : booking.escrowStatus ?? 'not_enabled',
+    escrowStatus:
+      booking.escrowStatus === 'held' ? 'refunded' : (booking.escrowStatus ?? 'not_enabled'),
     refundedAt: timestamp,
     ...(reason !== undefined ? { refundReason: reason } : {}),
     ...(refundRef !== undefined ? { refundRef } : {}),

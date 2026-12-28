@@ -29,7 +29,9 @@ function notification(overrides: Partial<TNotification> = {}): TNotification {
   };
 }
 
-function mockNotifications(overrides: Partial<UseNotificationsResult> = {}): UseNotificationsResult {
+function mockNotifications(
+  overrides: Partial<UseNotificationsResult> = {},
+): UseNotificationsResult {
   const value: UseNotificationsResult = {
     notifications: [],
     unreadCount: 0,
@@ -106,7 +108,9 @@ describe('NotificationsPage', () => {
     });
     renderPage();
 
-    expect(screen.getByRole('heading', { name: 'com_ui_activity_center_title' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'com_ui_activity_center_title' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Unread agent run')).toBeInTheDocument();
     expect(screen.getByText('Read mention')).toBeInTheDocument();
 
@@ -122,9 +126,7 @@ describe('NotificationsPage', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'com_ui_notification_delete' })[0]);
     expect(remove).toHaveBeenCalled();
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'com_ui_activity_center_mark_all_read' }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_activity_center_mark_all_read' }));
     expect(markAllRead).toHaveBeenCalled();
   });
 

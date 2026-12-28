@@ -1,11 +1,11 @@
 import type { Request, Response } from 'express';
-import { createWebhookHandlers, createWebhookDispatcher } from './webhooks';
 import type { WebhookDeliveryRecord, WebhookRecord, WebhookStore } from './webhooks';
+import { createWebhookHandlers, createWebhookDispatcher } from './webhooks';
 
 function mockRes() {
   const res = {
     statusCode: 200,
-    body: undefined as any,
+    body: undefined as unknown,
     status(code: number) {
       res.statusCode = code;
       return res;
@@ -15,6 +15,7 @@ function mockRes() {
       return res;
     },
   };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return res as unknown as Response & { statusCode: number; body: any };
 }
 
@@ -56,7 +57,9 @@ const rows = [
 describe('public API webhook pagination', () => {
   it('returns items/data with nextCursor and passes limit+1 + cursor to the store', async () => {
     const listWebhooks = jest.fn(async () => rows);
-    const store = makeStore({ listWebhooks: listWebhooks as unknown as WebhookStore['listWebhooks'] });
+    const store = makeStore({
+      listWebhooks: listWebhooks as unknown as WebhookStore['listWebhooks'],
+    });
     const dispatcher = createWebhookDispatcher({ store });
     const handlers = createWebhookHandlers({ store, dispatcher });
 
@@ -124,7 +127,8 @@ describe('public API webhook pagination', () => {
     const listWebhookDeliveries = jest.fn(async () => deliveries);
     const store = makeStore({
       getWebhook: jest.fn(async () => rows[0]),
-      listWebhookDeliveries: listWebhookDeliveries as unknown as WebhookStore['listWebhookDeliveries'],
+      listWebhookDeliveries:
+        listWebhookDeliveries as unknown as WebhookStore['listWebhookDeliveries'],
     });
     const dispatcher = createWebhookDispatcher({ store });
     const handlers = createWebhookHandlers({ store, dispatcher });

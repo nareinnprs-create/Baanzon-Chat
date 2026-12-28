@@ -274,11 +274,7 @@ function liveEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
 }
 
 describe('India connector live adapters', () => {
-  async function connectLive(
-    store: IndiaStore,
-    providerId: string,
-    env: NodeJS.ProcessEnv,
-  ) {
+  async function connectLive(store: IndiaStore, providerId: string, env: NodeJS.ProcessEnv) {
     return connectIndiaConnector({
       db: store,
       userId: 'u1',
@@ -512,9 +508,7 @@ describe('India connector live adapters', () => {
       env: shiprocketEnv,
       fetchImpl,
     });
-    expect(fetchImpl.mock.calls[0][0]).toBe(
-      'https://apiv2.shiprocket.in/v1/external/auth/login',
-    );
+    expect(fetchImpl.mock.calls[0][0]).toBe('https://apiv2.shiprocket.in/v1/external/auth/login');
     expect(fetchImpl.mock.calls[1][0]).toBe(
       'https://apiv2.shiprocket.in/v1/external/courier/track/awb/AWB1',
     );
@@ -645,7 +639,9 @@ describe('India connector live adapters', () => {
       }),
     ).rejects.toMatchObject({ status: 400 });
 
-    const failingFetch = jest.fn().mockResolvedValue(jsonResponse({ description: 'Bad token' }, false, 401));
+    const failingFetch = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ description: 'Bad token' }, false, 401));
     await expect(
       executeIndiaConnector({
         db: store,

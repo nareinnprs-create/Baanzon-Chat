@@ -392,96 +392,108 @@ async function run() {
     },
   );
 
-  await check('native push: detects module, stores token on the device row, never pretends', async () => {
-    assert.equal(loadNotificationsModule(), null);
+  await check(
+    'native push: detects module, stores token on the device row, never pretends',
+    async () => {
+      assert.equal(loadNotificationsModule(), null);
 
-    const base = {
-      token: 'tok',
-      rowId: 'row-1',
-      platform: 'android' as const,
-      appVersion: '1.0.0',
-      userAgent: 'UA',
-    };
-    assert.deepEqual(await syncNativePush({ ...base, notifications: null }), {
-      status: 'unavailable',
-    });
+      const base = {
+        token: 'tok',
+        rowId: 'row-1',
+        platform: 'android' as const,
+        appVersion: '1.0.0',
+        userAgent: 'UA',
+      };
+      assert.deepEqual(await syncNativePush({ ...base, notifications: null }), {
+        status: 'unavailable',
+      });
 
-    const denied = {
-      getPermissionsAsync: async () => ({ status: 'denied', granted: false }),
-      requestPermissionsAsync: async () => ({ status: 'denied', granted: false }),
-      getDevicePushTokenAsync: async () => ({ type: 'android', data: 'never' }),
-    };
-    assert.equal((await syncNativePush({ ...base, notifications: denied })).status, 'denied');
+      const denied = {
+        getPermissionsAsync: async () => ({ status: 'denied', granted: false }),
+        requestPermissionsAsync: async () => ({ status: 'denied', granted: false }),
+        getDevicePushTokenAsync: async () => ({ type: 'android', data: 'never' }),
+      };
+      assert.equal((await syncNativePush({ ...base, notifications: denied })).status, 'denied');
 
-    const granted = {
-      getPermissionsAsync: async () => ({ status: 'granted', granted: true }),
-      getDevicePushTokenAsync: async () => ({ type: 'android', data: 'fcm-token-1' }),
-    };
-    let calls = mockFetch(() => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ id: 'row-1', pushProvider: 'fcm' }),
-    }));
-    assert.deepEqual(await syncNativePush({ ...base, notifications: granted }), {
-      status: 'ok',
-      provider: 'fcm',
-    });
-    assert.equal(calls[0].url, `${APP_URL}/api/devices/row-1`);
-    assert.equal(calls[0].init.method, 'PATCH');
-    const body = JSON.parse(calls[0].init.body);
-    assert.equal(body.pushToken, 'fcm-token-1');
-    assert.equal(body.pushProvider, 'fcm');
-    assert.equal(calls[0].init.headers.Authorization, 'Bearer tok');
+      const granted = {
+        getPermissionsAsync: async () => ({ status: 'granted', granted: true }),
+        getDevicePushTokenAsync: async () => ({ type: 'android', data: 'fcm-token-1' }),
+      };
+      let calls = mockFetch(() => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'row-1', pushProvider: 'fcm' }),
+      }));
+      assert.deepEqual(await syncNativePush({ ...base, notifications: granted }), {
+        status: 'ok',
+        provider: 'fcm',
+      });
+      assert.equal(calls[0].url, `${APP_URL}/api/devices/row-1`);
+      assert.equal(calls[0].init.method, 'PATCH');
+      const body = JSON.parse(calls[0].init.body);
+      assert.equal(body.pushToken, 'fcm-token-1');
+      assert.equal(body.pushProvider, 'fcm');
+      assert.equal(calls[0].init.headers.Authorization, 'Bearer tok');
 
-    // Older server drops the push fields: report unsupported instead of ok.
-    mockFetch(() => ({ ok: true, status: 200, json: async () => ({ id: 'row-1' }) }));
-    assert.equal((await syncNativePush({ ...base, notifications: granted })).status, 'unsupported');
+      // Older server drops the push fields: report unsupported instead of ok.
+      mockFetch(() => ({ ok: true, status: 200, json: async () => ({ id: 'row-1' }) }));
+      assert.equal(
+        (await syncNativePush({ ...base, notifications: granted })).status,
+        'unsupported',
+      );
 
-    mockFetch(() => ({ ok: false, status: 401 }));
-    assert.equal((await syncNativePush({ ...base, notifications: granted })).status, 'unauthorized');
+      mockFetch(() => ({ ok: false, status: 401 }));
+      assert.equal(
+        (await syncNativePush({ ...base, notifications: granted })).status,
+        'unauthorized',
+      );
 
-    const expoFallback = {
-      getPermissionsAsync: async () => ({ status: 'granted', granted: true }),
-      getDevicePushTokenAsync: async () => {
-        throw new Error('no native push');
-      },
-      getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[abc]' }),
-    };
-    calls = mockFetch(() => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ pushProvider: 'expo' }),
-    }));
-    assert.deepEqual(
-      await syncNativePush({ ...base, projectId: 'project-1', notifications: expoFallback }),
-      { status: 'ok', provider: 'expo' },
-    );
-    assert.equal(JSON.parse(calls[0].init.body).pushProvider, 'expo');
-    assert.equal((await syncNativePush({ ...base, notifications: expoFallback })).status, 'unsupported');
-
-    // Native module detection: expo-notifications linked -> modules appear on globalThis.expo.
-    const g = globalThis as { expo?: unknown };
-    g.expo = {
-      modules: {
-        ExpoPushTokenManager: { getDevicePushTokenAsync: async () => 'apns-token-9' },
-        ExpoNotificationPermissionsModule: {
-          getPermissionsAsync: async () => ({ status: 'granted', granted: true }),
+      const expoFallback = {
+        getPermissionsAsync: async () => ({ status: 'granted', granted: true }),
+        getDevicePushTokenAsync: async () => {
+          throw new Error('no native push');
         },
-      },
-    };
-    try {
+        getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[abc]' }),
+      };
       calls = mockFetch(() => ({
         ok: true,
         status: 200,
-        json: async () => ({ pushProvider: 'apns' }),
+        json: async () => ({ pushProvider: 'expo' }),
       }));
-      const detected = await syncNativePush({ ...base, platform: 'ios' });
-      assert.deepEqual(detected, { status: 'ok', provider: 'apns' });
-      assert.equal(JSON.parse(calls[0].init.body).pushToken, 'apns-token-9');
-    } finally {
-      delete g.expo;
-    }
-  });
+      assert.deepEqual(
+        await syncNativePush({ ...base, projectId: 'project-1', notifications: expoFallback }),
+        { status: 'ok', provider: 'expo' },
+      );
+      assert.equal(JSON.parse(calls[0].init.body).pushProvider, 'expo');
+      assert.equal(
+        (await syncNativePush({ ...base, notifications: expoFallback })).status,
+        'unsupported',
+      );
+
+      // Native module detection: expo-notifications linked -> modules appear on globalThis.expo.
+      const g = globalThis as { expo?: unknown };
+      g.expo = {
+        modules: {
+          ExpoPushTokenManager: { getDevicePushTokenAsync: async () => 'apns-token-9' },
+          ExpoNotificationPermissionsModule: {
+            getPermissionsAsync: async () => ({ status: 'granted', granted: true }),
+          },
+        },
+      };
+      try {
+        calls = mockFetch(() => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ pushProvider: 'apns' }),
+        }));
+        const detected = await syncNativePush({ ...base, platform: 'ios' });
+        assert.deepEqual(detected, { status: 'ok', provider: 'apns' });
+        assert.equal(JSON.parse(calls[0].init.body).pushToken, 'apns-token-9');
+      } finally {
+        delete g.expo;
+      }
+    },
+  );
 
   await check('share plugin: patches MainActivity once and maps share text to /share', () => {
     const template = [

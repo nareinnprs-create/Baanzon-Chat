@@ -1,8 +1,8 @@
+/* eslint-disable no-nested-ternary */
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, FolderKanban, KeyRound, ShieldCheck, Users, UsersRound } from 'lucide-react';
 import { Alert, Button, Input, Label, Spinner, useToastContext } from '@librechat/client';
-import type { TranslationKeys } from '~/hooks';
+import { Building2, FolderKanban, KeyRound, ShieldCheck, Users, UsersRound } from 'lucide-react';
 import type {
   AdminGroup,
   AdminMember,
@@ -10,6 +10,7 @@ import type {
   AdminRole,
   AdminWorkspace,
 } from '~/data-provider/Admin/Console';
+import type { TranslationKeys } from '~/hooks';
 import {
   createAdminGroup,
   createOrganization,
@@ -252,7 +253,11 @@ export default function AdminConsole() {
           </Button>
         }
       >
-        <div role="tablist" aria-label={localize('com_ui_admin_console_title')} className="flex flex-wrap gap-1.5">
+        <div
+          role="tablist"
+          aria-label={localize('com_ui_admin_console_title')}
+          className="flex flex-wrap gap-1.5"
+        >
           {TABS.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -277,7 +282,10 @@ export default function AdminConsole() {
           })}
         </div>
 
-        <div role="tabpanel" aria-label={activeTab ? localize(activeTab.labelKey as TranslationKeys) : undefined}>
+        <div
+          role="tabpanel"
+          aria-label={activeTab ? localize(activeTab.labelKey as TranslationKeys) : undefined}
+        >
           {tab === 'sso' ? (
             <section className="rounded-xl border border-border-light bg-surface-primary p-4">
               <h2 className="text-sm font-semibold text-text-primary">
@@ -298,7 +306,9 @@ export default function AdminConsole() {
                   ] as Array<[string, boolean | undefined]>
                 ).map(([labelKey, enabled]) => (
                   <li key={labelKey} className="flex items-center justify-between gap-2 py-2">
-                    <span className="text-text-primary">{localize(labelKey as TranslationKeys)}</span>
+                    <span className="text-text-primary">
+                      {localize(labelKey as TranslationKeys)}
+                    </span>
                     <span className="text-xs text-text-secondary">
                       {enabled === true
                         ? localize('com_ui_admin_console_sso_enabled')
@@ -375,7 +385,10 @@ export default function AdminConsole() {
                       {groups.map((group) => {
                         const id = group.id ?? group._id ?? group.name;
                         return (
-                          <li key={id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                          <li
+                            key={id}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                          >
                             <div className="min-w-0">
                               <p className="text-sm font-medium text-text-primary">{group.name}</p>
                               {group.description && (
@@ -490,7 +503,10 @@ export default function AdminConsole() {
                       className="divide-y divide-border-light rounded-xl border border-border-light"
                     >
                       {organizations.map((org) => (
-                        <li key={org.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                        <li
+                          key={org.id}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                        >
                           <div>
                             <p className="text-sm font-medium text-text-primary">{org.name}</p>
                             <p className="text-xs text-text-secondary">

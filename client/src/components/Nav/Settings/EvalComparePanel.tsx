@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
-import type { TranslationKeys } from '~/hooks';
 import type { EvalRunWithTrace } from './evalCompare';
+import type { TranslationKeys } from '~/hooks';
 import { compareEvalRunScores } from './evalCompare';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';

@@ -1,6 +1,15 @@
 /* eslint-disable no-nested-ternary, i18next/no-literal-string -- API endpoint labels and state branches are literal protocol strings */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
+  Button,
+  EmptyState,
+  Input,
+  Label,
+  Spinner,
+  useToastContext,
+} from '@librechat/client';
+import {
   AppWindow,
   BarChart3,
   Check,
@@ -15,15 +24,6 @@ import {
   Trash2,
   Webhook,
 } from 'lucide-react';
-import {
-  Alert,
-  Button,
-  EmptyState,
-  Input,
-  Label,
-  Spinner,
-  useToastContext,
-} from '@librechat/client';
 import WorkspaceShell from '~/components/Workspace/WorkspaceShell';
 import { developerRequest } from './api';
 import { useLocalize } from '~/hooks';
@@ -254,9 +254,7 @@ export default function DeveloperWorkspace() {
           | null
           | undefined;
         throw new Error(
-          (typeof errorBody?.error === 'string'
-            ? errorBody.error
-            : errorBody?.error?.message) ??
+          (typeof errorBody?.error === 'string' ? errorBody.error : errorBody?.error?.message) ??
             errorBody?.message ??
             `Request failed (${response.status})`,
         );
@@ -265,9 +263,7 @@ export default function DeveloperWorkspace() {
         choices?: Array<{ message?: { content?: string } }>;
       } | null;
       const content = completion?.choices?.[0]?.message?.content;
-      setPlaygroundResponse(
-        typeof content === 'string' ? content : JSON.stringify(data, null, 2),
-      );
+      setPlaygroundResponse(typeof content === 'string' ? content : JSON.stringify(data, null, 2));
     } catch (error) {
       setPlaygroundError((error as Error).message);
     } finally {
@@ -1195,9 +1191,7 @@ export default function DeveloperWorkspace() {
                 type="button"
                 variant="submit"
                 onClick={() => void runPlayground()}
-                disabled={
-                  playgroundRunning || !playgroundKey.trim() || !playgroundPrompt.trim()
-                }
+                disabled={playgroundRunning || !playgroundKey.trim() || !playgroundPrompt.trim()}
               >
                 {playgroundRunning ? (
                   <Spinner className="size-4" />

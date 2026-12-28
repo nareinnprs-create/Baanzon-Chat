@@ -23,11 +23,7 @@ interface MCPCatalogPanelProps {
   onInstalled?: (serverName: string) => void;
 }
 
-function label(
-  localize: ReturnType<typeof useLocalize>,
-  key: string,
-  fallback: string,
-): string {
+function label(localize: ReturnType<typeof useLocalize>, key: string, fallback: string): string {
   const value = (localize as unknown as (phraseKey: string) => string)(key);
   return value === key ? fallback : value;
 }
@@ -38,11 +34,18 @@ function label(
  * server creation pipeline. Self-contained (plain fetch + Bearer token) so it
  * can be mounted in the MCP settings surface without extra wiring.
  */
-export default function MCPCatalogPanel({ token: tokenProp, fetchImpl, onInstalled }: MCPCatalogPanelProps) {
+export default function MCPCatalogPanel({
+  token: tokenProp,
+  fetchImpl,
+  onInstalled,
+}: MCPCatalogPanelProps) {
   const localize = useLocalize();
   const contextToken = useAuthToken();
   const token = tokenProp ?? contextToken;
-  const doFetch: FetchImpl = fetchImpl ?? ((input, init) => fetch(input, init));
+  const doFetch: FetchImpl = useMemo(
+    () => fetchImpl ?? ((input, init) => fetch(input, init)),
+    [fetchImpl],
+  );
 
   const [entries, setEntries] = useState<MCPCatalogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -90,10 +93,11 @@ export default function MCPCatalogPanel({ token: tokenProp, fetchImpl, onInstall
       setInstallError(null);
       setNotice(null);
       try {
-        const response = await doFetch(
-          `/api/mcp/catalog/${encodeURIComponent(entry.id)}/install`,
-          { method: 'POST', headers: headers(), body: JSON.stringify({}) },
-        );
+        const response = await doFetch(`/api/mcp/catalog/${encodeURIComponent(entry.id)}/install`, {
+          method: 'POST',
+          headers: headers(),
+          body: JSON.stringify({}),
+        });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) {
           throw new Error(body?.error || body?.message || `Install failed (${response.status})`);
@@ -132,7 +136,10 @@ export default function MCPCatalogPanel({ token: tokenProp, fetchImpl, onInstall
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 id="mcp-catalog-heading" className="flex items-center gap-1.5 text-base font-semibold text-text-primary">
+          <h2
+            id="mcp-catalog-heading"
+            className="flex items-center gap-1.5 text-base font-semibold text-text-primary"
+          >
             <PlugZap className="size-4" aria-hidden="true" />
             {label(localize, 'com_ui_mcp_catalog', 'MCP catalog')}
           </h2>
@@ -171,7 +178,11 @@ export default function MCPCatalogPanel({ token: tokenProp, fetchImpl, onInstall
         </p>
       ) : null}
       {installError ? (
-        <p role="alert" className="text-xs text-destructive" data-testid="mcp-catalog-install-error">
+        <p
+          role="alert"
+          className="text-destructive text-xs"
+          data-testid="mcp-catalog-install-error"
+        >
           {installError}
         </p>
       ) : null}
@@ -184,7 +195,7 @@ export default function MCPCatalogPanel({ token: tokenProp, fetchImpl, onInstall
       ) : null}
 
       {!isLoading && error ? (
-        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+        <div role="alert" className="text-destructive flex items-center gap-2 text-sm">
           <TriangleAlert className="size-4" aria-hidden="true" />
           <span>{error}</span>
         </div>

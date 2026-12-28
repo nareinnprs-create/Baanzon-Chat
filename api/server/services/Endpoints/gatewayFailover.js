@@ -99,11 +99,13 @@ async function persistGatewayHealth() {
     if (!db) {
       return;
     }
-    await db.collection('ops_settings').updateOne(
-      { _id: HEALTH_DOC_ID },
-      { $set: { models: healthSnapshot(), updatedAt: new Date() } },
-      { upsert: true },
-    );
+    await db
+      .collection('ops_settings')
+      .updateOne(
+        { _id: HEALTH_DOC_ID },
+        { $set: { models: healthSnapshot(), updatedAt: new Date() } },
+        { upsert: true },
+      );
   } catch {
     // Persistence is best effort; in-memory health still protects this process.
   }

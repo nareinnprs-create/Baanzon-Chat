@@ -1,9 +1,9 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { CreateWorkflowTriggerInput, WorkflowManagementApi } from '../managementApi';
 import WorkflowApprovalsInbox from '../WorkflowApprovalsInbox';
-import WorkflowRunsHistory from '../WorkflowRunsHistory';
-import WorkflowTriggersPanel from '../WorkflowTriggersPanel';
 import { WORKFLOW_LABELS as L, formatLabel } from '../labels';
+import WorkflowTriggersPanel from '../WorkflowTriggersPanel';
+import WorkflowRunsHistory from '../WorkflowRunsHistory';
 
 function createFakeApi(overrides: Partial<WorkflowManagementApi> = {}): WorkflowManagementApi {
   return {
@@ -47,9 +47,7 @@ describe('WorkflowApprovalsInbox', () => {
     const onResolved = jest.fn();
     render(<WorkflowApprovalsInbox api={api} onResolved={onResolved} />);
 
-    await waitFor(() =>
-      expect(screen.getByTestId('workflow-approval-run-1')).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByTestId('workflow-approval-run-1')).toBeInTheDocument());
     expect(
       screen.getByText(formatLabel(L.approvalsInboxWorkflow, { workflow: 'Release' })),
     ).toBeInTheDocument();
@@ -69,9 +67,7 @@ describe('WorkflowApprovalsInbox', () => {
       ]),
     });
     render(<WorkflowApprovalsInbox api={api} />);
-    await waitFor(() =>
-      expect(screen.getByTestId('workflow-approval-run-1')).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByTestId('workflow-approval-run-1')).toBeInTheDocument());
 
     fireEvent.change(screen.getByLabelText(L.approvalRejectReasonLabel), {
       target: { value: 'not ready' },
@@ -151,9 +147,7 @@ describe('WorkflowTriggersPanel', () => {
     });
     render(<WorkflowTriggersPanel api={api} workflowId="wf-1" />);
 
-    await waitFor(() =>
-      expect(screen.getByTestId('workflow-trigger-t-1')).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByTestId('workflow-trigger-t-1')).toBeInTheDocument());
     expect(api.listTriggers).toHaveBeenCalledWith('wf-1');
     expect(screen.getByText(/0 9 \* \* \*/)).toBeInTheDocument();
 
@@ -169,30 +163,32 @@ describe('WorkflowTriggersPanel', () => {
         at: '2026-01-01T05:00:00Z',
       }),
     );
-    await waitFor(() =>
-      expect(screen.getByTestId('workflow-trigger-t-new')).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByTestId('workflow-trigger-t-new')).toBeInTheDocument());
 
     fireEvent.click(
-      screen.getByRole('button', { name: formatLabel(L.triggerDeleteFor, { trigger: 'Existing' }) }),
+      screen.getByRole('button', {
+        name: formatLabel(L.triggerDeleteFor, { trigger: 'Existing' }),
+      }),
     );
     await waitFor(() => expect(api.deleteTrigger).toHaveBeenCalledWith('t-1'));
     expect(screen.queryByTestId('workflow-trigger-t-1')).not.toBeInTheDocument();
   });
 
   it('creates interval/cron/webhook triggers and shows a webhook token once', async () => {
-    const createTrigger = jest.fn(async (_workflowId: string, input: CreateWorkflowTriggerInput) => {
-      if (input.type === 'webhook') {
+    const createTrigger = jest.fn(
+      async (_workflowId: string, input: CreateWorkflowTriggerInput) => {
+        if (input.type === 'webhook') {
+          return {
+            trigger: { _id: 't-hook', workflowId: 'wf-1', type: 'webhook' as const, enabled: true },
+            token: 'secret-token',
+            webhookPath: '/api/workflows/hooks/t-hook',
+          };
+        }
         return {
-          trigger: { _id: 't-hook', workflowId: 'wf-1', type: 'webhook' as const, enabled: true },
-          token: 'secret-token',
-          webhookPath: '/api/workflows/hooks/t-hook',
+          trigger: { _id: `t-${input.type}`, workflowId: 'wf-1', type: input.type, enabled: true },
         };
-      }
-      return {
-        trigger: { _id: `t-${input.type}`, workflowId: 'wf-1', type: input.type, enabled: true },
-      };
-    });
+      },
+    );
     const api = createFakeApi({ createTrigger });
     render(<WorkflowTriggersPanel api={api} workflowId="wf-1" />);
     await waitFor(() => expect(screen.getByText(L.triggersEmpty)).toBeInTheDocument());

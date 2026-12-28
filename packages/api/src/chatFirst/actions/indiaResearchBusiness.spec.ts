@@ -575,10 +575,9 @@ describe('createIndiaResearchBusinessActionHandlers', () => {
       expect(String(accounting.data?.content)).toContain('"Voucher Type"');
       expect(String(accounting.data?.content)).toContain('"45.00","45.00","0.00","90.00"');
 
-      const invoiceId = await handlers.business_actions(
-        { action: 'invoice_list' },
-        ctx,
-      ).then((res) => (res.data?.invoices as Array<{ id: string }>)[0].id);
+      const invoiceId = await handlers
+        .business_actions({ action: 'invoice_list' }, ctx)
+        .then((res) => (res.data?.invoices as Array<{ id: string }>)[0].id);
       const sync = await handlers.business_actions(
         { action: 'invoice_sync_accounting', invoiceId },
         ctx,

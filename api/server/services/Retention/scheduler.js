@@ -161,8 +161,7 @@ function startRetentionScheduler(options = {}) {
   if (schedulerHandle != null && schedulerHandle.isRunning()) {
     return schedulerHandle;
   }
-  const intervalMs =
-    options.intervalMs != null ? options.intervalMs : getRetentionIntervalMs();
+  const intervalMs = options.intervalMs != null ? options.intervalMs : getRetentionIntervalMs();
   if (intervalMs === 0) {
     defaultLogger.info('[retention] scheduler disabled by RETENTION_SCHEDULER_INTERVAL_MS=0');
     return null;

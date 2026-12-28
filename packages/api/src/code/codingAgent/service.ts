@@ -1,5 +1,4 @@
 import { basename } from 'node:path';
-import { CodingAgentError } from './types';
 import type {
   CodingAgentTaskResult,
   CodingAgentTaskStep,
@@ -7,15 +6,9 @@ import type {
   CodingAgentToolResult,
   CodingAgentTraceEntry,
 } from './types';
-import {
-  CODING_AGENT_TOOL_NAME_LIST,
-  isCodingAgentToolName,
-  requiresCodingAgentApproval,
-} from './types';
-import {
-  createLocalWorkspace,
-  normalizeWorkspacePath,
-} from './workspace';
+import type { CodingEnvironmentBridge, CodingEnvironmentSession } from './environmentBridge';
+import type { CommandPolicy, CommandRunner } from './command';
+import type { GitHubPullRequestConfig } from './git';
 import type { CodingWorkspace } from './workspace';
 import {
   CODING_DEFAULT_COMMAND_TIMEOUT_MS,
@@ -30,19 +23,15 @@ import {
   testScriptArgv,
   validateCommand,
 } from './command';
-import type { CommandPolicy, CommandRunner } from './command';
 import {
-  createPullRequest,
-  gitBranch,
-  gitCommit,
-  gitDiff,
-  gitStatus,
-} from './git';
-import type { GitHubPullRequestConfig } from './git';
-import type { CodingEnvironmentBridge, CodingEnvironmentSession } from './environmentBridge';
-import {
-  getCodingAgentToolDefinitions,
-} from './toolDefinitions';
+  CODING_AGENT_TOOL_NAME_LIST,
+  isCodingAgentToolName,
+  requiresCodingAgentApproval,
+} from './types';
+import { createPullRequest, gitBranch, gitCommit, gitDiff, gitStatus } from './git';
+import { createLocalWorkspace, normalizeWorkspacePath } from './workspace';
+import { getCodingAgentToolDefinitions } from './toolDefinitions';
+import { CodingAgentError } from './types';
 
 const DEFAULT_MAX_STEPS = 25;
 const MAX_STEPS_LIMIT = 50;
@@ -229,7 +218,11 @@ export function createCodingAgentService(
         maxOutputBytes: outputCap,
         signal,
       });
-      return { ...result, argv: [validated.executable, ...validated.args], environment: 'stateful' };
+      return {
+        ...result,
+        argv: [validated.executable, ...validated.args],
+        environment: 'stateful',
+      };
     }
     const result = await runWorkspaceArgv({
       workspace,
@@ -378,7 +371,7 @@ export function createCodingAgentService(
             throw new CodingAgentError('not_configured', 'No package.json found in the workspace');
           }
           const requested =
-            input.script === undefined ? detected.recommended ?? 'test' : String(input.script);
+            input.script === undefined ? (detected.recommended ?? 'test') : String(input.script);
           if (!(requested in detected.scripts)) {
             throw new CodingAgentError(
               'not_found',
@@ -437,7 +430,8 @@ export function createCodingAgentService(
 
   return {
     async getStatus() {
-      const hasWorkspace = options.workspace != null || (workspaceDir != null && workspaceDir.trim().length > 0);
+      const hasWorkspace =
+        options.workspace != null || (workspaceDir != null && workspaceDir.trim().length > 0);
       let workspaceName: string | null = null;
       if (hasWorkspace) {
         try {
@@ -452,13 +446,14 @@ export function createCodingAgentService(
         workspaceConfigured: hasWorkspace,
         workspaceName,
         tools,
-        approvalRequiredTools: tools.filter((tool) => tool.requiresApproval).map((tool) => tool.name),
+        approvalRequiredTools: tools
+          .filter((tool) => tool.requiresApproval)
+          .map((tool) => tool.name),
       };
     },
 
     async executeTool({ name, input, approved, signal }) {
-      const needsSession =
-        name === 'coding_run_command' || name === 'coding_run_tests';
+      const needsSession = name === 'coding_run_command' || name === 'coding_run_tests';
       if (!needsSession) {
         return executeToolInternal({ name, input, approved, session: null, signal });
       }

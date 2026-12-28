@@ -1,8 +1,5 @@
 export { default as CodingAgentView } from './CodingAgentView';
-export {
-  createBackendCodingAgentClient,
-  CodingAgentClientError,
-} from './api';
+export { createBackendCodingAgentClient, CodingAgentClientError } from './api';
 export type { CodingAgentClient } from './api';
 export type { CodingAgentViewProps } from './CodingAgentView';
 export type {

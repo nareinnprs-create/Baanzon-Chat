@@ -78,7 +78,6 @@
   "com_ui_connectors_sync_never": "Never synced",
   "com_ui_connectors_sync_status_completed": "Completed",
   "com_ui_connectors_sync_status_failed": "Failed",
-  "com_ui_connectors_sync_logs": "Sync log",
   "com_ui_connectors_sync_items": "{{count}} records",
   "com_ui_connectors_loading": "Loading connectors…",
   "com_ui_connectors_load_failed": "Could not load connectors."

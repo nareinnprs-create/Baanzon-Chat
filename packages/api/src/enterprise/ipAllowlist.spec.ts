@@ -28,7 +28,15 @@ describe('IP / CIDR parsing', () => {
   });
 
   it('rejects malformed addresses and CIDRs', () => {
-    for (const bad of ['', '999.1.1.1', '01.2.3.4', '1.2.3', '1.2.3.4.5', '::1::2', 'fe80::1%eth0']) {
+    for (const bad of [
+      '',
+      '999.1.1.1',
+      '01.2.3.4',
+      '1.2.3',
+      '1.2.3.4.5',
+      '::1::2',
+      'fe80::1%eth0',
+    ]) {
       expect(parseIp(bad)).toBeNull();
     }
     for (const bad of [
@@ -114,7 +122,12 @@ describe('evaluateIpAllowlist', () => {
         globalEntries: ['192.0.2.0/24'],
         policies: [workspacePolicy],
       }),
-    ).toMatchObject({ allowed: false, configured: true, source: 'workspace', code: 'ip_not_allowed' });
+    ).toMatchObject({
+      allowed: false,
+      configured: true,
+      source: 'workspace',
+      code: 'ip_not_allowed',
+    });
 
     expect(
       evaluateIpAllowlist({

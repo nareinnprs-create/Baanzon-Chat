@@ -17,9 +17,8 @@ export const CODING_AGENT_TOOL_NAMES = {
 export type CodingAgentToolName =
   (typeof CODING_AGENT_TOOL_NAMES)[keyof typeof CODING_AGENT_TOOL_NAMES];
 
-export const CODING_AGENT_TOOL_NAME_LIST: readonly CodingAgentToolName[] = Object.values(
-  CODING_AGENT_TOOL_NAMES,
-);
+export const CODING_AGENT_TOOL_NAME_LIST: readonly CodingAgentToolName[] =
+  Object.values(CODING_AGENT_TOOL_NAMES);
 
 const CODING_AGENT_TOOL_NAME_SET: ReadonlySet<string> = new Set(CODING_AGENT_TOOL_NAME_LIST);
 
@@ -39,9 +38,7 @@ export const CODING_AGENT_APPROVAL_REQUIRED: ReadonlySet<CodingAgentToolName> = 
 ]);
 
 export function requiresCodingAgentApproval(toolName: string): boolean {
-  return (
-    isCodingAgentToolName(toolName) && CODING_AGENT_APPROVAL_REQUIRED.has(toolName)
-  );
+  return isCodingAgentToolName(toolName) && CODING_AGENT_APPROVAL_REQUIRED.has(toolName);
 }
 
 export type CodingAgentErrorCode =

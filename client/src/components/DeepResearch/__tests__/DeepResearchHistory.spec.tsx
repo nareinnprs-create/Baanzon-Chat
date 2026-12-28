@@ -104,7 +104,11 @@ describe('DeepResearchHistory', () => {
     render(<DeepResearchHistory api={api} initialRunId="run-1" />);
     expect(await screen.findByTestId('deep-research-history-detail')).toHaveTextContent('Fusion');
 
-    const failing = makeApi({ list: jest.fn(async () => { throw new Error('history down'); }) });
+    const failing = makeApi({
+      list: jest.fn(async () => {
+        throw new Error('history down');
+      }),
+    });
     render(<DeepResearchHistory api={failing} />);
     expect(await screen.findByTestId('deep-research-history-error')).toHaveTextContent(
       'history down',

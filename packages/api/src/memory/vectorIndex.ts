@@ -1,7 +1,7 @@
-import type { MemoryRelevanceRecord } from './relevance';
 import type { MemoryRecallEmbeddingProvider, MemoryVectorRecallFn } from './recall';
-import { isMemoryActive } from './relevance';
+import type { MemoryRelevanceRecord } from './relevance';
 import { cosineSimilarity } from '../rag/semanticSearch';
+import { isMemoryActive } from './relevance';
 
 /**
  * Persistent memory vector index helpers.
@@ -186,11 +186,7 @@ function memoryIdOf(memory: { _id?: unknown; id?: string }): string {
 export async function backfillMemoryEmbeddings(
   params: BackfillMemoryEmbeddingsParams,
 ): Promise<BackfillMemoryEmbeddingsResult> {
-  const limit = clampLimit(
-    params.limit,
-    MEMORY_BACKFILL_DEFAULT_LIMIT,
-    MEMORY_BACKFILL_MAX_LIMIT,
-  );
+  const limit = clampLimit(params.limit, MEMORY_BACKFILL_DEFAULT_LIMIT, MEMORY_BACKFILL_MAX_LIMIT);
   const batchSize = clampLimit(params.batchSize, 20, limit);
   const rows = await params.store.listMissing({ userId: params.userId, limit });
   const result: BackfillMemoryEmbeddingsResult = {

@@ -13,7 +13,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe('coding agent stateful environment bridge', () => {
   it('creates a session, execs with the session id and deletes it on close', async () => {
     const fetchImpl = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
+      void input;
       if (init?.method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
@@ -98,9 +98,9 @@ describe('coding agent stateful environment bridge', () => {
     expect(() => createStatefulCodeEnvironmentBridge({ baseUrl: '' })).toThrow(
       expect.objectContaining({ code: 'not_configured' }),
     );
-    expect(() => createStatefulCodeEnvironmentBridge({ baseUrl: 'ftp://code.example.com' })).toThrow(
-      expect.objectContaining({ code: 'invalid' }),
-    );
+    expect(() =>
+      createStatefulCodeEnvironmentBridge({ baseUrl: 'ftp://code.example.com' }),
+    ).toThrow(expect.objectContaining({ code: 'invalid' }));
   });
 
   it('builds from env config when no app config environment exists', () => {

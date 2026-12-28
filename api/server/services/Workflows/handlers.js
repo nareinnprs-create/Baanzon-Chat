@@ -244,9 +244,8 @@ async function listRuns(req, res) {
     return res.status(200).json({ runs: [] });
   }
   const rawStatus = req.query?.status;
-  const status = typeof rawStatus === 'string' && RUN_STATUSES.includes(rawStatus)
-    ? rawStatus
-    : undefined;
+  const status =
+    typeof rawStatus === 'string' && RUN_STATUSES.includes(rawStatus) ? rawStatus : undefined;
   const runs = await listWorkflowRunsForUser(userId, {
     ...(status != null ? { status } : {}),
     ...(parseLimit(req.query?.limit) != null ? { limit: parseLimit(req.query.limit) } : {}),
@@ -268,7 +267,8 @@ async function listPendingApprovals(req, res) {
   });
   const approvals = await Promise.all(
     records.map(async (record) => {
-      const run = typeof getWorkflowRun === 'function' ? await getWorkflowRun(userId, record.runId) : null;
+      const run =
+        typeof getWorkflowRun === 'function' ? await getWorkflowRun(userId, record.runId) : null;
       const workflow =
         run?.workflowId != null && typeof getWorkflow === 'function'
           ? await getWorkflow(run.workflowId.toString())
@@ -304,7 +304,9 @@ async function listTriggers(req, res) {
     ...(workflowId != null ? { workflowId } : {}),
     ...(parseLimit(req.query?.limit) != null ? { limit: parseLimit(req.query.limit) } : {}),
   });
-  return res.status(200).json({ triggers: triggers.map((trigger) => sanitizeWorkflowTrigger(trigger)) });
+  return res
+    .status(200)
+    .json({ triggers: triggers.map((trigger) => sanitizeWorkflowTrigger(trigger)) });
 }
 
 /** Creates a schedule or webhook trigger for a workflow. */
@@ -368,7 +370,8 @@ async function updateTrigger(req, res) {
     return res.status(401).json({ error: 'Authentication required' });
   }
   const triggerId = req.params.triggerId;
-  const existing = typeof getWorkflowTrigger === 'function' ? await getWorkflowTrigger(triggerId) : null;
+  const existing =
+    typeof getWorkflowTrigger === 'function' ? await getWorkflowTrigger(triggerId) : null;
   if (!existing || existing.createdBy?.toString?.() !== userId) {
     return res.status(404).json({ error: 'Workflow trigger not found' });
   }
@@ -393,7 +396,9 @@ async function updateTrigger(req, res) {
     } catch (error) {
       return res.status(400).json({ error: error.message });
     }
-    const schedule = scheduleWorkflowTrigger(config, new Date(), { nextCronRun: nextCronOccurrence });
+    const schedule = scheduleWorkflowTrigger(config, new Date(), {
+      nextCronRun: nextCronOccurrence,
+    });
     patch.type = config.type;
     patch.at = config.at ?? null;
     patch.everyMs = config.everyMs ?? null;
@@ -442,9 +447,7 @@ async function updateTrigger(req, res) {
   }
   return res.status(200).json({
     trigger: sanitizeWorkflowTrigger(updated),
-    ...(token != null
-      ? { token, webhookPath: `/api/workflows/hooks/${triggerId}` }
-      : {}),
+    ...(token != null ? { token, webhookPath: `/api/workflows/hooks/${triggerId}` } : {}),
   });
 }
 
@@ -480,7 +483,8 @@ async function webhookTrigger(req, res) {
   if (!token) {
     return res.status(401).json({ error: 'Webhook token required' });
   }
-  const trigger = typeof getWorkflowTrigger === 'function' ? await getWorkflowTrigger(triggerId) : null;
+  const trigger =
+    typeof getWorkflowTrigger === 'function' ? await getWorkflowTrigger(triggerId) : null;
   if (!trigger || trigger.type !== 'webhook' || trigger.enabled === false) {
     return res.status(404).json({ error: 'Workflow webhook not found' });
   }

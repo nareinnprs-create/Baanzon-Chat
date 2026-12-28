@@ -20,7 +20,10 @@ const auditApiKey = (action) =>
     target: (req, _res, body) => ({
       type: 'api_key',
       id: req.params.id ?? body?.id ?? body?.key?.id,
-      name: body?.name ?? body?.key?.name ?? (typeof req.body?.name === 'string' ? req.body.name : undefined),
+      name:
+        body?.name ??
+        body?.key?.name ??
+        (typeof req.body?.name === 'string' ? req.body.name : undefined),
     }),
     metadata: (req) => ({
       name:

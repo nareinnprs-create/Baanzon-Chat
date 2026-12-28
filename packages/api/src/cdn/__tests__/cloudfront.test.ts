@@ -144,7 +144,9 @@ describe('CloudFront CDN module', () => {
       const { initializeCloudFront } = await load();
       expect(initializeCloudFront(makeConfig({ imageSigning: 'url' }))).toBe(false);
       expect(mockLogger.error).toHaveBeenCalledWith(
-        expect.stringContaining('[initializeCloudFront] imageSigning="url" requires CLOUDFRONT_KEY_PAIR_ID'),
+        expect.stringContaining(
+          '[initializeCloudFront] imageSigning="url" requires CLOUDFRONT_KEY_PAIR_ID',
+        ),
       );
     });
 
@@ -153,9 +155,9 @@ describe('CloudFront CDN module', () => {
       process.env.CLOUDFRONT_PRIVATE_KEY = 'my-private-key';
       process.env.CLOUDFRONT_IMAGE_SIGNING = 'url';
       const { initializeCloudFront, isCloudFrontUrlSigningEnabled } = await load();
-      expect(
-        initializeCloudFront({ ...makeConfig(), imageSigning: undefined } as never),
-      ).toBe(true);
+      expect(initializeCloudFront({ ...makeConfig(), imageSigning: undefined } as never)).toBe(
+        true,
+      );
       expect(isCloudFrontUrlSigningEnabled()).toBe(true);
     });
 

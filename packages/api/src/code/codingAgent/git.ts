@@ -1,9 +1,9 @@
-import { CodingAgentError } from './types';
 import type { CodingAgentToolResult } from './types';
 import type { CodingWorkspace } from './workspace';
-import { normalizeWorkspacePath } from './workspace';
 import type { CommandRunner } from './command';
 import { buildScrubbedEnv, CODING_DEFAULT_OUTPUT_BYTES } from './command';
+import { normalizeWorkspacePath } from './workspace';
+import { CodingAgentError } from './types';
 
 const GIT_TIMEOUT_MS = 30_000;
 const MAX_COMMIT_FILES = 200;
@@ -39,7 +39,11 @@ export function validateCommitMessage(value: unknown): string {
     throw new CodingAgentError('invalid', 'Commit message must be a string');
   }
   const message = value.trim();
-  if (message.length === 0 || message.length > MAX_COMMIT_MESSAGE_LENGTH || message.includes('\0')) {
+  if (
+    message.length === 0 ||
+    message.length > MAX_COMMIT_MESSAGE_LENGTH ||
+    message.includes('\0')
+  ) {
     throw new CodingAgentError('invalid', 'Commit message is empty or too long');
   }
   return message;
@@ -54,9 +58,8 @@ export function validateRepoSlug(value: unknown): string {
 
 export function parseGitHubRemote(remoteUrl: string): string | null {
   const trimmed = remoteUrl.trim();
-  const https = /^https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(
-    trimmed,
-  );
+  const https =
+    /^https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(trimmed);
   if (https) {
     return `${https[1]}/${https[2]}`;
   }
@@ -173,7 +176,11 @@ export async function gitBranch(
   input: { action: 'list' | 'current' | 'create'; name?: string },
 ): Promise<Record<string, unknown>> {
   if (input.action === 'list') {
-    const result = await runGit(workspace, runner, ['branch', '--list', '--format=%(refname:short)']);
+    const result = await runGit(workspace, runner, [
+      'branch',
+      '--list',
+      '--format=%(refname:short)',
+    ]);
     assertGitSucceeded(result, 'git branch failed');
     return {
       branches: result.stdout
@@ -202,7 +209,11 @@ export async function gitCommit(
   input: { message: string; files: string[] },
 ): Promise<{ commit: string | null; files: string[]; output: string }> {
   const message = validateCommitMessage(input.message);
-  if (!Array.isArray(input.files) || input.files.length === 0 || input.files.length > MAX_COMMIT_FILES) {
+  if (
+    !Array.isArray(input.files) ||
+    input.files.length === 0 ||
+    input.files.length > MAX_COMMIT_FILES
+  ) {
     throw new CodingAgentError('invalid', 'At least one file is required to commit');
   }
   const files = [...new Set(input.files.map((file) => normalizeWorkspacePath(file)))];
@@ -252,7 +263,11 @@ export async function createPullRequest({
       error: 'GITHUB_TOKEN is not configured for pull request creation',
     };
   }
-  if (typeof input.title !== 'string' || input.title.trim().length === 0 || input.title.length > MAX_PR_TITLE_LENGTH) {
+  if (
+    typeof input.title !== 'string' ||
+    input.title.trim().length === 0 ||
+    input.title.length > MAX_PR_TITLE_LENGTH
+  ) {
     throw new CodingAgentError('invalid', 'Pull request title is invalid');
   }
   if (/[\0\r\n]/.test(input.title)) {

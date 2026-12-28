@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useAtom, useSetAtom } from 'jotai';
 import { useRecoilState } from 'recoil';
 import { createPortal } from 'react-dom';
+import { useAtom, useSetAtom } from 'jotai';
 import { ArrowLeft, ArrowRight, Check, Upload, X } from 'lucide-react';
 import { CHAT_FIRST_ROLE_PRESETS, type ChatFirstRoleId } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
+import { chatFirstRoleAtom, completeRoleOnboardingAtom } from '~/components/ChatFirst/state';
 import { LANGUAGE_CHOICES, rememberLanguage } from '~/components/Chat/LanguageFirst';
-import {
-  chatFirstRoleAtom,
-  completeRoleOnboardingAtom,
-} from '~/components/ChatFirst/state';
 import { getChatFirstIcon, localizeOrFallback } from '~/components/ChatFirst/utils';
 import languageStore from '~/store/language';
 import { useLocalize } from '~/hooks';

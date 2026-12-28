@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
 import { buildRequestAuditContext, isPlainObject, resolveCaller } from './shared';
@@ -155,8 +156,8 @@ export function ipMatchesCidr(ip: ParsedIp, cidr: ParsedCidr): boolean {
   if (ip.family !== cidr.family) return false;
   if (ip.family === 4 && cidr.family === 4) {
     if (cidr.prefix === 0) return true;
-    const mask = cidr.prefix === 32 ? 0xffffffff : (~((1 << (32 - cidr.prefix)) - 1)) >>> 0;
-    return (((ip.value & mask) >>> 0) === ((cidr.value! & mask) >>> 0));
+    const mask = cidr.prefix === 32 ? 0xffffffff : ~((1 << (32 - cidr.prefix)) - 1) >>> 0;
+    return (ip.value & mask) >>> 0 === (cidr.value! & mask) >>> 0;
   }
   if (ip.family === 6 && cidr.family === 6) {
     const fullGroups = Math.floor(cidr.prefix / 16);

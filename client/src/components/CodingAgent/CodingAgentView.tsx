@@ -1,5 +1,5 @@
+/* eslint-disable i18next/no-literal-string */
 import { useCallback, useEffect, useState } from 'react';
-import type { CodingAgentClient } from './api';
 import type {
   CodingAgentStatus,
   CodingAgentToolResult,
@@ -7,6 +7,7 @@ import type {
   CodingPullRequestResult,
   CodingWorkspaceEntry,
 } from './types';
+import type { CodingAgentClient } from './api';
 
 export interface CodingAgentViewProps {
   client: CodingAgentClient;
@@ -142,11 +143,7 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
     setBusy(true);
     setCommandResult(null);
     try {
-      const result = await client.executeTool(
-        'coding_run_command',
-        { command },
-        approved,
-      );
+      const result = await client.executeTool('coding_run_command', { command }, approved);
       if (!reportResult(result)) return;
       setCommandResult(result as CodingCommandResult);
     } catch (err) {
@@ -203,11 +200,20 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
     }
   };
 
-  const workspaceLabel = status?.enabled
-    ? status.workspaceName ?? 'workspace'
-    : status == null
-      ? 'Loading…'
-      : 'Not configured';
+  let workspaceLabel = 'Loading…';
+  if (status != null) {
+    workspaceLabel = status.enabled ? (status.workspaceName ?? 'workspace') : 'Not configured';
+  }
+  let prStatusLabel = '';
+  if (prResult != null) {
+    if (!prResult.ok) {
+      prStatusLabel = `${prResult.code ?? 'failed'}: ${prResult.error ?? 'Pull request failed'}`;
+    } else if (prResult.url) {
+      prStatusLabel = `PR #${prResult.number ?? ''}: ${prResult.url}`;
+    } else {
+      prStatusLabel = `PR created${prResult.number != null ? ` #${prResult.number}` : ''}`;
+    }
+  }
 
   return (
     <div className="flex h-full flex-col gap-4 p-4" data-testid="coding-agent-view">
@@ -317,7 +323,10 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
               </button>
             </div>
             {commandResult != null && (
-              <pre data-testid="command-output" className="max-h-64 overflow-auto rounded bg-black/5 p-2 text-xs">
+              <pre
+                data-testid="command-output"
+                className="max-h-64 overflow-auto rounded bg-black/5 p-2 text-xs"
+              >
                 {commandResult.stdout ? `stdout:\n${commandResult.stdout}\n` : ''}
                 {commandResult.stderr ? `stderr:\n${commandResult.stderr}\n` : ''}
                 {commandResult.exitCode != null ? `[exit code: ${commandResult.exitCode}]` : ''}
@@ -343,7 +352,10 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
               />
               Staged
             </label>
-            <pre data-testid="diff-output" className="max-h-64 overflow-auto rounded bg-black/5 p-2 text-xs">
+            <pre
+              data-testid="diff-output"
+              className="max-h-64 overflow-auto rounded bg-black/5 p-2 text-xs"
+            >
               {diff ?? ''}
             </pre>
           </section>
@@ -390,11 +402,7 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
               </button>
               {prResult != null && (
                 <span data-testid="pr-status" className="text-sm">
-                  {prResult.ok
-                    ? prResult.url
-                      ? `PR #${prResult.number ?? ''}: ${prResult.url}`
-                      : `PR created${prResult.number != null ? ` #${prResult.number}` : ''}`
-                    : `${prResult.code ?? 'failed'}: ${prResult.error ?? 'Pull request failed'}`}
+                  {prStatusLabel}
                 </span>
               )}
             </div>

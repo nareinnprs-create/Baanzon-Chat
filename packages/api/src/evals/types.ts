@@ -9,15 +9,7 @@ import type { ServerRequest } from '~/types/http';
 
 /** One persisted step in an eval case's execution trace. */
 export type EvalTraceStep = {
-  type:
-    | 'model'
-    | 'tool'
-    | 'skill'
-    | 'memory'
-    | 'subagent'
-    | 'hitl'
-    | 'background'
-    | 'error';
+  type: 'model' | 'tool' | 'skill' | 'memory' | 'subagent' | 'hitl' | 'background' | 'error';
   name?: string;
   args?: Record<string, unknown>;
   result?: string;

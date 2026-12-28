@@ -37,9 +37,7 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
   deleteMemory: ({ userId, key, agentId }: t.DeleteMemoryParams) => Promise<t.MemoryResult>;
   setMemoryById: (params: t.SetMemoryByIdParams) => Promise<t.SetMemoryByIdResult>;
   setMemoryEmbedding: (params: t.SetMemoryEmbeddingParams) => Promise<t.SetMemoryEmbeddingResult>;
-  getMemoriesWithVectors: (
-    params: t.GetMemoriesWithVectorsParams,
-  ) => Promise<t.IMemoryEntryLean[]>;
+  getMemoriesWithVectors: (params: t.GetMemoriesWithVectorsParams) => Promise<t.IMemoryEntryLean[]>;
   getMemoriesMissingEmbeddings: (
     params: t.GetMemoriesWithVectorsParams,
   ) => Promise<t.IMemoryEntryLean[]>;
@@ -316,7 +314,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
   }: t.GetMemoriesWithVectorsParams): Promise<t.IMemoryEntryLean[]> {
     try {
       const MemoryEntry = mongoose.models.MemoryEntry;
-      const capped = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit as number), 1), 500) : 200;
+      const capped = Number.isFinite(limit)
+        ? Math.min(Math.max(Math.floor(limit as number), 1), 500)
+        : 200;
       return (await MemoryEntry.find({
         userId,
         embeddingVector: { $exists: true, $ne: [] },
@@ -340,7 +340,9 @@ export function createMemoryMethods(mongoose: typeof import('mongoose')): {
   }: t.GetMemoriesWithVectorsParams): Promise<t.IMemoryEntryLean[]> {
     try {
       const MemoryEntry = mongoose.models.MemoryEntry;
-      const capped = Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit as number), 1), 200) : 50;
+      const capped = Number.isFinite(limit)
+        ? Math.min(Math.max(Math.floor(limit as number), 1), 200)
+        : 50;
       return (await MemoryEntry.find({
         userId,
         $and: [

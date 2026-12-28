@@ -5,13 +5,7 @@ export type DocType = 'invoice' | 'quotation' | 'po' | 'credit_note' | 'debit_no
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'partial' | 'overdue';
 export type PaymentMethod = 'cash' | 'upi' | 'card' | 'bank_transfer' | 'cheque' | 'other';
 
-export const DOC_TYPES: DocType[] = [
-  'invoice',
-  'quotation',
-  'po',
-  'credit_note',
-  'debit_note',
-];
+export const DOC_TYPES: DocType[] = ['invoice', 'quotation', 'po', 'credit_note', 'debit_note'];
 export const INVOICE_STATUSES: InvoiceStatus[] = ['draft', 'sent', 'paid', 'partial', 'overdue'];
 export const PAYMENT_METHODS: PaymentMethod[] = [
   'cash',
@@ -492,9 +486,7 @@ export function buildInvoice(
   const isNote = docType === 'credit_note' || docType === 'debit_note';
   const originalInvoiceNumber = optionalText(input.originalInvoiceNumber, 40);
   if (isNote && !originalInvoiceNumber) {
-    throw new BusinessValidationError(
-      'originalInvoiceNumber is required for credit/debit notes',
-    );
+    throw new BusinessValidationError('originalInvoiceNumber is required for credit/debit notes');
   }
   const originalInvoiceDate = input.originalInvoiceDate
     ? normalizeDate(input.originalInvoiceDate, 'originalInvoiceDate')
@@ -1395,8 +1387,7 @@ export function buildB2cRateSummary(invoices: InvoiceData[]): B2cRateSummaryRow[
     const pos = stateCodeFor(invoice);
     for (const item of invoice.lineItems ?? []) {
       const rate = round2(item.gstRate ?? 0);
-      const supplyType: 'INTRA' | 'INTER' =
-        item.igst > 0 || invoice.interState ? 'INTER' : 'INTRA';
+      const supplyType: 'INTRA' | 'INTER' = item.igst > 0 || invoice.interState ? 'INTER' : 'INTRA';
       const key = `${supplyType}|${rate}|${pos}`;
       const entry =
         map.get(key) ??
@@ -1441,7 +1432,14 @@ export interface Gstr1Json {
       inv_typ: 'R';
       itms: Array<{
         num: number;
-        itm_det: { rt: number; txval: number; camt: number; samt: number; iamt: number; csamt: number };
+        itm_det: {
+          rt: number;
+          txval: number;
+          camt: number;
+          samt: number;
+          iamt: number;
+          csamt: number;
+        };
       }>;
     }>;
   }>;
@@ -1483,7 +1481,14 @@ export interface Gstr1Json {
       pos: string;
       itms: Array<{
         num: number;
-        itm_det: { rt: number; txval: number; camt: number; samt: number; iamt: number; csamt: number };
+        itm_det: {
+          rt: number;
+          txval: number;
+          camt: number;
+          samt: number;
+          iamt: number;
+          csamt: number;
+        };
       }>;
     }>;
   }>;
@@ -1500,7 +1505,9 @@ export function buildGstr1Json(
 ): Gstr1Json {
   const docs = (invoices ?? []).filter((invoice) => isSalesDoc(invoice) || isNoteDoc(invoice));
   const sellerGstin =
-    String(options.gstin ?? '').trim().toUpperCase() ||
+    String(options.gstin ?? '')
+      .trim()
+      .toUpperCase() ||
     docs.map((doc) => String(doc.sellerGstin ?? '')).find(Boolean) ||
     '';
   const latestDate = docs
@@ -1670,7 +1677,9 @@ export function buildGstr3bSummary(
     .sort()
     .pop();
   const gstin =
-    String(options.gstin ?? '').trim().toUpperCase() ||
+    String(options.gstin ?? '')
+      .trim()
+      .toUpperCase() ||
     docs.map((doc) => String(doc.sellerGstin ?? '')).find(Boolean) ||
     '';
   const totalOutGst = round2(igst + cgst + sgst);

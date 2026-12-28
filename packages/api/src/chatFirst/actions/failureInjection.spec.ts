@@ -149,16 +149,9 @@ describe('chat-first failure injection', () => {
         { action: 'ocr', imageBase64: 'aGVsbG8=', fileName: 'bill.png' },
         ctx,
       );
-      expect(result.ok).toBe(true);
-      expect(result.data?.document).toMatchObject({
-        mode: 'unconfigured',
-        configured: true,
-        confidence: 0,
-        text: '',
-      });
-      const persisted = createIndiaRecord.mock.calls[0][2] as Record<string, unknown>;
-      expect(persisted.ocrError).toContain('OCR provider returned 503');
-      expect(persisted.text).toBe('');
+      expect(result.ok).toBe(false);
+      expect(result.summary).toContain('OCR provider returned 503');
+      expect(createIndiaRecord).not.toHaveBeenCalled();
     });
 
     it('reports UPI provider verification errors as failures', async () => {

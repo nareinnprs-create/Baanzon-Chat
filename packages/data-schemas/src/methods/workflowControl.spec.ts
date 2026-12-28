@@ -157,9 +157,7 @@ describe('tenant isolation', () => {
     await runAs(TENANT_A, () =>
       methods.saveWorkflowControlRecord({ userId: user, runId: 'run-1', state: 'running' }),
     );
-    expect(
-      await runAs(TENANT_B, () => methods.getWorkflowControlRecord(user, 'run-1')),
-    ).toBeNull();
+    expect(await runAs(TENANT_B, () => methods.getWorkflowControlRecord(user, 'run-1'))).toBeNull();
     expect(
       await runAs(TENANT_B, () => methods.listWorkflowControlRecords({ pendingActionOnly: false })),
     ).toEqual([]);

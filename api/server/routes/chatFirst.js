@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const {
@@ -68,7 +69,10 @@ function normalizeResult(parsed, plan) {
   } else if (raw.approval) {
     approval = raw.approval;
   }
-  const oauthRequired = raw.code === 'OAUTH_REQUIRED' || typeof raw.oauth_url === 'string' || typeof raw.oauthUrl === 'string';
+  const oauthRequired =
+    raw.code === 'OAUTH_REQUIRED' ||
+    typeof raw.oauth_url === 'string' ||
+    typeof raw.oauthUrl === 'string';
   const oauthUrl =
     typeof raw.oauth_url === 'string'
       ? raw.oauth_url

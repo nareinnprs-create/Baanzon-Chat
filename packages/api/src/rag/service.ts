@@ -19,8 +19,8 @@ import type {
 import type { ChunkEmbedder, EmbeddingReport } from './embeddings';
 import type { VectorStore, KnowledgeStore } from './types';
 import type { RagActor } from './authorization';
-import { canWriteCollection, canUseScope } from './authorization';
 import { RagError, badRequest, forbidden, notFound } from './errors';
+import { canWriteCollection, canUseScope } from './authorization';
 import { embedChunks, EMBED_REMEDY } from './embeddings';
 import { RAG_DEFAULTS } from './config';
 import { chunkText } from './chunker';

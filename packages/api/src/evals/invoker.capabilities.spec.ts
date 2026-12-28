@@ -96,9 +96,9 @@ describe('createEvalInvokers - traces and capabilities', () => {
     });
     const invoke = jest.fn().mockResolvedValue({ content: 'done' });
     const buildModel = jest.fn().mockResolvedValue({ run: { invoke } });
-    const loadAgentSkills = jest.fn().mockResolvedValue([
-      { name: 'code-review', instructions: 'Check edge cases.' },
-    ]);
+    const loadAgentSkills = jest
+      .fn()
+      .mockResolvedValue([{ name: 'code-review', instructions: 'Check edge cases.' }]);
     const loadAgentMemories = jest.fn().mockResolvedValue([{ content: 'Prefers TypeScript.' }]);
     const invokers = createEvalInvokers(
       makeDeps({ db, buildModel, loadAgentSkills, loadAgentMemories }),

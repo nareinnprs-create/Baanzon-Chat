@@ -20,9 +20,7 @@ export interface RouteAuditActor {
 
 export interface RouteAuditConfig {
   recordAuditEntry: (input: RecordAuditEntryInput) => Promise<unknown>;
-  action:
-    | AuditAction
-    | ((req: ServerRequest, res: Response, body: unknown) => AuditAction);
+  action: AuditAction | ((req: ServerRequest, res: Response, body: unknown) => AuditAction);
   target: AuditTarget | ((req: ServerRequest, res: Response, body: unknown) => AuditTarget);
   metadata?: (req: ServerRequest, res: Response, body: unknown) => AuditMetadata | undefined;
   severity?: AuditSeverity | ((outcome: AuditOutcome) => AuditSeverity);
@@ -125,7 +123,9 @@ export function createRouteAudit(config: RouteAuditConfig): RequestHandler {
     res.json = (body?: unknown) => finish(body, () => originalJson(body)) as Response;
     res.send = (body?: unknown) => finish(body, () => originalSend(body)) as Response;
     res.end = ((...args: unknown[]) =>
-      finish(args[0], () => (originalEnd as (...a: unknown[]) => unknown)(...args))) as Response['end'];
+      finish(args[0], () =>
+        (originalEnd as (...a: unknown[]) => unknown)(...args),
+      )) as Response['end'];
 
     next();
   };

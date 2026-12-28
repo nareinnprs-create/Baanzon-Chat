@@ -27,7 +27,9 @@ const auditConfig = (action) =>
     metadata: (req) => ({
       principalType: req.params.principalType,
       principalId: req.params.principalId,
-      ...(Array.isArray(req.body?.fields) ? { fields: req.body.fields.join(',').slice(0, 500) } : {}),
+      ...(Array.isArray(req.body?.fields)
+        ? { fields: req.body.fields.join(',').slice(0, 500) }
+        : {}),
     }),
   });
 

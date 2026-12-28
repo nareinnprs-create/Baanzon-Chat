@@ -1,9 +1,9 @@
 import { tool } from '@librechat/agents/langchain/tools';
-import type { LCTool } from '@librechat/agents';
 import type { DynamicStructuredTool } from '@librechat/agents/langchain/tools';
-import { isCodingAgentToolName } from './types';
+import type { LCTool } from '@librechat/agents';
 import type { CodingAgentService } from './service';
 import { getCodingAgentToolDefinition } from './toolDefinitions';
+import { isCodingAgentToolName } from './types';
 
 const MAX_TOOL_RESULT_CHARS = 200_000;
 
@@ -44,7 +44,9 @@ export function createCodingAgentLangChainTools({
       {
         name: definition.name,
         description: definition.description,
-        schema: structuredClone(definition.parameters) as unknown as NonNullable<LCTool['parameters']>,
+        schema: structuredClone(definition.parameters) as unknown as NonNullable<
+          LCTool['parameters']
+        >,
       },
     );
     tools.push(instance as unknown as DynamicStructuredTool);

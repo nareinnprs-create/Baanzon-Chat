@@ -5,8 +5,8 @@ import { HumanMessage, initializeModel, Providers, SystemMessage } from '@librec
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { ClientOptions, GraphTools } from '@librechat/agents';
 import type { AppConfig } from '@librechat/data-schemas';
-import type { EndpointDbMethods, ServerRequest } from '~/types';
 import type { EvalTargetInvokers, EvalTraceStep } from './types';
+import type { EndpointDbMethods, ServerRequest } from '~/types';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { omitTitleOptions } from '~/agents/client';
 
@@ -526,8 +526,7 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
               (isRecord(skill) && typeof skill.name === 'string' && skill.name.trim() !== ''),
           )
         : [];
-      const hasConfiguredSkills =
-        configuredSkills.length > 0 && agent.skills_enabled !== false;
+      const hasConfiguredSkills = configuredSkills.length > 0 && agent.skills_enabled !== false;
       const wantsMemory = agent.memory === true;
       const hasSubagents = hasConfiguredSubagents(agent);
       const wantsBackground = agent.run_in_background === true;

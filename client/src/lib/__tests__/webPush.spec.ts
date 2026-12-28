@@ -19,7 +19,10 @@ const setPushEnvironment = (registration: unknown) => {
       ready: Promise.resolve(registration),
     },
   });
-  Object.defineProperty(window, 'PushManager', { configurable: true, value: function PushManager() {} });
+  Object.defineProperty(window, 'PushManager', {
+    configurable: true,
+    value: function PushManager() {},
+  });
   Object.defineProperty(window, 'Notification', {
     configurable: true,
     value: { requestPermission: jest.fn(async () => 'granted') },

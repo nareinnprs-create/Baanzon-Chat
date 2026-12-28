@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button, Spinner } from '@librechat/client';
 import { useDocumentTitle, useLocalize } from '~/hooks';
-import MarketingLayout from './MarketingLayout';
 import { localizeMarketing as copy } from './copy';
+import MarketingLayout from './MarketingLayout';
 
 type StatusPayload = { status: string; checks: Record<string, string> };
 type StatusState =

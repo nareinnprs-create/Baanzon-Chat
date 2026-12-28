@@ -59,7 +59,6 @@
   "com_ui_image_editor_share": "Share",
   "com_ui_image_editor_share_copied": "Image link copied.",
   "com_ui_image_editor_share_failed": "Could not share this image.",
-  "com_ui_image_editor_save": "Save",
   "com_ui_image_editor_edit_again": "Edit again",
   "com_ui_image_editor_back_to_canvas": "Back to mask",
   "com_ui_image_editor_seed": "Seed",
@@ -73,6 +72,5 @@
   "com_ui_image_editor_history_error": "Could not load edit history.",
   "com_ui_image_editor_history_use": "Use as source",
   "com_ui_image_editor_retry": "Retry",
-  "com_ui_image_editor_close": "Close",
   "com_ui_image_editor_loading": "Loading..."
 }

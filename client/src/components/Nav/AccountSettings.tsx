@@ -17,9 +17,9 @@ import {
 } from 'lucide-react';
 import { useGetStartupConfig, useGetUserBalance, useBillingSubscription } from '~/data-provider';
 import { ArchivedChatsModal } from '~/components/Nav/SettingsTabs/General/ArchivedChatsModal';
+import { settingsDialogOpenAtom } from './Settings/state';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
-import { settingsDialogOpenAtom } from './Settings/state';
 import Settings from './Settings';
 import store from '~/store';
 

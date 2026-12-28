@@ -1,7 +1,4 @@
-import {
-  backfillMemoryEmbeddings,
-  createMemoryVectorRecall,
-} from './vectorIndex';
+import { backfillMemoryEmbeddings, createMemoryVectorRecall } from './vectorIndex';
 
 const NOW = new Date('2026-12-26T12:00:00.000Z');
 
@@ -11,7 +8,12 @@ describe('createMemoryVectorRecall', () => {
     const listWithVectors = jest.fn(async () => [
       { key: 'city', value: 'Pune', embeddingVector: [1, 0], updated_at: NOW },
       { key: 'drink', value: 'chai', embeddingVector: [0, 1], updated_at: NOW },
-      { key: 'expired', value: 'Pune', embeddingVector: [1, 0], expiresAt: '2026-01-01T00:00:00.000Z' },
+      {
+        key: 'expired',
+        value: 'Pune',
+        embeddingVector: [1, 0],
+        expiresAt: '2026-01-01T00:00:00.000Z',
+      },
     ]);
     const recall = createMemoryVectorRecall({
       userId: 'u-1',

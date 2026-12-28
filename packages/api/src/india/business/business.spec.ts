@@ -30,17 +30,17 @@ import {
   type InvoiceData,
 } from './billing';
 import {
-  AccountingSyncError,
-  createAccountingSyncAdapter,
-  resolveAccountingSyncConfig,
-} from './accounting';
-import {
   buildReminderMessage,
   buildUdhaarEntry,
   computeLedger,
   summarizeUdhaar,
   type UdhaarEntryData,
 } from './udhaar';
+import {
+  AccountingSyncError,
+  createAccountingSyncAdapter,
+  resolveAccountingSyncConfig,
+} from './accounting';
 import { buildExpense, createOcrAdapter, parseBillText, summarizeCashflow } from './expenses';
 import { generateWhatsAppCopilot } from './whatsapp';
 import { createBusinessHandlers } from './handlers';
@@ -1538,7 +1538,15 @@ describe('createBusinessHandlers', () => {
     const accounting = exportAccountingCsv({
       invoices: [],
       expenses: [
-        { date: '2026-12-10', vendor: 'Airtel', amount: 500, gstAmount: 90, cgst: 20, sgst: 20, igst: 50 },
+        {
+          date: '2026-12-10',
+          vendor: 'Airtel',
+          amount: 500,
+          gstAmount: 90,
+          cgst: 20,
+          sgst: 20,
+          igst: 50,
+        },
       ],
     });
     expect(accounting).toContain('"20.00","20.00","50.00","90.00"');
@@ -1604,7 +1612,9 @@ describe('createBusinessHandlers', () => {
     // newest consent record wins when store returns newest-first
     const explicitDeny = mockResponse();
     await prodHandlers.whatsappCopilot(
-      serverRequest({ body: { intent: 'campaign', optedIn: false, context: { headline: 'Sale' } } }),
+      serverRequest({
+        body: { intent: 'campaign', optedIn: false, context: { headline: 'Sale' } },
+      }),
       explicitDeny.res,
     );
     expect(explicitDeny.body?.text).toBe('');
@@ -1665,7 +1675,9 @@ describe('accounting sync adapter', () => {
   it('resolves config and fails closed when missing env', async () => {
     const empty = resolveAccountingSyncConfig({} as NodeJS.ProcessEnv);
     expect(empty.configured).toBe(false);
-    expect(empty.missing).toEqual(expect.arrayContaining(['ACCOUNTING_SYNC_PROVIDER', 'TALLY_SYNC_URL']));
+    expect(empty.missing).toEqual(
+      expect.arrayContaining(['ACCOUNTING_SYNC_PROVIDER', 'TALLY_SYNC_URL']),
+    );
     const adapter = createAccountingSyncAdapter({ env: {} as NodeJS.ProcessEnv });
     const invoice = baseInvoice();
     await expect(adapter.syncInvoice(invoice)).rejects.toBeInstanceOf(AccountingSyncError);
@@ -1682,7 +1694,9 @@ describe('accounting sync adapter', () => {
   });
 
   it('pushes Tally XML and Zoho JSON when configured and maps provider failures', async () => {
-    const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ reference: 'ref-1' }) });
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValue({ ok: true, status: 200, json: async () => ({ reference: 'ref-1' }) });
     const tally = createAccountingSyncAdapter({
       env: {
         ACCOUNTING_SYNC_PROVIDER: 'tally',
@@ -1703,7 +1717,9 @@ describe('accounting sync adapter', () => {
       }),
     );
 
-    const zohoFetch = jest.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ invoice_id: 'Z-1' }) });
+    const zohoFetch = jest
+      .fn()
+      .mockResolvedValue({ ok: true, status: 201, json: async () => ({ invoice_id: 'Z-1' }) });
     const zoho = createAccountingSyncAdapter({
       env: {
         ACCOUNTING_SYNC_PROVIDER: 'zoho',
@@ -1726,7 +1742,10 @@ describe('accounting sync adapter', () => {
     );
 
     const failing = createAccountingSyncAdapter({
-      env: { ACCOUNTING_SYNC_PROVIDER: 'tally', TALLY_SYNC_URL: 'https://tally.example/import' } as NodeJS.ProcessEnv,
+      env: {
+        ACCOUNTING_SYNC_PROVIDER: 'tally',
+        TALLY_SYNC_URL: 'https://tally.example/import',
+      } as NodeJS.ProcessEnv,
       fetchImpl: jest.fn().mockResolvedValue({ ok: false, status: 500 }) as unknown as typeof fetch,
     });
     await expect(failing.syncInvoice(invoice)).rejects.toMatchObject({ status: 502 });

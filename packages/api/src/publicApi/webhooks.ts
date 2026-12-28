@@ -1,7 +1,7 @@
+import { isIP } from 'node:net';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { logger, encodeCursor } from '@librechat/data-schemas';
 import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
-import { lookup as dnsLookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
 import type { Request, Response } from 'express';
 import type { PublicApiRequest } from './auth';
 import { sendOpenAIError } from './errors';
@@ -24,7 +24,10 @@ const defaultResolveHost: HostResolver = async (hostname) => {
 
 function isPrivateIPv4(address: string): boolean {
   const parts = address.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
+  if (
+    parts.length !== 4 ||
+    parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
+  ) {
     return true;
   }
   const [a, b] = parts;
@@ -100,7 +103,10 @@ function isPrivateIPv6(address: string): boolean {
     return true;
   }
   /** IPv4-mapped (::ffff:0:0/96) and IPv4-compatible (::/96) forms. */
-  if (groups.slice(0, 5).every((group) => group === 0) && (groups[5] === 0xffff || groups[5] === 0)) {
+  if (
+    groups.slice(0, 5).every((group) => group === 0) &&
+    (groups[5] === 0xffff || groups[5] === 0)
+  ) {
     return isPrivateIPv4(ipv4FromGroups(groups[6], groups[7]));
   }
   /** NAT64 well-known prefix 64:ff9b::/96. */
@@ -130,7 +136,10 @@ export function isPrivateAddress(address: string): boolean {
   if (typeof address !== 'string') {
     return true;
   }
-  const trimmed = address.trim().replace(/^\[|\]$/g, '').split('%')[0];
+  const trimmed = address
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .split('%')[0];
   const family = isIP(trimmed);
   if (family === 4) {
     return isPrivateIPv4(trimmed);
@@ -176,7 +185,10 @@ export async function validateWebhookUrl(
   if (parsed.username || parsed.password) {
     return { ok: false, reason: 'credentials_not_allowed' };
   }
-  const hostname = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+  const hostname = parsed.hostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
   if (!hostname) {
     return { ok: false, reason: 'missing_hostname' };
   }
@@ -188,7 +200,11 @@ export async function validateWebhookUrl(
     if (isPrivateAddress(hostname)) {
       return { ok: false, reason: 'private_address' };
     }
-    return { ok: true, url: parsed.toString(), addresses: [{ address: hostname, family: literalFamily }] };
+    return {
+      ok: true,
+      url: parsed.toString(),
+      addresses: [{ address: hostname, family: literalFamily }],
+    };
   }
   const resolveHost = options.resolveHost ?? defaultResolveHost;
   let addresses: HostAddress[];
@@ -669,7 +685,8 @@ export function createWebhookHandlers(deps: {
 
   function pageParams(req: Request): { limit: number; cursor?: string } {
     const rawLimit = Number(req.query.limit);
-    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 200) : 50;
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 200) : 50;
     const rawCursor = req.query.cursor;
     const cursor = typeof rawCursor === 'string' && rawCursor.length > 0 ? rawCursor : undefined;
     return { limit, ...(cursor ? { cursor } : {}) };

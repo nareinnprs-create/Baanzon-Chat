@@ -1,10 +1,10 @@
-import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promises as fs } from 'node:fs';
+import type { CodingEnvironmentBridge, CodingEnvironmentSession } from './environmentBridge';
+import type { CommandRunner } from './command';
 import { createCodingAgentService, resolveCodingAgentSettings } from './service';
 import { createLocalCommandRunner } from './command';
-import type { CommandRunner } from './command';
-import type { CodingEnvironmentBridge, CodingEnvironmentSession } from './environmentBridge';
 
 jest.setTimeout(60_000);
 
@@ -32,8 +32,10 @@ describe('coding agent service', () => {
       }),
     ).toEqual({ enabled: true, workspaceDir: root, maxSteps: 10 });
     expect(
-      resolveCodingAgentSettings({ CODING_AGENT_WORKSPACE_DIR: root, CODING_AGENT_ENABLED: 'false' })
-        .enabled,
+      resolveCodingAgentSettings({
+        CODING_AGENT_WORKSPACE_DIR: root,
+        CODING_AGENT_ENABLED: 'false',
+      }).enabled,
     ).toBe(false);
   });
 

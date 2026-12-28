@@ -15,12 +15,18 @@ function htmlResponse(html: string, status = 200, headers: Record<string, string
 }
 
 describe('isPrivatePageAddress', () => {
-  it.each(['127.0.0.1', '10.0.0.1', '192.168.1.5', '169.254.169.254', '172.16.0.1', '::1', 'fc00::1', 'fe80::1'])(
-    'flags %s as private',
-    (address) => {
-      expect(isPrivatePageAddress(address)).toBe(true);
-    },
-  );
+  it.each([
+    '127.0.0.1',
+    '10.0.0.1',
+    '192.168.1.5',
+    '169.254.169.254',
+    '172.16.0.1',
+    '::1',
+    'fc00::1',
+    'fe80::1',
+  ])('flags %s as private', (address) => {
+    expect(isPrivatePageAddress(address)).toBe(true);
+  });
 
   it('allows public addresses', () => {
     expect(isPrivatePageAddress('93.184.216.34')).toBe(false);
@@ -51,7 +57,9 @@ describe('createDeepResearchPageReader', () => {
 
     await expect(reader.read('http://127.0.0.1/admin', signal)).resolves.toBeNull();
     await expect(reader.read('http://localhost:8080/', signal)).resolves.toBeNull();
-    await expect(reader.read('http://169.254.169.254/latest/meta-data', signal)).resolves.toBeNull();
+    await expect(
+      reader.read('http://169.254.169.254/latest/meta-data', signal),
+    ).resolves.toBeNull();
     await expect(reader.read('file:///etc/passwd', signal)).resolves.toBeNull();
     await expect(reader.read('https://internal.example/page', signal)).resolves.toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();

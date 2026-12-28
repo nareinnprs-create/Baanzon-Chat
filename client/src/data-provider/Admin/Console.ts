@@ -68,7 +68,9 @@ async function adminRequest<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export async function listAdminGroups(params: { search?: string; limit?: number; offset?: number } = {}) {
+export async function listAdminGroups(
+  params: { search?: string; limit?: number; offset?: number } = {},
+) {
   const query = new URLSearchParams();
   if (params.search) query.set('search', params.search);
   if (params.limit != null) query.set('limit', String(params.limit));

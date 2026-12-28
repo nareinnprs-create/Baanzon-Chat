@@ -429,9 +429,7 @@ describe('knowledge routes', () => {
 
     it('POST sync validates the provider and collection before calling connectors', async () => {
       const id = await createCollection('sync-target');
-      const noProvider = await request(buildApp())
-        .post(`/api/knowledge/${id}/sync`)
-        .send({});
+      const noProvider = await request(buildApp()).post(`/api/knowledge/${id}/sync`).send({});
       expect(noProvider.status).toBe(400);
       expect(noProvider.body.error).toBe('provider is required');
 

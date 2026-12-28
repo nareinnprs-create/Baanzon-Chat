@@ -135,9 +135,7 @@ export function evaluateRegressionGate(
     reasons.push('no cases to compare');
   }
   if (comparison.regressions.length > maxRegressions) {
-    reasons.push(
-      `${comparison.regressions.length} regression(s) exceed max ${maxRegressions}`,
-    );
+    reasons.push(`${comparison.regressions.length} regression(s) exceed max ${maxRegressions}`);
   }
   if (comparison.passRate.candidate < minPassRate) {
     reasons.push(
@@ -153,10 +151,7 @@ export function evaluateRegressionGate(
 }
 
 /** Latest run from a list for a dataset name (or any dataset when omitted). */
-export function findBaselineRun(
-  runs: EvalRunLike[],
-  datasetName?: string,
-): EvalRunLike | null {
+export function findBaselineRun(runs: EvalRunLike[], datasetName?: string): EvalRunLike | null {
   for (const run of runs) {
     if (!datasetName || run.datasetName === datasetName) {
       return run;

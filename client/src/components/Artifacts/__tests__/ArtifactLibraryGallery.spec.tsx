@@ -1,7 +1,7 @@
 import { dataService } from 'librechat-data-provider';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import ArtifactLibrary from '../ArtifactLibrary';
 import { artifactGalleryApi } from '../galleryApi';
+import ArtifactLibrary from '../ArtifactLibrary';
 
 jest.mock('librechat-data-provider', () => {
   const actual =
@@ -116,8 +116,6 @@ describe('ArtifactLibrary gallery and publish', () => {
     expect(await screen.findByText('com_ui_artifact_library_publish_failed')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('artifact-gallery-toggle'));
-    expect(
-      await screen.findByText('com_ui_artifact_library_gallery_failed'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('com_ui_artifact_library_gallery_failed')).toBeInTheDocument();
   });
 });

@@ -152,7 +152,8 @@ export default function ImportWizard({
     preview != null &&
     preview.provider !== 'unknown' &&
     preview.provider !== provider;
-  const canUpload = file != null && preview != null && preview.provider !== 'unknown' && !isUploading;
+  const canUpload =
+    file != null && preview != null && preview.provider !== 'unknown' && !isUploading;
 
   return (
     <div className="flex flex-col gap-4" data-testid="import-wizard">
@@ -161,9 +162,7 @@ export default function ImportWizard({
           <Upload className="size-4" aria-hidden="true" />
           {tr('com_ui_import_wizard_title')}
         </h3>
-        <p className="mt-1 text-sm text-text-secondary">
-          {tr('com_ui_import_wizard_description')}
-        </p>
+        <p className="mt-1 text-sm text-text-secondary">{tr('com_ui_import_wizard_description')}</p>
       </div>
 
       <fieldset>
@@ -224,9 +223,7 @@ export default function ImportWizard({
           }}
           className="mt-2 block w-full cursor-pointer rounded-lg border border-border-light bg-surface-primary px-3 py-2 text-sm text-text-primary file:mr-3 file:rounded-md file:border-0 file:bg-surface-tertiary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
         />
-        <p className="mt-1 text-xs text-text-secondary">
-          {tr('com_ui_import_wizard_file_hint')}
-        </p>
+        <p className="mt-1 text-xs text-text-secondary">{tr('com_ui_import_wizard_file_hint')}</p>
       </div>
 
       {parseError != null && (
@@ -238,7 +235,9 @@ export default function ImportWizard({
       {preview != null && preview.provider !== 'unknown' && (
         <Alert variant="info" data-testid="import-preview">
           {tr('com_ui_import_wizard_detected', {
-            provider: localize(`com_ui_import_wizard_provider_${preview.provider}` as TranslationKeys),
+            provider: localize(
+              `com_ui_import_wizard_provider_${preview.provider}` as TranslationKeys,
+            ),
             count: preview.count,
           })}
         </Alert>
@@ -247,7 +246,9 @@ export default function ImportWizard({
       {providerMismatch && preview != null && preview.provider !== 'unknown' && (
         <Alert variant="warning" data-testid="import-mismatch">
           {tr('com_ui_import_wizard_mismatch', {
-            detected: localize(`com_ui_import_wizard_provider_${preview.provider}` as TranslationKeys),
+            detected: localize(
+              `com_ui_import_wizard_provider_${preview.provider}` as TranslationKeys,
+            ),
             selected: localize(`com_ui_import_wizard_provider_${provider}` as TranslationKeys),
           })}
         </Alert>

@@ -1,10 +1,4 @@
 import {
-  BusinessValidationError,
-  type OcrAdapter,
-  type OcrExtractInput,
-  type OcrExtractResult,
-} from './types';
-import {
   PAYMENT_METHODS,
   gstinStateCode,
   parseNumeric,
@@ -12,6 +6,12 @@ import {
   type InvoiceData,
   type PaymentMethod,
 } from './billing';
+import {
+  BusinessValidationError,
+  type OcrAdapter,
+  type OcrExtractInput,
+  type OcrExtractResult,
+} from './types';
 
 export type ExpenseSource = 'manual' | 'bill_ocr';
 
@@ -448,8 +448,7 @@ export function buildExpense(input: ExpenseInput, options: { now?: Date } = {}):
     }
   }
   const taxable = round2(amount - gstAmount);
-  const derivedRate =
-    gstAmount > 0 && taxable > 0 ? round2((gstAmount * 100) / taxable) : 0;
+  const derivedRate = gstAmount > 0 && taxable > 0 ? round2((gstAmount * 100) / taxable) : 0;
   const gstRateRaw = input.gstRate === undefined ? derivedRate : parseNumeric(input.gstRate);
   if (gstRateRaw === null || gstRateRaw < 0 || gstRateRaw > 100) {
     throw new BusinessValidationError('gstRate must be between 0 and 100');

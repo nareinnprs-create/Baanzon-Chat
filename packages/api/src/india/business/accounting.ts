@@ -166,7 +166,10 @@ export function createAccountingSyncAdapter(
       try {
         const payload = (await response.json()) as Record<string, unknown>;
         const candidate =
-          payload?.invoice_id ?? payload?.invoice_number ?? payload?.reference ?? payload?.TALLYMESSAGE;
+          payload?.invoice_id ??
+          payload?.invoice_number ??
+          payload?.reference ??
+          payload?.TALLYMESSAGE;
         if (typeof candidate === 'string' && candidate.trim()) reference = candidate.trim();
       } catch {
         // Tally often returns XML/text; reference is optional.

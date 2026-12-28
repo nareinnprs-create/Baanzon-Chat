@@ -171,9 +171,7 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
     if (isAdmin(req) || asString(listing.authorId) === userId) {
       return true;
     }
-    return (
-      listing.status === 'published' && visibleToTenant(listing.tenantId, tenantOf(req))
-    );
+    return listing.status === 'published' && visibleToTenant(listing.tenantId, tenantOf(req));
   }
 
   async function loadVisibleListing(req: MarketplaceRequest, res: Response) {
@@ -327,10 +325,12 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
         return res.status(404).json({ error: 'Marketplace listing not found' });
       }
       const timestamp = now().toISOString();
-      await deps.collections().listings.updateOne(
-        { _id: asString(listing._id) },
-        { $set: { status: 'unpublished', updatedAt: timestamp } },
-      );
+      await deps
+        .collections()
+        .listings.updateOne(
+          { _id: asString(listing._id) },
+          { $set: { status: 'unpublished', updatedAt: timestamp } },
+        );
       const updated = await deps.collections().listings.findOne({ _id: asString(listing._id) });
       return res.json({ listing: listingView(updated ?? listing) });
     } catch {
@@ -391,10 +391,9 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
         return res.status(404).json({ error: 'Listing is not installed' });
       }
       const timestamp = now().toISOString();
-      await deps.collections().installs.updateOne(
-        { listingId, userId },
-        { $set: { enabled, updatedAt: timestamp } },
-      );
+      await deps
+        .collections()
+        .installs.updateOne({ listingId, userId }, { $set: { enabled, updatedAt: timestamp } });
       const stats = await installStats(listingId);
       return res.json({
         listingId,
@@ -411,9 +410,7 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
   async function installed(req: MarketplaceRequest, res: Response): Promise<Response> {
     try {
       const userId = userIdOf(req);
-      const rows = await deps.collections()
-        .installs.find({ userId, kind: deps.kind })
-        .toArray();
+      const rows = await deps.collections().installs.find({ userId, kind: deps.kind }).toArray();
       const items: Array<Record<string, unknown>> = [];
       for (const row of rows) {
         const listing = await deps.collections().listings.findOne({ _id: asString(row.listingId) });
@@ -470,18 +467,11 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
       }
       const rating = req.body?.rating;
       const comment = req.body?.comment == null ? '' : req.body.comment;
-      if (
-        typeof rating !== 'number' ||
-        !Number.isInteger(rating) ||
-        rating < 1 ||
-        rating > 5
-      ) {
+      if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) {
         return res.status(400).json({ error: 'rating must be an integer between 1 and 5' });
       }
       if (typeof comment !== 'string' || comment.length > MAX_COMMENT) {
-        return res
-          .status(400)
-          .json({ error: `comment must be at most ${MAX_COMMENT} characters` });
+        return res.status(400).json({ error: `comment must be at most ${MAX_COMMENT} characters` });
       }
       const listingId = asString(listing._id);
       const userId = userIdOf(req);
@@ -514,9 +504,7 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
     }
     try {
       const status = query(req, 'status') || 'pending';
-      const rows = await deps.collections()
-        .listings.find({ kind: deps.kind, status })
-        .toArray();
+      const rows = await deps.collections().listings.find({ kind: deps.kind, status }).toArray();
       rows.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
       return res.json({ listings: rows.map(listingView) });
     } catch {
@@ -618,7 +606,8 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
           averageRating: rating.average,
         });
       }
-      const rows = await deps.collections()
+      const rows = await deps
+        .collections()
         .listings.find({ kind: deps.kind, authorId: userId })
         .toArray();
       const items = await Promise.all(

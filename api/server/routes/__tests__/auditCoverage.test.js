@@ -187,10 +187,7 @@ describe('route audit coverage', () => {
       }),
     );
 
-    await request(app)
-      .post('/api/admin/groups/g1/members')
-      .send({ userId: 'user-2' })
-      .expect(200);
+    await request(app).post('/api/admin/groups/g1/members').send({ userId: 'user-2' }).expect(200);
     expect(mockRecordAuditEntry).toHaveBeenLastCalledWith(
       expect.objectContaining({
         action: 'admin.group_member_added',

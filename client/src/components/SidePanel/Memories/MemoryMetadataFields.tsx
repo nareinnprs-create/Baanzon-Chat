@@ -120,10 +120,7 @@ export default function MemoryMetadataFields({
 
       {onProjectIdChange != null && (
         <div className="space-y-2">
-          <Label
-            htmlFor={`${idPrefix}-project`}
-            className="text-sm font-medium text-text-primary"
-          >
+          <Label htmlFor={`${idPrefix}-project`} className="text-sm font-medium text-text-primary">
             {projectLabel}
           </Label>
           <Input

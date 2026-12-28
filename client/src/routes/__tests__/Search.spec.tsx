@@ -1,6 +1,6 @@
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
 import { useRecoilValue } from 'recoil';
+import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useCrossEntitySearch, useMessagesInfiniteQuery } from '~/data-provider';
 import Search from '../Search';

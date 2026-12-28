@@ -16,7 +16,11 @@ import {
 describe('workflow trigger config normalization', () => {
   it('normalizes once, interval, cron and webhook configs', () => {
     expect(
-      normalizeWorkflowTriggerConfig({ type: 'once', name: '  one shot ', at: '2026-01-02T03:04:05Z' }),
+      normalizeWorkflowTriggerConfig({
+        type: 'once',
+        name: '  one shot ',
+        at: '2026-01-02T03:04:05Z',
+      }),
     ).toEqual({ type: 'once', name: 'one shot', at: '2026-01-02T03:04:05.000Z' });
     expect(
       normalizeWorkflowTriggerConfig({
@@ -90,7 +94,10 @@ describe('scheduleWorkflowTrigger', () => {
 
   it('returns at for once, next cron for cron and no schedule for webhook', () => {
     expect(
-      scheduleWorkflowTrigger({ type: 'once', at: '2026-01-01T00:05:00.000Z' }, now).nextRunAt?.toISOString(),
+      scheduleWorkflowTrigger(
+        { type: 'once', at: '2026-01-01T00:05:00.000Z' },
+        now,
+      ).nextRunAt?.toISOString(),
     ).toBe('2026-01-01T00:05:00.000Z');
     expect(
       scheduleWorkflowTrigger(
@@ -118,7 +125,11 @@ describe('webhook tokens', () => {
   });
 
   it('sanitizes trigger records by removing the stored hash', () => {
-    const sanitized = sanitizeWorkflowTrigger({ _id: 't1', type: 'webhook', webhookTokenHash: 'h' });
+    const sanitized = sanitizeWorkflowTrigger({
+      _id: 't1',
+      type: 'webhook',
+      webhookTokenHash: 'h',
+    });
     expect(sanitized).toEqual({ _id: 't1', type: 'webhook' });
   });
 });
@@ -126,7 +137,9 @@ describe('webhook tokens', () => {
 describe('runDueWorkflowTriggers', () => {
   const now = new Date('2026-01-01T01:00:00.000Z');
 
-  function dueRecord(overrides: Partial<WorkflowTriggerRunnerRecord> = {}): WorkflowTriggerRunnerRecord {
+  function dueRecord(
+    overrides: Partial<WorkflowTriggerRunnerRecord> = {},
+  ): WorkflowTriggerRunnerRecord {
     return {
       id: 't1',
       workflowId: 'wf-1',
@@ -143,7 +156,10 @@ describe('runDueWorkflowTriggers', () => {
     const started: Array<{ runId: string; triggerId: string; workflowId: string }> = [];
     const deps: WorkflowTriggerRunnerDeps = {
       clock: () => now,
-      listDueTriggers: async () => [dueRecord(), dueRecord({ id: 't2', type: 'once', at: '2026-01-01T00:30:00.000Z' })],
+      listDueTriggers: async () => [
+        dueRecord(),
+        dueRecord({ id: 't2', type: 'once', at: '2026-01-01T00:30:00.000Z' }),
+      ],
       claimTrigger: async (input) => {
         claims.push({ triggerId: input.triggerId, runId: input.runId, nextRunAt: input.nextRunAt });
         return true;
@@ -181,7 +197,10 @@ describe('runDueWorkflowTriggers', () => {
       },
       createRunId: (workflowId, triggerId) => `${workflowId}-${triggerId}`,
     });
-    const [a, b] = await Promise.all([runDueWorkflowTriggers(makeDeps()), runDueWorkflowTriggers(makeDeps())]);
+    const [a, b] = await Promise.all([
+      runDueWorkflowTriggers(makeDeps()),
+      runDueWorkflowTriggers(makeDeps()),
+    ]);
     expect(started).toEqual(['wf-1-t1']);
     expect(a.started + b.started).toBe(1);
     expect(a.claimed + b.claimed).toBe(1);

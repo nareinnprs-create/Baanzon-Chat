@@ -17,7 +17,9 @@ jest.mock(
     normalizeTier: () => 'free',
     isLikelyHallucination: () => false,
     normalizeVoiceLang: (value) => {
-      const base = String(value || '').toLowerCase().split(/[-_]/)[0];
+      const base = String(value || '')
+        .toLowerCase()
+        .split(/[-_]/)[0];
       return ['en', 'hi', 'ta', 'ur'].includes(base) ? base : null;
     },
     resolveVoiceLang: (reported, text) => {
@@ -70,9 +72,11 @@ jest.mock('~/server/services/billing/entitlements', () => ({
 const express = require('express');
 const request = require('supertest');
 
-const WAV_BASE64 = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE')]).toString(
-  'base64',
-);
+const WAV_BASE64 = Buffer.concat([
+  Buffer.from('RIFF'),
+  Buffer.alloc(4),
+  Buffer.from('WAVE'),
+]).toString('base64');
 
 describe('voice route Bhashini wiring', () => {
   function buildApp() {

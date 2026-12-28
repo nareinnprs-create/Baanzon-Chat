@@ -302,10 +302,7 @@ router.get('/recall', checkMemoryRead, configMiddleware, async (req, res) => {
      * the memory rows. When the store has no vectors yet, fall through to the
      * bounded embedding rerank (or deterministic ranking).
      */
-    if (
-      memoryRecallEmbeddings != null &&
-      typeof getMemoriesWithVectors === 'function'
-    ) {
+    if (memoryRecallEmbeddings != null && typeof getMemoriesWithVectors === 'function') {
       const persistentRecall = createMemoryVectorRecall({
         userId: req.user.id,
         embedder: memoryRecallEmbeddings,

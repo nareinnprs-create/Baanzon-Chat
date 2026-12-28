@@ -82,9 +82,9 @@ describe('AdminConsole', () => {
     mockListRoleMembers
       .mockReset()
       .mockResolvedValue({ members: [{ id: 'u1', name: 'Ada Lovelace' }], total: 1 });
-    mockListOrganizations.mockReset().mockResolvedValue([
-      { id: 'o1', name: 'Acme', slug: 'acme', status: 'active' },
-    ]);
+    mockListOrganizations
+      .mockReset()
+      .mockResolvedValue([{ id: 'o1', name: 'Acme', slug: 'acme', status: 'active' }]);
     mockCreateOrganization.mockReset().mockResolvedValue({ id: 'o2', name: 'Globex' });
     mockDeleteOrganization.mockReset().mockResolvedValue(undefined);
     mockListWorkspaces
@@ -102,7 +102,9 @@ describe('AdminConsole', () => {
       target: { value: 'Sales' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_create_group' }));
-    await waitFor(() => expect(mockCreateGroup).toHaveBeenCalledWith({ name: 'Sales', description: undefined }));
+    await waitFor(() =>
+      expect(mockCreateGroup).toHaveBeenCalledWith({ name: 'Sales', description: undefined }),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_delete Support' }));
     await waitFor(() => expect(mockDeleteGroup).toHaveBeenCalledWith('g1'));
@@ -124,7 +126,9 @@ describe('AdminConsole', () => {
     fireEvent.change(screen.getByLabelText('com_ui_admin_console_organization_name'), {
       target: { value: 'Globex' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_create_organization' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'com_ui_admin_console_create_organization' }),
+    );
     await waitFor(() => expect(mockCreateOrganization).toHaveBeenCalledWith({ name: 'Globex' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_delete Acme' }));
@@ -149,9 +153,8 @@ describe('AdminConsole', () => {
     renderConsole();
     fireEvent.click(screen.getByTestId('admin-console-tab-sso'));
     expect(screen.getByText('com_ui_admin_console_sso_gap')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'com_ui_admin_console_sso_open_enterprise' })).toHaveAttribute(
-      'href',
-      '/admin/enterprise',
-    );
+    expect(
+      screen.getByRole('link', { name: 'com_ui_admin_console_sso_open_enterprise' }),
+    ).toHaveAttribute('href', '/admin/enterprise');
   });
 });

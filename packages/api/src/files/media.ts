@@ -1,7 +1,8 @@
-import { execFile } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+/* eslint-disable no-nested-ternary */
 import os from 'node:os';
 import path from 'node:path';
+import { promises as fs } from 'node:fs';
+import { execFile } from 'node:child_process';
 import { logger } from '@librechat/data-schemas';
 
 export type MediaKind = 'image' | 'audio' | 'video';

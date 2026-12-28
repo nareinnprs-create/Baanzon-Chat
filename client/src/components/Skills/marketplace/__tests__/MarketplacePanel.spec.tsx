@@ -1,9 +1,9 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import AgentMarketplacePanel from '~/components/Agents/AgentMarketplacePanel';
-import MarketplacePanel from '../MarketplacePanel';
 import PublishSkillButton from '../PublishSkillButton';
 import { MARKETPLACE_LABELS as L } from '../labels';
+import MarketplacePanel from '../MarketplacePanel';
 
 jest.setTimeout(30000);
 
@@ -41,6 +41,7 @@ jest.mock('~/hooks', () => ({
 }));
 
 jest.mock('@librechat/client', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const ReactMock = require('react');
   const passthrough =
     (tag: string) =>
@@ -88,13 +89,33 @@ describe('MarketplacePanel', () => {
     jest.clearAllMocks();
     mockApi.list.mockImplementation(async (_kind, params) =>
       params?.mine
-        ? { listings: [listing({ id: 'mine-1', resourceId: 'skill-2', status: 'pending', title: 'My Skill' })] }
+        ? {
+            listings: [
+              listing({
+                id: 'mine-1',
+                resourceId: 'skill-2',
+                status: 'pending',
+                title: 'My Skill',
+              }),
+            ],
+          }
         : { listings: [listing()] },
     );
     mockApi.analytics.mockResolvedValue({
-      listings: [{ listingId: 'mine-1', views: 9, installs: 4, enabledInstalls: 3, reviews: 2, averageRating: 4.5 }],
+      listings: [
+        {
+          listingId: 'mine-1',
+          views: 9,
+          installs: 4,
+          enabledInstalls: 3,
+          reviews: 2,
+          averageRating: 4.5,
+        },
+      ],
     });
-    mockApi.moderationQueue.mockResolvedValue({ listings: [listing({ id: 'mod-1', title: 'Pending Skill', verified: false })] });
+    mockApi.moderationQueue.mockResolvedValue({
+      listings: [listing({ id: 'mod-1', title: 'Pending Skill', verified: false })],
+    });
     mockApi.listReviews.mockResolvedValue({
       listingId: 'l1',
       count: 1,
@@ -102,8 +123,19 @@ describe('MarketplacePanel', () => {
       mine: { rating: 5, comment: 'Great' },
       reviews: [{ userId: 'u1', authorName: 'U', rating: 5, comment: 'Great', updatedAt: null }],
     });
-    mockApi.submitReview.mockResolvedValue({ listingId: 'l1', count: 2, average: 4.5, mine: null, reviews: [] });
-    mockApi.install.mockResolvedValue({ listingId: 'l1', installed: true, enabled: true, installs: 4 });
+    mockApi.submitReview.mockResolvedValue({
+      listingId: 'l1',
+      count: 2,
+      average: 4.5,
+      mine: null,
+      reviews: [],
+    });
+    mockApi.install.mockResolvedValue({
+      listingId: 'l1',
+      installed: true,
+      enabled: true,
+      installs: 4,
+    });
     mockApi.setInstallEnabled.mockResolvedValue({
       listingId: 'l1',
       installed: true,
@@ -141,7 +173,10 @@ describe('MarketplacePanel', () => {
     fireEvent.change(screen.getByLabelText(L.commentLabel), { target: { value: 'Nice' } });
     fireEvent.click(screen.getByRole('button', { name: L.submitReview }));
     await waitFor(() =>
-      expect(mockApi.submitReview).toHaveBeenCalledWith('skill', 'l1', { rating: 5, comment: 'Nice' }),
+      expect(mockApi.submitReview).toHaveBeenCalledWith('skill', 'l1', {
+        rating: 5,
+        comment: 'Nice',
+      }),
     );
 
     fireEvent.click(screen.getByRole('button', { name: L.approve }));

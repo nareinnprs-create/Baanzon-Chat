@@ -152,10 +152,8 @@ const s3Strategy = () => ({
  * Uses S3 for storage, CloudFront for URL delivery
  */
 const cloudfrontStrategy = () => ({
-  handleFileUpload: (params) =>
-    uploadFileToCloudFront({ ...params, sign: signCloudFront() }),
-  saveURL: (params) =>
-    saveURLToCloudFrontWithMetadata({ ...params, sign: signCloudFront() }),
+  handleFileUpload: (params) => uploadFileToCloudFront({ ...params, sign: signCloudFront() }),
+  saveURL: (params) => saveURLToCloudFrontWithMetadata({ ...params, sign: signCloudFront() }),
   getFileURL: (params) => getCloudFrontURL({ ...params, sign: signCloudFront() }),
   deleteFile: deleteFileFromCloudFront,
   saveBuffer: saveCloudFrontBuffer,

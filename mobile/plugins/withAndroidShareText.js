@@ -38,10 +38,7 @@ function applyShareTextPatches(contents) {
   }
   const onCreateRe = /override fun onCreate\(savedInstanceState: Bundle\?\) \{/;
   if (onCreateRe.test(patched)) {
-    patched = patched.replace(
-      onCreateRe,
-      `$&\n    ${MARKER}(intent)`,
-    );
+    patched = patched.replace(onCreateRe, `$&\n    ${MARKER}(intent)`);
   } else {
     patched = patched.replace(
       /class MainActivity : ReactActivity\(\) \{/,

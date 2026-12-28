@@ -1702,10 +1702,7 @@ function dataLabTools(userId, req) {
             );
           }
           const parsed = parseDelimitedTable(cleanText, delimiter);
-          if (
-            parsed &&
-            typeof createDataLabPythonRunner === 'function'
-          ) {
+          if (parsed && typeof createDataLabPythonRunner === 'function') {
             try {
               const runner = createDataLabPythonRunner(process.env);
               if (runner) {

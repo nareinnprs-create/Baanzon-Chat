@@ -26,7 +26,9 @@ describe('cursor encoding', () => {
     expect(decodeCursor('')).toBeNull();
     expect(decodeCursor('not-a-cursor')).toBeNull();
     expect(
-      decodeCursor(Buffer.from(JSON.stringify({ createdAt: '2026-01-01', id: 'nope' })).toString('base64url')),
+      decodeCursor(
+        Buffer.from(JSON.stringify({ createdAt: '2026-01-01', id: 'nope' })).toString('base64url'),
+      ),
     ).toBeNull();
   });
 });

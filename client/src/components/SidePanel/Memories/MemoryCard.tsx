@@ -101,7 +101,7 @@ export default function MemoryCard({ memory, hasUpdateAccess }: MemoryCardProps)
               className="max-w-full truncate rounded-full border border-border-light px-2 py-0.5"
               title={`Project: ${projectId}`}
             >
-              Project: {projectId}
+              {`Project: ${projectId}`}
             </span>
           )}
           {hasConfidence && (

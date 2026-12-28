@@ -1,6 +1,6 @@
 import type { EvidenceSource } from 'librechat-data-provider';
-import { sanitizeUntrustedContent } from '../protection/promptInjection';
 import type { RetrievedSnippet } from './types';
+import { sanitizeUntrustedContent } from '../protection/promptInjection';
 
 const stringMetadata = (
   metadata: Record<string, unknown> | undefined,

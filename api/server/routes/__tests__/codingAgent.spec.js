@@ -37,7 +37,12 @@ jest.mock('@librechat/api', () => ({
   getCodeApiAuthHeaders: (...args) => mockGetCodeApiAuthHeaders(...args),
   resolveCodingAgentSettings: (...args) => mockResolveCodingAgentSettings(...args),
 }));
-jest.mock('~/server/middleware/requireJwtAuth', () => (...args) => mockRequireJwtAuth(...args));
+jest.mock(
+  '~/server/middleware/requireJwtAuth',
+  () =>
+    (...args) =>
+      mockRequireJwtAuth(...args),
+);
 jest.mock('~/server/services/Config', () => ({
   getAppConfig: (...args) => mockGetAppConfig(...args),
 }));
@@ -123,7 +128,10 @@ describe('coding agent route', () => {
     await request(app)
       .post('/api/coding-agent/run')
       .set('Authorization', 'Bearer valid')
-      .send({ steps: [{ tool: 'coding_run_command', input: { command: 'ls' } }], conversationId: 'c1' });
+      .send({
+        steps: [{ tool: 'coding_run_command', input: { command: 'ls' } }],
+        conversationId: 'c1',
+      });
     const serviceOptions = mockCreateCodingAgentService.mock.calls[0][0];
     const bridge = await serviceOptions.bridgeFactory();
     expect(bridge).toBeNull();
@@ -148,8 +156,14 @@ describe('coding agent route', () => {
 
   it('rate-limits authenticated requests per user', async () => {
     const app = loadApp({ CODING_AGENT_RATE_LIMIT: '2' });
-    await request(app).get('/api/coding-agent/status').set('Authorization', 'Bearer valid').expect(200);
-    await request(app).get('/api/coding-agent/status').set('Authorization', 'Bearer valid').expect(200);
+    await request(app)
+      .get('/api/coding-agent/status')
+      .set('Authorization', 'Bearer valid')
+      .expect(200);
+    await request(app)
+      .get('/api/coding-agent/status')
+      .set('Authorization', 'Bearer valid')
+      .expect(200);
     const limited = await request(app)
       .get('/api/coding-agent/status')
       .set('Authorization', 'Bearer valid');

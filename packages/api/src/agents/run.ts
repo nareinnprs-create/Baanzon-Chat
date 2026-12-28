@@ -2145,9 +2145,8 @@ export async function createRun({
   // Per-agent overrides ride the initialized agent record when present; skill
   // policies ride the request's `skillToolApprovalPolicies` array (both optional
   // and strictly tightening/refining - see resolveToolApprovalPolicy).
-  const primaryAgentToolApproval = (
-    agents[0] as { toolApproval?: TToolApprovalPolicy } | undefined
-  )?.toolApproval;
+  const primaryAgentToolApproval = (agents[0] as { toolApproval?: TToolApprovalPolicy } | undefined)
+    ?.toolApproval;
   const rawSkillApprovalPolicies = (requestBody as Record<string, unknown> | undefined)
     ?.skillToolApprovalPolicies;
   const skillToolApprovalPolicies = Array.isArray(rawSkillApprovalPolicies)

@@ -22,8 +22,7 @@ const auditProviderTest = createRouteAudit({
         : 'custom',
   }),
   metadata: (req) => ({
-    provider:
-      typeof req.body?.provider === 'string' ? req.body.provider.slice(0, 100) : 'custom',
+    provider: typeof req.body?.provider === 'string' ? req.body.provider.slice(0, 100) : 'custom',
   }),
 });
 

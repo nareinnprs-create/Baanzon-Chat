@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useDocumentTitle, useLocalize } from '~/hooks';
-import MarketingLayout from './MarketingLayout';
 import { localizeMarketing as copy } from './copy';
+import MarketingLayout from './MarketingLayout';
 
 const ENDPOINTS: Array<{ method: string; path: string; description: string }> = [
   { method: 'GET', path: '/api/v1/models', description: 'List available models.' },

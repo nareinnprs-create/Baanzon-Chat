@@ -26,11 +26,7 @@ export interface CodingWorkspace {
     entries: CodingWorkspaceEntry[];
     truncated: boolean;
   }>;
-  readFile(input: {
-    path: string;
-    startLine?: number;
-    maxLines?: number;
-  }): Promise<{
+  readFile(input: { path: string; startLine?: number; maxLines?: number }): Promise<{
     path: string;
     content: string;
     startLine: number;
@@ -45,12 +41,7 @@ export interface CodingWorkspace {
     created: boolean;
   }>;
   deleteFile(input: { path: string }): Promise<{ path: string; deleted: true }>;
-  search(input: {
-    query: string;
-    path?: string;
-    regex?: boolean;
-    maxResults?: number;
-  }): Promise<{
+  search(input: { query: string; path?: string; regex?: boolean; maxResults?: number }): Promise<{
     matches: Array<{ path: string; line: number; column: number; text: string }>;
     truncated: boolean;
   }>;
@@ -168,7 +159,10 @@ async function walkFiles(
   rootReal: string,
   startRelative: string,
   limit: number,
-): Promise<{ files: Array<{ relative: string; absolute: string; size: number }>; truncated: boolean }> {
+): Promise<{
+  files: Array<{ relative: string; absolute: string; size: number }>;
+  truncated: boolean;
+}> {
   const files: Array<{ relative: string; absolute: string; size: number }> = [];
   const queue: string[] = [startRelative];
   let truncated = false;
@@ -231,15 +225,17 @@ export async function createLocalWorkspace(
     root,
 
     async listFiles(input = {}) {
-      const relativePath =
-        input.path === undefined ? '' : normalizeWorkspacePath(input.path, true);
+      const relativePath = input.path === undefined ? '' : normalizeWorkspacePath(input.path, true);
       const maxResults = assertPositiveInt(
         input.maxResults,
         200,
         CODING_MAX_LIST_RESULTS,
         'maxResults',
       );
-      const target = await resolveSafePath(root, relativePath, { mustExist: true, allowRoot: true });
+      const target = await resolveSafePath(root, relativePath, {
+        mustExist: true,
+        allowRoot: true,
+      });
       const stat = await fs.stat(target.absolute);
       if (!stat.isDirectory()) {
         throw new CodingAgentError('invalid', 'Path is not a directory');
@@ -351,8 +347,7 @@ export async function createLocalWorkspace(
       if (query.length > CODING_MAX_SEARCH_QUERY_LENGTH || query.includes('\0')) {
         throw new CodingAgentError('invalid', 'Search query is invalid or too long');
       }
-      const relativePath =
-        input.path === undefined ? '' : normalizeWorkspacePath(input.path, true);
+      const relativePath = input.path === undefined ? '' : normalizeWorkspacePath(input.path, true);
       const maxResults = assertPositiveInt(
         input.maxResults,
         50,
@@ -371,7 +366,10 @@ export async function createLocalWorkspace(
       } else {
         matcher = (line) => line.indexOf(query);
       }
-      const target = await resolveSafePath(root, relativePath, { mustExist: true, allowRoot: true });
+      const target = await resolveSafePath(root, relativePath, {
+        mustExist: true,
+        allowRoot: true,
+      });
       const stat = await fs.stat(target.absolute);
       let files: Array<{ relative: string; absolute: string; size: number }>;
       if (stat.isFile()) {
@@ -403,9 +401,10 @@ export async function createLocalWorkspace(
             path: file.relative,
             line: index + 1,
             column: column + 1,
-            text: line.length > CODING_MAX_SEARCH_LINE_LENGTH
-              ? line.slice(0, CODING_MAX_SEARCH_LINE_LENGTH)
-              : line,
+            text:
+              line.length > CODING_MAX_SEARCH_LINE_LENGTH
+                ? line.slice(0, CODING_MAX_SEARCH_LINE_LENGTH)
+                : line,
           });
         }
       }

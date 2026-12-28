@@ -472,7 +472,9 @@ describe('ConnectorsWorkspace', () => {
           name: 'DigiLocker',
           configured: false,
           mode: 'mock',
+          connected: true,
           description: 'Fetch documents',
+          operations: [{ id: 'mock_operation', name: 'Mock operation' }],
         },
       ],
     });
@@ -494,8 +496,13 @@ describe('ConnectorsWorkspace', () => {
     expect(within(card).getByText('Not configured')).toBeInTheDocument();
     expect(within(card).getByText('Mode: mock')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Execute mock operation DigiLocker' }));
-    await waitFor(() => expect(api.executeConnector).toHaveBeenCalledWith('digilocker', {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Execute operation DigiLocker' }));
+    await waitFor(() =>
+      expect(api.executeConnector).toHaveBeenCalledWith('digilocker', {
+        operation: 'mock_operation',
+        params: {},
+      }),
+    );
     expect(await screen.findByText('execute · digilocker')).toBeInTheDocument();
     expect(screen.getByText('doc-1')).toBeInTheDocument();
 

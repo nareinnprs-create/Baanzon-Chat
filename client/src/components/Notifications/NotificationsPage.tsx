@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Button, EmptyState, IconButton, Spinner } from '@librechat/client';
 import {
   AlertTriangle,
   AtSign,
@@ -14,7 +15,6 @@ import {
   Share2,
   Trash2,
 } from 'lucide-react';
-import { Button, EmptyState, IconButton, Spinner } from '@librechat/client';
 import type { TNotification, TNotificationType } from 'librechat-data-provider';
 import type { LucideIcon } from 'lucide-react';
 import type { TranslationKeys } from '~/hooks';
@@ -216,7 +216,11 @@ export default function NotificationsPage() {
     );
   } else if (isLoading) {
     body = (
-      <div role="status" aria-live="polite" className="flex items-center gap-2 p-6 text-sm text-text-secondary">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex items-center gap-2 p-6 text-sm text-text-secondary"
+      >
         <Spinner className="size-4" aria-hidden="true" />
         {localize('com_ui_activity_center_loading')}
       </div>
@@ -236,7 +240,9 @@ export default function NotificationsPage() {
       </div>
     );
   } else if (notifications.length === 0) {
-    body = <EmptyState icon={Bell} title={localize('com_ui_activity_center_empty')} className="m-4" />;
+    body = (
+      <EmptyState icon={Bell} title={localize('com_ui_activity_center_empty')} className="m-4" />
+    );
   } else {
     body = (
       <>
@@ -303,12 +309,7 @@ export default function NotificationsPage() {
       actions={
         <>
           {!isDisabled && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => openSettingsDialog()}
-            >
+            <Button type="button" size="sm" variant="outline" onClick={() => openSettingsDialog()}>
               <Settings className="size-3.5" aria-hidden="true" />
               {localize('com_ui_notification_preferences')}
             </Button>

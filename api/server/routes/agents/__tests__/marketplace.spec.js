@@ -162,8 +162,15 @@ describe('agent marketplace routes', () => {
     expect(hidden.body.listings).toHaveLength(0);
 
     mockCurrentUser = { id: 'owner', role: 'USER', tenantId: 'tenant-a', name: 'Owner' };
-    const analytics = await request(app).get(`/api/agents/marketplace/listings/${listingId}/analytics`);
-    expect(analytics.body).toMatchObject({ installs: 1, enabledInstalls: 0, reviews: 1, averageRating: 4 });
+    const analytics = await request(app).get(
+      `/api/agents/marketplace/listings/${listingId}/analytics`,
+    );
+    expect(analytics.body).toMatchObject({
+      installs: 1,
+      enabledInstalls: 0,
+      reviews: 1,
+      averageRating: 4,
+    });
 
     const unpublish = await request(app)
       .post('/api/agents/marketplace/unpublish')

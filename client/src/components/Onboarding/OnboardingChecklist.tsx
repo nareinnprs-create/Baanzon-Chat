@@ -96,8 +96,7 @@ export default function OnboardingChecklist({ className }: { className?: string 
       aria-label={localize('com_ui_onboarding_checklist_title')}
       data-testid="onboarding-checklist"
       className={
-        className ??
-        'rounded-2xl border border-border-light bg-surface-primary p-4 sm:p-5'
+        className ?? 'rounded-2xl border border-border-light bg-surface-primary p-4 sm:p-5'
       }
     >
       <div className="flex items-start justify-between gap-3">
@@ -106,7 +105,10 @@ export default function OnboardingChecklist({ className }: { className?: string 
             <ListChecks className="size-4" aria-hidden="true" />
             {localize('com_ui_onboarding_checklist_title')}
           </h2>
-          <p className="mt-0.5 text-xs text-text-secondary" data-testid="onboarding-checklist-progress">
+          <p
+            className="mt-0.5 text-xs text-text-secondary"
+            data-testid="onboarding-checklist-progress"
+          >
             {localize('com_ui_onboarding_checklist_progress', {
               done: doneCount,
               total: ITEMS.length,
@@ -123,7 +125,10 @@ export default function OnboardingChecklist({ className }: { className?: string 
         </button>
       </div>
 
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-tertiary" aria-hidden="true">
+      <div
+        className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-tertiary"
+        aria-hidden="true"
+      >
         <div
           className="h-full rounded-full bg-accent-primary transition-all"
           style={{ width: `${(doneCount / ITEMS.length) * 100}%` }}
@@ -141,7 +146,10 @@ export default function OnboardingChecklist({ className }: { className?: string 
             >
               <div className="flex min-w-0 items-center gap-2">
                 {done ? (
-                  <CheckCircle2 className="size-4 shrink-0 text-status-success" aria-hidden="true" />
+                  <CheckCircle2
+                    className="size-4 shrink-0 text-status-success"
+                    aria-hidden="true"
+                  />
                 ) : (
                   <Circle className="size-4 shrink-0 text-text-tertiary" aria-hidden="true" />
                 )}

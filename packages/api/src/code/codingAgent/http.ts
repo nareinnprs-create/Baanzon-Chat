@@ -1,6 +1,6 @@
-import { CodingAgentError } from './types';
-import type { CodingAgentTaskStep } from './types';
 import type { CodingAgentService } from './service';
+import type { CodingAgentTaskStep } from './types';
+import { CodingAgentError } from './types';
 
 type MinimalRequest = {
   user?: { id?: string } | null;
@@ -77,7 +77,9 @@ export function createCodingAgentHttpHandlers(deps: CodingAgentHttpDeps): {
       }
       const input = body.input === undefined ? {} : body.input;
       if (!isPlainObject(input)) {
-        return res.status(400).json({ ok: false, code: 'invalid', error: 'input must be an object' });
+        return res
+          .status(400)
+          .json({ ok: false, code: 'invalid', error: 'input must be an object' });
       }
       try {
         const result = await deps.service.executeTool({
@@ -149,7 +151,9 @@ export function createCodingAgentHttpHandlers(deps: CodingAgentHttpDeps): {
             error: error.message,
           });
         }
-        return res.status(500).json({ ok: false, code: 'failed', error: 'Coding agent task failed' });
+        return res
+          .status(500)
+          .json({ ok: false, code: 'failed', error: 'Coding agent task failed' });
       }
     },
   };

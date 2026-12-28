@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 jest.mock('@librechat/api', () => {
   const runDueWorkflowTriggers = jest.fn(async (deps) => {
     const now = deps.clock();
@@ -22,8 +23,7 @@ jest.mock('@librechat/api', () => {
         result.skipped += 1;
         continue;
       }
-      const nextRunAt =
-        record.type === 'once' ? null : new Date(now.getTime() + record.everyMs);
+      const nextRunAt = record.type === 'once' ? null : new Date(now.getTime() + record.everyMs);
       const runId = deps.createRunId(record.workflowId, record.id);
       const claimed = await deps.claimTrigger({
         triggerId: record.id,
@@ -167,11 +167,15 @@ describe('workflow trigger scheduler runtime', () => {
     const now = new Date('2026-01-01T01:00:00.000Z');
     models.listDueWorkflowTriggers.mockResolvedValue([
       { _id: 't1', workflowId: 'wf-1', type: 'once', at: new Date('2026-01-01T00:30:00.000Z') },
-      { _id: 't2', workflowId: 'wf-2', type: 'interval', everyMs: 60_000, anchor: new Date('2026-01-01T00:00:00.000Z') },
+      {
+        _id: 't2',
+        workflowId: 'wf-2',
+        type: 'interval',
+        everyMs: 60_000,
+        anchor: new Date('2026-01-01T00:00:00.000Z'),
+      },
     ]);
-    models.claimWorkflowTrigger
-      .mockResolvedValueOnce({ _id: 't1' })
-      .mockResolvedValueOnce(null);
+    models.claimWorkflowTrigger.mockResolvedValueOnce({ _id: 't1' }).mockResolvedValueOnce(null);
     models.getWorkflow.mockResolvedValueOnce({ _id: 'wf-1', enabled: false, createdBy: userId });
 
     const result = await runWorkflowTriggerTick({ clock: () => now });

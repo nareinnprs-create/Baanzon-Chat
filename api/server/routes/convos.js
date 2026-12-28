@@ -282,11 +282,9 @@ async function resolveFallbackConversationTitle(req, conversationId) {
   if (typeof db.getMessages === 'function') {
     try {
       messages =
-        (await db.getMessages(
-          { conversationId, user: userId },
-          'text content isCreatedByUser',
-          { limit: 10 },
-        )) ?? [];
+        (await db.getMessages({ conversationId, user: userId }, 'text content isCreatedByUser', {
+          limit: 10,
+        })) ?? [];
     } catch (error) {
       logger.warn('[gen_title] fallback message lookup failed', error);
     }

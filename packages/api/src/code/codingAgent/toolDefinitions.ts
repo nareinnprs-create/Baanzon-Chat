@@ -1,9 +1,6 @@
 import type { JsonSchemaType } from '@librechat/agents';
 import type { CodingAgentToolDefinition, CodingAgentToolName } from './types';
-import {
-  CODING_AGENT_TOOL_NAMES,
-  requiresCodingAgentApproval,
-} from './types';
+import { CODING_AGENT_TOOL_NAMES, requiresCodingAgentApproval } from './types';
 
 function objectSchema(
   properties: Record<string, unknown>,
@@ -47,7 +44,8 @@ const TOOL_DEFINITIONS: CodingAgentToolDefinition[] = [
   },
   {
     name: CODING_AGENT_TOOL_NAMES.writeFile,
-    description: 'Create or overwrite a UTF-8 text file inside the coding workspace (requires approval).',
+    description:
+      'Create or overwrite a UTF-8 text file inside the coding workspace (requires approval).',
     parameters: objectSchema(
       {
         path: PATH_PROPERTY,
@@ -66,7 +64,8 @@ const TOOL_DEFINITIONS: CodingAgentToolDefinition[] = [
   },
   {
     name: CODING_AGENT_TOOL_NAMES.search,
-    description: 'Search text files in the coding workspace for a literal string or regular expression.',
+    description:
+      'Search text files in the coding workspace for a literal string or regular expression.',
     parameters: objectSchema(
       {
         query: { type: 'string' },
@@ -100,7 +99,8 @@ const TOOL_DEFINITIONS: CodingAgentToolDefinition[] = [
   },
   {
     name: CODING_AGENT_TOOL_NAMES.gitDiff,
-    description: 'Show git diff for the coding workspace, optionally scoped to a path or staged changes.',
+    description:
+      'Show git diff for the coding workspace, optionally scoped to a path or staged changes.',
     parameters: objectSchema({
       path: PATH_PROPERTY,
       staged: { type: 'boolean' },
@@ -109,7 +109,8 @@ const TOOL_DEFINITIONS: CodingAgentToolDefinition[] = [
   },
   {
     name: CODING_AGENT_TOOL_NAMES.gitBranch,
-    description: 'List branches or create/switch to a new branch (requires approval; no force push).',
+    description:
+      'List branches or create/switch to a new branch (requires approval; no force push).',
     parameters: objectSchema(
       {
         action: { type: 'string', enum: ['list', 'current', 'create'] },
@@ -173,9 +174,7 @@ export function getCodingAgentToolDefinitions(): CodingAgentToolDefinition[] {
   return TOOL_DEFINITIONS.map((definition) => ({ ...definition }));
 }
 
-export function getCodingAgentToolDefinition(
-  name: string,
-): CodingAgentToolDefinition | undefined {
+export function getCodingAgentToolDefinition(name: string): CodingAgentToolDefinition | undefined {
   return BY_NAME.get(name);
 }
 

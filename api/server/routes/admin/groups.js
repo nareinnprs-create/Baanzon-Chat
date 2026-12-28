@@ -14,7 +14,7 @@ const auditGroup = (action) =>
     action,
     target: (req, _res, body) => ({
       type: 'group',
-      id: req.params.id ?? (body?.group?.id ?? body?.id ?? undefined),
+      id: req.params.id ?? body?.group?.id ?? body?.id ?? undefined,
       name: body?.group?.name ?? body?.name ?? undefined,
     }),
     metadata: (req) => ({
@@ -43,25 +43,10 @@ const handlers = createAdminGroupsHandlers({
 router.use(requireJwtAuth, requireAdminAccess, requireAdminMfa);
 
 router.get('/', requireReadGroups, handlers.listGroups);
-router.post(
-  '/',
-  requireManageGroups,
-  auditGroup('admin.group_created'),
-  handlers.createGroup,
-);
+router.post('/', requireManageGroups, auditGroup('admin.group_created'), handlers.createGroup);
 router.get('/:id', requireReadGroups, handlers.getGroup);
-router.patch(
-  '/:id',
-  requireManageGroups,
-  auditGroup('admin.group_updated'),
-  handlers.updateGroup,
-);
-router.delete(
-  '/:id',
-  requireManageGroups,
-  auditGroup('admin.group_deleted'),
-  handlers.deleteGroup,
-);
+router.patch('/:id', requireManageGroups, auditGroup('admin.group_updated'), handlers.updateGroup);
+router.delete('/:id', requireManageGroups, auditGroup('admin.group_deleted'), handlers.deleteGroup);
 router.get('/:id/members', requireReadGroups, handlers.getGroupMembers);
 router.post(
   '/:id/members',

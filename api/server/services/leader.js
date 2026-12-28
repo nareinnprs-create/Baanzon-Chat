@@ -34,14 +34,7 @@ function resolveLogger(logger) {
  * @param {boolean} [options.runOnStart=true] - Run one tick immediately.
  * @param {object} [options.logger] - Logger override.
  */
-function startLeaderTimer({
-  name,
-  intervalMs,
-  run,
-  isLeader,
-  runOnStart = true,
-  logger,
-}) {
+function startLeaderTimer({ name, intervalMs, run, isLeader, runOnStart = true, logger }) {
   if (!(intervalMs > 0)) {
     throw new Error(`startLeaderTimer(${name}): intervalMs must be positive`);
   }

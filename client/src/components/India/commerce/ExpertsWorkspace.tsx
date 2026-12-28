@@ -670,7 +670,10 @@ export default function ExpertsWorkspace() {
                               })
                             }
                           >
-                            {l('com_ui_india_experts_payout_retry', 'Retry payout (back to pending)')}
+                            {l(
+                              'com_ui_india_experts_payout_retry',
+                              'Retry payout (back to pending)',
+                            )}
                           </Button>
                         )}
                         {payoutStatus === 'approved' && (

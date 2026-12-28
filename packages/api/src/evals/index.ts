@@ -12,11 +12,7 @@ export {
 } from './invoker';
 export { evaluateAssertion, scoreCase, scoreCaseResults } from './scoring';
 export type { EvalCaseResult, EvalCaseScoreWithTrace, EvalDatasetVerdict } from './scoring';
-export {
-  compareEvalRuns,
-  evaluateRegressionGate,
-  findBaselineRun,
-} from './compare';
+export { compareEvalRuns, evaluateRegressionGate, findBaselineRun } from './compare';
 export type {
   EvalCaseDiff,
   EvalComparison,

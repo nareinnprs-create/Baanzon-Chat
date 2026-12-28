@@ -115,7 +115,8 @@ export class MongoVectorStore implements VectorStore {
           'rag_chunk_collection',
         ),
         buildIndexWithRetry(
-          () => collection.createIndex({ collectionId: 1, tokens: 1 }, { name: 'rag_chunk_tokens' }),
+          () =>
+            collection.createIndex({ collectionId: 1, tokens: 1 }, { name: 'rag_chunk_tokens' }),
           'rag_chunk_tokens',
         ),
       ]).catch((error) => {

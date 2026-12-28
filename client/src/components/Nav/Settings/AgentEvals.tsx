@@ -6,10 +6,10 @@ import { EVAL_ASSERTION_TYPES, PermissionBits, dataService } from 'librechat-dat
 import { AlertTriangle, CheckCircle2, FlaskConical, RotateCcw, XCircle } from 'lucide-react';
 import type { TEvalAssertion, TEvalCase, TEvalRun } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
-import type { TranslationKeys } from '~/hooks';
 import type { EvalRunWithTrace, EvalScoreWithTrace } from './evalCompare';
-import { useEvalRuns } from '~/data-provider';
+import type { TranslationKeys } from '~/hooks';
 import EvalComparePanel from './EvalComparePanel';
+import { useEvalRuns } from '~/data-provider';
 import EvalRunDetails from './EvalRunDetails';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -31,9 +31,7 @@ function loadSavedDatasets(): SavedEvalDataset[] {
     }
     return parsed.filter(
       (item): item is SavedEvalDataset =>
-        item != null &&
-        typeof item.name === 'string' &&
-        typeof item.casesText === 'string',
+        item != null && typeof item.name === 'string' && typeof item.casesText === 'string',
     );
   } catch {
     return [];
@@ -114,9 +112,7 @@ export default function AgentEvals() {
   const [datasetName, setDatasetName] = useState('Default');
   const [casesText, setCasesText] = useState('');
   const [lastRun, setLastRun] = useState<TEvalRun | null>(null);
-  const [savedDatasets, setSavedDatasets] = useState<SavedEvalDataset[]>(() =>
-    loadSavedDatasets(),
-  );
+  const [savedDatasets, setSavedDatasets] = useState<SavedEvalDataset[]>(() => loadSavedDatasets());
   const [selectedDataset, setSelectedDataset] = useState('');
 
   const agents = useQuery({
@@ -250,10 +246,7 @@ export default function AgentEvals() {
       showToast({ message: localize('com_ui_eval_invalid_input'), status: 'warning' });
       return;
     }
-    const next = [
-      ...savedDatasets.filter((item) => item.name !== name),
-      { name, casesText },
-    ];
+    const next = [...savedDatasets.filter((item) => item.name !== name), { name, casesText }];
     setSavedDatasets(next);
     persistSavedDatasets(next);
     setSelectedDataset(name);
@@ -393,7 +386,9 @@ export default function AgentEvals() {
               data-testid="eval-saved-dataset-select"
               className="w-full rounded-lg border border-border-medium bg-surface-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
             >
-              <option value="">{localize('com_ui_eval_dataset_placeholder' as TranslationKeys)}</option>
+              <option value="">
+                {localize('com_ui_eval_dataset_placeholder' as TranslationKeys)}
+              </option>
               {savedDatasets.map((dataset) => (
                 <option key={dataset.name} value={dataset.name}>
                   {dataset.name}
@@ -485,9 +480,7 @@ export default function AgentEvals() {
         </section>
       )}
 
-      <EvalComparePanel
-        runs={(runs.data?.runs ?? []) as unknown as EvalRunWithTrace[]}
-      />
+      <EvalComparePanel runs={(runs.data?.runs ?? []) as unknown as EvalRunWithTrace[]} />
 
       <section className="flex flex-col gap-2">
         <h4 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">

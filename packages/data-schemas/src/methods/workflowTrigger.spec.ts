@@ -95,7 +95,9 @@ describe('workflow trigger CRUD', () => {
 
     expect(await methods.listWorkflowTriggers(user)).toHaveLength(4);
     expect(await methods.listWorkflowTriggers(user, { workflowId })).toHaveLength(3);
-    expect(await methods.listWorkflowTriggers(user, { workflowId: otherWorkflowId })).toHaveLength(1);
+    expect(await methods.listWorkflowTriggers(user, { workflowId: otherWorkflowId })).toHaveLength(
+      1,
+    );
     expect(await methods.listWorkflowTriggers(user, { workflowId: 'bad' })).toEqual([]);
     expect(await methods.listWorkflowTriggers('bad')).toEqual([]);
     expect(await methods.listWorkflowTriggers(user, { limit: 2 })).toHaveLength(2);
@@ -103,10 +105,20 @@ describe('workflow trigger CRUD', () => {
 
   it('validates required fields per type and ids', async () => {
     await expect(
-      methods.createWorkflowTrigger({ workflowId: 'bad', createdBy: user, type: 'webhook', webhookTokenHash: 'x' }),
+      methods.createWorkflowTrigger({
+        workflowId: 'bad',
+        createdBy: user,
+        type: 'webhook',
+        webhookTokenHash: 'x',
+      }),
     ).rejects.toThrow(/workflowId/i);
     await expect(
-      methods.createWorkflowTrigger({ workflowId, createdBy: 'bad', type: 'webhook', webhookTokenHash: 'x' }),
+      methods.createWorkflowTrigger({
+        workflowId,
+        createdBy: 'bad',
+        type: 'webhook',
+        webhookTokenHash: 'x',
+      }),
     ).rejects.toThrow(/createdBy/i);
     await expect(
       methods.createWorkflowTrigger({ workflowId, createdBy: user, type: 'once' }),
@@ -148,8 +160,12 @@ describe('workflow trigger CRUD', () => {
     expect(updated).toMatchObject({ name: 'renamed', enabled: false, everyMs: 120_000 });
     expect(updated?.nextRunAt).toBeNull();
     expect(await methods.updateWorkflowTrigger(id, otherUser, { enabled: true })).toBeNull();
-    await expect(methods.updateWorkflowTrigger(id, user, { everyMs: -1 })).rejects.toThrow(/everyMs/i);
-    await expect(methods.updateWorkflowTrigger(id, user, { at: 'not-a-date' })).rejects.toThrow(/date/i);
+    await expect(methods.updateWorkflowTrigger(id, user, { everyMs: -1 })).rejects.toThrow(
+      /everyMs/i,
+    );
+    await expect(methods.updateWorkflowTrigger(id, user, { at: 'not-a-date' })).rejects.toThrow(
+      /date/i,
+    );
     expect(await methods.updateWorkflowTrigger(id, user, {})).toMatchObject({ name: 'renamed' });
 
     expect(await methods.deleteWorkflowTrigger(id, otherUser)).toBe(false);
@@ -234,16 +250,20 @@ describe('workflow trigger scheduling claims', () => {
     expect((await methods.getWorkflowTrigger(once._id!.toString()))?.enabled).toBe(false);
 
     // Disabled and future rows never appear as due.
-    expect(await methods.claimWorkflowTrigger(disabled._id!.toString(), {
-      now,
-      runId: 'run-disabled',
-      nextRunAt: null,
-    })).toBeNull();
-    expect(await methods.claimWorkflowTrigger(future._id!.toString(), {
-      now,
-      runId: 'run-future',
-      nextRunAt: next,
-    })).toBeNull();
+    expect(
+      await methods.claimWorkflowTrigger(disabled._id!.toString(), {
+        now,
+        runId: 'run-disabled',
+        nextRunAt: null,
+      }),
+    ).toBeNull();
+    expect(
+      await methods.claimWorkflowTrigger(future._id!.toString(), {
+        now,
+        runId: 'run-future',
+        nextRunAt: next,
+      }),
+    ).toBeNull();
   });
 
   it('claims webhook triggers and records last errors', async () => {
@@ -259,7 +279,9 @@ describe('workflow trigger scheduling claims', () => {
       runId: 'run-hook',
     });
     expect(claimed).toMatchObject({ lastRunId: 'run-hook' });
-    expect(await methods.claimWebhookWorkflowTrigger('bad', { now: new Date(), runId: 'x' })).toBeNull();
+    expect(
+      await methods.claimWebhookWorkflowTrigger('bad', { now: new Date(), runId: 'x' }),
+    ).toBeNull();
 
     const errored = await methods.recordWorkflowTriggerResult(id, { error: 'boom' });
     expect(errored?.lastError).toBe('boom');

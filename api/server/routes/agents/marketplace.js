@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 const express = require('express');
 const mongoose = require('mongoose');
 const { SystemRoles } = require('librechat-data-provider');
@@ -39,8 +40,7 @@ async function loadAgentSource(req, res, next) {
     if (!agentId) {
       return res.status(400).json({ error: 'agentId is required' });
     }
-    const agent =
-      (await db.getAgent({ id: agentId })) ?? (await db.getAgent({ _id: agentId }));
+    const agent = (await db.getAgent({ id: agentId })) ?? (await db.getAgent({ _id: agentId }));
     if (!agent) {
       return res.status(404).json({ error: 'Agent not found' });
     }
@@ -49,7 +49,8 @@ async function loadAgentSource(req, res, next) {
     if (authorId !== req.user.id && !isAdmin) {
       return res.status(403).json({ error: 'Only the agent owner can publish it' });
     }
-    const agentTenant = typeof agent.tenantId === 'string' && agent.tenantId ? agent.tenantId : null;
+    const agentTenant =
+      typeof agent.tenantId === 'string' && agent.tenantId ? agent.tenantId : null;
     if (agentTenant != null && agentTenant !== tenantOf(req)) {
       return res.status(404).json({ error: 'Agent not found' });
     }
@@ -65,7 +66,7 @@ async function loadAgentSource(req, res, next) {
       version: typeof agent.version === 'number' ? agent.version : 1,
     };
     return next();
-  } catch (error) {
+  } catch (_error) {
     return res.status(500).json({ error: 'Failed to load agent' });
   }
 }

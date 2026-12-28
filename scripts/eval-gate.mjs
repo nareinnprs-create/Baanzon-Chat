@@ -117,9 +117,7 @@ export function compareEvalRuns(baseline, candidate) {
     cases,
     regressions,
     improvements,
-    unchanged: cases.filter(
-      (item) => !regressions.includes(item) && !improvements.includes(item),
-    ),
+    unchanged: cases.filter((item) => !regressions.includes(item) && !improvements.includes(item)),
     status: regressions.length === 0 && names.length > 0 ? 'passed' : 'failed',
     reasons,
   };
@@ -203,10 +201,12 @@ export function selectRuns(runs, args = {}) {
     }
   } else if (!baseline) {
     const others = runs.filter((run) => run !== candidate);
-    baseline =
-      findBaselineRun(others, args.dataset ? String(args.dataset) : candidate.datasetName) ?? {
-        scores: [],
-      };
+    baseline = findBaselineRun(
+      others,
+      args.dataset ? String(args.dataset) : candidate.datasetName,
+    ) ?? {
+      scores: [],
+    };
   }
   return { baseline, candidate };
 }

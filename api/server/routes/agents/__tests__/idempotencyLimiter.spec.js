@@ -35,6 +35,15 @@ jest.mock('@librechat/api', () => ({
   exemptAgentTriggerFromIpLimiter: (...args) => mockExemptAgentTrigger(...args),
   exemptFromUserLimiter: (...args) => mockExemptSchedule(...args),
   createMessageFilterPii: jest.fn(() => (_req, _res, next) => next()),
+  createMarketplaceHandlers: jest.fn(
+    () =>
+      new Proxy(
+        {},
+        {
+          get: () => (_req, _res, next) => (typeof next === 'function' ? next() : undefined),
+        },
+      ),
+  ),
 }));
 
 jest.mock('~/server/middleware', () => ({

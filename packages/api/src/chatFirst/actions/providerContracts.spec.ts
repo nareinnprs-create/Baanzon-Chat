@@ -94,6 +94,7 @@ function response(body: unknown, init: { ok?: boolean; status?: number } = {}) {
     ok: init.ok ?? true,
     status: init.status ?? 200,
     json: jest.fn(async () => body),
+    text: jest.fn(async () => (typeof body === 'string' ? body : JSON.stringify(body))),
   };
 }
 
@@ -227,15 +228,8 @@ describe('provider contracts — no fake success without configuration', () => {
         { action: 'ocr', imageBase64: 'aGVsbG8=', fileName: 'bill.png' },
         ctx,
       );
-      expect(result.ok).toBe(true);
-      expect(result.data?.document).toMatchObject({
-        mode: 'unconfigured',
-        provider: 'unconfigured',
-        configured: false,
-        confidence: 0,
-        text: '',
-      });
-      expect(result.summary).toContain('mode unconfigured');
+      expect(result.ok).toBe(false);
+      expect(result.summary).toContain('OCR provider is not configured');
       expect(fetchImpl).not.toHaveBeenCalled();
     });
 
@@ -272,14 +266,8 @@ describe('provider contracts — no fake success without configuration', () => {
         { action: 'ocr', imageBase64: 'aGVsbG8=', fileName: 'invoice.png' },
         failing.ctx,
       );
-      expect(failed.ok).toBe(true);
-      expect(failed.data?.document).toMatchObject({
-        mode: 'unconfigured',
-        configured: true,
-        confidence: 0,
-        text: '',
-      });
-      expect(failed.summary).toContain('mode unconfigured');
+      expect(failed.ok).toBe(false);
+      expect(failed.summary).toContain('OCR provider returned 500');
     });
 
     it('uses deterministic mock OCR only outside production', async () => {
@@ -392,7 +380,7 @@ describe('provider contracts — no fake success without configuration', () => {
       expect(rejected.summary).toContain('not confirmed by the UPI provider');
     });
 
-    it('requires a valid providerTxnId when live verification has no verify URL', async () => {
+    it('fails closed when live verification has no verify URL', async () => {
       const env = {
         NODE_ENV: 'production',
         UPI_VPA: 'baanzon@upi',
@@ -409,13 +397,13 @@ describe('provider contracts — no fake success without configuration', () => {
         ctx,
       );
       expect(missing.ok).toBe(false);
-      expect(missing.summary).toContain('providerTxnId is required');
+      expect(missing.summary).toContain('UPI_VERIFY_URL');
       const badFormat = await handlers.payments_actions(
         { action: 'upi_verify', transactionId: paymentId, utr: 'bad!' },
         ctx,
       );
       expect(badFormat.ok).toBe(false);
-      expect(badFormat.summary).toContain('providerTxnId must be 6-64 characters');
+      expect(badFormat.summary).toContain('UPI_VERIFY_URL');
     });
   });
 
@@ -481,13 +469,14 @@ describe('provider contracts — no fake success without configuration', () => {
       expect(unknownOp.summary).toContain('Unknown operation');
     });
 
-    it('refuses live connector flows with 501 instead of faking a live connection', async () => {
+    it('connects live connectors and executes through the configured provider', async () => {
       const env = {
         NODE_ENV: 'production',
         TALLY_API_URL: 'https://tally.example',
         TALLY_COMPANY: 'Demo Co',
       };
-      const { handlers, ctx } = handlersFor(env);
+      const fetchImpl = jest.fn(async () => response({ ledgers: [{ name: 'Sales' }] }));
+      const { handlers, ctx } = handlersFor(env, fetchImpl);
       const status = await handlers.india_connectors_actions(
         { action: 'status', provider: 'tally' },
         ctx,
@@ -502,15 +491,20 @@ describe('provider contracts — no fake success without configuration', () => {
         { action: 'connect', provider: 'tally' },
         ctx,
       );
-      expect(connect.ok).toBe(false);
-      expect(connect.summary).toContain('Live Tally connection flow is not available');
+      expect(connect.ok).toBe(true);
+      expect(connect.data).toMatchObject({ mode: 'live' });
+      expect(connect.data?.connector).toMatchObject({ connected: true, mode: 'live' });
 
       const execute = await handlers.india_connectors_actions(
         { action: 'execute', provider: 'tally', operation: 'sync_ledgers' },
         ctx,
       );
-      expect(execute.ok).toBe(false);
-      expect(execute.summary).toContain('Live Tally execution is not available');
+      expect(execute.ok).toBe(true);
+      expect(execute.data).toMatchObject({ mode: 'live' });
+      expect(fetchImpl).toHaveBeenCalledWith(
+        expect.stringContaining('https://tally.example/ledgers'),
+        expect.objectContaining({ method: 'GET' }),
+      );
     });
   });
 

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import Wordmark from '~/components/Brand/Wordmark';
-import { useLocalize } from '~/hooks';
 import { localizeMarketing as copy } from './copy';
+import { useLocalize } from '~/hooks';
 
 const focusRing =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary';

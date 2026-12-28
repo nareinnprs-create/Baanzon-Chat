@@ -33,7 +33,9 @@ export function mergeInsightsUsers(data: TInsightsResponse): InsightsUserRow[] {
       lastSeen: churned.lastSeen,
     });
   }
-  return [...rows.values()].sort((a, b) => b.messages - a.messages || b.conversations - a.conversations);
+  return [...rows.values()].sort(
+    (a, b) => b.messages - a.messages || b.conversations - a.conversations,
+  );
 }
 
 /** Per-user breakdown as RFC-4180 CSV. */

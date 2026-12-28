@@ -6,9 +6,6 @@ import type { DeepResearchHistoryApi } from './history';
 import type { ReportViewHandle } from './ReportView';
 import type { DeepResearchExecutor } from './api';
 import type { ResearchScope } from './types';
-import { createDeepResearchHistoryApi } from './history';
-import DeepResearchHistory from './DeepResearchHistory';
-import { useAuthToken } from '~/hooks/AuthContext';
 import {
   DEEP_RESEARCH_LABELS,
   RESEARCH_SCOPE_DATE_LABEL_KEYS,
@@ -24,8 +21,11 @@ import {
   RESEARCH_ERROR_UNAVAILABLE,
 } from './state';
 import { deepResearchStateAtom, dispatchDeepResearchAtom } from './atoms';
+import { createDeepResearchHistoryApi } from './history';
+import DeepResearchHistory from './DeepResearchHistory';
 import { WorkspaceShell } from '~/components/Workspace';
 import PlanEditor, { isPlanValid } from './PlanEditor';
+import { useAuthToken } from '~/hooks/AuthContext';
 import ProgressTimeline from './ProgressTimeline';
 import { DEFAULT_RESEARCH_SCOPE } from './types';
 import useLocalize from '~/hooks/useLocalize';

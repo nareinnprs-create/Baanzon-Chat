@@ -108,7 +108,12 @@ export function createEnterprisePolicyMethods(
       if (Object.keys(unset).length > 0) update.$unset = unset;
       if (tenantId) update.$setOnInsert = { tenantId };
       const doc = await model().findOneAndUpdate(
-        { kind: input.kind, scope: input.scope, targetId: input.targetId, ...tenantMatch(tenantId) },
+        {
+          kind: input.kind,
+          scope: input.scope,
+          targetId: input.targetId,
+          ...tenantMatch(tenantId),
+        },
         update,
         { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
       );

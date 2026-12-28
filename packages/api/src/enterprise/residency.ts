@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
 import { buildRequestAuditContext, isPlainObject, resolveCaller } from './shared';
@@ -73,7 +74,11 @@ export function normalizeResidencyConstraint(
     };
   }
   let storageRegion: string | null = null;
-  if (input.storageRegion !== undefined && input.storageRegion !== null && input.storageRegion !== '') {
+  if (
+    input.storageRegion !== undefined &&
+    input.storageRegion !== null &&
+    input.storageRegion !== ''
+  ) {
     const normalized = normalizeRegionCode(input.storageRegion);
     if (!normalized) {
       return { ok: false, error: 'residency.storageRegion is invalid' };
@@ -134,7 +139,8 @@ export function evaluateDataResidency(
     satisfied: deploymentRegion != null && deploymentRegion === region,
   });
   if (constraint.storageRegion) {
-    const requiredStorage = normalizeRegionCode(constraint.storageRegion) ?? constraint.storageRegion;
+    const requiredStorage =
+      normalizeRegionCode(constraint.storageRegion) ?? constraint.storageRegion;
     const actualStorage = normalizeRegionCode(deployment.storageRegion ?? '');
     checks.push({
       dimension: 'storage',
@@ -183,7 +189,11 @@ export function selectProviderForResidency(
   const providerRegions = deployment.providerRegions ?? {};
   const requested = requestedProvider?.trim().toLowerCase();
   if (requested && allowed.length > 0 && !allowed.includes(requested)) {
-    return { ok: false, code: 'residency_unavailable', reason: `provider_not_allowed:${requested}` };
+    return {
+      ok: false,
+      code: 'residency_unavailable',
+      reason: `provider_not_allowed:${requested}`,
+    };
   }
   const candidates = requested
     ? [requested]
@@ -281,10 +291,7 @@ export interface DataResidencyHandlerDeps {
     tenantId: string | undefined,
     input: UpsertDataResidencyInput,
   ) => Promise<DataResidencyPolicy>;
-  deletePolicy: (
-    tenantId: string | undefined,
-    id: string,
-  ) => Promise<DataResidencyPolicy | null>;
+  deletePolicy: (tenantId: string | undefined, id: string) => Promise<DataResidencyPolicy | null>;
   getDeployment: (req: ServerRequest) => DataResidencyDeployment;
   audit?: (entry: DataResidencyAuditEntry) => Promise<void> | void;
   logger?: { error: (...args: unknown[]) => void; warn: (...args: unknown[]) => void };

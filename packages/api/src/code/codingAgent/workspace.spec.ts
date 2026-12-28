@@ -1,11 +1,7 @@
-import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  CODING_MAX_WRITE_BYTES,
-  createLocalWorkspace,
-  normalizeWorkspacePath,
-} from './workspace';
+import { promises as fs } from 'node:fs';
+import { CODING_MAX_WRITE_BYTES, createLocalWorkspace, normalizeWorkspacePath } from './workspace';
 import { CodingAgentError } from './types';
 
 async function makeTempWorkspace(): Promise<string> {
@@ -86,9 +82,9 @@ describe('coding agent workspace', () => {
     const outside = await makeTempWorkspace();
     try {
       await fs.writeFile(join(outside, 'secret.txt'), 'top secret');
-      await expect(
-        workspace.readFile({ path: '../secret.txt' }),
-      ).rejects.toMatchObject({ code: 'forbidden' });
+      await expect(workspace.readFile({ path: '../secret.txt' })).rejects.toMatchObject({
+        code: 'forbidden',
+      });
       await expect(
         workspace.writeFile({ path: '../escaped.txt', content: 'x' }),
       ).rejects.toMatchObject({ code: 'forbidden' });
@@ -100,9 +96,9 @@ describe('coding agent workspace', () => {
         symlinkCreated = false;
       }
       if (symlinkCreated) {
-        await expect(
-          workspace.readFile({ path: 'link/secret.txt' }),
-        ).rejects.toMatchObject({ code: 'forbidden' });
+        await expect(workspace.readFile({ path: 'link/secret.txt' })).rejects.toMatchObject({
+          code: 'forbidden',
+        });
         await expect(
           workspace.writeFile({ path: 'link/new.txt', content: 'x' }),
         ).rejects.toMatchObject({ code: 'forbidden' });

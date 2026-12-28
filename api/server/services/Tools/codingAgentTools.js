@@ -37,7 +37,8 @@ async function createCodingAgentTools({ toolNames, userId, req, approved } = {})
         appConfig,
         env: process.env,
         userId: userId ?? req?.user?.id ?? '',
-        conversationId: typeof req?.body?.conversationId === 'string' ? req.body.conversationId : null,
+        conversationId:
+          typeof req?.body?.conversationId === 'string' ? req.body.conversationId : null,
         environmentId: typeof req?.body?.environmentId === 'string' ? req.body.environmentId : null,
         authHeaders: req ? async () => getCodeApiAuthHeaders(req) : undefined,
       });

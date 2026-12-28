@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Laptop, ShieldCheck } from 'lucide-react';
 import { Alert, Button, Label, Spinner, Switch, useToastContext } from '@librechat/client';
@@ -58,7 +59,10 @@ export default function SecurityDevices() {
     setIsLoading(true);
     setError(null);
     try {
-      const [nextSessions, nextDevices] = await Promise.all([listUserSessions(), listUserDevices()]);
+      const [nextSessions, nextDevices] = await Promise.all([
+        listUserSessions(),
+        listUserDevices(),
+      ]);
       setSessions(nextSessions);
       setDevices(nextDevices);
     } catch {
@@ -312,7 +316,10 @@ export default function SecurityDevices() {
       <section className="rounded-lg border border-border-light p-3">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <Label htmlFor="security-login-alerts" className="text-sm font-medium text-text-primary">
+            <Label
+              htmlFor="security-login-alerts"
+              className="text-sm font-medium text-text-primary"
+            >
               {localize('com_ui_security_login_alerts' as TranslationKeys)}
             </Label>
             <p className="mt-0.5 text-xs text-text-secondary">

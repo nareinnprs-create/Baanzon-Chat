@@ -392,9 +392,11 @@ describe('chatFirstTools', () => {
       }),
     );
 
-    api.createDataLabPythonRunner.mockReturnValueOnce(jest.fn(async () => {
-      throw new Error('sandbox down');
-    }));
+    api.createDataLabPythonRunner.mockReturnValueOnce(
+      jest.fn(async () => {
+        throw new Error('sandbox down');
+      }),
+    );
     const fallback = await invoke(CHAT_FIRST_TOOL_NAMES.dataLabAnalyze, {
       text: 'name,score\nAsha,90\n',
     });

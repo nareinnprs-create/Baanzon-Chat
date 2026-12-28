@@ -65,6 +65,7 @@ function mockRes() {
       return res;
     },
   };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return res as unknown as Response & { statusCode: number; body: any };
 }
 
@@ -125,7 +126,11 @@ function build() {
 
 function req(
   user: { id: string; tenantId?: string; name?: string },
-  options: { params?: Record<string, string>; query?: Record<string, string>; body?: Record<string, unknown> } = {},
+  options: {
+    params?: Record<string, string>;
+    query?: Record<string, string>;
+    body?: Record<string, unknown>;
+  } = {},
 ) {
   return {
     user,
@@ -139,7 +144,10 @@ describe('createArtifactGalleryHandlers', () => {
   it('publishes the latest revision and lists it within the tenant', async () => {
     const { handlers, deps } = build();
     const publishRes = mockRes();
-    await handlers.publish(req({ id: 'user-1', tenantId: 'tenant-a', name: 'Owner' }, { params: { id: 'art-1' } }), publishRes);
+    await handlers.publish(
+      req({ id: 'user-1', tenantId: 'tenant-a', name: 'Owner' }, { params: { id: 'art-1' } }),
+      publishRes,
+    );
     expect(publishRes.statusCode).toBe(201);
     expect(publishRes.body.entry).toMatchObject({
       id: 'entry-1',
@@ -202,7 +210,10 @@ describe('createArtifactGalleryHandlers', () => {
     expect(gallery.docs).toHaveLength(0);
 
     const missing = mockRes();
-    await handlers.publish(req({ id: 'user-2', tenantId: 'tenant-a' }, { params: { id: 'art-1' } }), missing);
+    await handlers.publish(
+      req({ id: 'user-2', tenantId: 'tenant-a' }, { params: { id: 'art-1' } }),
+      missing,
+    );
     expect(missing.statusCode).toBe(404);
   });
 });

@@ -77,9 +77,7 @@ describe('India core route wiring', () => {
   });
 
   it('constructs handlers with the shared db store and credit enforcement', () => {
-    expect(mockFactoryArgs).toEqual([
-      { db: mockDb, enforcement: { env: process.env } },
-    ]);
+    expect(mockFactoryArgs).toEqual([{ db: mockDb, enforcement: { env: process.env } }]);
     expect(typeof coreRouter).toBe('function');
   });
 

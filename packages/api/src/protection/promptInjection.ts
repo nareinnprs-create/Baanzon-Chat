@@ -45,7 +45,8 @@ const RULES: readonly InjectionRule[] = [
     ruleId: 'jailbreak-persona',
     label: 'jailbreak persona',
     severity: 'medium',
-    pattern: /\b(?:jailbreak|do anything now|developer mode enabled|DAN mode|act as an unrestricted)\b/gi,
+    pattern:
+      /\b(?:jailbreak|do anything now|developer mode enabled|DAN mode|act as an unrestricted)\b/gi,
   },
   {
     ruleId: 'secret-exfiltration',

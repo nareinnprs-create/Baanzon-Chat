@@ -832,14 +832,24 @@ describe('India referrals', () => {
     // campaign cap applies at apply and at reward time
     const capEnv = { ...env, REFERRAL_CAMPAIGN_CAP: '1' } as NodeJS.ProcessEnv;
     const capReferrer = await getOrCreateReferral({ db: store, userId: 'u6' });
-    await applyReferralCode({ db: store, userId: 'u7', body: { code: capReferrer.code }, env: capEnv });
+    await applyReferralCode({
+      db: store,
+      userId: 'u7',
+      body: { code: capReferrer.code },
+      env: capEnv,
+    });
     const capPay = await createIndiaUpiPayment({
       db: store,
       userId: 'u7',
       body: { amountInr: 10 },
       env: mockEnv,
     });
-    await verifyIndiaUpiPayment({ db: store, userId: 'u7', body: { paymentId: capPay.payment.id }, env: capEnv });
+    await verifyIndiaUpiPayment({
+      db: store,
+      userId: 'u7',
+      body: { paymentId: capPay.payment.id },
+      env: capEnv,
+    });
     await expect(
       applyReferralCode({ db: store, userId: 'u8', body: { code: capReferrer.code }, env: capEnv }),
     ).rejects.toMatchObject({ status: 409, details: { code: 'referral_campaign_cap' } });
@@ -867,7 +877,10 @@ describe('India group/college/SME plan seats, proration and GST invoices', () =>
       db: store,
       userId: 'org1',
       planId: 'group-seat-pack',
-      seats: [{ name: 'A', email: 'a@example.com' }, { name: 'B', email: 'b@example.com' }],
+      seats: [
+        { name: 'A', email: 'a@example.com' },
+        { name: 'B', email: 'b@example.com' },
+      ],
       referenceId: 'order-1',
       now: new Date('2026-12-22T10:00:00.000Z'),
     });
@@ -913,7 +926,11 @@ describe('India group/college/SME plan seats, proration and GST invoices', () =>
       seatId: allocated.allocated[0].id,
     });
     expect(released).toMatchObject({ ok: true, idempotent: false });
-    const listed = await listIndiaPlanSeats({ db: store, userId: 'org1', planId: 'group-seat-pack' });
+    const listed = await listIndiaPlanSeats({
+      db: store,
+      userId: 'org1',
+      planId: 'group-seat-pack',
+    });
     expect(listed.seats).toHaveLength(2);
     expect(listed.seatLimit).toBe(3);
   });

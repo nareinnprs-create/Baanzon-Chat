@@ -3,11 +3,11 @@ import { Provider, createStore } from 'jotai';
 import { MemoryRouter } from 'react-router-dom';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
+import EnterpriseManagement from '../EnterpriseManagement';
+import UsageAnalyticsPanel from '../UsageAnalyticsPanel';
+import SystemStatusPanel from '../SystemStatusPanel';
 import en from '~/locales/en/translation.json';
 import enterpriseCopy from '../i18n.json';
-import SystemStatusPanel from '../SystemStatusPanel';
-import UsageAnalyticsPanel from '../UsageAnalyticsPanel';
-import EnterpriseManagement from '../EnterpriseManagement';
 
 jest.mock('~/data-provider/Enterprise', () => ({
   useScimStatusQuery: () => ({

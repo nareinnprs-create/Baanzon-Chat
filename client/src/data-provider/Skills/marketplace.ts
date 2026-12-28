@@ -138,10 +138,10 @@ export const marketplaceApi = {
     agentId: string,
     payload?: { title?: string; description?: string; category?: string },
   ) =>
-    request.post<{ listing: MarketplaceListing }>(
-      `${baseFor('agent')}/publish`,
-      { agentId, ...(payload ?? {}) },
-    ),
+    request.post<{ listing: MarketplaceListing }>(`${baseFor('agent')}/publish`, {
+      agentId,
+      ...(payload ?? {}),
+    }),
   unpublishAgent: (agentId: string) =>
     request.post<{ listing: MarketplaceListing }>(`${baseFor('agent')}/unpublish`, { agentId }),
 };

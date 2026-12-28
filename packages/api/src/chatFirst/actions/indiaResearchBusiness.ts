@@ -4,13 +4,13 @@ import type {
   ChatFirstActionHandlerMap,
   ChatFirstActionResult,
 } from './types';
-import { createIndiaResearchHandlers } from '~/india/research';
-import { createBusinessHandlers } from '~/india/business';
 import {
   createIndiaCreditEnforcement,
   runIndiaCreditedAction,
   type IndiaUsageAction,
 } from '~/india/commerce/credits';
+import { createIndiaResearchHandlers } from '~/india/research';
+import { createBusinessHandlers } from '~/india/business';
 
 const MAX_EXPORT_CHARS = 50_000;
 

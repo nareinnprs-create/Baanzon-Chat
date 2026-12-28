@@ -1,11 +1,11 @@
 import type { Request, Response } from 'express';
+import type { WebhookDeliveryRecord, WebhookRecord, WebhookStore } from './webhooks';
 import {
   createWebhookDispatcher,
   createWebhookHandlers,
   isPrivateAddress,
   validateWebhookUrl,
 } from './webhooks';
-import type { WebhookDeliveryRecord, WebhookRecord, WebhookStore } from './webhooks';
 
 const PUBLIC_IP = { address: '93.184.216.34', family: 4 };
 const publicResolveHost = jest.fn(async () => [PUBLIC_IP]);
@@ -27,6 +27,7 @@ function mockRes() {
       return res;
     },
   };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return res as unknown as Response & { statusCode: number; body: any };
 }
 
@@ -199,7 +200,9 @@ describe('webhook delivery SSRF and idempotency', () => {
     const { store } = makeStore();
     const fetchImpl = jest
       .fn()
-      .mockResolvedValueOnce(fetchResponse(307, '', { location: 'https://hooks2.example.test/events' }))
+      .mockResolvedValueOnce(
+        fetchResponse(307, '', { location: 'https://hooks2.example.test/events' }),
+      )
       .mockResolvedValueOnce(fetchResponse(200, 'ok'));
     const dispatcher = createWebhookDispatcher({
       store,

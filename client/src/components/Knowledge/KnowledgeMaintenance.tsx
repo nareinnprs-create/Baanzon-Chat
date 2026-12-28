@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Button, Input, Label } from '@librechat/client';
 import { RefreshCw, PlugZap } from 'lucide-react';
+import { Button, Input, Label } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 
 const CONNECTOR_PROVIDERS = [
@@ -20,11 +20,7 @@ interface KnowledgeMaintenanceProps {
   onChanged: () => void | Promise<unknown>;
 }
 
-function label(
-  localize: ReturnType<typeof useLocalize>,
-  key: string,
-  fallback: string,
-): string {
+function label(localize: ReturnType<typeof useLocalize>, key: string, fallback: string): string {
   const value = (localize as unknown as (phraseKey: string) => string)(key);
   return value === key ? fallback : value;
 }
@@ -72,9 +68,7 @@ export default function KnowledgeMaintenance({
       if (!response.ok) {
         throw new Error(body?.error || `Reindex failed (${response.status})`);
       }
-      setReindexMessage(
-        `Re-embedded ${body.embedded ?? 0} of ${body.chunks ?? 0} chunk(s).`,
-      );
+      setReindexMessage(`Re-embedded ${body.embedded ?? 0} of ${body.chunks ?? 0} chunk(s).`);
       await onChanged();
     } catch (error) {
       setReindexError(error instanceof Error ? error.message : 'Reindex failed');
@@ -144,12 +138,20 @@ export default function KnowledgeMaintenance({
               : label(localize, 'com_ui_knowledge_reindex', 'Reindex embeddings')}
           </Button>
           {reindexMessage ? (
-            <p role="status" className="text-xs text-text-secondary" data-testid="knowledge-reindex-result">
+            <p
+              role="status"
+              className="text-xs text-text-secondary"
+              data-testid="knowledge-reindex-result"
+            >
               {reindexMessage}
             </p>
           ) : null}
           {reindexError ? (
-            <p role="alert" className="text-xs text-destructive" data-testid="knowledge-reindex-error">
+            <p
+              role="alert"
+              className="text-destructive text-xs"
+              data-testid="knowledge-reindex-error"
+            >
               {reindexError}
             </p>
           ) : null}
@@ -216,12 +218,16 @@ export default function KnowledgeMaintenance({
               : label(localize, 'com_ui_knowledge_sync_now', 'Sync now')}
           </Button>
           {syncMessage ? (
-            <p role="status" className="text-xs text-text-secondary" data-testid="knowledge-sync-result">
+            <p
+              role="status"
+              className="text-xs text-text-secondary"
+              data-testid="knowledge-sync-result"
+            >
               {syncMessage}
             </p>
           ) : null}
           {syncError ? (
-            <p role="alert" className="text-xs text-destructive" data-testid="knowledge-sync-error">
+            <p role="alert" className="text-destructive text-xs" data-testid="knowledge-sync-error">
               {syncError}
             </p>
           ) : null}

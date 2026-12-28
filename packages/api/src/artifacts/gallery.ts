@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from '@librechat/data-schemas';
-import type { Response } from 'express';
-import type { ServerRequest } from '~/types/http';
 import type { ArtifactType } from '@librechat/data-schemas';
-import { ARTIFACT_TYPES } from './handlers';
+import type { Response } from 'express';
 import type { ArtifactHandlerDeps } from './handlers';
+import type { ServerRequest } from '~/types/http';
+import { ARTIFACT_TYPES } from './handlers';
 
 /** Minimal collection surface used for public artifact gallery entries. */
 export interface GalleryCollection {
@@ -178,9 +178,7 @@ export function createArtifactGalleryHandlers(deps: ArtifactGalleryDeps): Artifa
       const items = rows
         .filter((row) => visibleToTenant(row.tenantId, requestTenant))
         .filter((row) => (type ? asString(row.type) === type : true))
-        .filter((row) =>
-          search ? asString(row.title).toLowerCase().includes(search) : true,
-        )
+        .filter((row) => (search ? asString(row.title).toLowerCase().includes(search) : true))
         .sort((a, b) => String(b.publishedAt ?? '').localeCompare(String(a.publishedAt ?? '')))
         .map((row) => galleryView(row, false));
       return res.json({ items });

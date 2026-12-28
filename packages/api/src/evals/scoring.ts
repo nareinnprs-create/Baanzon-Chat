@@ -232,10 +232,7 @@ export function scoreCaseResults(results: EvalCaseResult[]): EvalDatasetVerdict 
     };
   }
   const scores = results.map((result) => {
-    const trace =
-      result.steps && result.steps.length > 0
-        ? { steps: result.steps }
-        : {};
+    const trace = result.steps && result.steps.length > 0 ? { steps: result.steps } : {};
     const timing = result.durationMs != null ? { durationMs: result.durationMs } : {};
     if (result.error !== undefined) {
       return {

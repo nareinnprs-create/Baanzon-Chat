@@ -1,5 +1,5 @@
-import { createBatchProcessor } from './batches';
 import type { BatchRecord, BatchStore } from './batches';
+import { createBatchProcessor } from './batches';
 
 function pendingBatch(id: string, status: BatchRecord['status']): BatchRecord {
   return {

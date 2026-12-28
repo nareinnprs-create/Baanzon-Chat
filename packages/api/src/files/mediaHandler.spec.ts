@@ -175,7 +175,10 @@ describe('handleAnalyzeMediaFileRequest caching', () => {
     const readFile = jest.fn(async () => MP4);
     const saveAnalysis = jest.fn();
     const fetchImpl = jest.fn(async () =>
-      jsonResponse({ text: 'Video narration.', segments: [{ start: 0, end: 1, text: 'Video narration.' }] }),
+      jsonResponse({
+        text: 'Video narration.',
+        segments: [{ start: 0, end: 1, text: 'Video narration.' }],
+      }),
     );
     const res = mockRes();
     const file: AnalyzeMediaFileRecord = {

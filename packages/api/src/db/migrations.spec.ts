@@ -120,11 +120,13 @@ describe('boot migrations', () => {
 
 describe('verifyTenantIndexes', () => {
   it('flags collections without a tenantId index and skips missing collections', async () => {
-    const indexesByCollection: Record<string, Array<{ name: string; key: Record<string, number> }>> =
-      {
-        users: [{ name: 'email_1_tenantId_1', key: { email: 1, tenantId: 1 } }],
-        agents: [{ name: 'id_1', key: { id: 1 } }],
-      };
+    const indexesByCollection: Record<
+      string,
+      Array<{ name: string; key: Record<string, number> }>
+    > = {
+      users: [{ name: 'email_1_tenantId_1', key: { email: 1, tenantId: 1 } }],
+      agents: [{ name: 'id_1', key: { id: 1 } }],
+    };
     const connection = {
       db: {
         collection: (name: string) => ({

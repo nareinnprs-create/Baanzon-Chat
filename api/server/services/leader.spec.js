@@ -85,10 +85,7 @@ describe('leader helper', () => {
 
   it('swallows run errors and keeps the timer alive', async () => {
     const logger = { warn: jest.fn() };
-    const run = jest
-      .fn()
-      .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValueOnce(undefined);
+    const run = jest.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(undefined);
     const timer = startLeaderTimer({
       name: 'flaky-job',
       intervalMs: 60_000,

@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, FileCheck2, LifeBuoy, ScrollText, ShieldCheck, Timer } from 'lucide-react';
 import { useDocumentTitle, useLocalize } from '~/hooks';
-import MarketingLayout from './MarketingLayout';
 import { localizeMarketing as copy } from './copy';
+import MarketingLayout from './MarketingLayout';
 
 const focusRing =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-primary';
@@ -59,7 +59,8 @@ const TRUST_DOCS = [
     titleKey: 'com_ui_trust_dpa_title',
     titleFallback: 'Data Processing Addendum',
     bodyKey: 'com_ui_trust_dpa_summary',
-    bodyFallback: 'How account data is processed, protected and deleted on behalf of your organization.',
+    bodyFallback:
+      'How account data is processed, protected and deleted on behalf of your organization.',
   },
   {
     to: '/subprocessors',
@@ -75,7 +76,8 @@ const TRUST_DOCS = [
     titleKey: 'com_ui_trust_sla_title',
     titleFallback: 'Service Level Agreement',
     bodyKey: 'com_ui_trust_sla_summary',
-    bodyFallback: 'Availability target, support response windows and credit process for paid plans.',
+    bodyFallback:
+      'Availability target, support response windows and credit process for paid plans.',
   },
   {
     to: '/support',
@@ -351,13 +353,25 @@ export function PublicSla() {
         </h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-text-secondary">
           <li>
-            {copy(t, 'com_ui_trust_sla_support_critical', 'Critical outage: first response within 4 business hours.')}
+            {copy(
+              t,
+              'com_ui_trust_sla_support_critical',
+              'Critical outage: first response within 4 business hours.',
+            )}
           </li>
           <li>
-            {copy(t, 'com_ui_trust_sla_support_high', 'High impact: first response within 1 business day.')}
+            {copy(
+              t,
+              'com_ui_trust_sla_support_high',
+              'High impact: first response within 1 business day.',
+            )}
           </li>
           <li>
-            {copy(t, 'com_ui_trust_sla_support_normal', 'Normal requests: first response within 3 business days.')}
+            {copy(
+              t,
+              'com_ui_trust_sla_support_normal',
+              'Normal requests: first response within 3 business days.',
+            )}
           </li>
         </ul>
       </section>
@@ -413,15 +427,20 @@ export function PublicSupport() {
           </li>
           <li>
             <a href="mailto:support@opraiz.com" className={linkClass}>
-              support@opraiz.com
+              {'support@opraiz.com'}
             </a>{' '}
             — {copy(t, 'com_ui_trust_support_email_desc', 'account, billing and technical issues.')}
           </li>
           <li>
             <a href="mailto:security@opraiz.com" className={linkClass}>
-              security@opraiz.com
+              {'security@opraiz.com'}
             </a>{' '}
-            — {copy(t, 'com_ui_trust_support_security_desc', 'security reports and vulnerability disclosure.')}
+            —{' '}
+            {copy(
+              t,
+              'com_ui_trust_support_security_desc',
+              'security reports and vulnerability disclosure.',
+            )}
           </li>
         </ul>
       </section>

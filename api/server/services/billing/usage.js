@@ -172,23 +172,10 @@ async function grantPack(userId, credits, validDays = 30) {
 async function revokePack(userId, credits) {
   const amount = Number(credits);
   if (!Number.isFinite(amount) || amount <= 0) return;
-  await users().updateOne(
-    { _id: new mongoose.Types.ObjectId(String(userId)) },
-    [
-      {
-        $set: {
-          packCredits: {
-            $max: [0, { $subtract: [{ $ifNull: ['$packCredits', 0] }, amount] }],
-          },
-        },
-      },
-      {
-        $set: {
-          packExpiresAt: { $cond: [{ $lte: ['$packCredits', 0] }, null, '$packExpiresAt'] },
-        },
-      },
-    ],
-  );
+  const _id = new mongoose.Types.ObjectId(String(userId));
+  await users().updateOne({ _id }, { $inc: { packCredits: -amount } });
+  await users().updateOne({ _id }, { $max: { packCredits: 0 } });
+  await users().updateOne({ _id, packCredits: { $lte: 0 } }, { $set: { packExpiresAt: null } });
 }
 
 async function setSubscription(userId, tier, status, product) {

@@ -25,9 +25,7 @@ export const artifactGalleryApi = {
     return request.get<{ items: ArtifactGalleryEntry[] }>(`${galleryBase()}${suffix}`);
   },
   get: (entryId: string) =>
-    request.get<{ entry: ArtifactGalleryEntry }>(
-      `${galleryBase()}/${encodeURIComponent(entryId)}`,
-    ),
+    request.get<{ entry: ArtifactGalleryEntry }>(`${galleryBase()}/${encodeURIComponent(entryId)}`),
   publish: (artifactId: string) =>
     request.post<{ entry: ArtifactGalleryEntry }>(
       `${apiBaseUrl()}/api/artifacts/${encodeURIComponent(artifactId)}/publish`,

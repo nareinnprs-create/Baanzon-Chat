@@ -93,7 +93,9 @@ describe('MemoryCreateDialog metadata fields', () => {
     );
 
     fireEvent.change(screen.getByLabelText('com_ui_key'), { target: { value: 'apollo_note' } });
-    fireEvent.change(screen.getByLabelText('com_ui_value'), { target: { value: 'ships in March' } });
+    fireEvent.change(screen.getByLabelText('com_ui_value'), {
+      target: { value: 'ships in March' },
+    });
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'apollo' } });
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_create_memory' }));
 

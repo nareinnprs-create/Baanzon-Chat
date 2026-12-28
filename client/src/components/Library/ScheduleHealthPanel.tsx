@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import { Link } from 'react-router-dom';
 import { Activity, Play } from 'lucide-react';
 import { Button, Spinner, useToastContext } from '@librechat/client';
@@ -123,9 +124,7 @@ export default function ScheduleHealthPanel() {
                       })}
                     </span>
                     <span
-                      className={
-                        (schedule.failureCount ?? 0) > 0 ? 'text-status-error' : undefined
-                      }
+                      className={(schedule.failureCount ?? 0) > 0 ? 'text-status-error' : undefined}
                     >
                       {localize('com_ui_schedule_health_failures' as TranslationKeys, {
                         count: schedule.failureCount ?? 0,
@@ -139,9 +138,12 @@ export default function ScheduleHealthPanel() {
                           status: localize(STATUS_LABELS[lastRun.status] ?? 'com_ui_status'),
                         })}
                         {lastRun.firedAt
-                          ? ` · ${localize('com_ui_schedule_health_last_run_at' as TranslationKeys, {
-                              date: formatWhen(lastRun.firedAt, locale),
-                            })}`
+                          ? ` · ${localize(
+                              'com_ui_schedule_health_last_run_at' as TranslationKeys,
+                              {
+                                date: formatWhen(lastRun.firedAt, locale),
+                              },
+                            )}`
                           : ''}
                       </p>
                       {lastRun.error && (

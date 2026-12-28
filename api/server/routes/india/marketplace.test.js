@@ -265,12 +265,8 @@ describe('india marketplace booking route wiring', () => {
         .send({ paymentStatus: 'paid' }),
       request(app).post('/api/india/marketplace/bookings/b1/payment'),
       request(app).post('/api/india/marketplace/bookings/b1/payout'),
-      request(app)
-        .post('/api/india/marketplace/bookings/b1/settle')
-        .send({ paymentRef: 'UTR123' }),
-      request(app)
-        .post('/api/india/marketplace/bookings/b1/refund')
-        .send({ reason: 'x' }),
+      request(app).post('/api/india/marketplace/bookings/b1/settle').send({ paymentRef: 'UTR123' }),
+      request(app).post('/api/india/marketplace/bookings/b1/refund').send({ reason: 'x' }),
       request(app)
         .patch('/api/india/marketplace/bookings/b1/payout/status')
         .send({ payoutStatus: 'paid', payoutRef: 'UTR123' }),

@@ -28,9 +28,7 @@ describe('marketplaceApi', () => {
     );
 
     await marketplaceApi.list('agent', { mine: true });
-    expect(mockGet).toHaveBeenLastCalledWith(
-      'http://localhost:3080/api/agents/marketplace?mine=1',
-    );
+    expect(mockGet).toHaveBeenLastCalledWith('http://localhost:3080/api/agents/marketplace?mine=1');
 
     await marketplaceApi.install('skill', 'l1');
     expect(mockPost).toHaveBeenLastCalledWith(
@@ -63,7 +61,9 @@ describe('marketplaceApi', () => {
     );
 
     await marketplaceApi.analytics('agent');
-    expect(mockGet).toHaveBeenLastCalledWith('http://localhost:3080/api/agents/marketplace/analytics');
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'http://localhost:3080/api/agents/marketplace/analytics',
+    );
 
     await marketplaceApi.listingAnalytics('skill', 'l1');
     expect(mockGet).toHaveBeenLastCalledWith(
@@ -73,16 +73,12 @@ describe('marketplaceApi', () => {
 
   it('publishes and unpublishes skills and agents', async () => {
     await marketplaceApi.publishSkill('s1', { title: 'T' });
-    expect(mockPost).toHaveBeenLastCalledWith(
-      'http://localhost:3080/api/skills/s1/publish',
-      { title: 'T' },
-    );
+    expect(mockPost).toHaveBeenLastCalledWith('http://localhost:3080/api/skills/s1/publish', {
+      title: 'T',
+    });
 
     await marketplaceApi.unpublishSkill('s1');
-    expect(mockPost).toHaveBeenLastCalledWith(
-      'http://localhost:3080/api/skills/s1/unpublish',
-      {},
-    );
+    expect(mockPost).toHaveBeenLastCalledWith('http://localhost:3080/api/skills/s1/unpublish', {});
 
     await marketplaceApi.publishAgent('a1', { description: 'D' });
     expect(mockPost).toHaveBeenLastCalledWith(

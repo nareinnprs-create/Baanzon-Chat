@@ -111,7 +111,8 @@ describe('user session and device management routes', () => {
 
   it('DELETE /api/user/sessions/:id returns 404 for a foreign or unknown session', async () => {
     mockModels.deleteSessionForUser.mockResolvedValue(false);
-    await request(buildApp()).delete(`/api/user/sessions/${SESSION_ID}`).expect(404);
+    const response = await request(buildApp()).delete(`/api/user/sessions/${SESSION_ID}`);
+    expect(response.status).toBe(404);
   });
 
   it('DELETE /api/user/sessions revokes all sessions of the caller', async () => {
@@ -137,9 +138,7 @@ describe('user session and device management routes', () => {
       deviceName: 'Laptop',
       isActive: false,
     });
-    const response = await request(buildApp())
-      .post(`/api/devices/${DEVICE_ID}/revoke`)
-      .expect(200);
+    const response = await request(buildApp()).post(`/api/devices/${DEVICE_ID}/revoke`).expect(200);
     expect(mockModels.updateDevice).toHaveBeenCalledWith(DEVICE_ID, { isActive: false });
     expect(response.body).toMatchObject({ id: DEVICE_ID, isActive: false });
     expect(mockModels.recordAuditEntry).toHaveBeenCalledWith(

@@ -4,9 +4,7 @@ const mockResolveCodingAgentSettings = jest.fn(() => ({
   maxSteps: 25,
 }));
 const mockCreateCodingAgentService = jest.fn((options) => ({ options }));
-const mockCreateCodingAgentLangChainTools = jest.fn((args) => [
-  { name: args.toolNames[0], args },
-]);
+const mockCreateCodingAgentLangChainTools = jest.fn((args) => [{ name: args.toolNames[0], args }]);
 const mockCreateStatefulBridgeFromConfig = jest.fn(() => null);
 const mockGetCodeApiAuthHeaders = jest.fn(async () => ({ Authorization: 'Bearer token' }));
 const mockGetAppConfig = jest.fn(async () => ({ endpoints: {} }));
@@ -16,8 +14,7 @@ jest.mock('@librechat/api', () => ({
   createCodingAgentService: (...args) => mockCreateCodingAgentService(...args),
   createStatefulBridgeFromConfig: (...args) => mockCreateStatefulBridgeFromConfig(...args),
   getCodeApiAuthHeaders: (...args) => mockGetCodeApiAuthHeaders(...args),
-  isCodingAgentToolName: (name) =>
-    typeof name === 'string' && name.startsWith('coding_'),
+  isCodingAgentToolName: (name) => typeof name === 'string' && name.startsWith('coding_'),
   resolveCodingAgentSettings: (...args) => mockResolveCodingAgentSettings(...args),
 }));
 jest.mock('~/server/services/Config', () => ({

@@ -1,6 +1,6 @@
 import { useDocumentTitle, useLocalize } from '~/hooks';
-import MarketingLayout from './MarketingLayout';
 import { localizeMarketing as copy } from './copy';
+import MarketingLayout from './MarketingLayout';
 
 const RELEASES = [
   {
@@ -47,7 +47,7 @@ export default function PublicChangelog() {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-lg font-medium text-text-primary">{release.title}</h2>
                 <p className="text-xs text-text-secondary">
-                  <span className="font-medium text-text-primary">v{release.version}</span>
+                  <span className="font-medium text-text-primary">{`v${release.version}`}</span>
                   {' · '}
                   <time dateTime={release.date}>{release.date}</time>
                 </p>

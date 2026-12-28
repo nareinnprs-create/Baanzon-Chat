@@ -52,7 +52,9 @@ describe('PublicHelp', () => {
 describe('PublicApiDocs', () => {
   it('renders the API overview, endpoints and developer link', () => {
     renderPage(<PublicApiDocs />);
-    expect(screen.getByRole('heading', { level: 1, name: 'API documentation' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'API documentation' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('/api/v1/chat/completions')).toBeInTheDocument();
     expect(screen.getAllByText('/api/v1/webhooks').length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Open Developer settings' })).toHaveAttribute(
@@ -109,7 +111,11 @@ describe('PublicStatus', () => {
     global.fetch = jest
       .fn()
       .mockRejectedValueOnce(new Error('readyz down'))
-      .mockResolvedValueOnce({ ok: true, status: 200, text: () => Promise.resolve('OK') } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve('OK'),
+      } as Response)
       .mockResolvedValue({
         ok: true,
         status: 200,

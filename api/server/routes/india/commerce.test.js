@@ -312,11 +312,13 @@ describe('india commerce route wiring', () => {
       includeReleased: false,
     });
 
-    res = await request(app).post('/api/india/payments/subscriptions/seats').send({
-      planId: 'group-seat-pack',
-      seats: [{ email: 'a@example.com' }],
-      referenceId: 'order-1',
-    });
+    res = await request(app)
+      .post('/api/india/payments/subscriptions/seats')
+      .send({
+        planId: 'group-seat-pack',
+        seats: [{ email: 'a@example.com' }],
+        referenceId: 'order-1',
+      });
     expect(res.status).toBe(200);
     expect(mockApi.allocateIndiaPlanSeats).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -328,9 +330,7 @@ describe('india commerce route wiring', () => {
       }),
     );
 
-    res = await request(app)
-      .post('/api/india/payments/subscriptions/seats/s1/release')
-      .send({});
+    res = await request(app).post('/api/india/payments/subscriptions/seats/s1/release').send({});
     expect(res.status).toBe(200);
     expect(mockApi.releaseIndiaPlanSeat).toHaveBeenCalledWith(
       expect.objectContaining({ db, userId: 'u1', seatId: 's1' }),

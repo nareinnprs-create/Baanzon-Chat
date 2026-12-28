@@ -98,7 +98,10 @@ router.post(
   '/research/thesis/originality',
   creditedHandler('research.thesis.originality', handlers.checkOriginality),
 );
-router.post('/research/thesis/format', creditedHandler('research.thesis.format', handlers.formatThesis));
+router.post(
+  '/research/thesis/format',
+  creditedHandler('research.thesis.format', handlers.formatThesis),
+);
 
 router.post('/founder/validate', handlers.validateIdea);
 router.post(
@@ -107,7 +110,10 @@ router.post(
 );
 router.post('/founder/schemes/match', handlers.matchSchemes);
 router.get('/founder/schemes', handlers.listSchemes);
-router.post('/research/citations/lookup', creditedHandler('research.citation.lookup', handlers.lookupCitation));
+router.post(
+  '/research/citations/lookup',
+  creditedHandler('research.citation.lookup', handlers.lookupCitation),
+);
 router.post(
   '/research/thesis/originality/provider',
   creditedHandler('research.thesis.originality', handlers.checkOriginalityExternal),

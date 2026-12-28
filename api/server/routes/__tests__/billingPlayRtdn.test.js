@@ -39,7 +39,12 @@ describe('Play RTDN', () => {
   const purchaseToken = 'play-token-123';
   const tokenHash = crypto.createHash('sha256').update(purchaseToken).digest('hex');
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const publicJwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-key', alg: 'RS256', use: 'sig' };
+  const publicJwk = {
+    ...publicKey.export({ format: 'jwk' }),
+    kid: 'test-key',
+    alg: 'RS256',
+    use: 'sig',
+  };
   const originalFetch = global.fetch;
 
   beforeEach(() => {

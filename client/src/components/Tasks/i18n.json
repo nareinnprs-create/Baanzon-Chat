@@ -64,7 +64,6 @@
   "com_ui_tasks_timezone_required": "Timezone is required.",
   "com_ui_tasks_save": "Save",
   "com_ui_tasks_saving": "Saving…",
-  "com_ui_tasks_cancel": "Cancel",
   "com_ui_tasks_brief_title": "Daily brief",
   "com_ui_tasks_brief_loading": "Loading daily brief…",
   "com_ui_tasks_brief_error": "Could not load today's brief.",

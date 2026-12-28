@@ -160,9 +160,7 @@ describe('MemoryPanel project scope and temporary chat exclusion', () => {
       );
     });
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    expect(mockShowToast).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'success' }),
-    );
+    expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
   });
 
   it('reverts the toggle when saving the preference fails', async () => {

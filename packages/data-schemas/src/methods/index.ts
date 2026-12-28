@@ -310,10 +310,7 @@ import { createInsightsMethods, type InsightsMethods } from './insights';
 import { createScimMethods, type ScimMethods } from './scim';
 import { createEnterpriseAuditMethods, type EnterpriseAuditMethods } from './enterpriseAudit';
 import { createRetentionPolicyMethods, type RetentionPolicyMethods } from './retentionPolicy';
-import {
-  createEnterprisePolicyMethods,
-  type EnterprisePolicyMethods,
-} from './enterprisePolicy';
+import { createEnterprisePolicyMethods, type EnterprisePolicyMethods } from './enterprisePolicy';
 import {
   createDomainVerificationMethods,
   type DomainVerificationMethods,

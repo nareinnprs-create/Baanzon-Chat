@@ -36,9 +36,7 @@ describe('KnowledgeMaintenance', () => {
       ok: true,
       json: async () => ({ reindexed: true, chunks: 4, embedded: 4 }),
     });
-    render(
-      <KnowledgeMaintenance collectionId="col-1" token="tok" onChanged={onChanged} />,
-    );
+    render(<KnowledgeMaintenance collectionId="col-1" token="tok" onChanged={onChanged} />);
 
     fireEvent.click(screen.getByTestId('knowledge-reindex'));
 
@@ -80,9 +78,7 @@ describe('KnowledgeMaintenance', () => {
       ok: true,
       json: async () => ({ synced: true, documents: 2, chunks: 5, skipped: 1 }),
     });
-    render(
-      <KnowledgeMaintenance collectionId="col-1" token="tok" onChanged={onChanged} />,
-    );
+    render(<KnowledgeMaintenance collectionId="col-1" token="tok" onChanged={onChanged} />);
 
     fireEvent.change(screen.getByLabelText('Provider'), {
       target: { value: 'slack' },

@@ -21,11 +21,9 @@
   "com_ui_collab_retry": "Retry",
   "com_ui_collab_error_load": "Could not load collaboration data.",
   "com_ui_collab_error_create_room": "Could not create the room.",
-  "com_ui_collab_room_details": "Room details",
   "com_ui_collab_members": "Members",
   "com_ui_collab_members_count": "{{count}} members",
   "com_ui_collab_invite": "Invite",
-  "com_ui_collab_invite_member": "Invite member",
   "com_ui_collab_invite_title": "Invite to room",
   "com_ui_collab_invite_description": "Invite a teammate by email or username and choose what they can do.",
   "com_ui_collab_user_email_or_username": "Email or username",
@@ -37,7 +35,6 @@
   "com_ui_collab_send_invite": "Send invite",
   "com_ui_collab_remove_member": "Remove member",
   "com_ui_collab_remove_member_label": "Remove {{name}}",
-  "com_ui_collab_owner_cannot_remove": "The owner cannot be removed.",
   "com_ui_collab_invite_error": "Could not invite that user.",
   "com_ui_collab_remove_error": "Could not remove that member.",
   "com_ui_collab_comments": "Comments",
@@ -84,7 +81,6 @@
   "com_ui_collab_presence_active": "Active",
   "com_ui_collab_presence_status_typing": "Typing",
   "com_ui_collab_presence_status_editing": "Editing",
-  "com_ui_collab_presence_you": "You",
   "com_ui_collab_activity": "Activity",
   "com_ui_collab_activity_empty": "No activity yet",
   "com_ui_collab_activity_comment_created": "{{actor}} added a comment",
@@ -100,6 +96,5 @@
   "com_ui_collab_tab_room": "Room",
   "com_ui_collab_tab_comments": "Comments",
   "com_ui_collab_tab_draft": "Draft",
-  "com_ui_collab_you": "You",
-  "com_ui_collab_close": "Close"
+  "com_ui_collab_you": "You"
 }

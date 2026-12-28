@@ -179,8 +179,7 @@ export function createIndiaRecordMethods(mongoose: typeof import('mongoose')): I
     const last = items[items.length - 1];
     return {
       items,
-      nextCursor:
-        hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
+      nextCursor: hasMore && last ? encodeCursor(last.createdAt, last.id) : null,
     };
   }
 

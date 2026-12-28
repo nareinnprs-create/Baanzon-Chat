@@ -1,9 +1,5 @@
 import type { Response } from 'express';
-import type {
-  MarketplaceCollection,
-  MarketplaceRequest,
-  MarketplaceSource,
-} from './marketplace';
+import type { MarketplaceCollection, MarketplaceRequest, MarketplaceSource } from './marketplace';
 import { createMarketplaceHandlers } from './marketplace';
 
 function createMemoryCollection(): MarketplaceCollection {
@@ -71,6 +67,7 @@ function mockRes() {
       return res;
     },
   };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return res as unknown as Response & { statusCode: number; body: any };
 }
 
@@ -224,10 +221,7 @@ describe('createMarketplaceHandlers', () => {
     expect(reviewsRes.statusCode).toBe(404);
 
     const analyticsRes = mockRes();
-    await handlers.analytics(
-      req(owner, { params: { listingId: 'listing-1' } }),
-      analyticsRes,
-    );
+    await handlers.analytics(req(owner, { params: { listingId: 'listing-1' } }), analyticsRes);
     expect(analyticsRes.body).toMatchObject({
       listingId: 'listing-1',
       installs: 1,

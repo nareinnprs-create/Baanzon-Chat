@@ -8,6 +8,7 @@ import type {
   WireDocument,
 } from './documents';
 import type { EnvLike, IndiaCoreDb, IndiaRecordLike, LlmCompleter } from './types';
+import type { IndiaStore } from '../commerce/errors';
 import type { MessagingChannel } from './messaging';
 import type { ServerRequest } from '~/types/http';
 import type { TransformMode } from './language';
@@ -23,6 +24,12 @@ import {
   webhookTokenFor,
 } from './messaging';
 import {
+  createIndiaCreditGuard,
+  type IndiaCreditCharge,
+  type IndiaCreditEnforcementDeps,
+  type IndiaUsageAction,
+} from '../commerce/credits';
+import {
   DEFAULT_TRUST_SETTINGS,
   countRedactions,
   normalizeTrustSettings,
@@ -35,13 +42,6 @@ import { getLocalDateKey, isValidTaskTimezone } from '../../tasks/time';
 import { buildTransformPrompt, createOpraizCompleter } from './llm';
 import { buildDocumentAction, processDocument } from './documents';
 import { buildTodayDashboard } from './today';
-import {
-  createIndiaCreditGuard,
-  type IndiaCreditCharge,
-  type IndiaCreditEnforcementDeps,
-  type IndiaUsageAction,
-} from '../commerce/credits';
-import type { IndiaStore } from '../commerce/errors';
 
 const KIND_DOCUMENT = 'india_document';
 const KIND_HABIT = 'india_habit';
@@ -191,9 +191,7 @@ function wrap(
       }
       const err = error as { message?: string; status?: number; details?: Record<string, unknown> };
       const status =
-        typeof err?.status === 'number' && err.status >= 400 && err.status < 600
-          ? err.status
-          : 500;
+        typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
       const message = error instanceof Error ? error.message : 'Internal error';
       res.status(status).json({ error: message, ...(err?.details ?? {}) });
     }
@@ -201,9 +199,8 @@ function wrap(
 }
 
 function requestIndiaConfig(req: ServerRequest): unknown {
-  const config = (
-    req as unknown as { config?: { india?: unknown; config?: { india?: unknown } } }
-  ).config;
+  const config = (req as unknown as { config?: { india?: unknown; config?: { india?: unknown } } })
+    .config;
   return config?.india ?? config?.config?.india;
 }
 
@@ -981,7 +978,9 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
             now,
           });
           if (processed.mode === 'unconfigured') {
-            const error = new Error(processed.ocrError || 'OCR provider is not configured') as Error & {
+            const error = new Error(
+              processed.ocrError || 'OCR provider is not configured',
+            ) as Error & {
               status?: number;
               details?: Record<string, unknown>;
             };

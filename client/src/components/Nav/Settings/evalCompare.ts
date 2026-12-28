@@ -43,9 +43,7 @@ function stateOf(score: EvalScoreWithTrace | undefined): 'passed' | 'failed' | '
 }
 
 function rate(scores: EvalScoreWithTrace[]): number {
-  return scores.length === 0
-    ? 0
-    : scores.filter((score) => score.passed).length / scores.length;
+  return scores.length === 0 ? 0 : scores.filter((score) => score.passed).length / scores.length;
 }
 
 /** Case-by-case comparison of a candidate eval run against a baseline run. */

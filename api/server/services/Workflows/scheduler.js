@@ -102,7 +102,10 @@ function buildRunnerDeps(overrides = {}) {
             config: configForRequest(),
           });
         } catch (error) {
-          logger.warn('[workflows] Entitlement check failed for scheduled run, allowing run', error);
+          logger.warn(
+            '[workflows] Entitlement check failed for scheduled run, allowing run',
+            error,
+          );
         }
         if (usage != null && usage.allowed === false) {
           throw new Error('workflow_run_cap_reached');

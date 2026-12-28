@@ -22,10 +22,7 @@ const enterprisePolicySchema: Schema<IEnterprisePolicy> = new Schema<IEnterprise
   { timestamps: true },
 );
 
-enterprisePolicySchema.index(
-  { tenantId: 1, kind: 1, scope: 1, targetId: 1 },
-  { unique: true },
-);
+enterprisePolicySchema.index({ tenantId: 1, kind: 1, scope: 1, targetId: 1 }, { unique: true });
 enterprisePolicySchema.index({ tenantId: 1, kind: 1, enabled: 1 });
 
 export default enterprisePolicySchema;

@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Switch, useToastContext } from '@librechat/client';
-import {
-  getPushSubscription,
-  subscribeToPush,
-  unsubscribeFromPush,
-} from '~/lib/webPush';
+import { getPushSubscription, subscribeToPush, unsubscribeFromPush } from '~/lib/webPush';
 import { useGetPushConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 

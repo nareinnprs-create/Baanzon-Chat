@@ -6,9 +6,9 @@ import type {
   MarketplaceListing,
   MarketplaceReviewSummary,
 } from '~/data-provider';
-import { marketplaceApi } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { MARKETPLACE_LABELS as L } from './labels';
+import { marketplaceApi } from '~/data-provider';
 
 function messageOf(error: unknown, fallback: string): string {
   const data = (error as { response?: { data?: { error?: string } } } | undefined)?.response?.data;
@@ -142,9 +142,7 @@ export default function MarketplacePanel({ kind }: { kind: MarketplaceKind }) {
       className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 sm:p-6"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-base font-semibold text-text-primary">
-          {localize(L.heading)}
-        </h2>
+        <h2 className="mr-auto text-base font-semibold text-text-primary">{localize(L.heading)}</h2>
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -205,8 +203,7 @@ export default function MarketplacePanel({ kind }: { kind: MarketplaceKind }) {
                       </p>
                       <p className="text-xs text-text-secondary">{listing.description}</p>
                       <p className="text-xs text-text-secondary" data-testid="marketplace-rating">
-                        {localize(L.average)}: {listing.rating.average} ({listing.rating.count}) ·{' '}
-                        {localize(L.installs)}: {listing.installs}
+                        {`${localize(L.average)}: ${listing.rating.average} (${listing.rating.count}) · ${localize(L.installs)}: ${listing.installs}`}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1">

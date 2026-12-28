@@ -149,24 +149,21 @@ export async function registerNativePushToken(
     return 'failed';
   }
   try {
-    const response = await fetch(
-      `${APP_URL}/api/devices/${encodeURIComponent(input.rowId)}`,
-      {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${input.token}`,
-        },
-        body: JSON.stringify({
-          platform: input.platform,
-          browser: 'Baanzon Chat Mobile',
-          appVersion: input.appVersion,
-          userAgent: input.userAgent,
-          pushToken: input.pushToken,
-          pushProvider: input.provider,
-        }),
+    const response = await fetch(`${APP_URL}/api/devices/${encodeURIComponent(input.rowId)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${input.token}`,
       },
-    );
+      body: JSON.stringify({
+        platform: input.platform,
+        browser: 'Baanzon Chat Mobile',
+        appVersion: input.appVersion,
+        userAgent: input.userAgent,
+        pushToken: input.pushToken,
+        pushProvider: input.provider,
+      }),
+    });
     if (response.status === 401 || response.status === 403) {
       return 'unauthorized';
     }

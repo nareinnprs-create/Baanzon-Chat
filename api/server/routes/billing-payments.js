@@ -458,7 +458,9 @@ router.post('/admin/apply-payment', authed, requireAdminAccess, async (req, res)
       userId,
       email: p.customer?.email || '',
       externalId,
-      productId: String(productId || (resolved?.pack ? PACKS[resolved.pack].dodoProductId : metaTier)),
+      productId: String(
+        productId || (resolved?.pack ? PACKS[resolved.pack].dodoProductId : metaTier),
+      ),
       product: p.metadata?.product || resolved?.product || metaTier,
       kind,
       ...(kind === 'pack' ? { pack: resolved.pack } : { tier: metaTier }),

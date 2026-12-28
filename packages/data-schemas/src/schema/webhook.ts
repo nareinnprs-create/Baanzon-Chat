@@ -76,10 +76,7 @@ const webhookDeliverySchema: Schema<IWebhookDelivery> = new Schema(
 
 webhookDeliverySchema.index({ webhookId: 1, createdAt: -1 });
 /** Sparse so historical rows without a key stay valid; new deliveries dedupe on the key. */
-webhookDeliverySchema.index(
-  { webhookId: 1, idempotencyKey: 1 },
-  { unique: true, sparse: true },
-);
+webhookDeliverySchema.index({ webhookId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
 
 export { webhookSchema, webhookDeliverySchema };
 export default webhookSchema;

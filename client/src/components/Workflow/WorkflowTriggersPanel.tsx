@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Input, Label, Spinner } from '@librechat/client';
 import type {

@@ -1,14 +1,14 @@
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
 import { RecoilRoot } from 'recoil';
 import { Provider, createStore } from 'jotai';
+import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import ImportWizard, { detectImportProvider } from '../ImportWizard';
 import OnboardingChecklist, { ONBOARDING_CHECKLIST_KEY } from '../OnboardingChecklist';
-import ProductTour, { PRODUCT_TOUR_KEY } from '../ProductTour';
 import OnboardingFlow, { ONBOARDING_STATUS_KEY } from '../OnboardingFlow';
+import ImportWizard, { detectImportProvider } from '../ImportWizard';
 import { chatFirstRoleAtom } from '~/components/ChatFirst/state';
+import ProductTour, { PRODUCT_TOUR_KEY } from '../ProductTour';
 
 const mockMutate = jest.fn();
 const mockShowToast = jest.fn();
@@ -98,9 +98,7 @@ describe('ImportWizard', () => {
     render(<ImportWizard />);
     const badFile = makeJsonFile('{oops', 'bad.json');
     fireEvent.change(screen.getByTestId('import-file-input'), { target: { files: [badFile] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'com_ui_import_wizard_invalid_json',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('com_ui_import_wizard_invalid_json');
 
     const unknownFile = makeJsonFile(JSON.stringify({ nope: 1 }), 'other.json');
     fireEvent.change(screen.getByTestId('import-file-input'), {

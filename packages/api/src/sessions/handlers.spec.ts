@@ -1,7 +1,7 @@
 import type { Response } from 'express';
+import type { SessionDataSource } from './types';
 import type { ServerRequest } from '~/types';
 import { createSessionHandlers } from './handlers';
-import type { SessionDataSource } from './types';
 
 const SESSION_ID = '507f1f77bcf86cd799439011';
 

@@ -63,11 +63,7 @@ function buildApp() {
 
 function signHeaders(raw, { id = 'evt_1', ts = Math.floor(Date.now() / 1000) } = {}) {
   const key = Buffer.from(SECRET.slice(6), 'base64');
-  const sig = crypto
-    .createHmac('sha256', key)
-    .update(`${id}.${ts}.`)
-    .update(raw)
-    .digest('base64');
+  const sig = crypto.createHmac('sha256', key).update(`${id}.${ts}.`).update(raw).digest('base64');
   return {
     'webhook-id': id,
     'webhook-timestamp': String(ts),
@@ -153,18 +149,12 @@ describe('Dodo billing webhook and admin routes', () => {
     const headers = signHeaders(raw);
     headers['webhook-signature'] = 'v1,AAAA';
 
-    let res = await request(buildApp())
-      .post('/api/billing/webhook')
-      .set(headers)
-      .send(raw);
+    let res = await request(buildApp()).post('/api/billing/webhook').set(headers).send(raw);
     expect(res.status).toBe(401);
     expect(usage.grantPack).not.toHaveBeenCalled();
 
     delete process.env.DODO_WEBHOOK_SECRET;
-    res = await request(buildApp())
-      .post('/api/billing/webhook')
-      .set(signHeaders(raw))
-      .send(raw);
+    res = await request(buildApp()).post('/api/billing/webhook').set(signHeaders(raw)).send(raw);
     expect(res.status).toBe(503);
     expect(usage.grantPack).not.toHaveBeenCalled();
   });
@@ -353,9 +343,7 @@ describe('Dodo billing webhook and admin routes', () => {
     expect(res.status).toBe(403);
     expect(global.fetch).not.toHaveBeenCalled();
 
-    res = await request(buildApp())
-      .get('/api/billing/admin/recent-dodo')
-      .set('x-role', 'ADMIN');
+    res = await request(buildApp()).get('/api/billing/admin/recent-dodo').set('x-role', 'ADMIN');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ items: [], playItems: [] });
 

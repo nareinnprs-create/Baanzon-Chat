@@ -1,6 +1,7 @@
-import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promises as fs } from 'node:fs';
+import type { CommandRunner } from './command';
 import {
   createPullRequest,
   gitBranch,
@@ -13,20 +14,19 @@ import {
   validateCommitMessage,
 } from './git';
 import { createLocalWorkspace } from './workspace';
-import type { CommandRunner } from './command';
 import { CodingAgentError } from './types';
 
-function fakeRunner(outputs: Record<string, { stdout?: string; stderr?: string; exitCode?: number | null }>) {
+function fakeRunner(
+  outputs: Record<string, { stdout?: string; stderr?: string; exitCode?: number | null }>,
+) {
   const calls: string[][] = [];
   const runner: CommandRunner = {
     async run(argv) {
       calls.push(argv);
       const key = argv.slice(1, 3).join(' ');
-      const matched =
-        outputs[key] ??
+      const matched = outputs[key] ??
         outputs[argv.slice(1).join(' ')] ??
-        outputs[argv[1]] ??
-        { stdout: '', stderr: '', exitCode: 0 };
+        outputs[argv[1]] ?? { stdout: '', stderr: '', exitCode: 0 };
       return {
         stdout: matched.stdout ?? '',
         stderr: matched.stderr ?? '',
@@ -55,11 +55,7 @@ describe('coding agent git tools', () => {
 
   it('parses git status porcelain output', () => {
     const parsed = parseGitStatus(
-      [
-        '## main...origin/main [ahead 2, behind 1]',
-        ' M src/app.ts',
-        '?? new-file.txt',
-      ].join('\n'),
+      ['## main...origin/main [ahead 2, behind 1]', ' M src/app.ts', '?? new-file.txt'].join('\n'),
     );
     expect(parsed).toEqual({
       branch: 'main',
@@ -111,14 +107,7 @@ describe('coding agent git tools', () => {
     expect(commit.commit).toBe('abc1234');
     expect(commit.files).toEqual(['file.txt']);
     expect(calls).toContainEqual(['git', 'add', '--', 'file.txt']);
-    expect(calls).toContainEqual([
-      'git',
-      'commit',
-      '-m',
-      'feat: bounded agent',
-      '--',
-      'file.txt',
-    ]);
+    expect(calls).toContainEqual(['git', 'commit', '-m', 'feat: bounded agent', '--', 'file.txt']);
     expect(calls.some((argv) => argv.includes('push') || argv.includes('--force'))).toBe(false);
   });
 
@@ -128,12 +117,12 @@ describe('coding agent git tools', () => {
       expect(() => validateBranchName(branch)).toThrow(CodingAgentError);
     }
     expect(() => validateCommitMessage('   ')).toThrow(CodingAgentError);
-    await expect(
-      gitDiff(workspace, runner, { path: '../outside' }),
-    ).rejects.toMatchObject({ code: 'forbidden' });
-    await expect(
-      gitCommit(workspace, runner, { message: 'ok', files: [] }),
-    ).rejects.toMatchObject({ code: 'invalid' });
+    await expect(gitDiff(workspace, runner, { path: '../outside' })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    await expect(gitCommit(workspace, runner, { message: 'ok', files: [] })).rejects.toMatchObject({
+      code: 'invalid',
+    });
     await expect(
       gitBranch(workspace, runner, { action: 'create', name: '--force' }),
     ).rejects.toMatchObject({ code: 'invalid' });
@@ -160,16 +149,17 @@ describe('coding agent git tools', () => {
     const { runner, calls } = fakeRunner({
       'remote get-url': { stdout: 'https://github.com/acme/repo.git\n' },
     });
-    const fetchImpl = jest.fn(async () =>
-      new Response(
-        JSON.stringify({
-          number: 12,
-          html_url: 'https://github.com/acme/repo/pull/12',
-          state: 'open',
-          title: 'Add feature',
-        }),
-        { status: 201, headers: { 'Content-Type': 'application/json' } },
-      ),
+    const fetchImpl = jest.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            number: 12,
+            html_url: 'https://github.com/acme/repo/pull/12',
+            state: 'open',
+            title: 'Add feature',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        ),
     );
     const result = await createPullRequest({
       workspace,
@@ -209,8 +199,8 @@ describe('coding agent git tools', () => {
 
   it('maps GitHub API failures and supports explicit repo slugs', async () => {
     const { runner, calls } = fakeRunner({});
-    const fetchImpl = jest.fn(async () =>
-      new Response(JSON.stringify({ message: 'Validation Failed' }), { status: 422 }),
+    const fetchImpl = jest.fn(
+      async () => new Response(JSON.stringify({ message: 'Validation Failed' }), { status: 422 }),
     );
     const result = await createPullRequest({
       workspace,

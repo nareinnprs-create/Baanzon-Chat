@@ -22,11 +22,6 @@ import {
   type InvoiceData,
 } from './billing';
 import {
-  AccountingSyncError,
-  createAccountingSyncAdapter,
-  resolveAccountingSyncConfig,
-} from './accounting';
-import {
   BusinessValidationError,
   type BusinessHandlerDeps,
   type BusinessHandlers,
@@ -45,6 +40,7 @@ import {
   type IndiaUsageAction,
 } from '../commerce/credits';
 import { buildExpense, parseBillText, summarizeCashflow, type ExpenseData } from './expenses';
+import { AccountingSyncError, createAccountingSyncAdapter } from './accounting';
 import { CommerceError, type IndiaStore } from '../commerce/errors';
 import { generateWhatsAppCopilot } from './whatsapp';
 
@@ -330,9 +326,11 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     const metadata = { intent: body.intent };
     let charge: IndiaCreditCharge | null = null;
     try {
-      let consent:
-        | { optedIn?: boolean; source: 'request' | 'store' | 'default'; recordId?: string }
-        = { source: 'default' };
+      let consent: {
+        optedIn?: boolean;
+        source: 'request' | 'store' | 'default';
+        recordId?: string;
+      } = { source: 'default' };
       if (body.intent === 'campaign') {
         if (typeof body.optedIn === 'boolean') {
           consent = { optedIn: body.optedIn, source: 'request' };

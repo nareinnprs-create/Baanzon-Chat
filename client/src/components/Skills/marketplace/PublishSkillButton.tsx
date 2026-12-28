@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Button, useToastContext } from '@librechat/client';
+import { MARKETPLACE_LABELS as L } from './labels';
 import { marketplaceApi } from '~/data-provider';
 import { useLocalize } from '~/hooks';
-import { MARKETPLACE_LABELS as L } from './labels';
 
 /**
  * Publish/unpublish toggle for a skill. Publishing submits the skill to the

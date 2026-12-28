@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto';
 import { EModelEndpoint } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
-import { CodingAgentError } from './types';
 import type { CommandResult } from './command';
-import {
-  CODING_DEFAULT_COMMAND_TIMEOUT_MS,
-  CODING_DEFAULT_OUTPUT_BYTES,
-} from './command';
+import { CODING_DEFAULT_COMMAND_TIMEOUT_MS, CODING_DEFAULT_OUTPUT_BYTES } from './command';
 import { resolveCodeExecutionContext } from '~/agents/execution';
+import { CodingAgentError } from './types';
 
 const BRIDGE_REQUEST_TIMEOUT_MS = 30_000;
 const BRIDGE_CLOSE_TIMEOUT_MS = 10_000;
@@ -34,7 +31,9 @@ export interface CodingEnvironmentBridge {
 export interface StatefulCodeEnvironmentBridgeConfig {
   baseUrl: string;
   runtimeSessionHint?: string;
-  headers?: Record<string, string> | (() => Promise<Record<string, string>> | Record<string, string>);
+  headers?:
+    | Record<string, string>
+    | (() => Promise<Record<string, string>> | Record<string, string>);
   fetchImpl?: typeof fetch;
   bootstrapCommand?: string;
   bootstrapLang?: string;
@@ -42,7 +41,10 @@ export interface StatefulCodeEnvironmentBridgeConfig {
 
 function normalizeBaseUrl(baseUrl: unknown): string {
   if (typeof baseUrl !== 'string' || baseUrl.trim().length === 0) {
-    throw new CodingAgentError('not_configured', 'Stateful code environment base URL is not configured');
+    throw new CodingAgentError(
+      'not_configured',
+      'Stateful code environment base URL is not configured',
+    );
   }
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
   let parsed: URL;
@@ -128,7 +130,9 @@ export function createStatefulCodeEnvironmentBridge(
       } catch {
         // Non-JSON upstream error body.
       }
-      throw new CodingAgentError('failed', message.slice(0, 500), { upstreamStatus: response.status });
+      throw new CodingAgentError('failed', message.slice(0, 500), {
+        upstreamStatus: response.status,
+      });
     }
     const text = await readBoundedText(response, MAX_BRIDGE_RESPONSE_BYTES);
     let payload: Record<string, unknown>;
@@ -139,7 +143,10 @@ export function createStatefulCodeEnvironmentBridge(
       }
       payload = parsed as Record<string, unknown>;
     } catch {
-      throw new CodingAgentError('failed', 'Stateful code environment returned an invalid response');
+      throw new CodingAgentError(
+        'failed',
+        'Stateful code environment returned an invalid response',
+      );
     }
     const sessionId =
       typeof payload.session_id === 'string' && payload.session_id.length > 0
@@ -208,7 +215,9 @@ export function createStatefulCodeEnvironmentBridge(
           const remaining = Math.max(0, maxOutputBytes - Math.min(stdoutBytes, maxOutputBytes));
           const stdout =
             stdoutBytes > maxOutputBytes
-              ? Buffer.from(response.result.stdout, 'utf8').subarray(0, maxOutputBytes).toString('utf8')
+              ? Buffer.from(response.result.stdout, 'utf8')
+                  .subarray(0, maxOutputBytes)
+                  .toString('utf8')
               : response.result.stdout;
           const stderrBytes = Buffer.byteLength(response.result.stderr, 'utf8');
           const stderr =
@@ -334,13 +343,12 @@ export function createStatefulBridgeFromConfig({
       .digest('hex')
       .slice(0, 32)}`;
   const executionProfile = context?.executionProfile ?? 'stateful';
-  const workerId =
-    context?.bridgeWorkerId ?? configured?.workerId ?? configured?.pairing?.workerId;
+  const workerId = context?.bridgeWorkerId ?? configured?.workerId ?? configured?.pairing?.workerId;
   return createStatefulCodeEnvironmentBridge({
     baseUrl: effectiveBaseUrl,
     runtimeSessionHint,
     headers: async () => ({
-      ...(typeof authHeaders === 'function' ? await authHeaders() : authHeaders ?? {}),
+      ...(typeof authHeaders === 'function' ? await authHeaders() : (authHeaders ?? {})),
       'X-CodeAPI-Expected-Profile': executionProfile,
       ...(workerId ? { 'X-LibreChat-Code-Worker-ID': workerId } : {}),
     }),

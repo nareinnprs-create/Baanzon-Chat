@@ -4,19 +4,19 @@ import { Play, Save, Square, Pause, Workflow } from 'lucide-react';
 import { Provider as JotaiProvider, createStore, useAtomValue } from 'jotai';
 import type { WorkflowDraft, WorkflowRunState as WorkflowRunLifecycle } from './types';
 import type { WorkflowRunPanelHandle } from './WorkflowRunPanel';
-import type { WorkflowExecutor } from './api';
 import type { WorkflowManagementApi } from './managementApi';
+import type { WorkflowExecutor } from './api';
 import {
   seedWorkflowAtom,
   workflowActiveRunAtom,
   workflowDraftAtom,
   workflowReadyAtom,
 } from './atoms';
-import { WorkspaceShell } from '~/components/Workspace';
-import WorkflowRunPanel from './WorkflowRunPanel';
 import WorkflowApprovalsInbox from './WorkflowApprovalsInbox';
-import WorkflowRunsHistory from './WorkflowRunsHistory';
 import WorkflowTriggersPanel from './WorkflowTriggersPanel';
+import { WorkspaceShell } from '~/components/Workspace';
+import WorkflowRunsHistory from './WorkflowRunsHistory';
+import WorkflowRunPanel from './WorkflowRunPanel';
 import { WORKFLOW_LABELS as L } from './labels';
 import WorkflowEditor from './WorkflowEditor';
 import { toWorkflowDraft } from './state';

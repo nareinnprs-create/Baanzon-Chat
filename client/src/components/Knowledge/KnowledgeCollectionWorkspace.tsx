@@ -55,12 +55,12 @@ import {
 } from './state';
 import { getKnowledgeScopeLabel } from './KnowledgeCreateDialog';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
-import KnowledgeMaintenance from './KnowledgeMaintenance';
 import KnowledgeDeleteDialog from './KnowledgeDeleteDialog';
+import KnowledgeMaintenance from './KnowledgeMaintenance';
 import KnowledgeEditDialog from './KnowledgeEditDialog';
-import { useAuthToken } from '~/hooks/AuthContext';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { getKnowledgeErrorMessage } from './errors';
+import { useAuthToken } from '~/hooks/AuthContext';
 import { isNotFoundError } from '~/utils/errors';
 import { cn } from '~/utils';
 

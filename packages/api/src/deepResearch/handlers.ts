@@ -1,3 +1,4 @@
+/* eslint-disable no-nested-ternary */
 import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { logger } from '@librechat/data-schemas';
@@ -614,7 +615,10 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
         format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8';
       const body = format === 'json' ? reportToJson(run.report) : reportToMarkdown(run.report);
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Disposition', `attachment; filename="research-run-${runId}.${extension}"`);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="research-run-${runId}.${extension}"`,
+      );
       res.setHeader('Content-Length', String(Buffer.byteLength(body, 'utf8')));
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Research-Export-Format', format);

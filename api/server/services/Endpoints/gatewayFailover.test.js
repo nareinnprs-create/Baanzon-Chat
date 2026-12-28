@@ -488,11 +488,7 @@ describe('gateway failover', () => {
   describe('gateway helpers', () => {
     it('resolves tier/lane routes and leaves unknown non-@cf ids untouched', () => {
       expect(
-        resolveGatewayRoute(
-          'auto',
-          { tier: 'pro', lane: 'vision' },
-          new Headers(),
-        ).model,
+        resolveGatewayRoute('auto', { tier: 'pro', lane: 'vision' }, new Headers()).model,
       ).toBe('@cf/meta/llama-4-scout-17b-16e-instruct');
       expect(resolveGatewayRoute('mystery-model', {}, new Headers())).toEqual({
         model: 'mystery-model',

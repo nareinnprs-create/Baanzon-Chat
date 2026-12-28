@@ -1,6 +1,6 @@
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
 import { RecoilRoot } from 'recoil';
+import { MemoryRouter } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import SharedLinks from '../SharedLinks';
@@ -9,7 +9,8 @@ const mockRefetch = jest.fn();
 const mockDeleteMutateAsync = jest.fn();
 const mockUpdateMutateAsync = jest.fn();
 const mockShowToast = jest.fn();
-let mockDeleteOptions: { onSuccess?: () => Promise<void>; onError?: (error: unknown) => void } = {};
+let _mockDeleteOptions: { onSuccess?: () => Promise<void>; onError?: (error: unknown) => void } =
+  {};
 let mockUpdateOptions: { onSuccess?: () => Promise<void>; onError?: (error: unknown) => void } = {};
 let mockLinks = [
   {
@@ -33,8 +34,8 @@ jest.mock('~/data-provider', () => ({
     isLoading: false,
     isFetching: false,
   }),
-  useDeleteSharedLinkMutation: (options: typeof mockDeleteOptions) => {
-    mockDeleteOptions = options ?? {};
+  useDeleteSharedLinkMutation: (options: typeof _mockDeleteOptions) => {
+    _mockDeleteOptions = options ?? {};
     return { mutateAsync: mockDeleteMutateAsync, isLoading: false };
   },
   useUpdateSharedLinkMutation: (options: typeof mockUpdateOptions) => {
@@ -120,7 +121,7 @@ describe('SharedLinks manager', () => {
     mockDeleteMutateAsync.mockReset().mockResolvedValue({});
     mockUpdateMutateAsync.mockReset().mockResolvedValue({});
     mockShowToast.mockReset();
-    mockDeleteOptions = {};
+    _mockDeleteOptions = {};
     mockUpdateOptions = {};
   });
 

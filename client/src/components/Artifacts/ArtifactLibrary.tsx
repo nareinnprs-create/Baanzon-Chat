@@ -1,12 +1,13 @@
+/* eslint-disable no-nested-ternary */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { dataService } from 'librechat-data-provider';
-import { FileText, GitFork, Globe, History, Trash2 } from 'lucide-react';
 import { Alert, Button, Spinner } from '@librechat/client';
+import { FileText, GitFork, Globe, History, Trash2 } from 'lucide-react';
 import type { ArtifactSummary, ArtifactVersionSummary } from 'librechat-data-provider';
 import type { ArtifactGalleryEntry } from './galleryApi';
-import { artifactGalleryApi } from './galleryApi';
 import { WorkspaceShell } from '~/components/Workspace';
 import { pendingArtifactLabel } from './artifactKind';
+import { artifactGalleryApi } from './galleryApi';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 

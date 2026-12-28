@@ -459,9 +459,9 @@ describe('analyzeMedia', () => {
   });
 
   it('skips frame extraction when disabled and returns NOT_CONFIGURED without media creds', async () => {
-    const fetchImpl = jest.fn().mockResolvedValue(
-      jsonResponse({ text: 'Audio only.', segments: [] }),
-    );
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ text: 'Audio only.', segments: [] }));
     const extractFramesImpl = jest.fn();
     const result = await analyzeMedia({
       buffer: MP4,

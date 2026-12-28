@@ -29,7 +29,11 @@ describe('workflow recovery runtime', () => {
 
   it('applies persisted control requests and counts successes/failures', async () => {
     models.listWorkflowControlRecords.mockResolvedValue([
-      { user: { toString: () => userId }, runId: 'run-1', requestedAction: { action: 'cancel', at: 'x' } },
+      {
+        user: { toString: () => userId },
+        runId: 'run-1',
+        requestedAction: { action: 'cancel', at: 'x' },
+      },
       { user: userId, runId: 'run-2', requestedAction: { action: 'approve', at: 'y' } },
       { user: userId, runId: 'run-3', requestedAction: { action: 'pause', at: 'z' } },
       { runId: 'missing-user', requestedAction: { action: 'pause', at: 'w' } },

@@ -2199,7 +2199,9 @@ describe('Convos Routes', () => {
       });
       models.getMessages = jest
         .fn()
-        .mockResolvedValueOnce([{ isCreatedByUser: true, text: 'Explain   GST  filing  for  small business' }]);
+        .mockResolvedValueOnce([
+          { isCreatedByUser: true, text: 'Explain   GST  filing  for  small business' },
+        ]);
 
       const response = await request(app).get(`/api/convos/gen_title/${mockConversationId}`);
 

@@ -1,6 +1,5 @@
 {
   "com_insights_export_csv": "Export CSV",
   "com_insights_view_chats": "View chats",
-  "com_insights_view_chats_for": "View chats for {{name}}",
-  "com_insights_export_filename": "insights-users.csv"
+  "com_insights_view_chats_for": "View chats for {{name}}"
 }

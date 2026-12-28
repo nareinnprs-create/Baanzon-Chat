@@ -15,7 +15,13 @@ function makeService(overrides: Partial<NotificationsService> = {}): FakeService
   let unread = 0;
   let sequence = 0;
   const service: NotificationsService = {
-    list: async () => ({ notifications: [], items: [], nextCursor: null, unreadCount: 0, hasMore: false }),
+    list: async () => ({
+      notifications: [],
+      items: [],
+      nextCursor: null,
+      unreadCount: 0,
+      hasMore: false,
+    }),
     create: async (userId, request) => {
       creates.push({ userId, request });
       unread += 1;

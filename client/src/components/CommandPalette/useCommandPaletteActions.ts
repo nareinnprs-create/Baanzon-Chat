@@ -4,8 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { ThemeContext } from '@librechat/client';
 import { CHAT_FIRST_TOOLS } from 'librechat-data-provider';
 import type { CommandPaletteItem } from './types';
-import useNewChat from '~/hooks/Chat/useNewChat';
 import { settingsDialogOpenAtom } from '~/components/Nav/Settings/state';
+import useNewChat from '~/hooks/Chat/useNewChat';
 
 /** Default action set - real navigation/theme/chat wiring for the palette host. */
 export default function useCommandPaletteActions(): CommandPaletteItem[] {
@@ -233,7 +233,15 @@ export default function useCommandPaletteActions(): CommandPaletteItem[] {
         id: 'nav-onboarding',
         group: 'navigation',
         labelKey: 'com_ui_command_palette_nav_onboarding',
-        keywords: ['onboarding', 'getting started', 'checklist', 'import', 'tour', 'go', 'navigate'],
+        keywords: [
+          'onboarding',
+          'getting started',
+          'checklist',
+          'import',
+          'tour',
+          'go',
+          'navigate',
+        ],
         run: () => navigate('/onboarding'),
       },
       {

@@ -1,4 +1,8 @@
-import { chatProjectWorkspaceMigration, runMigrations } from '@librechat/data-schemas';
+import {
+  buildIndexWithRetry,
+  chatProjectWorkspaceMigration,
+  runMigrations,
+} from '@librechat/data-schemas';
 import type {
   Migration,
   MigrationConnection,
@@ -66,10 +70,7 @@ const INDEX_MIGRATION_SPECS: IndexMigrationSpec[] = [
     id: '007-notifications-indexes',
     name: 'notification inbox indexes',
     collection: 'notifications',
-    indexes: [
-      { keys: { userId: 1, read: 1, createdAt: -1, _id: -1 } },
-      { keys: { tenantId: 1 } },
-    ],
+    indexes: [{ keys: { userId: 1, read: 1, createdAt: -1, _id: -1 } }, { keys: { tenantId: 1 } }],
   },
   {
     id: '008-indiarecords-indexes',
@@ -104,7 +105,8 @@ function createIndexMigration(spec: IndexMigrationSpec): Migration {
       }
       const collection = db.collection(spec.collection);
       for (const { keys, options } of spec.indexes) {
-        await collection.createIndex(keys, options);
+        const label = `${spec.collection}_${Object.keys(keys).join('_')}`;
+        await buildIndexWithRetry(() => collection.createIndex(keys, options), label);
       }
     },
   };

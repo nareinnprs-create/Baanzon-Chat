@@ -8,13 +8,6 @@ import {
   type IndiaCreditGrantEntry,
 } from './credits';
 import {
-  CommerceError,
-  hydrateRecord,
-  requireString,
-  type IndiaStore,
-  type IndiaStoreRecord,
-} from './errors';
-import {
   findIndiaPaymentPlan,
   generateIndiaPlanInvoice,
   planExpiry,
@@ -22,6 +15,13 @@ import {
   type IndiaPayment,
   type IndiaPlanInvoice,
 } from './payments';
+import {
+  CommerceError,
+  hydrateRecord,
+  requireString,
+  type IndiaStore,
+  type IndiaStoreRecord,
+} from './errors';
 
 export const INDIA_PLAN_SUBSCRIPTION_KIND = 'india_credit_subscription';
 export const INDIA_RENEWAL_DEFAULT_MAX_ATTEMPTS = 3;
@@ -596,7 +596,12 @@ export async function reverseIndiaPaymentCredits(params: {
             { status: 'rewarded' },
             referralPatch,
           )
-        : await db.updateIndiaRecord(ownerId, INDIA_REFERRAL_KIND, referralRecord.id, referralPatch);
+        : await db.updateIndiaRecord(
+            ownerId,
+            INDIA_REFERRAL_KIND,
+            referralRecord.id,
+            referralPatch,
+          );
     if (updatedReferral) {
       reversedReferralIds.push(updatedReferral.id);
     }

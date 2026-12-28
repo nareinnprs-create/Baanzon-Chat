@@ -1,9 +1,9 @@
 import type { KnowledgeCollection } from './types';
 import type { ChunkEmbedder } from './embeddings';
-import { createRagService } from './service';
-import { createRagRoutes } from './routes';
 import { createKnowledgeConnectorSync, extractConnectorItems } from './connectorSync';
 import { InMemoryVectorStore } from './vectorStores';
+import { createRagService } from './service';
+import { createRagRoutes } from './routes';
 
 function makeKnowledgeStore(collection: KnowledgeCollection) {
   const rows = new Map<string, KnowledgeCollection>([[collection.id, collection]]);
@@ -128,7 +128,11 @@ describe('RagService syncConnector', () => {
     const knowledgeStore = makeKnowledgeStore(baseCollection());
     const connectorSync = jest.fn(async () => ({
       items: [
-        { content: 'Drive doc about invoices', source: 'Invoices', metadata: { url: 'https://d/1' } },
+        {
+          content: 'Drive doc about invoices',
+          source: 'Invoices',
+          metadata: { url: 'https://d/1' },
+        },
         { content: '   ' },
       ],
       skipped: 1,
@@ -190,7 +194,12 @@ describe('connector sync adapter', () => {
       {
         result: {
           files: [
-            { id: 'f1', name: 'Report', webViewLink: 'https://drive/f1', description: 'Quarterly report text' },
+            {
+              id: 'f1',
+              name: 'Report',
+              webViewLink: 'https://drive/f1',
+              description: 'Quarterly report text',
+            },
             { id: 'f2', name: 'Empty' },
           ],
         },
@@ -225,10 +234,10 @@ describe('connector sync adapter', () => {
 
 describe('RAG maintenance routes', () => {
   function createResponse() {
-    const res: any = {};
+    const res: Record<string, unknown> = {};
     res.status = jest.fn(() => res);
     res.json = jest.fn(() => res);
-    return res as import('express').Response;
+    return res as unknown as import('express').Response;
   }
 
   it('POST reindex and sync route through the handlers', async () => {

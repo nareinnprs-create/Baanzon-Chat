@@ -551,9 +551,7 @@ describe('India core handlers', () => {
       error: 'not_configured',
     });
 
-    const ocr = await request(app)
-      .post('/api/india/documents/ocr')
-      .send({ imageBase64: 'abc' });
+    const ocr = await request(app).post('/api/india/documents/ocr').send({ imageBase64: 'abc' });
     expect(ocr.status).toBe(503);
     expect(ocr.body).toMatchObject({ code: 'ocr_not_configured', mode: 'unconfigured' });
     expect(

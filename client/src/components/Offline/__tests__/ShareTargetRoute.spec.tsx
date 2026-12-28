@@ -1,8 +1,8 @@
 import React, { useContext } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { AuthContext } from '~/hooks/AuthContext';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ShareTargetRoute from '~/components/Offline/ShareTargetRoute';
+import { AuthContext } from '~/hooks/AuthContext';
 
 const mockAuth = { isAuthenticated: true, isAuthReady: true };
 

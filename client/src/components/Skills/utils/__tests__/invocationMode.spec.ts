@@ -12,9 +12,7 @@ describe('invocationMode helpers', () => {
     expect(invocationModeOf({ disableModelInvocation: false, userInvocable: true })).toBe(
       InvocationMode.both,
     );
-    expect(invocationModeOf({ invocationMode: InvocationMode.manual })).toBe(
-      InvocationMode.manual,
-    );
+    expect(invocationModeOf({ invocationMode: InvocationMode.manual })).toBe(InvocationMode.manual);
     expect(invocationModeOf(undefined)).toBe(InvocationMode.auto);
   });
 

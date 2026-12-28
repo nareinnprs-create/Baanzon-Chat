@@ -4417,7 +4417,11 @@ describe('MCP Routes', () => {
         installedServers: [{ serverName: 'filesystem', toolCount: 2 }],
       });
       const github = response.body.catalog.find((entry) => entry.id === 'github');
-      expect(github).toMatchObject({ id: 'github', installed: false, transport: 'streamable-http' });
+      expect(github).toMatchObject({
+        id: 'github',
+        installed: false,
+        transport: 'streamable-http',
+      });
       expect(response.body.installedServers).toEqual([
         expect.objectContaining({ serverName: 'filesystem', toolCount: 2 }),
       ]);
@@ -4427,7 +4431,11 @@ describe('MCP Routes', () => {
       mockResolveAllMcpConfigs.mockResolvedValueOnce({});
       mockRegistryInstance.addServer.mockResolvedValueOnce({
         serverName: 'github',
-        config: { title: 'GitHub', type: 'streamable-http', url: 'https://api.githubcopilot.com/mcp/' },
+        config: {
+          title: 'GitHub',
+          type: 'streamable-http',
+          url: 'https://api.githubcopilot.com/mcp/',
+        },
       });
 
       const installed = await request(app).post('/api/mcp/catalog/github/install').send({});

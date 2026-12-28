@@ -110,9 +110,8 @@ export function createNotificationsService(
     const page = normalizePage(params?.page);
     const pageSize = normalizePageSize(params?.limit);
     const offset = (page - 1) * pageSize;
-    const cursor = typeof params?.cursor === 'string' && params.cursor.length > 0
-      ? params.cursor
-      : undefined;
+    const cursor =
+      typeof params?.cursor === 'string' && params.cursor.length > 0 ? params.cursor : undefined;
     /**
      * Over-fetch by one row to detect `hasMore`. Cursor requests use the
      * `(createdAt, _id)` resume filter; offset requests keep the legacy skip.
@@ -125,15 +124,11 @@ export function createNotificationsService(
       }),
       notifications.countUnreadNotifications(userId),
     ]);
-    const pageRows = cursor
-      ? rows.slice(0, pageSize)
-      : rows.slice(offset, offset + pageSize);
+    const pageRows = cursor ? rows.slice(0, pageSize) : rows.slice(offset, offset + pageSize);
     const hasMore = cursor ? rows.length > pageSize : rows.length > offset + pageSize;
     const last = pageRows[pageRows.length - 1];
     const nextCursor =
-      hasMore && last != null
-        ? encodeCursor(last.createdAt, last._id) ?? null
-        : null;
+      hasMore && last != null ? (encodeCursor(last.createdAt, last._id) ?? null) : null;
     const items = pageRows.map(serializeNotification);
     return {
       notifications: items,

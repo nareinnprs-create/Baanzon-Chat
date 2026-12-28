@@ -103,8 +103,7 @@ export function createNotificationMethods(
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
     const last = items[items.length - 1];
-    const nextCursor =
-      hasMore && last != null ? encodeCursor(last.createdAt, last._id) : null;
+    const nextCursor = hasMore && last != null ? encodeCursor(last.createdAt, last._id) : null;
     return { items, nextCursor };
   }
 
