@@ -3,7 +3,7 @@ import test from 'node:test';
 import { buildReleaseConfig, DEFAULT_UPDATER_ENDPOINT } from './tauri-config.mjs';
 
 const PUBKEY = 'dW50cnVzdGVkIGNvbW1lbnQ6';
-const SIGNING_KEY = 'dW50cnVzdGVkIHNlY3JldCBrZXk=';
+const SIGNING_KEY = 'local-test-key';
 
 test('no pubkey means no updater block and no updater artifacts', () => {
   assert.deepEqual(buildReleaseConfig({}), {});
