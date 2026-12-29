@@ -63,6 +63,7 @@ jest.mock('~/server/middleware', () => ({
     req.user = { id: 'test-user-123' };
     next();
   },
+  requireAdminMfa: (_req, _res, next) => next(),
   moderateText: (req, res, next) => next(),
   agentEventUserLimiter: (req, res, next) => next(),
   messageIpLimiter: (req, res, next) => next(),

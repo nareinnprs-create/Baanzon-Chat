@@ -10,6 +10,7 @@ const mockExemptAgentTrigger = jest.fn(() => false);
 const mockExemptSchedule = jest.fn(() => false);
 
 jest.mock('@librechat/data-schemas', () => ({
+  SystemCapabilities: { ACCESS_ADMIN: 'access:admin' },
   logger: {
     debug: jest.fn(),
     warn: jest.fn(),
@@ -53,10 +54,15 @@ jest.mock('~/server/middleware', () => ({
     req.user = { id: 'user-1' };
     next();
   },
+  requireAdminMfa: (_req, _res, next) => next(),
   moderateText: (_req, _res, next) => next(),
   messageIpLimiter: (...args) => mockIpLimiter(...args),
   configMiddleware: (_req, _res, next) => next(),
   messageUserLimiter: (...args) => mockUserLimiter(...args),
+}));
+
+jest.mock('~/server/middleware/roles/capabilities', () => ({
+  requireCapability: () => (_req, _res, next) => next(),
 }));
 
 jest.mock('~/server/routes/agents/chat', () => {

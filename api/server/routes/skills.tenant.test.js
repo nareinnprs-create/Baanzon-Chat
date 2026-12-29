@@ -80,6 +80,7 @@ jest.mock('~/server/middleware', () => {
       tenantStorage.run({ tenantId }, async () => next());
     },
     canAccessSkillResource: actual.canAccessSkillResource,
+    requireAdminMfa: (_req, _res, next) => next(),
   };
 });
 
