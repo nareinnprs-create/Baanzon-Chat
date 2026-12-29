@@ -115,7 +115,7 @@ const INDEX_MIGRATION_SPECS: IndexMigrationSpec[] = [
     collection: 'billingpayments',
     indexes: [
       { keys: { source: 1, externalId: 1 }, options: { unique: true } },
-      { keys: { tokenHash: 1 } },
+      { keys: { tokenHash: 1 }, options: { sparse: true } },
       { keys: { userId: 1, createdAt: -1 } },
     ],
   },
