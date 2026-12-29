@@ -7,6 +7,12 @@ const mockUseSchedulesQuery = jest.fn();
 
 jest.mock('~/data-provider', () => ({
   useSchedulesQuery: () => mockUseSchedulesQuery(),
+  useScheduleRunsQuery: () => ({
+    data: { runs: [] },
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  }),
   useRunScheduleNowMutation: () => ({ mutate: jest.fn(), isLoading: false }),
 }));
 
