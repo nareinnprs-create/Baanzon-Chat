@@ -30,6 +30,14 @@ import {
   type InvoiceData,
 } from './billing';
 import {
+  AccountingSyncError,
+  createAccountingSyncAdapter,
+  createAccountingSyncQueue,
+  resolveAccountingSyncConfig,
+  syncInvoiceWithRetry,
+  verifyAccountingWebhookSignature,
+} from './accounting';
+import {
   buildReminderMessage,
   buildUdhaarEntry,
   computeLedger,
@@ -37,14 +45,16 @@ import {
   type UdhaarEntryData,
 } from './udhaar';
 import {
-  AccountingSyncError,
-  createAccountingSyncAdapter,
-  resolveAccountingSyncConfig,
-} from './accounting';
+  EInvoiceError,
+  createEInvoiceAdapter,
+  resolveEInvoiceConfig,
+  verifyEInvoiceSignature,
+} from './einvoice';
 import { buildExpense, createOcrAdapter, parseBillText, summarizeCashflow } from './expenses';
 import { generateWhatsAppCopilot } from './whatsapp';
 import { createBusinessHandlers } from './handlers';
 import { BusinessValidationError } from './types';
+import { signHmacPayload } from './signature';
 
 const USER_ID = '507f1f77bcf86cd799439011';
 const NOW = new Date('2026-12-22T10:00:00.000Z');
@@ -1749,5 +1759,288 @@ describe('accounting sync adapter', () => {
       fetchImpl: jest.fn().mockResolvedValue({ ok: false, status: 500 }) as unknown as typeof fetch,
     });
     await expect(failing.syncInvoice(invoice)).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('retries transient sync failures, then dead-letters exhausted jobs', async () => {
+    const invoice = baseInvoice();
+    let calls = 0;
+    const flaky = {
+      provider: 'tally' as const,
+      syncInvoice: jest.fn(async () => {
+        calls += 1;
+        if (calls < 3) {
+          throw new AccountingSyncError(502, 'accounting_sync_failed', 'upstream down');
+        }
+        return { ok: true as const, provider: 'tally' as const, reference: 'ref-ok', status: 200 };
+      }),
+    };
+    const retried = await syncInvoiceWithRetry(flaky, invoice, {
+      maxAttempts: 3,
+      baseDelayMs: 0,
+      sleep: async () => undefined,
+    });
+    expect(retried).toMatchObject({ ok: true, attempts: 3, reference: 'ref-ok' });
+    expect(flaky.syncInvoice).toHaveBeenCalledTimes(3);
+
+    const alwaysFailing = {
+      provider: 'zoho' as const,
+      syncInvoice: jest.fn(async () => {
+        throw new AccountingSyncError(502, 'accounting_sync_failed', 'still down');
+      }),
+    };
+    const queue = createAccountingSyncQueue({
+      adapter: alwaysFailing,
+      maxAttempts: 2,
+      baseDelayMs: 0,
+      sleep: async () => undefined,
+      now: () => NOW,
+      generateId: () => 'job-1',
+    });
+    queue.enqueue(invoice);
+    const processed = await queue.processNext();
+    expect(processed.status).toBe('dead_letter');
+    expect(processed.status === 'dead_letter' && processed.deadLetter).toMatchObject({
+      id: 'job-1',
+      invoiceNumber: invoice.invoiceNumber,
+      provider: 'zoho',
+      code: 'accounting_sync_failed',
+      attempts: 2,
+    });
+    expect(queue.pending()).toEqual([]);
+    expect(queue.deadLetters()).toHaveLength(1);
+    await expect(queue.processNext()).resolves.toEqual({ status: 'empty' });
+
+    const unconfigured = createAccountingSyncAdapter({ env: {} as NodeJS.ProcessEnv });
+    await expect(
+      syncInvoiceWithRetry(unconfigured, invoice, {
+        maxAttempts: 3,
+        baseDelayMs: 0,
+        sleep: async () => undefined,
+      }),
+    ).rejects.toMatchObject({ status: 503, code: 'accounting_sync_not_configured', attempts: 1 });
+  });
+
+  it('verifies accounting webhook HMAC signatures and fails closed without a secret', async () => {
+    const secret = 'whsec-test';
+    const body = JSON.stringify({ provider: 'tally', event: 'invoice.synced' });
+    const signature = signHmacPayload(body, secret);
+    expect(verifyAccountingWebhookSignature(body, signature, secret)).toBe(true);
+    expect(verifyAccountingWebhookSignature(body, `sha256=${signature}`, secret)).toBe(true);
+    expect(verifyAccountingWebhookSignature(`${body} `, signature, secret)).toBe(false);
+    expect(verifyAccountingWebhookSignature(body, signature, '')).toBe(false);
+
+    const { store } = createFakeStore();
+    const unconfigured = createBusinessHandlers({
+      store,
+      env: {} as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const missing = mockResponse();
+    await unconfigured.accountingWebhook(
+      serverRequest({ body: { provider: 'tally' }, rawBody: body }),
+      missing.res,
+    );
+    expect(missing.statusCode).toBe(503);
+    expect(missing.body?.code).toBe('accounting_webhook_not_configured');
+
+    const handlers = createBusinessHandlers({
+      store,
+      env: { ACCOUNTING_WEBHOOK_SECRET: secret } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const bad = mockResponse();
+    await handlers.accountingWebhook(
+      serverRequest({
+        body: { provider: 'tally' },
+        rawBody: body,
+        headers: { 'x-baanzon-signature': 'deadbeef' },
+      }),
+      bad.res,
+    );
+    expect(bad.statusCode).toBe(401);
+    expect(bad.body?.code).toBe('invalid_signature');
+
+    const good = mockResponse();
+    await handlers.accountingWebhook(
+      serverRequest({
+        body: { provider: 'tally', event: 'invoice.synced' },
+        rawBody: body,
+        headers: { 'x-baanzon-signature': signature },
+      }),
+      good.res,
+    );
+    expect(good.statusCode).toBe(200);
+    expect(good.body).toMatchObject({ ok: true, received: true, provider: 'tally' });
+  });
+});
+
+describe('e-invoice IRP submission seam', () => {
+  it('fails closed without IRP config and never fabricates an IRN', async () => {
+    const config = resolveEInvoiceConfig({ NODE_ENV: 'production' } as NodeJS.ProcessEnv);
+    expect(config.configured).toBe(false);
+    expect(config.missing).toEqual(
+      expect.arrayContaining([
+        'IRP_ENDPOINT',
+        'IRP_CLIENT_ID',
+        'IRP_CLIENT_SECRET',
+        'IRP_GSTIN',
+        'IRP_SIGNING_KEY',
+      ]),
+    );
+    const adapter = createEInvoiceAdapter({ env: { NODE_ENV: 'production' } as NodeJS.ProcessEnv });
+    expect(adapter.configured).toBe(false);
+    await expect(adapter.submitInvoice(baseInvoice())).rejects.toMatchObject({
+      status: 503,
+      code: 'einvoice_not_configured',
+    });
+
+    const { store } = createFakeStore();
+    const handlers = createBusinessHandlers({
+      store,
+      env: { NODE_ENV: 'production' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const created = mockResponse();
+    await handlers.createInvoice(
+      serverRequest({
+        body: {
+          customerName: 'Ravi',
+          sellerState: 'Maharashtra',
+          customerState: 'Maharashtra',
+          lineItems: [{ description: 'Service', hsn: '9983', qty: 1, rate: 1000, gstRate: 18 }],
+        },
+      }),
+      created.res,
+    );
+    const invoiceId = (created.body?.invoice as Record<string, unknown>).id as string;
+    const submitted = mockResponse();
+    await handlers.submitEInvoice(serverRequest({ params: { id: invoiceId } }), submitted.res);
+    expect(submitted.statusCode).toBe(503);
+    expect(submitted.body?.code).toBe('einvoice_not_configured');
+  });
+
+  it('requires a signing hook even when IRP transport config exists', async () => {
+    const env = {
+      NODE_ENV: 'production',
+      IRP_ENDPOINT: 'https://irp.example/einvoice',
+      IRP_CLIENT_ID: 'client',
+      IRP_CLIENT_SECRET: 'secret',
+      IRP_GSTIN: '27ABCDE1234F1Z0',
+    } as NodeJS.ProcessEnv;
+    const adapter = createEInvoiceAdapter({ env });
+    expect(adapter.configured).toBe(false);
+    expect(adapter.missing).toContain('IRP_SIGNING_KEY');
+    await expect(adapter.submitInvoice(baseInvoice())).rejects.toMatchObject({
+      status: 503,
+      code: 'einvoice_not_configured',
+    });
+  });
+
+  it('signs the payload, submits it to the IRP endpoint and verifies the signature', async () => {
+    const env = {
+      NODE_ENV: 'production',
+      IRP_ENDPOINT: 'https://irp.example/einvoice',
+      IRP_CLIENT_ID: 'client',
+      IRP_CLIENT_SECRET: 'secret',
+      IRP_GSTIN: '27ABCDE1234F1Z0',
+      IRP_SIGNING_KEY: 'irp-signing-key',
+    } as NodeJS.ProcessEnv;
+    const fetchImpl = jest.fn(async (_url: string, _init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        Irn: 'IRN-123',
+        AckNo: 'ACK-1',
+        AckDt: '2026-12-22',
+        SignedQRCode: 'qr-payload',
+      }),
+    }));
+    const adapter = createEInvoiceAdapter({
+      env,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(adapter.configured).toBe(true);
+    const invoice = baseInvoice({
+      sellerGstin: '27ABCDE1234F1Z0',
+    });
+    const result = await adapter.submitInvoice(invoice);
+    expect(result).toMatchObject({
+      ok: true,
+      status: 'submitted',
+      irn: 'IRN-123',
+      ackNo: 'ACK-1',
+      signedQrCode: 'qr-payload',
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://irp.example/einvoice',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          'X-IRP-Client-Id': 'client',
+          'X-IRP-GSTIN': '27ABCDE1234F1Z0',
+          Authorization: 'Bearer secret',
+        }),
+      }),
+    );
+    const sent = JSON.parse(String((fetchImpl.mock.calls[0] as [string, RequestInit])[1].body));
+    expect(JSON.parse(sent.payload).DocDtls.No).toBe(invoice.invoiceNumber);
+    expect(verifyEInvoiceSignature(sent.payload, sent.signature, 'irp-signing-key')).toBe(true);
+    expect(verifyEInvoiceSignature(sent.payload, 'tampered', 'irp-signing-key')).toBe(false);
+
+    const customSigner = createEInvoiceAdapter({
+      env: { ...env, IRP_SIGNING_KEY: '' } as NodeJS.ProcessEnv,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      signer: { sign: async () => 'dsc-signature' },
+    });
+    expect(customSigner.configured).toBe(true);
+    const customResult = await customSigner.submitInvoice(invoice);
+    expect(customResult.signature).toBe('dsc-signature');
+  });
+
+  it('maps signing and IRP failures explicitly', async () => {
+    const env = {
+      IRP_ENDPOINT: 'https://irp.example/einvoice',
+      IRP_CLIENT_ID: 'client',
+      IRP_CLIENT_SECRET: 'secret',
+      IRP_GSTIN: '27ABCDE1234F1Z0',
+      IRP_SIGNING_KEY: 'irp-signing-key',
+    } as NodeJS.ProcessEnv;
+    const signerFails = createEInvoiceAdapter({
+      env,
+      signer: {
+        sign: async () => {
+          throw new Error('hsm unavailable');
+        },
+      },
+    });
+    await expect(signerFails.submitInvoice(baseInvoice())).rejects.toMatchObject({
+      status: 502,
+      code: 'einvoice_signing_failed',
+    });
+
+    const noIrn = createEInvoiceAdapter({
+      env,
+      fetchImpl: jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ Status: 'ok' }),
+      })) as unknown as typeof fetch,
+    });
+    await expect(noIrn.submitInvoice(baseInvoice())).rejects.toBeInstanceOf(EInvoiceError);
+    await expect(noIrn.submitInvoice(baseInvoice())).rejects.toMatchObject({
+      status: 502,
+      code: 'einvoice_submission_failed',
+    });
+
+    const down = createEInvoiceAdapter({
+      env,
+      fetchImpl: jest.fn(async () => {
+        throw new Error('network');
+      }) as unknown as typeof fetch,
+    });
+    await expect(down.submitInvoice(baseInvoice())).rejects.toMatchObject({
+      status: 502,
+      code: 'einvoice_submission_failed',
+    });
   });
 });

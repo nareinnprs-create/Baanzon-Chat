@@ -271,6 +271,94 @@ export function resolveEffectiveResidencyPolicy(
   );
 }
 
+export type ResidencyRoutingResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: 'residency_unavailable';
+      reason: string;
+      evaluation?: ResidencyEvaluation;
+    };
+
+/**
+ * Gate an outbound model/connector provider call against the effective
+ * residency policy. No effective policy allows the call; a policy that cannot
+ * be satisfied or whose allowed providers/regions do not cover the provider
+ * fails closed with `residency_unavailable`.
+ */
+export function evaluateResidencyRouting(input: {
+  policy?: DataResidencyPolicy | null;
+  deployment: DataResidencyDeployment;
+  provider?: string | null;
+}): ResidencyRoutingResult {
+  const policy = input.policy;
+  if (!policy || policy.enabled === false) {
+    return { ok: true };
+  }
+  const evaluation = evaluateDataResidency(policy.residency, input.deployment);
+  if (!evaluation.satisfied) {
+    return {
+      ok: false,
+      code: 'residency_unavailable',
+      reason: `deployment:${evaluation.unavailable.join(',')}`,
+      evaluation,
+    };
+  }
+  const provider = input.provider?.trim().toLowerCase();
+  if (provider) {
+    const selection = selectProviderForResidency(policy.residency, input.deployment, provider);
+    if (!selection.ok) {
+      return {
+        ok: false,
+        code: 'residency_unavailable',
+        reason: selection.reason,
+        evaluation,
+      };
+    }
+  }
+  return { ok: true };
+}
+
+export interface ResidencyEvaluatorDeps {
+  listPolicies: (tenantId?: string) => Promise<DataResidencyPolicy[]>;
+  getDeployment: () => DataResidencyDeployment;
+  getProvider?: () => string | undefined;
+}
+
+export type ResidencyEvaluator = (context: {
+  userId?: string;
+  tenantId?: string;
+  provider?: string;
+}) => Promise<ResidencyRoutingResult>;
+
+/** Builds a reusable resolver+gate over injected policy/deployment providers. */
+export function createResidencyEvaluator(deps: ResidencyEvaluatorDeps): ResidencyEvaluator {
+  return async (context) => {
+    let policies: DataResidencyPolicy[];
+    try {
+      policies = await deps.listPolicies(context.tenantId);
+    } catch {
+      return {
+        ok: false,
+        code: 'residency_unavailable',
+        reason: 'policy_lookup_failed',
+      };
+    }
+    const policy = resolveEffectiveResidencyPolicy(policies ?? [], {
+      userId: context.userId,
+      tenantId: context.tenantId,
+    });
+    if (!policy) {
+      return { ok: true };
+    }
+    return evaluateResidencyRouting({
+      policy,
+      deployment: deps.getDeployment(),
+      provider: context.provider ?? deps.getProvider?.(),
+    });
+  };
+}
+
 export interface DataResidencyAuditEntry {
   action:
     | 'enterprise.data_residency_updated'

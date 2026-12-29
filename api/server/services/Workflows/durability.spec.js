@@ -17,7 +17,10 @@ const mockCreateWorkflowControllerStore = jest.fn((options) => {
   return mockControllerStore;
 });
 const mockEngineStart = jest.fn();
-const mockCreateWorkflowEngine = jest.fn(() => ({ start: mockEngineStart }));
+const mockCreateWorkflowEngine = jest.fn((deps) => {
+  mockCreateWorkflowEngine.lastDeps = deps;
+  return { start: mockEngineStart };
+});
 const mockParseWorkflowDefinition = jest.fn((raw) => raw);
 
 jest.mock('@librechat/api', () => ({
@@ -262,13 +265,127 @@ describe('workflow engine durability wiring', () => {
       }),
     );
     expect(controllerStore.saveState).toHaveBeenCalledWith(userId, 'run-1', {
-      state: 'paused',
-      pendingApproval: null,
+      state: 'awaiting_approval',
       requestedAction: null,
     });
     expect(models.recordWorkflowApprovalAudit).toHaveBeenCalledWith(
       expect.objectContaining({ decision: 'approved' }),
     );
+  });
+
+  it('persists approval request context (step input, metadata, variables) on the control record', async () => {
+    getEngine();
+    const deps = mockCreateWorkflowEngine.lastDeps;
+    models.getWorkflowRun.mockResolvedValueOnce({
+      runId: 'run-1',
+      workflowId: { toString: () => workflowId },
+      metadata: { triggeredBy: 'manual', source: 'api' },
+      variables: { fromRun: true },
+    });
+    controllerStore.getState.mockResolvedValueOnce({
+      userId,
+      runId: 'run-1',
+      state: 'running',
+      checkpoint: { variables: { x: 1 } },
+    });
+
+    deps.onEvent({
+      type: 'run.approval_requested',
+      runId: 'run-1',
+      workflowId,
+      userId,
+      state: 'paused',
+      at: '2026-01-01T00:00:01.000Z',
+      stepId: 'gate',
+      message: 'Ship?',
+      data: { stepId: 'gate', stepInput: { prompt: 'Ship?', action: 'deploy' } },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(controllerStore.saveState).toHaveBeenCalledWith(userId, 'run-1', {
+      state: 'awaiting_approval',
+      pendingApproval: expect.objectContaining({
+        stepId: 'gate',
+        prompt: 'Ship?',
+        requestedAt: '2026-01-01T00:00:01.000Z',
+        workflowId,
+        stepInput: { prompt: 'Ship?', action: 'deploy' },
+        runMetadata: { triggeredBy: 'manual', source: 'api' },
+        variables: { x: 1 },
+      }),
+    });
+  });
+
+  it('restores persisted approval context and action payload when relaunching', async () => {
+    const record = makeRecord({
+      pendingApproval: {
+        stepId: 'gate',
+        prompt: 'Ship?',
+        requestedAt: '2026-01-01T00:00:01.000Z',
+        workflowId,
+        stepInput: { action: 'deploy' },
+        runMetadata: { triggeredBy: 'manual', source: 'api' },
+        variables: { y: 2 },
+      },
+    });
+    controllerStore.getState.mockResolvedValueOnce(record);
+    controllerStore.claimRequestedAction.mockResolvedValueOnce(record);
+
+    await expect(recoverDetachedRun(userId, 'run-1')).resolves.toBe(true);
+    expect(mockEngineStart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variables: { y: 2 },
+        resume: expect.objectContaining({ variables: { y: 2 } }),
+        metadata: expect.objectContaining({
+          triggeredBy: 'recovery',
+          originalTriggeredBy: 'manual',
+          source: 'api',
+          recoveredFromApprovalStep: 'gate',
+          approvalInput: { action: 'deploy' },
+        }),
+      }),
+    );
+  });
+
+  it('parks awaiting-approval records without a requested action but keeps them recoverable', async () => {
+    const record = makeRecord({
+      requestedAction: undefined,
+      state: 'awaiting_approval',
+    });
+    controllerStore.getState.mockResolvedValueOnce(record);
+    await expect(recoverDetachedRun(userId, 'run-1')).resolves.toBe(true);
+    expect(models.markWorkflowRunRecoveryRequired).toHaveBeenCalledWith(
+      userId,
+      'run-1',
+      expect.objectContaining({
+        action: 'awaiting_approval',
+        error: expect.stringContaining('recovery_required'),
+      }),
+    );
+    expect(controllerStore.saveState).toHaveBeenCalledWith(userId, 'run-1', {
+      state: 'awaiting_approval',
+      requestedAction: null,
+    });
+    expect(models.completeWorkflowRun).not.toHaveBeenCalled();
+    expect(controllerStore.claimRequestedAction).not.toHaveBeenCalled();
+
+    // Already parked: no duplicate write on the next recovery tick.
+    controllerStore.saveState.mockClear();
+    controllerStore.getState.mockResolvedValueOnce(record);
+    models.getWorkflowRun.mockResolvedValueOnce({
+      runId: 'run-1',
+      workflowId,
+      status: 'paused',
+      metadata: { recoveryRequired: { action: 'awaiting_approval' } },
+    });
+    await expect(recoverDetachedRun(userId, 'run-1')).resolves.toBe(false);
+    expect(controllerStore.saveState).not.toHaveBeenCalled();
+
+    // A live local owner is not parked.
+    controllerStore.getState.mockResolvedValueOnce(record);
+    controllerStore.hasLocal.mockReturnValueOnce(true);
+    await expect(recoverDetachedRun(userId, 'run-1')).resolves.toBe(false);
+    expect(controllerStore.saveState).not.toHaveBeenCalled();
   });
 
   it('applies a rejected approval decision with reason, failure state and audit', async () => {

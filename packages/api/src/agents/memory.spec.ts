@@ -978,6 +978,123 @@ describe('getRequestMemories caching', () => {
   });
 });
 
+describe('temporary-chat memory exclusion', () => {
+  it('excludes injected memories in temporary chats by default and on preference lookup failure', async () => {
+    const getFormattedMemories = jest.fn().mockResolvedValue({
+      withKeys: 'city: Pune',
+      withoutKeys: 'Pune',
+      totalTokens: 2,
+    });
+    const req = { body: { isTemporary: true } };
+
+    await expect(
+      getRequestMemories({ req, userId: 'user-1', getFormattedMemories }),
+    ).resolves.toMatchObject({ withKeys: '', withoutKeys: '', totalTokens: 0 });
+    expect(getFormattedMemories).not.toHaveBeenCalled();
+
+    await expect(
+      getRequestMemories({
+        req: { body: { isTemporary: true } },
+        userId: 'user-1',
+        getFormattedMemories,
+        listIndiaRecords: async () => {
+          throw new Error('preference lookup failed');
+        },
+      }),
+    ).resolves.toMatchObject({ withKeys: '', withoutKeys: '' });
+    expect(getFormattedMemories).not.toHaveBeenCalled();
+  });
+
+  it('loads memories in a temporary chat only when excludeTemporaryChats is explicitly false', async () => {
+    const getFormattedMemories = jest.fn().mockResolvedValue({
+      withKeys: 'city: Pune',
+      withoutKeys: 'Pune',
+      totalTokens: 2,
+    });
+    const result = await getRequestMemories({
+      req: { resolvedConversation: { isTemporary: true } },
+      userId: 'user-1',
+      getFormattedMemories,
+      listIndiaRecords: async () => [{ data: { excludeTemporaryChats: false } }],
+    });
+    expect(result.withKeys).toBe('city: Pune');
+    expect(getFormattedMemories).toHaveBeenCalledTimes(1);
+
+    await getRequestMemories({
+      req: { body: { isTemporary: false } },
+      userId: 'user-1',
+      getFormattedMemories,
+    });
+    expect(getFormattedMemories).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns no inline memory context and no memory tools for an excluded temporary chat', async () => {
+    const getFormattedMemories = jest.fn();
+    const req = {
+      body: { isTemporary: true },
+      config: {
+        endpoints: {
+          [EModelEndpoint.agents]: { capabilities: [AgentCapabilities.memory] },
+        },
+        memory: { disabled: false },
+      },
+      user: { id: 'user-1', personalization: { memories: true } },
+    } as unknown as ServerRequest;
+
+    await expect(
+      buildInlineMemoryContext({
+        agent: { id: 'agent_memory', memoryToolsRegistered: true },
+        req,
+        userId: 'user-1',
+        memoryAvailable: true,
+        getFormattedMemories,
+      }),
+    ).resolves.toBe('');
+    expect(getFormattedMemories).not.toHaveBeenCalled();
+
+    const setMemory = jest.fn();
+    await expect(
+      buildInlineMemoryTool({
+        toolName: 'set_memory',
+        req,
+        agent: { tools: [AgentCapabilities.memory] },
+        userId: 'user-1',
+        memoryMethods: {
+          setMemory,
+          deleteMemory: jest.fn(),
+          getFormattedMemories,
+        },
+        getRoleByName: jest.fn(),
+      }),
+    ).resolves.toBeNull();
+    expect(setMemory).not.toHaveBeenCalled();
+  });
+
+  it('does not create a memory extraction processor for an excluded temporary chat', async () => {
+    const getFormattedMemories = jest.fn();
+    const setMemory = jest.fn();
+    (Run.create as jest.Mock).mockClear();
+    const [, runMemory] = await createMemoryProcessor({
+      res: { headersSent: false, write: jest.fn() } as unknown as Response,
+      userId: 'user-1',
+      messageId: 'message-1',
+      conversationId: 'conversation-1',
+      req: { body: { isTemporary: true } },
+      memoryMethods: {
+        setMemory,
+        deleteMemory: jest.fn(),
+        getUserMemories: jest.fn(),
+        getFormattedMemories,
+      },
+    });
+
+    await expect(runMemory([new HumanMessage('remember this')])).resolves.toBeUndefined();
+    expect(getFormattedMemories).not.toHaveBeenCalled();
+    expect(setMemory).not.toHaveBeenCalled();
+    expect(Run.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('getMemoryAgentId', () => {
   it('resolves the agent partition only for memory_scope "agent"', () => {
     expect(getMemoryAgentId({ id: 'agent_a', memory_scope: MemoryScope.agent })).toBe('agent_a');

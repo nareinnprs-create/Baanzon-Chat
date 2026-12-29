@@ -10,20 +10,21 @@ Legend: **ready** = artifact/config exists in repo; **partial** = scaffold or
 config exists but needs external credentials/accounts or native work;
 **external** = cannot be completed in this repo.
 
-| ID | Surface | Status | Notes |
-|---|---|---|---|
-| A1 | Android TWA (AAB vc7) | ready to upload / external store | Signed AAB + config exist; Play Console upload pending operator |
-| A2 | iOS / Expo mobile | partial / external | Expo WebView scaffold + `app.json`, `eas.json`, native push seam (`src/nativePush.ts`), Android share-text config plugin; `expo-notifications` package, FCM/APNs credentials, signing and store accounts remain external |
-| A3 | Tauri desktop | partial / external | Tauri v2 scaffold; updater now env-driven (no placeholder pubkey), explicit CSP, manual desktop release workflow, update manifest hosting documented; installers unsigned until certs/secrets provided |
-| A4 | PWA / offline | partial | Manifest/SW exist; `/share` route fixed; offline navigation serves cached `/offline.html` fallback via `sw-push.js` (not the full app shell); see `docs/pwa-release-checklist.md` |
-| A5 | Browser extension | partial / external | MV3 package + packaging script; Chrome Web Store account/listing external |
-| A6 | Signing keys & certificates | external | Upload key local to operator machine; Play App Signing, Apple certs, Tauri signer, Windows/macOS signing |
-| A7 | Store accounts & listings | external | Play Console, App Store Connect, Chrome Web Store, Microsoft Store/notarization accounts |
-| A8 | Physical-device QA | external | Real device matrix for camera/mic/share/deep links/push/offline/Play billing |
+| ID  | Surface                     | Status                           | Notes                                                                                                                                                                                                                    |
+| --- | --------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A1  | Android TWA (AAB vc7)       | ready to upload / external store | Signed AAB + config exist; Play Console upload pending operator                                                                                                                                                          |
+| A2  | iOS / Expo mobile           | partial / external               | Expo WebView scaffold + `app.json`, `eas.json`, native push seam (`src/nativePush.ts`), Android share-text config plugin; `expo-notifications` package, FCM/APNs credentials, signing and store accounts remain external |
+| A3  | Tauri desktop               | partial / external               | Tauri v2 scaffold; updater now env-driven (no placeholder pubkey), explicit CSP, manual desktop release workflow, update manifest hosting documented; installers unsigned until certs/secrets provided                   |
+| A4  | PWA / offline               | partial                          | Manifest/SW exist; `/share` route fixed; offline navigation serves cached `/offline.html` fallback via `sw-push.js` (not the full app shell); see `docs/pwa-release-checklist.md`                                        |
+| A5  | Browser extension           | partial / external               | MV3 package + packaging script; Chrome Web Store account/listing external                                                                                                                                                |
+| A6  | Signing keys & certificates | external                         | Upload key local to operator machine; Play App Signing, Apple certs, Tauri signer, Windows/macOS signing                                                                                                                 |
+| A7  | Store accounts & listings   | external                         | Play Console, App Store Connect, Chrome Web Store, Microsoft Store/notarization accounts                                                                                                                                 |
+| A8  | Physical-device QA          | external                         | Real device matrix for camera/mic/share/deep links/push/offline/Play billing                                                                                                                                             |
 
 ## A1 - Android TWA (AAB vc7 / Play Console)
 
 **Locked facts in repo**
+
 - Package `com.opraiz.baanzonchat`; minSdk 24, target/compile SDK 36.
 - Current version: `versionCode 7`, `versionName 1.1.1` in both
   `android-twa/app/build.gradle` and `android-twa/twa-manifest.json`.
@@ -52,6 +53,7 @@ config exists but needs external credentials/accounts or native work;
   describe the previously built vc7 AAB until the next rebuild/version bump.
 
 **Play Console steps (operator, external)**
+
 1. Confirm the web release with the policy/content-reporting fixes is live on
    `baanzonchat.opraiz.com` (TWA loads the live site; vc7 itself is a version
    bump over vc6).
@@ -81,6 +83,7 @@ the Play policy response.
 ## A2 - iOS / Expo mobile (partial / external)
 
 **Exists**
+
 - `mobile/` Expo (React Native) WebView wrapper for
   `https://baanzonchat.opraiz.com`; `mobile/app.json` has name, slug
   `baanzon-chat`, version `1.0.0`, iOS bundle id `com.opraiz.baanzonchat`,
@@ -93,6 +96,7 @@ the Play policy response.
   push seam, deep links, error overlay, `npm run selfcheck`, `npx expo export`).
 
 **Code-side done (2026-12-28)**
+
 - Native push seam: `src/nativePush.ts` detects the native modules
   `expo-notifications` links (`ExpoPushTokenManager`,
   `ExpoNotificationPermissionsModule`) on `globalThis.expo.modules` without a
@@ -112,6 +116,7 @@ the Play policy response.
   `GoogleService-Info.plist`, `*.p8`, `*.p12`) are gitignored.
 
 **Gaps / external**
+
 - No `ios/` or `android/` native project in repo (generated by `expo prebuild`,
   gitignored); no EAS/Expo account build yet; `eas.json` has no owner/projectId
   until `eas init` is run by the operator.
@@ -130,6 +135,7 @@ the Play policy response.
 ## A3 - Tauri desktop (partial / external)
 
 **Exists**
+
 - `desktop/` Tauri v2 client loading the live web app; config in
   `desktop/src-tauri/tauri.conf.json` (`productName Baanzon Chat`, version
   `1.0.0`, identifier `com.opraiz.baanzonchat`, window 1280x800, tray, deep link
@@ -141,9 +147,10 @@ the Play policy response.
   tests via `cargo test --manifest-path src-tauri/Cargo.toml`.
 
 **Code-side done (2026-12-28)**
+
 - Updater is env/config driven: base `tauri.conf.json` keeps a valid empty
   updater block (`pubkey: ""`, `endpoints: []`) and `createUpdaterArtifacts:
-  false` (no placeholder pubkey; plugin still initialises).
+false` (no placeholder pubkey; plugin still initialises).
   `desktop/scripts/tauri-config.mjs` (run by `npm run build`, tested by
   `npm run test:config`) writes a gitignored `tauri.release.conf.json` override:
   empty without `TAURI_UPDATER_PUBKEY` (unsigned build, update checks report
@@ -162,6 +169,7 @@ the Play policy response.
   secrets; uploads artifacts only.
 
 **Gaps / external**
+
 - Installers are unsigned: Windows needs a code-signing certificate
   (`bundle.windows.certificateThumbprint`/`signCommand`), macOS needs Developer
   ID certificate + notarization and `icons/icon.icns`, Linux packages are
@@ -189,6 +197,7 @@ the Play policy response.
 ## A5 - Browser extension (partial / external)
 
 **Exists**
+
 - `browser-extension/` Manifest V3: popup + side panel + options + content
   script + background service worker, commands, context menus, screenshot
   capture; talks to server agent API using an agent API key (not the web login
@@ -199,6 +208,7 @@ the Play policy response.
   and Chrome/Edge 116+ requirement.
 
 **Gaps / external**
+
 - Chrome Web Store developer account ($5 one-time), listing assets, privacy
   practices disclosure for `activeTab`/page content and broad host permissions,
   review (external).
@@ -209,10 +219,10 @@ the Play policy response.
 ## A6-A8 - Signing, accounts, physical QA (external)
 
 - **Signing (A6)**: Android upload key (`C:\Users\manag\.bubblewrap\baanzon-upload-2.jks`
-  + password file on operator machine), Play App Signing SHA-256, Apple
-  Developer distribution cert/profile/APNs key, Tauri signer keypair,
-  Windows/macOS code-signing certificates. None are stored in this repo; keep
-  them in the operator secret store/CI secrets.
+  - password file on operator machine), Play App Signing SHA-256, Apple
+    Developer distribution cert/profile/APNs key, Tauri signer keypair,
+    Windows/macOS code-signing certificates. None are stored in this repo; keep
+    them in the operator secret store/CI secrets.
 - **Store accounts (A7)**: Play Console, App Store Connect, Chrome Web Store
   (and optionally Microsoft Store) accounts, tax/trader details, listing
   screenshots/feature graphics, privacy policy URLs. Operator must own and
@@ -235,3 +245,38 @@ the Play policy response.
    native push still needs `expo-notifications` + FCM/APNs credentials and a
    native sender before advertising push delivery. Re-run `expo prebuild` and
    verify both on physical devices.
+
+## S-24 code/config safeguards added 2026-12-29
+
+- **Desktop updater/signing fail closed:** `desktop/scripts/tauri-config.mjs`
+  now throws if `TAURI_UPDATER_PUBKEY` is set without a non-placeholder
+  `TAURI_SIGNING_PRIVATE_KEY`, rejects non-base64 pubkeys, non-https or
+  credentialed `TAURI_UPDATER_ENDPOINT`, and supports
+  `TAURI_REQUIRE_UPDATER=true` to refuse an updater-less release build. The
+  manual desktop release workflow sets that flag when `updater=true` so a
+  missing secret fails the job instead of silently shipping without updates.
+  Tests: `npm run test:config` in `desktop/`.
+- **Android assetlinks template:** `android-twa/assetlinks.template.json`
+  carries explicit `REPLACE_WITH_*` placeholders (no fake fingerprints). The
+  live `/ .well-known/assetlinks.json` route in `api/server/index.js` keeps the
+  real upload/Play signing fingerprints; the operator must replace both
+  placeholders from Play Console -> App integrity before any rebuild/upload
+  that changes keys, and verify the served JSON matches the installed APK.
+- **Mobile cleartext hardening:** `mobile/src/links.ts` only loads `https://`
+  web URLs inline (http is rejected; `baanzonchat://` maps to the https app
+  origin); `mobile/App.tsx` `originWhitelist` is `https://*` (with
+  `mixedContentMode="never"`); `mobile/app.json` sets iOS
+  `NSAppTransportSecurity.NSAllowsArbitraryLoads: false`. Android cleartext is
+  blocked at the WebView layer and by Android 9+ default; no `expo-build-properties`
+  dependency was added. Selfcheck covers `http://` rejection.
+- **Browser extension CSP:** `browser-extension/manifest.json` declares
+  `content_security_policy.extension_pages: "script-src 'self'; object-src 'none'"`
+  (MV3 default tightened explicitly); `manifest.test.mjs` asserts it.
+- **Desktop CSP:** `desktop/src-tauri/tauri.conf.json` keeps explicit CSP with
+  `object-src 'none'` and `frame-ancestors 'none'`. Residual: `script-src`
+  still includes `'unsafe-inline'` because the remote SPA shell may need inline
+  scripts; removing it requires testing against the server nonce CSP before
+  release.
+- **External (unchanged):** signing certificates, store accounts, physical
+  device QA, real Play App Signing SHA-256, Tauri signer keys and update
+  manifest hosting remain operator actions tracked in A6-A8 above.

@@ -29,6 +29,14 @@ export interface WorkflowPendingApproval {
   stepId: string;
   prompt?: string;
   requestedAt: string;
+  /** Workflow being executed, so detached recovery does not depend on a live run lookup. */
+  workflowId?: string;
+  /** Approval step input/action payload captured when the gate was requested. */
+  stepInput?: Record<string, unknown>;
+  /** Original run metadata (trigger source, variables, caller context) for recovery. */
+  runMetadata?: Record<string, unknown>;
+  /** Run variables at the approval gate, restored when a detached run resumes. */
+  variables?: Record<string, unknown>;
 }
 
 /**
@@ -45,6 +53,7 @@ export interface WorkflowControlRecord {
   requestedAction?: WorkflowRequestedAction;
   pendingApproval?: WorkflowPendingApproval;
   checkpoint?: WorkflowControlCheckpoint;
+  tenantId?: string;
 }
 
 /** Injected persistence seam for control records/checkpoints. */

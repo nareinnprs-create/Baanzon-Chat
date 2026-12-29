@@ -2,6 +2,7 @@ const { logger } = require('@librechat/data-schemas');
 const mongoose = require('mongoose');
 const { generate2FATempToken } = require('~/server/services/twoFactorService');
 const { setAuthTokens } = require('~/server/services/AuthService');
+const { notifyNewLogin } = require('~/server/services/Security/loginAlerts');
 
 const loginController = async (req, res) => {
   try {
@@ -26,6 +27,9 @@ const loginController = async (req, res) => {
     user.id = user._id.toString();
 
     const token = await setAuthTokens(req.user._id, res, null, req);
+    void notifyNewLogin({ userId: req.user._id, req }).catch((error) => {
+      logger.error('[loginController] login alert skipped:', error?.message);
+    });
 
     return res.status(200).send({ token, user });
   } catch (err) {

@@ -13,6 +13,12 @@ jest.mock('~/server/services/billing/usage', () => ({
 
 jest.mock('~/db/models', () => ({
   BillingPayment: { findOne: jest.fn() },
+  BillingWebhookEvent: {
+    create: jest.fn(),
+    findOne: jest.fn(),
+    updateOne: jest.fn(),
+    deleteOne: jest.fn(),
+  },
 }));
 
 const express = require('express');
@@ -20,7 +26,7 @@ const request = require('supertest');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const usage = require('~/server/services/billing/usage');
-const { BillingPayment } = require('~/db/models');
+const { BillingPayment, BillingWebhookEvent } = require('~/db/models');
 const router = require('../billing-play');
 
 function app() {
@@ -46,12 +52,34 @@ describe('Play RTDN', () => {
     use: 'sig',
   };
   const originalFetch = global.fetch;
+  const eventRows = new Map();
 
   beforeEach(() => {
     jest.clearAllMocks();
+    eventRows.clear();
     process.env.PLAY_RTDN_TOKEN = token;
     delete process.env.PLAY_RTDN_OIDC_AUDIENCE;
     delete process.env.PLAY_RTDN_SERVICE_ACCOUNT_EMAIL;
+    BillingWebhookEvent.create.mockImplementation(async (doc) => {
+      if (eventRows.has(doc.eventId)) {
+        throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
+      }
+      const row = { _id: `evt-${doc.eventId}`, ...doc };
+      eventRows.set(doc.eventId, row);
+      return row;
+    });
+    BillingWebhookEvent.findOne.mockImplementation(
+      async (query) => eventRows.get(query?.eventId) || null,
+    );
+    BillingWebhookEvent.updateOne.mockImplementation(async (query, update) => {
+      const row = eventRows.get(query?.eventId);
+      if (row) Object.assign(row, update?.$set || {});
+      return { modifiedCount: row ? 1 : 0 };
+    });
+    BillingWebhookEvent.deleteOne.mockImplementation(async (query) => {
+      const deleted = eventRows.delete(query?.eventId);
+      return { deletedCount: deleted ? 1 : 0 };
+    });
   });
 
   afterEach(() => {
@@ -237,5 +265,35 @@ describe('Play RTDN', () => {
       .post(`/rtdn?token=${token}`)
       .send(pushBody({ subscriptionNotification: { purchaseToken, notificationType: 2 } }));
     expect(BillingPayment.findOne).toHaveBeenCalledWith({ tokenHash });
+  });
+
+  it('dedupes a replayed Pub/Sub message id', async () => {
+    BillingPayment.findOne.mockReturnValue({
+      sort: jest.fn().mockResolvedValue({
+        userId: 'u1',
+        tier: 'pro',
+        product: 'pro',
+        kind: 'subscription',
+        status: 'paid',
+        save: jest.fn().mockResolvedValue(undefined),
+      }),
+    });
+    const body = {
+      message: {
+        messageId: 'pubsub-msg-1',
+        data: Buffer.from(
+          JSON.stringify({ subscriptionNotification: { purchaseToken, notificationType: 2 } }),
+        ).toString('base64'),
+      },
+    };
+    let res = await request(app()).post(`/rtdn?token=${token}`).send(body);
+    expect(res.status).toBe(200);
+    expect(res.body.kind).toBe('renewed');
+    expect(usage.setSubscription).toHaveBeenCalledTimes(1);
+
+    res = await request(app()).post(`/rtdn?token=${token}`).send(body);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ received: true, duplicate: true });
+    expect(usage.setSubscription).toHaveBeenCalledTimes(1);
   });
 });

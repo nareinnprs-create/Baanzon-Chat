@@ -25,5 +25,28 @@ const requireAdminMfa = (req, res, next) => {
   });
 };
 
+/** Startup/operator warning when the break-glass switch disables admin MFA. */
+function warnIfAdminMfaDisabled(logger) {
+  if (isAdminMfaRequired()) {
+    return false;
+  }
+  const log =
+    logger ??
+    (() => {
+      try {
+        return require('@librechat/data-schemas').logger;
+      } catch {
+        return null;
+      }
+    })();
+  log?.warn?.(
+    '[adminMfa] ADMIN_MFA_REQUIRED is disabled (break-glass). Admin routes do not require 2FA; enroll admins and re-enable ADMIN_MFA_REQUIRED=true as soon as possible. See docs/admin-mfa-runbook.md.',
+  );
+  return true;
+}
+
+warnIfAdminMfaDisabled();
+
 module.exports = requireAdminMfa;
 module.exports.isAdminMfaRequired = isAdminMfaRequired;
+module.exports.warnIfAdminMfaDisabled = warnIfAdminMfaDisabled;

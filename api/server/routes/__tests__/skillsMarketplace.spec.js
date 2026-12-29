@@ -77,6 +77,7 @@ jest.mock('~/server/middleware', () => ({
     req.user = mockCurrentUser;
     next();
   },
+  requireAdminMfa: (_req, _res, next) => next(),
   canAccessSkillResource: () => (req, _res, next) => {
     if (mockCurrentUser.id !== 'owner') {
       return next();

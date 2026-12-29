@@ -19,6 +19,7 @@ const {
 } = require('~/server/middleware');
 const { initializeClient } = require('~/server/services/Endpoints/agents');
 const guardSubagentThreadTurn = require('~/server/middleware/validate/subagentThreadTurn');
+const checkModelResidency = require('~/server/middleware/modelResidency');
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
@@ -81,6 +82,7 @@ router.use(
 router.use(moderateText);
 router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
+router.use(checkModelResidency);
 router.use(rejectBlockedAgent);
 router.use(require('~/server/services/billing/usage').enforce());
 router.use(validateConvoAccess);

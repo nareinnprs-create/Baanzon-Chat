@@ -93,10 +93,12 @@ function mapPolicy(doc: IRetentionPolicy & { _id?: { toString(): string } }): Re
     conversationDays: doc.conversationDays ?? null,
     uploadDays: doc.uploadDays ?? null,
     auditDays: doc.auditDays ?? null,
-    ...(doc.memoryDays !== undefined ? { memoryDays: doc.memoryDays ?? null } : {}),
-    ...(doc.artifactDays !== undefined ? { artifactDays: doc.artifactDays ?? null } : {}),
-    ...(doc.workflowDays !== undefined ? { workflowDays: doc.workflowDays ?? null } : {}),
-    ...(doc.indiaRecordDays !== undefined ? { indiaRecordDays: doc.indiaRecordDays ?? null } : {}),
+    // Older policies predate the extended purge targets: expose them as null
+    // (disabled) instead of undefined so callers never infer a missing value.
+    memoryDays: doc.memoryDays ?? null,
+    artifactDays: doc.artifactDays ?? null,
+    workflowDays: doc.workflowDays ?? null,
+    indiaRecordDays: doc.indiaRecordDays ?? null,
     enabled: doc.enabled !== false,
     ...(doc.updatedBy ? { updatedBy: doc.updatedBy } : {}),
     ...(doc.createdAt ? { createdAt: doc.createdAt } : {}),

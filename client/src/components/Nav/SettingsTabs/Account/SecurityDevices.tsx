@@ -4,33 +4,19 @@ import { KeyRound, Laptop, ShieldCheck } from 'lucide-react';
 import { Alert, Button, Label, Spinner, Switch, useToastContext } from '@librechat/client';
 import type { TranslationKeys } from '~/hooks';
 import {
+  getLoginAlertPreference,
+  getPasskeyStatus,
   listUserDevices,
   listUserSessions,
   revokeAllUserSessions,
   revokeUserDevice,
   revokeUserSession,
+  setLoginAlertPreference,
+  type PasskeyStatus,
   type UserDevice,
   type UserSession,
 } from '~/data-provider/AccountSecurity';
 import { useLocalize } from '~/hooks';
-
-const LOGIN_ALERTS_KEY = 'baanzon.security.loginAlerts';
-
-function readLoginAlerts(): boolean {
-  try {
-    return window.localStorage.getItem(LOGIN_ALERTS_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-}
-
-function writeLoginAlerts(value: boolean): void {
-  try {
-    window.localStorage.setItem(LOGIN_ALERTS_KEY, value ? 'true' : 'false');
-  } catch {
-    /* private mode: preference still applies for this visit */
-  }
-}
 
 function formatTimestamp(value: string | undefined, unknownLabel: string): string {
   if (!value) {
@@ -42,8 +28,8 @@ function formatTimestamp(value: string | undefined, unknownLabel: string): strin
 
 /**
  * Account security surface: active sessions and registered devices can be
- * reviewed and revoked here. Login alerts are a local preference until the
- * server exposes an alert delivery setting; passkeys are not available yet.
+ * reviewed and revoked here. Login alerts persist on the server; passkeys stay
+ * disabled until the server reports WebAuthn support.
  */
 export default function SecurityDevices() {
   const localize = useLocalize();
@@ -53,18 +39,22 @@ export default function SecurityDevices() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [loginAlerts, setLoginAlerts] = useState(readLoginAlerts);
+  const [loginAlerts, setLoginAlerts] = useState(true);
+  const [loginAlertsBusy, setLoginAlertsBusy] = useState(false);
+  const [passkeyStatus, setPasskeyStatus] = useState<PasskeyStatus | null>(null);
 
   const load = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const [nextSessions, nextDevices] = await Promise.all([
+      const [nextSessions, nextDevices, nextLoginAlerts] = await Promise.all([
         listUserSessions(),
         listUserDevices(),
+        getLoginAlertPreference(),
       ]);
       setSessions(nextSessions);
       setDevices(nextDevices);
+      setLoginAlerts(nextLoginAlerts);
     } catch {
       setError(localize('com_ui_security_load_error' as TranslationKeys));
     } finally {
@@ -76,11 +66,12 @@ export default function SecurityDevices() {
     let cancelled = false;
     setIsLoading(true);
     setError(null);
-    Promise.all([listUserSessions(), listUserDevices()])
-      .then(([nextSessions, nextDevices]) => {
+    Promise.all([listUserSessions(), listUserDevices(), getLoginAlertPreference()])
+      .then(([nextSessions, nextDevices, nextLoginAlerts]) => {
         if (cancelled) return;
         setSessions(nextSessions);
         setDevices(nextDevices);
+        setLoginAlerts(nextLoginAlerts);
       })
       .catch(() => {
         if (!cancelled) {
@@ -89,6 +80,13 @@ export default function SecurityDevices() {
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
+      });
+    getPasskeyStatus()
+      .then((status) => {
+        if (!cancelled) setPasskeyStatus(status);
+      })
+      .catch(() => {
+        if (!cancelled) setPasskeyStatus({ available: false, enabled: false });
       });
     return () => {
       cancelled = true;
@@ -154,9 +152,19 @@ export default function SecurityDevices() {
     }
   };
 
-  const handleLoginAlerts = (checked: boolean) => {
-    setLoginAlerts(checked);
-    writeLoginAlerts(checked);
+  const handleLoginAlerts = async (checked: boolean) => {
+    setLoginAlertsBusy(true);
+    try {
+      const saved = await setLoginAlertPreference(checked);
+      setLoginAlerts(saved);
+    } catch {
+      showToast({
+        message: localize('com_ui_error'),
+        status: 'error',
+      });
+    } finally {
+      setLoginAlertsBusy(false);
+    }
   };
 
   const unknown = localize('com_ui_security_session_unknown' as TranslationKeys);
@@ -329,7 +337,8 @@ export default function SecurityDevices() {
           <Switch
             id="security-login-alerts"
             checked={loginAlerts}
-            onCheckedChange={handleLoginAlerts}
+            onCheckedChange={(checked) => void handleLoginAlerts(checked)}
+            disabled={loginAlertsBusy}
             aria-label={localize('com_ui_security_login_alerts' as TranslationKeys)}
           />
         </div>
@@ -346,10 +355,21 @@ export default function SecurityDevices() {
         <p className="mt-1 text-xs text-text-secondary">
           {localize('com_ui_security_passkeys_description' as TranslationKeys)}
         </p>
-        <p className="mt-2 text-xs text-text-secondary" data-testid="security-passkeys-unavailable">
-          {localize('com_ui_security_passkeys_unavailable' as TranslationKeys)}
-        </p>
-        <Button type="button" variant="outline" size="sm" className="mt-2" disabled>
+        {passkeyStatus?.available !== true && (
+          <p
+            className="mt-2 text-xs text-text-secondary"
+            data-testid="security-passkeys-unavailable"
+          >
+            {localize('com_ui_security_passkeys_unavailable' as TranslationKeys)}
+          </p>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          disabled={passkeyStatus?.available !== true}
+        >
           {localize('com_ui_security_passkeys_button' as TranslationKeys)}
         </Button>
       </section>

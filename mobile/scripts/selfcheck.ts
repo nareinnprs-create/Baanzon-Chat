@@ -67,6 +67,7 @@ async function run() {
     assert.equal(isHandledScheme('tel:+123'), true);
     assert.equal(isHandledScheme('https://x.test'), false);
     assert.equal(isInlineLoadableUrl('https://x.test'), true);
+    assert.equal(isInlineLoadableUrl('http://x.test'), false);
     assert.equal(isInlineLoadableUrl('about:blank'), true);
     assert.equal(isInlineLoadableUrl('blob:x'), true);
     assert.equal(isInlineLoadableUrl('data:text/html,x'), true);

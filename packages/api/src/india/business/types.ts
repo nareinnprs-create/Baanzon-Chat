@@ -2,6 +2,11 @@ import type { Response } from 'express';
 import type { IndiaCreditUsageRecordInput } from '../commerce/credits';
 import type { ServerRequest } from '~/types/http';
 
+export interface EInvoiceSigner {
+  /** Signs the serialized payload and returns the signature string. */
+  sign(payload: string): Promise<string> | string;
+}
+
 export class BusinessValidationError extends Error {
   status = 400;
   constructor(message: string) {
@@ -76,6 +81,8 @@ export interface BusinessHandlerDeps {
   store: BusinessStore;
   llm?: BusinessLlm;
   ocr?: OcrAdapter;
+  /** Optional certified DSC/EVC signing client for e-invoice IRP submission. */
+  einvoiceSigner?: EInvoiceSigner;
   upiVpa?: string;
   businessName?: string;
   enforcement?: BusinessEnforcementDeps;
@@ -97,6 +104,8 @@ export interface BusinessHandlers {
   exportGstr1Json(req: ServerRequest, res: Response): Promise<Response>;
   exportGstr3bJson(req: ServerRequest, res: Response): Promise<Response>;
   syncInvoiceAccounting(req: ServerRequest, res: Response): Promise<Response>;
+  submitEInvoice(req: ServerRequest, res: Response): Promise<Response>;
+  accountingWebhook(req: ServerRequest, res: Response): Promise<Response>;
   recordConsent(req: ServerRequest, res: Response): Promise<Response>;
   listConsents(req: ServerRequest, res: Response): Promise<Response>;
   getReports(req: ServerRequest, res: Response): Promise<Response>;

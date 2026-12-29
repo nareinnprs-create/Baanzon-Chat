@@ -21,6 +21,10 @@ export interface IWorkflowControlPendingApproval {
   stepId: string;
   prompt?: string;
   requestedAt: string;
+  workflowId?: string;
+  stepInput?: Record<string, unknown>;
+  runMetadata?: Record<string, unknown>;
+  variables?: Record<string, unknown>;
 }
 
 export interface IWorkflowControlCheckpoint {
@@ -70,6 +74,8 @@ export interface SaveWorkflowControlRecordInput {
 export interface ListWorkflowControlRecordsOptions {
   pendingActionOnly?: boolean;
   pendingApprovalOnly?: boolean;
+  /** Records that may need recovery: pending action, awaiting approval, or pending approval. */
+  recoverableOnly?: boolean;
   states?: WorkflowControlState[];
   limit?: number;
 }

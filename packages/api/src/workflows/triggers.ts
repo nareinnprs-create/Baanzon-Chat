@@ -56,6 +56,18 @@ function parseIsoDate(value: unknown, field: string): string {
   return date.toISOString();
 }
 
+/**
+ * Cron expressions without an explicit timezone are evaluated in UTC, never the
+ * server's local timezone, so a trigger fires at the same instant regardless of
+ * which pod/replica evaluates it.
+ */
+export const DEFAULT_WORKFLOW_CRON_TIMEZONE = 'UTC';
+
+function resolveCronTimezone(timezone?: string): string {
+  const trimmed = typeof timezone === 'string' ? timezone.trim() : '';
+  return trimmed || DEFAULT_WORKFLOW_CRON_TIMEZONE;
+}
+
 /** Computes the next cron occurrence strictly after `after`; null on invalid input. */
 export function nextCronOccurrence(
   expression: string,
@@ -64,7 +76,7 @@ export function nextCronOccurrence(
 ): Date | null {
   try {
     const cron = new Cron(expression, {
-      ...(timezone ? { timezone } : {}),
+      timezone: resolveCronTimezone(timezone),
       paused: true,
     });
     const next = cron.nextRun(after);
@@ -89,7 +101,7 @@ export function isValidWorkflowCron(expression: string, timezone?: string): bool
   }
   try {
     const cron = new Cron(trimmed, {
-      ...(timezone && timezone.trim() !== '' ? { timezone: timezone.trim() } : {}),
+      timezone: resolveCronTimezone(timezone),
       paused: true,
     });
     return cron.nextRun(new Date()) !== null;
@@ -150,9 +162,7 @@ export function normalizeWorkflowTriggerConfig(raw: unknown): WorkflowTriggerCon
       throw new WorkflowTriggerConfigError('Invalid cron expression or timezone');
     }
     config.expression = expression;
-    if (timezone !== undefined) {
-      config.timezone = timezone;
-    }
+    config.timezone = timezone ?? DEFAULT_WORKFLOW_CRON_TIMEZONE;
   }
   return config;
 }

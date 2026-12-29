@@ -481,12 +481,21 @@ function createOpsActionRouter(overrides = {}) {
       throw badRequest('userId must be a 24-hex ObjectId');
     }
     const oid = new mongoose.Types.ObjectId(userId);
-    const user = await ctx.db
-      .collection('users')
-      .findOne(
-        { _id: oid },
-        { projection: { password: 0, totpSecret: 0, refreshToken: 0, __v: 0 } },
-      );
+    const user = await ctx.db.collection('users').findOne(
+      { _id: oid },
+      {
+        projection: {
+          password: 0,
+          totpSecret: 0,
+          pendingTotpSecret: 0,
+          backupCodes: 0,
+          pendingBackupCodes: 0,
+          refreshToken: 0,
+          refreshTokens: 0,
+          __v: 0,
+        },
+      },
+    );
     if (!user) {
       throw new ActionError(404, 'not_found', 'user not found');
     }

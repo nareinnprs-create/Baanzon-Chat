@@ -13,7 +13,7 @@
  * overlap); the semantic service re-scores candidates by cosine against the
  * query embedding, which is where real vector ranking happens.
  */
-import { buildIndexWithRetry } from '@librechat/data-schemas';
+import { buildIndexWithRetry, getTenantId } from '@librechat/data-schemas';
 import type { VectorChunk, VectorStore } from './types';
 import { capacityExceeded } from './errors';
 
@@ -38,6 +38,8 @@ export interface MongoChunkDoc {
   documentId: string;
   chunkIndex: number;
   text: string;
+  /** Tenant that wrote the chunk; absent on legacy rows. */
+  tenantId?: string;
   /** Inverted-index token list for candidate retrieval. */
   tokens?: string[];
   embedding?: number[];
@@ -47,6 +49,8 @@ export interface MongoChunkDoc {
 export interface MongoVectorStoreOptions {
   /** Resolved lazily: the database connection is not open at module load. */
   collection: () => MongoChunkCollection;
+  /** Tenant resolver; defaults to the active request tenant context. */
+  tenantId?: () => string | undefined;
   /** Refuse writes past this many chunks; 0 = unbounded. */
   maxChunks?: number;
   /** Refuse writes past this many collections; 0 = unbounded. */
@@ -80,6 +84,7 @@ function ceiling(value: number | undefined): number {
 
 export class MongoVectorStore implements VectorStore {
   private readonly getCollection: () => MongoChunkCollection;
+  private readonly resolveTenant: () => string | undefined;
   private maxChunks: number;
   private maxCollections: number;
   private readonly maxCandidates: number;
@@ -87,9 +92,33 @@ export class MongoVectorStore implements VectorStore {
 
   constructor(options: MongoVectorStoreOptions) {
     this.getCollection = options.collection;
+    this.resolveTenant = options.tenantId ?? (() => getTenantId());
     this.maxChunks = ceiling(options.maxChunks);
     this.maxCollections = ceiling(options.maxCollections);
     this.maxCandidates = ceiling(options.maxCandidates) || DEFAULT_MAX_CANDIDATES;
+  }
+
+  private currentTenant(): string | undefined {
+    const tenantId = this.resolveTenant();
+    return typeof tenantId === 'string' && tenantId.trim() ? tenantId : undefined;
+  }
+
+  /**
+   * Tenant-scoped reads include legacy rows written before chunks carried a
+   * tenantId; collection ids are globally unique and only reachable through the
+   * tenant-scoped KnowledgeCollection lookup, so legacy rows cannot cross tenants.
+   */
+  private scope(): Record<string, unknown> {
+    const tenantId = this.currentTenant();
+    if (!tenantId) {
+      return {};
+    }
+    return { $or: [{ tenantId }, { tenantId: { $exists: false } }] };
+  }
+
+  /** Public startup/reindex hook so operators can build indexes without a write. */
+  ensureIndexes(): Promise<unknown> {
+    return this.ensureChunkIndexes();
   }
 
   /** Mirrors the in-memory store: per-request config can move the ceilings. */
@@ -119,6 +148,22 @@ export class MongoVectorStore implements VectorStore {
             collection.createIndex({ collectionId: 1, tokens: 1 }, { name: 'rag_chunk_tokens' }),
           'rag_chunk_tokens',
         ),
+        buildIndexWithRetry(
+          () =>
+            collection.createIndex(
+              { tenantId: 1, collectionId: 1, tokens: 1 },
+              { name: 'rag_chunk_tenant_tokens' },
+            ),
+          'rag_chunk_tenant_tokens',
+        ),
+        buildIndexWithRetry(
+          () =>
+            collection.createIndex(
+              { tenantId: 1, collectionId: 1 },
+              { name: 'rag_chunk_tenant_collection' },
+            ),
+          'rag_chunk_tenant_collection',
+        ),
       ]).catch((error) => {
         this.indexes = null;
         throw error;
@@ -142,10 +187,11 @@ export class MongoVectorStore implements VectorStore {
     }
     await this.ensureChunkIndexes();
     const collection = this.getCollection();
+    const tenantId = this.currentTenant();
     if (this.maxCollections > 0) {
       const existing = await collection.countDocuments({ collectionId });
       if (existing === 0) {
-        const distinct = await collection.distinct?.('collectionId');
+        const distinct = await collection.distinct?.('collectionId', this.scope());
         if (Array.isArray(distinct) && distinct.length >= this.maxCollections) {
           throw capacityExceeded(`Vector store is full (${this.maxCollections} collections)`);
         }
@@ -175,6 +221,7 @@ export class MongoVectorStore implements VectorStore {
               chunkIndex: chunk.chunkIndex,
               text: chunk.text,
               tokens: [...tokenize(chunk.text ?? '')],
+              ...(tenantId ? { tenantId } : {}),
               ...(chunk.embedding != null ? { embedding: chunk.embedding } : {}),
               ...(chunk.metadata != null ? { metadata: chunk.metadata } : {}),
             },
@@ -189,7 +236,7 @@ export class MongoVectorStore implements VectorStore {
   async listChunks(collectionId: string, limit?: number): Promise<VectorChunk[]> {
     assertId(collectionId, 'collectionId');
     const docs = await this.getCollection()
-      .find({ collectionId }, limit != null ? { limit } : undefined)
+      .find({ collectionId, ...this.scope() }, limit != null ? { limit } : undefined)
       .toArray();
     return docs.map((doc) => ({
       collectionId: doc.collectionId,
@@ -208,6 +255,8 @@ export class MongoVectorStore implements VectorStore {
       return [];
     }
     const collection = this.getCollection();
+    await this.ensureChunkIndexes().catch(() => undefined);
+    const scope = this.scope();
     /**
      * Inverted-index candidate retrieval: the multikey `(collectionId, tokens)`
      * index narrows the scan to chunks sharing at least one query token instead
@@ -215,11 +264,11 @@ export class MongoVectorStore implements VectorStore {
      * before `tokens` existed are read by the bounded fallback below.
      */
     let docs = await collection
-      .find({ collectionId, tokens: { $in: [...q] } }, { limit: this.maxCandidates })
+      .find({ collectionId, ...scope, tokens: { $in: [...q] } }, { limit: this.maxCandidates })
       .toArray();
     if (docs.length === 0) {
       docs = await collection
-        .find({ collectionId, tokens: { $exists: false } }, { limit: this.maxCandidates })
+        .find({ collectionId, ...scope, tokens: { $exists: false } }, { limit: this.maxCandidates })
         .toArray();
     }
     const scored: Array<{ chunk: VectorChunk; score: number }> = [];
@@ -256,17 +305,21 @@ export class MongoVectorStore implements VectorStore {
   async deleteDocument(collectionId: string, documentId: string): Promise<number> {
     assertId(collectionId, 'collectionId');
     assertId(documentId, 'documentId');
-    const result = await this.getCollection().deleteMany({ collectionId, documentId });
+    const result = await this.getCollection().deleteMany({
+      collectionId,
+      documentId,
+      ...this.scope(),
+    });
     return result.deletedCount ?? 0;
   }
 
   async deleteCollection(collectionId: string): Promise<void> {
     assertId(collectionId, 'collectionId');
-    await this.getCollection().deleteMany({ collectionId });
+    await this.getCollection().deleteMany({ collectionId, ...this.scope() });
   }
 
   async countChunks(collectionId: string): Promise<number> {
     assertId(collectionId, 'collectionId');
-    return this.getCollection().countDocuments({ collectionId });
+    return this.getCollection().countDocuments({ collectionId, ...this.scope() });
   }
 }

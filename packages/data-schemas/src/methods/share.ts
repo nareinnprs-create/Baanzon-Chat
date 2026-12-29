@@ -1018,17 +1018,82 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         ? encodeSharedLinksCursor(links[links.length - 1], sortBy)
         : undefined;
 
+      /** Per-link ACL projection: the list UI needs each link's Mongo id plus its
+       * owner/public role to open the shared-link permission controls. Missing ACL
+       * models (lightweight unit-test schemas) degrade to no role fields. */
+      const aclByResource = new Map<
+        string,
+        { accessRoleId?: string; public?: boolean; publicAccessRoleId?: string }
+      >();
+      const linkIds = links
+        .map((link) => link._id)
+        .filter((id): id is Types.ObjectId => id != null);
+      const AclEntry = mongoose.models.AclEntry as Model<t.IAclEntry> | undefined;
+      if (linkIds.length > 0 && AclEntry) {
+        const now = new Date();
+        const entries = await AclEntry.find({
+          resourceType: 'sharedLink',
+          resourceId: { $in: linkIds },
+          $or: [
+            { expiredAt: { $exists: false } },
+            { expiredAt: null },
+            { expiredAt: { $gt: now } },
+          ],
+        })
+          .select('resourceId principalType principalId roleId')
+          .lean();
+        const roleIds = entries
+          .map((entry) => entry.roleId)
+          .filter((id): id is Types.ObjectId => id != null);
+        const roleNames = new Map<string, string>();
+        const AccessRole = mongoose.models.AccessRole as Model<t.IAccessRole> | undefined;
+        if (roleIds.length > 0 && AccessRole) {
+          const roles = await AccessRole.find({ _id: { $in: roleIds } })
+            .select('accessRoleId')
+            .lean();
+          for (const role of roles) {
+            if (role._id != null && role.accessRoleId) {
+              roleNames.set(String(role._id), role.accessRoleId);
+            }
+          }
+        }
+        for (const entry of entries) {
+          const resourceId = String(entry.resourceId);
+          const current = aclByResource.get(resourceId) ?? {};
+          const roleName = entry.roleId != null ? roleNames.get(String(entry.roleId)) : undefined;
+          if (entry.principalType === 'public') {
+            current.public = true;
+            if (roleName) {
+              current.publicAccessRoleId = roleName;
+            }
+          } else if (entry.principalType === 'user' && String(entry.principalId) === user) {
+            if (roleName) {
+              current.accessRoleId = roleName;
+            }
+          }
+          aclByResource.set(resourceId, current);
+        }
+      }
+
       return {
-        links: links.map((link) => ({
-          shareId: link.shareId || '',
-          title: link?.title || 'Untitled',
-          createdAt: link.createdAt || new Date(),
-          conversationId: link.conversationId,
-          viewCount: link.viewCount ?? 0,
-          lastViewedAt: link.lastViewedAt,
-          expiredAt: link.expiredAt,
-          passwordProtected: Boolean(link.passwordHash),
-        })),
+        links: links.map((link) => {
+          const linkId = link._id != null ? String(link._id) : '';
+          const acl = aclByResource.get(linkId) ?? {};
+          return {
+            _id: linkId,
+            shareId: link.shareId || '',
+            title: link?.title || 'Untitled',
+            createdAt: link.createdAt || new Date(),
+            conversationId: link.conversationId,
+            viewCount: link.viewCount ?? 0,
+            lastViewedAt: link.lastViewedAt,
+            expiredAt: link.expiredAt,
+            passwordProtected: Boolean(link.passwordHash),
+            public: acl.public === true,
+            ...(acl.publicAccessRoleId && { publicAccessRoleId: acl.publicAccessRoleId }),
+            ...(acl.accessRoleId && { accessRoleId: acl.accessRoleId }),
+          };
+        }),
         nextCursor,
         hasNextPage,
       };

@@ -274,6 +274,24 @@ describe('CloudFront CRUD', () => {
       expect(expiry).toBeLessThanOrEqual(after + 7200 * 1000 + 100);
     });
 
+    it('clamps signed URL expiry to the 24h maximum', async () => {
+      mockGetCloudFrontConfig.mockReturnValue(
+        makeConfig({ privateKey: 'pk', keyPairId: 'K1', urlExpiry: 999_999 }),
+      );
+      mockGetSignedUrl.mockReturnValue('https://d123.cloudfront.net/doc.pdf?signed');
+      const before = Date.now();
+      const { getCloudFrontURL } = await import('~/storage/cloudfront/crud');
+      await getCloudFrontURL({ userId: 'u', fileName: 'f.pdf', sign: true });
+      const after = Date.now();
+      const lastCall = mockGetSignedUrl.mock.calls[mockGetSignedUrl.mock.calls.length - 1]![0] as {
+        dateLessThan: string;
+      };
+      const { dateLessThan } = lastCall;
+      const expiry = new Date(dateLessThan).getTime();
+      expect(expiry).toBeGreaterThanOrEqual(before + 86_400 * 1000);
+      expect(expiry).toBeLessThanOrEqual(after + 86_400 * 1000 + 100);
+    });
+
     it('falls back to s3Config expiry when urlExpiry not set', async () => {
       mockGetCloudFrontConfig.mockReturnValue(
         makeConfig({ privateKey: 'pk', keyPairId: 'K1', urlExpiry: undefined as never }), // intentionally invalid input to test runtime guard

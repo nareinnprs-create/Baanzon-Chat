@@ -16,7 +16,10 @@
         "NSMicrophoneUsageDescription": "Baanzon Chat uses the microphone for voice chats with Diya, dictation, and video recording.",
         "NSPhotoLibraryUsageDescription": "Baanzon Chat lets you choose photos and videos from your library to attach to chats.",
         "NSPhotoLibraryAddUsageDescription": "Baanzon Chat lets you save images from chats to your photo library.",
-        "UIBackgroundModes": ["remote-notification"]
+        "UIBackgroundModes": ["remote-notification"],
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false
+        }
       }
     },
     "android": {

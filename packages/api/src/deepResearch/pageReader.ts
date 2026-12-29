@@ -3,6 +3,8 @@ import { isIP } from 'node:net';
 import { promises as dns } from 'node:dns';
 import { logger } from '@librechat/data-schemas';
 import type { DeepResearchPageReadResult, DeepResearchPageReader } from './types';
+import type { PinnedAddress } from '../protection/pinnedFetch';
+import { fetchWithPinnedDns } from '../protection/pinnedFetch';
 
 type FetchImpl = (input: string, init?: RequestInit) => Promise<Response>;
 type ResolveHost = (hostname: string) => Promise<Array<{ address: string; family?: number }>>;
@@ -107,7 +109,7 @@ async function assertSafeUrl(
   rawUrl: string,
   resolveHost: ResolveHost,
   allowPrivateHosts: boolean,
-): Promise<URL> {
+): Promise<{ url: URL; addresses: PinnedAddress[] }> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -120,23 +122,34 @@ async function assertSafeUrl(
   if (parsed.username || parsed.password) {
     throw new Error('Page URL must not carry credentials');
   }
-  if (allowPrivateHosts) {
-    return parsed;
-  }
   const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  const literalFamily = isIP(host);
+  if (allowPrivateHosts) {
+    return {
+      url: parsed,
+      addresses: literalFamily !== 0 ? [{ address: host, family: literalFamily }] : [],
+    };
+  }
   if (isPrivateHostname(host)) {
     throw new Error('Page URL targets a private address');
   }
-  if (isIP(host) === 0) {
-    const addresses = await resolveHost(host);
-    if (!Array.isArray(addresses) || addresses.length === 0) {
-      throw new Error('Page host could not be resolved');
-    }
-    if (addresses.some((entry) => isPrivatePageAddress(entry.address))) {
-      throw new Error('Page URL resolves to a private address');
-    }
+  if (literalFamily !== 0) {
+    return { url: parsed, addresses: [{ address: host, family: literalFamily }] };
   }
-  return parsed;
+  const addresses = await resolveHost(host);
+  if (!Array.isArray(addresses) || addresses.length === 0) {
+    throw new Error('Page host could not be resolved');
+  }
+  if (addresses.some((entry) => isPrivatePageAddress(entry.address))) {
+    throw new Error('Page URL resolves to a private address');
+  }
+  return {
+    url: parsed,
+    addresses: addresses.map((entry) => ({
+      address: entry.address,
+      family: entry.family ?? (isIP(entry.address) === 6 ? 6 : 4),
+    })),
+  };
 }
 
 function decodeEntities(text: string): string {
@@ -290,7 +303,9 @@ export function createDeepResearchPageReader(
   const maxChars = options.maxChars ?? DEFAULT_MAX_CHARS;
   const allowPrivateHosts = options.allowPrivateHosts === true;
   const resolveHost = options.resolveHost ?? defaultResolveHost;
-  const doFetch: FetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  /** Injected fetch is for tests/trusted callers; production uses pinned DNS. */
+  const injectedFetch = options.fetchImpl;
+  const doFetch: FetchImpl = injectedFetch ?? ((input, init) => fetch(input, init));
   const crwBase = (options.crwApiUrl ?? '').trim().replace(/\/+$/, '');
   const crwKey = (options.crwApiKey ?? '').trim();
 
@@ -332,26 +347,44 @@ export function createDeepResearchPageReader(
 
   const readDirect = async (
     initialUrl: URL,
+    initialAddresses: PinnedAddress[],
     signal: AbortSignal,
   ): Promise<DeepResearchPageReadResult | null> => {
     let current = initialUrl;
+    let currentAddresses = initialAddresses;
+    const headers = {
+      Accept: 'text/html, text/plain;q=0.9, text/markdown;q=0.8',
+      'User-Agent': 'BaanzonDeepResearch/1.0 (+https://baanzon.com)',
+    };
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      const response = await doFetch(current.toString(), {
-        method: 'GET',
-        redirect: 'manual',
-        signal,
-        headers: {
-          Accept: 'text/html, text/plain;q=0.9, text/markdown;q=0.8',
-          'User-Agent': 'BaanzonDeepResearch/1.0 (+https://baanzon.com)',
-        },
-      });
+      const response = injectedFetch
+        ? await injectedFetch(current.toString(), {
+            method: 'GET',
+            redirect: 'manual',
+            signal,
+            headers,
+          })
+        : currentAddresses.length > 0
+          ? await fetchWithPinnedDns(
+              current.toString(),
+              { method: 'GET', signal, headers },
+              currentAddresses,
+            )
+          : await doFetch(current.toString(), {
+              method: 'GET',
+              redirect: 'manual',
+              signal,
+              headers,
+            });
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
         if (!location || hop === MAX_REDIRECTS) {
           return null;
         }
         const next = new URL(location, current);
-        current = await assertSafeUrl(next.toString(), resolveHost, allowPrivateHosts);
+        const safe = await assertSafeUrl(next.toString(), resolveHost, allowPrivateHosts);
+        current = safe.url;
+        currentAddresses = safe.addresses;
         continue;
       }
       if (!response.ok) {
@@ -391,8 +424,11 @@ export function createDeepResearchPageReader(
         throw abortError();
       }
       let url: URL;
+      let addresses: PinnedAddress[];
       try {
-        url = await assertSafeUrl(String(rawUrl ?? ''), resolveHost, allowPrivateHosts);
+        const safe = await assertSafeUrl(String(rawUrl ?? ''), resolveHost, allowPrivateHosts);
+        url = safe.url;
+        addresses = safe.addresses;
       } catch (error) {
         logger.debug('[deepResearch] page read blocked', {
           error: error instanceof Error ? error.message : String(error),
@@ -416,7 +452,7 @@ export function createDeepResearchPageReader(
               });
             }
           }
-          return readDirect(url, requestSignal);
+          return readDirect(url, addresses, requestSignal);
         });
       } catch (error) {
         if (signal.aborted || isAbortError(error)) {

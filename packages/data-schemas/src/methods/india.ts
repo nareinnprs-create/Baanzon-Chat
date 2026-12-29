@@ -115,6 +115,20 @@ export function createIndiaRecordMethods(mongoose: typeof import('mongoose')): I
     { timestamps: true, collection: 'indiarecords' },
   );
   schema.index({ user: 1, kind: 1, createdAt: -1 });
+  // A verified UPI provider reference (UTR) can settle at most one payment
+  // across all accounts. Payments without a reference (null/missing) are
+  // excluded by the partial filter.
+  schema.index(
+    { kind: 1, 'data.providerTxnId': 1 },
+    {
+      unique: true,
+      name: 'india_payment_providerTxnId_unique',
+      partialFilterExpression: {
+        kind: 'india_payment',
+        'data.providerTxnId': { $type: 'string' },
+      },
+    },
+  );
 
   const IndiaRecordModel = (): Model<IndiaRecordDocument> =>
     (mongoose.models.IndiaRecord as Model<IndiaRecordDocument> | undefined) ??

@@ -20,6 +20,40 @@ jest.mock('~/server/services/billing/entitlements', () => ({
 const mongoose = require('mongoose');
 const usage = require('./usage');
 
+describe('usage.grantPack', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('guards the credit increment with an idempotency key atomically', async () => {
+    const updateOne = jest.fn().mockResolvedValue({});
+    mongoose.connection.db.collection.mockReturnValue({ updateOne });
+
+    await usage.grantPack('u1', 500, 30, 'dodo:pay_1');
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    const [filter, update] = updateOne.mock.calls[0];
+    expect(String(filter._id)).toBe('u1');
+    expect(filter.billingGrantKeys).toEqual({ $ne: 'dodo:pay_1' });
+    expect(update.$inc).toEqual({ packCredits: 500 });
+    expect(update.$push).toEqual({
+      billingGrantKeys: { $each: ['dodo:pay_1'], $slice: -200 },
+    });
+  });
+
+  it('keeps the unkeyed increment for callers without an idempotency key', async () => {
+    const updateOne = jest.fn().mockResolvedValue({});
+    mongoose.connection.db.collection.mockReturnValue({ updateOne });
+
+    await usage.grantPack('u1', 100, 30);
+
+    const [filter, update] = updateOne.mock.calls[0];
+    expect(filter.billingGrantKeys).toBeUndefined();
+    expect(update.$push).toBeUndefined();
+    expect(update.$inc).toEqual({ packCredits: 100 });
+  });
+});
+
 describe('usage.revokePack', () => {
   beforeEach(() => {
     jest.clearAllMocks();

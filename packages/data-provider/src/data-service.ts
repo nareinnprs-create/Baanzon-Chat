@@ -1763,6 +1763,10 @@ export function getSchedules(): Promise<sch.TSchedulesResponse> {
   return request.get(endpoints.schedules());
 }
 
+export function getScheduleRuns(limit?: number): Promise<sch.TScheduleRunsResponse> {
+  return request.get(endpoints.scheduleRuns(limit));
+}
+
 export function enqueueAgentQueuedTurn(
   payload: qt.TEnqueueAgentQueuedTurnRequest,
 ): Promise<qt.TEnqueueAgentQueuedTurnResponse> {

@@ -6,11 +6,13 @@ const express = require('express');
 const crypto = require('crypto');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const requireAdminMfa = require('~/server/middleware/requireAdminMfa');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const usage = require('~/server/services/billing/usage');
 const { BillingPayment } = require('~/db/models');
 const studentService = require('~/server/services/billing/student');
 const { PRODUCTS, PACKS, resolveProductId, isMock } = require('~/server/services/billing/catalog');
+const webhookEvents = require('~/server/services/billing/webhookEvents');
 
 const router = express.Router();
 const authed = requireJwtAuth;
@@ -32,9 +34,10 @@ function isDuplicateKeyError(err) {
  * Webhook auth: Dodo follows the Standard Webhooks spec — HMAC-SHA256 of
  * `${webhook-id}.${webhook-timestamp}.${rawBody}` with the (base64) secret,
  * signatures listed space-separated in `webhook-signature` as `v1,<b64>`.
- * 5-minute timestamp tolerance; falls back to the legacy plain-secret header.
- * Signature is always computed over the raw request bytes, never re-serialized
- * JSON; a missing raw body fails closed.
+ * 5-minute timestamp tolerance; the plain-secret header fallback is not
+ * accepted (it has no timestamp/replay protection). Signature is always
+ * computed over the raw request bytes, never re-serialized JSON; a missing raw
+ * body fails closed.
  */
 function verifyWebhookSignature(req) {
   const raw = rawWebhookBody(req);
@@ -43,32 +46,25 @@ function verifyWebhookSignature(req) {
   const id = req.headers['webhook-id'];
   const ts = req.headers['webhook-timestamp'];
   const sigHeader = req.headers['webhook-signature'];
+  if (!id || !ts || !sigHeader) return false;
 
-  if (id && ts && sigHeader) {
-    const key = secret.startsWith('whsec_') ? secret.slice(6) : secret;
-    let keyBuf;
-    try {
-      keyBuf = Buffer.from(key, 'base64');
-    } catch {
-      keyBuf = Buffer.from(key, 'utf8');
-    }
-    const expected = crypto
-      .createHmac('sha256', keyBuf)
-      .update(`${id}.${ts}.`)
-      .update(raw)
-      .digest('base64');
-    const age = Math.abs(Date.now() / 1000 - Number(ts));
-    if (Number.isNaN(age) || age > 300) {
-      return false;
-    }
-    return sigHeader.split(' ').some((part) => {
-      const sig = part.replace(/^v1,/, '');
-      const a = Buffer.from(sig, 'base64');
-      const b = Buffer.from(expected, 'base64');
-      return a.length === b.length && crypto.timingSafeEqual(a, b);
-    });
+  const key = secret.startsWith('whsec_') ? secret.slice(6) : secret;
+  const keyBuf = Buffer.from(key, 'base64');
+  const expected = crypto
+    .createHmac('sha256', keyBuf)
+    .update(`${id}.${ts}.`)
+    .update(raw)
+    .digest('base64');
+  const age = Math.abs(Date.now() / 1000 - Number(ts));
+  if (Number.isNaN(age) || age > 300) {
+    return false;
   }
-  return req.headers['webhook-secret'] === secret;
+  return sigHeader.split(' ').some((part) => {
+    const sig = part.replace(/^v1,/, '');
+    const a = Buffer.from(sig, 'base64');
+    const b = Buffer.from(expected, 'base64');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  });
 }
 
 function webhookPaymentId(event, payload, req) {
@@ -94,13 +90,26 @@ function dodoAmount(payload, fallback = 0) {
   return Number.isFinite(amount) ? amount : fallback;
 }
 
-/** Writes the local invoice row before granting; duplicate deliveries return null. */
+function isFinalDodoStatus(status) {
+  return !status || status === 'paid' || status === 'revoked' || status === 'canceled';
+}
+
+/**
+ * Reserves the unique payment row as `pending` before granting. A duplicate
+ * delivery returns the existing row so the caller can either short-circuit
+ * (already final) or resume a pending/processing reservation left by a crash.
+ */
 async function reserveDodoPayment(entry) {
+  const doc = { ...entry, status: 'pending' };
   try {
-    return { payment: await BillingPayment.create(entry), duplicate: false };
+    return { payment: await BillingPayment.create(doc), duplicate: false };
   } catch (err) {
     if (isDuplicateKeyError(err)) {
-      return { payment: null, duplicate: true };
+      const existing = await BillingPayment.findOne({
+        source: entry.source,
+        externalId: entry.externalId,
+      });
+      return { payment: existing || null, duplicate: true };
     }
     throw err;
   }
@@ -115,12 +124,52 @@ async function cleanupReservation(payment) {
   }
 }
 
+async function finalizeDodoPayment(payment) {
+  if (!payment?._id) return;
+  await BillingPayment.updateOne({ _id: payment._id }, { $set: { status: 'paid' } });
+}
+
 async function markPaymentRevoked(paymentId) {
   if (!paymentId) return;
   await BillingPayment.updateOne(
     { source: 'dodo', externalId: String(paymentId) },
     { $set: { status: 'revoked' } },
   );
+}
+
+async function markPaymentProcessing(payment) {
+  if (!payment?._id) return;
+  try {
+    await BillingPayment.updateOne(
+      { _id: payment._id, status: 'pending' },
+      { $set: { status: 'processing' } },
+    );
+  } catch {
+    // The idempotent grant key below still makes concurrent recovery safe.
+  }
+}
+
+/** Grants the entitlement idempotently, then finalizes the reservation as paid. */
+async function grantAndFinalizeDodoPayment(params) {
+  const { payment, userId, kind, packKey, tier, productKey, resolved } = params;
+  await markPaymentProcessing(payment);
+  if (kind === 'pack' || packKey) {
+    const credits = PACKS[packKey]?.credits ?? resolved?.credits;
+    if (!credits || credits <= 0) {
+      throw new Error('Unknown pack');
+    }
+    await usage.grantPack(
+      userId,
+      credits,
+      PACKS[packKey]?.validDays ?? 30,
+      `dodo:${payment.externalId}`,
+    );
+    await finalizeDodoPayment(payment);
+    return { pack: packKey };
+  }
+  await usage.setSubscription(userId, tier, 'active', productKey);
+  await finalizeDodoPayment(payment);
+  return { tier };
 }
 
 /* products (public) */
@@ -211,8 +260,182 @@ router.post('/checkout', authed, async (req, res) => {
   }
 });
 
+async function handleDodoWebhookEvent({ event, payload, type, userId, raw, req }) {
+  const subscriptionId = payload?.subscription_id || payload?.subscription?.subscription_id;
+  if (subscriptionId) {
+    await usage.setSubscriptionId(userId, subscriptionId);
+  }
+
+  /**
+   * A refunded or disputed payment must revoke what it bought. Pack refunds
+   * claw back the pack credits; plan refunds fall back to the free tier. A
+   * per-payment claim makes clawback idempotent across distinct event ids.
+   */
+  if (type.startsWith('refund.') || type.startsWith('dispute.')) {
+    const refundTier = String(
+      payload?.metadata?.tier || payload?.subscription?.metadata?.tier || '',
+    ).toLowerCase();
+    const metaPack = String(
+      payload?.metadata?.pack || payload?.subscription?.metadata?.pack || '',
+    ).trim();
+    const refundProductId = payload?.product_id || payload?.subscription?.product_id || '';
+    const resolved = resolveProductId(refundProductId);
+    const paymentId = webhookPaymentId(event, payload, req);
+    const existing = paymentId
+      ? await BillingPayment.findOne({ source: 'dodo', externalId: String(paymentId) })
+      : null;
+    const packKey =
+      (metaPack && PACKS[metaPack] ? metaPack : null) ||
+      resolved?.pack ||
+      (existing?.pack && PACKS[existing.pack] ? existing.pack : null) ||
+      resolveProductId(existing?.productId || '')?.pack ||
+      null;
+    if (existing?.status === 'revoked') {
+      return {
+        received: true,
+        duplicate: true,
+        refunded: packKey || refundTier || 'already_revoked',
+      };
+    }
+    let clawbackClaim = null;
+    if (paymentId) {
+      clawbackClaim = await webhookEvents.claimEvent({
+        scope: 'dodo-clawback',
+        eventId: String(paymentId),
+        type,
+      });
+      if (clawbackClaim.duplicate) {
+        return {
+          received: true,
+          duplicate: true,
+          refunded: packKey || refundTier || 'already_revoked',
+        };
+      }
+    }
+    try {
+      if (packKey) {
+        const credits = PACKS[packKey]?.credits ?? resolved?.credits ?? 0;
+        if (credits > 0) {
+          await usage.revokePack(userId, credits);
+        }
+        await markPaymentRevoked(paymentId);
+        if (clawbackClaim) {
+          await webhookEvents.markEventProcessed(clawbackClaim.key, 'processed');
+        }
+        return { received: true, refunded: packKey };
+      }
+      if (refundTier && refundTier !== 'free') {
+        await usage.setSubscription(userId, 'free', 'canceled');
+        await markPaymentRevoked(paymentId);
+        if (clawbackClaim) {
+          await webhookEvents.markEventProcessed(clawbackClaim.key, 'processed');
+        }
+        return { received: true, refunded: refundTier };
+      }
+      if (clawbackClaim) {
+        await webhookEvents.markEventProcessed(clawbackClaim.key, 'ignored');
+      }
+      return { received: true, ignored: 'refund without tier or pack' };
+    } catch (err) {
+      if (clawbackClaim) {
+        await webhookEvents.releaseEvent(clawbackClaim.key);
+      }
+      throw err;
+    }
+  }
+  const productId = payload?.product_id || payload?.subscription?.product_id || '';
+  const resolved = resolveProductId(productId);
+
+  if (type.startsWith('subscription.') && resolved?.tier) {
+    /**
+     * Cancel/expire/on-hold falls back to the free tier for life - never a
+     * lockout. The status stays for the UI; usage.enforce treats it as free.
+     */
+    const ended =
+      type === 'subscription.cancelled' ||
+      type === 'subscription.expired' ||
+      type === 'subscription.on_hold' ||
+      payload?.status === 'cancelled' ||
+      payload?.status === 'expired' ||
+      payload?.status === 'on_hold';
+    if (ended) {
+      await usage.setSubscription(userId, 'free', 'canceled');
+    } else {
+      await usage.setSubscription(userId, resolved.tier, 'active', resolved.product);
+    }
+    return { received: true };
+  }
+  // Checkout-based subscriptions/renewals fire payment.succeeded with the tier
+  // in metadata (Dodo may not create a subscription object for manual renewals).
+  const metaTier = String(
+    payload?.metadata?.tier || payload?.subscription?.metadata?.tier || '',
+  ).toLowerCase();
+  const isPaid = type === 'payment.succeeded' || payload?.status === 'succeeded';
+  if (isPaid) {
+    const metaPack = String(
+      payload?.metadata?.pack || payload?.subscription?.metadata?.pack || '',
+    ).trim();
+    const packKey = resolved?.pack || (metaPack && PACKS[metaPack] ? metaPack : null);
+    const tier = resolved?.tier || (metaTier && metaTier !== 'free' ? metaTier : null);
+    if (!packKey && !tier) {
+      return { received: true, ignored: 'payment without tier or pack' };
+    }
+    const externalId = dodoExternalId(event, payload, req, raw);
+    const kind = packKey ? 'pack' : 'subscription';
+    const productKey =
+      resolved?.product ||
+      payload?.metadata?.product ||
+      payload?.subscription?.metadata?.product ||
+      tier ||
+      packKey;
+    const rowProductId = productId || (packKey && PACKS[packKey]?.dodoProductId) || productKey;
+    const { payment: reservation, duplicate } = await reserveDodoPayment({
+      source: 'dodo',
+      userId,
+      email: payload?.customer?.email || payload?.subscription?.customer?.email || '',
+      externalId,
+      productId: String(rowProductId || 'unknown'),
+      product: productKey || undefined,
+      kind,
+      ...(kind === 'pack' ? { pack: packKey } : { tier }),
+      amount: dodoAmount(payload, kind === 'pack' ? (PACKS[packKey]?.priceInr ?? 0) : 0),
+      currency: payload?.currency || 'INR',
+    });
+    if (duplicate && (!reservation || isFinalDodoStatus(reservation.status))) {
+      return {
+        received: true,
+        duplicate: true,
+        ...(packKey ? { pack: packKey } : { tier }),
+      };
+    }
+    try {
+      const granted = await grantAndFinalizeDodoPayment({
+        payment: reservation,
+        userId,
+        kind,
+        packKey,
+        tier,
+        productKey,
+        resolved,
+      });
+      return { received: true, ...(duplicate ? { recovered: true } : {}), ...granted };
+    } catch (grantErr) {
+      if (!duplicate) {
+        await cleanupReservation(reservation);
+      }
+      throw grantErr;
+    }
+  }
+  if (type.startsWith('subscription.cancelled') && metaTier) {
+    await usage.setSubscription(userId, 'free', 'canceled');
+    return { received: true, canceled: metaTier };
+  }
+  return { received: true, ignored: type || 'unmatched' };
+}
+
 /* webhook (Dodo -> us) */
 router.post('/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
+  let claim = null;
   try {
     // Fail closed: an unset secret must never mean "accept anything". This route
     // grants plans and credits, so a missing secret is a configuration outage.
@@ -239,147 +462,41 @@ router.post('/webhook', express.raw({ type: '*/*', limit: '256kb' }), async (req
     const payload = event.data || event;
     const userId = payload?.metadata?.userId || payload?.subscription?.metadata?.userId;
     if (!userId) return res.json({ received: true, ignored: 'no userId' });
-    const subscriptionId = payload?.subscription_id || payload?.subscription?.subscription_id;
-    if (subscriptionId) {
-      await usage.setSubscriptionId(userId, subscriptionId);
-    }
 
-    /**
-     * A refunded or disputed payment must revoke what it bought. Pack refunds
-     * claw back the pack credits; plan refunds fall back to the free tier.
-     */
-    if (type.startsWith('refund.') || type.startsWith('dispute.')) {
-      const refundTier = String(
+    const eventId = String(
+      event.id ||
+        req.headers['webhook-id'] ||
+        crypto.createHash('sha256').update(raw).digest('hex'),
+    );
+    claim = await webhookEvents.claimEvent({ scope: 'dodo', eventId, type });
+    if (claim.duplicate) {
+      const metaPack = String(
+        payload?.metadata?.pack || payload?.subscription?.metadata?.pack || '',
+      ).trim();
+      const metaTier = String(
         payload?.metadata?.tier || payload?.subscription?.metadata?.tier || '',
       ).toLowerCase();
-      const metaPack = String(
-        payload?.metadata?.pack || payload?.subscription?.metadata?.pack || '',
-      ).trim();
-      const refundProductId = payload?.product_id || payload?.subscription?.product_id || '';
-      const resolved = resolveProductId(refundProductId);
-      const paymentId = webhookPaymentId(event, payload, req);
-      const existing = paymentId
-        ? await BillingPayment.findOne({ source: 'dodo', externalId: String(paymentId) })
-        : null;
-      const packKey =
-        (metaPack && PACKS[metaPack] ? metaPack : null) ||
-        resolved?.pack ||
-        (existing?.pack && PACKS[existing.pack] ? existing.pack : null) ||
-        resolveProductId(existing?.productId || '')?.pack ||
-        null;
-      if (existing?.status === 'revoked') {
-        return res.json({
-          received: true,
-          duplicate: true,
-          refunded: packKey || refundTier || 'already_revoked',
-        });
-      }
-      if (packKey) {
-        const credits = PACKS[packKey]?.credits ?? resolved?.credits ?? 0;
-        if (credits > 0) {
-          await usage.revokePack(userId, credits);
-        }
-        await markPaymentRevoked(paymentId);
-        return res.json({ received: true, refunded: packKey });
-      }
-      if (refundTier && refundTier !== 'free') {
-        await usage.setSubscription(userId, 'free', 'canceled');
-        await markPaymentRevoked(paymentId);
-        return res.json({ received: true, refunded: refundTier });
-      }
-      return res.json({ received: true, ignored: 'refund without tier or pack' });
-    }
-    const productId = payload?.product_id || payload?.subscription?.product_id || '';
-    const resolved = resolveProductId(productId);
-
-    if (type.startsWith('subscription.') && resolved?.tier) {
-      /**
-       * Cancel/expire/on-hold falls back to the free tier for life - never a
-       * lockout. The status stays for the UI; usage.enforce treats it as free.
-       */
-      const ended =
-        type === 'subscription.cancelled' ||
-        type === 'subscription.expired' ||
-        type === 'subscription.on_hold' ||
-        payload?.status === 'cancelled' ||
-        payload?.status === 'expired' ||
-        payload?.status === 'on_hold';
-      if (ended) {
-        await usage.setSubscription(userId, 'free', 'canceled');
-      } else {
-        await usage.setSubscription(userId, resolved.tier, 'active', resolved.product);
-      }
-      return res.json({ received: true });
-    }
-    // Checkout-based subscriptions/renewals fire payment.succeeded with the tier
-    // in metadata (Dodo may not create a subscription object for manual renewals).
-    const metaTier = String(
-      payload?.metadata?.tier || payload?.subscription?.metadata?.tier || '',
-    ).toLowerCase();
-    const isPaid = type === 'payment.succeeded' || payload?.status === 'succeeded';
-    if (isPaid) {
-      const metaPack = String(
-        payload?.metadata?.pack || payload?.subscription?.metadata?.pack || '',
-      ).trim();
-      const packKey = resolved?.pack || (metaPack && PACKS[metaPack] ? metaPack : null);
-      const tier = resolved?.tier || (metaTier && metaTier !== 'free' ? metaTier : null);
-      if (!packKey && !tier) {
-        return res.json({ received: true, ignored: 'payment without tier or pack' });
-      }
-      const externalId = dodoExternalId(event, payload, req, raw);
-      const kind = packKey ? 'pack' : 'subscription';
-      const productKey =
-        resolved?.product ||
-        payload?.metadata?.product ||
-        payload?.subscription?.metadata?.product ||
-        tier ||
-        packKey;
-      const rowProductId = productId || (packKey && PACKS[packKey]?.dodoProductId) || productKey;
-      const { payment: reservation, duplicate } = await reserveDodoPayment({
-        source: 'dodo',
-        userId,
-        email: payload?.customer?.email || payload?.subscription?.customer?.email || '',
-        externalId,
-        productId: String(rowProductId || 'unknown'),
-        product: productKey || undefined,
-        kind,
-        ...(kind === 'pack' ? { pack: packKey } : { tier }),
-        amount: dodoAmount(payload, kind === 'pack' ? (PACKS[packKey]?.priceInr ?? 0) : 0),
-        currency: payload?.currency || 'INR',
-        status: 'paid',
+      return res.json({
+        received: true,
+        duplicate: true,
+        ...(metaPack && PACKS[metaPack] ? { pack: metaPack } : {}),
+        ...(metaTier ? { tier: metaTier } : {}),
       });
-      if (duplicate) {
-        return res.json({
-          received: true,
-          duplicate: true,
-          ...(packKey ? { pack: packKey } : { tier }),
-        });
-      }
-      try {
-        if (packKey) {
-          const credits = PACKS[packKey]?.credits ?? resolved?.credits;
-          await usage.grantPack(userId, credits, PACKS[packKey]?.validDays ?? 30);
-          return res.json({ received: true, pack: packKey });
-        }
-        await usage.setSubscription(userId, tier, 'active', productKey);
-        return res.json({ received: true, tier });
-      } catch (grantErr) {
-        await cleanupReservation(reservation);
-        throw grantErr;
-      }
     }
-    if (type.startsWith('subscription.cancelled') && metaTier) {
-      await usage.setSubscription(userId, 'free', 'canceled');
-      return res.json({ received: true, canceled: metaTier });
-    }
-    return res.json({ received: true, ignored: type || 'unmatched' });
+
+    const result = await handleDodoWebhookEvent({ event, payload, type, userId, raw, req });
+    await webhookEvents.markEventProcessed(claim.key, result.ignored ? 'ignored' : 'processed');
+    return res.json(result);
   } catch (err) {
+    if (claim && !claim.duplicate) {
+      await webhookEvents.releaseEvent(claim.key);
+    }
     return res.status(500).json({ message: err.message });
   }
 });
 
 /* admin: recent Dodo payments joined with our applied subscription state (verification view) */
-router.get('/admin/recent-dodo', authed, requireAdminAccess, async (req, res) => {
+router.get('/admin/recent-dodo', authed, requireAdminMfa, requireAdminAccess, async (req, res) => {
   try {
     if (isMock()) return res.json({ items: [], mock: true });
     const key = process.env.DODO_API_KEY || '';
@@ -429,77 +546,97 @@ router.get('/admin/recent-dodo', authed, requireAdminAccess, async (req, res) =>
 });
 
 /* admin: apply a missed payment (replay of the webhook logic) */
-router.post('/admin/apply-payment', authed, requireAdminAccess, async (req, res) => {
-  try {
-    const { paymentId } = req.body || {};
-    if (!paymentId) return res.status(400).json({ message: 'paymentId required' });
-    const key = process.env.DODO_API_KEY || '';
-    const pr = await fetch(`${DODO_BASE}/payments/${paymentId}`, {
-      headers: { Authorization: `Bearer ${key}` },
-    });
-    const p = await pr.json();
-    if (!pr.ok)
-      return res.status(p.status || 502).json({ message: p.message || 'Dodo fetch failed' });
-    if (p.status !== 'succeeded')
-      return res.status(400).json({ message: `payment status is ${p.status}` });
-    const userId = p.metadata?.userId;
-    if (!userId) return res.status(400).json({ message: 'payment has no userId metadata' });
-    const metaTier = String(p.metadata?.tier || '').toLowerCase();
-    const productId = p.product_id || '';
-    const resolved = resolveProductId(productId);
-    const isSubscription = metaTier && ['free', 'lite', 'pro', 'enterprise'].includes(metaTier);
-    if (!isSubscription && !resolved?.pack) {
-      return res.status(400).json({ message: 'could not resolve product from payment' });
-    }
-    const externalId = String(p.payment_id || paymentId);
-    const kind = resolved?.pack ? 'pack' : 'subscription';
-    const { payment: reservation, duplicate } = await reserveDodoPayment({
-      source: 'dodo',
-      userId,
-      email: p.customer?.email || '',
-      externalId,
-      productId: String(
-        productId || (resolved?.pack ? PACKS[resolved.pack].dodoProductId : metaTier),
-      ),
-      product: p.metadata?.product || resolved?.product || metaTier,
-      kind,
-      ...(kind === 'pack' ? { pack: resolved.pack } : { tier: metaTier }),
-      amount: dodoAmount(p, resolved?.pack ? PACKS[resolved.pack].priceInr : 0),
-      currency: p.currency || 'INR',
-      status: 'paid',
-    });
-    if (duplicate) {
-      if (resolved?.pack) {
-        return res.json({
-          applied: 'pack',
-          pack: resolved.pack,
-          credits: resolved.credits,
-          userId,
-          idempotent: true,
-        });
-      }
-      return res.json({ applied: 'subscription', tier: metaTier, userId, idempotent: true });
-    }
+router.post(
+  '/admin/apply-payment',
+  authed,
+  requireAdminMfa,
+  requireAdminAccess,
+  async (req, res) => {
     try {
-      if (resolved?.pack) {
-        await usage.grantPack(userId, resolved.credits, PACKS[resolved.pack].validDays);
-        return res.json({
-          applied: 'pack',
-          pack: resolved.pack,
-          credits: resolved.credits,
-          userId,
-        });
+      const { paymentId } = req.body || {};
+      if (!paymentId) return res.status(400).json({ message: 'paymentId required' });
+      const key = process.env.DODO_API_KEY || '';
+      const pr = await fetch(`${DODO_BASE}/payments/${paymentId}`, {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      const p = await pr.json();
+      if (!pr.ok)
+        return res.status(p.status || 502).json({ message: p.message || 'Dodo fetch failed' });
+      if (p.status !== 'succeeded')
+        return res.status(400).json({ message: `payment status is ${p.status}` });
+      const userId = p.metadata?.userId;
+      if (!userId) return res.status(400).json({ message: 'payment has no userId metadata' });
+      const metaTier = String(p.metadata?.tier || '').toLowerCase();
+      const productId = p.product_id || '';
+      const resolved = resolveProductId(productId);
+      const isSubscription = metaTier && ['free', 'lite', 'pro', 'enterprise'].includes(metaTier);
+      if (!isSubscription && !resolved?.pack) {
+        return res.status(400).json({ message: 'could not resolve product from payment' });
       }
-      await usage.setSubscription(userId, metaTier, 'active', p.metadata?.product);
-      return res.json({ applied: 'subscription', tier: metaTier, userId });
-    } catch (grantErr) {
-      await cleanupReservation(reservation);
-      throw grantErr;
+      const externalId = String(p.payment_id || paymentId);
+      const kind = resolved?.pack ? 'pack' : 'subscription';
+      const { payment: reservation, duplicate } = await reserveDodoPayment({
+        source: 'dodo',
+        userId,
+        email: p.customer?.email || '',
+        externalId,
+        productId: String(
+          productId || (resolved?.pack ? PACKS[resolved.pack].dodoProductId : metaTier),
+        ),
+        product: p.metadata?.product || resolved?.product || metaTier,
+        kind,
+        ...(kind === 'pack' ? { pack: resolved.pack } : { tier: metaTier }),
+        amount: dodoAmount(p, resolved?.pack ? PACKS[resolved.pack].priceInr : 0),
+        currency: p.currency || 'INR',
+      });
+      if (duplicate && (!reservation || isFinalDodoStatus(reservation.status))) {
+        if (resolved?.pack) {
+          return res.json({
+            applied: 'pack',
+            pack: resolved.pack,
+            credits: resolved.credits,
+            userId,
+            idempotent: true,
+          });
+        }
+        return res.json({ applied: 'subscription', tier: metaTier, userId, idempotent: true });
+      }
+      try {
+        await grantAndFinalizeDodoPayment({
+          payment: reservation,
+          userId,
+          kind,
+          packKey: resolved?.pack,
+          tier: metaTier,
+          productKey: p.metadata?.product || resolved?.product || metaTier,
+          resolved,
+        });
+        if (resolved?.pack) {
+          return res.json({
+            applied: 'pack',
+            pack: resolved.pack,
+            credits: resolved.credits,
+            userId,
+            ...(duplicate ? { recovered: true } : {}),
+          });
+        }
+        return res.json({
+          applied: 'subscription',
+          tier: metaTier,
+          userId,
+          ...(duplicate ? { recovered: true } : {}),
+        });
+      } catch (grantErr) {
+        if (!duplicate) {
+          await cleanupReservation(reservation);
+        }
+        throw grantErr;
+      }
+    } catch (err) {
+      return res.status(500).json({ message: err.message });
     }
-  } catch (err) {
-    return res.status(500).json({ message: err.message });
-  }
-});
+  },
+);
 
 /* subscription summary (authed, no numbers exposed) */
 router.get('/subscription', authed, async (req, res) => {

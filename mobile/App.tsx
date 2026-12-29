@@ -336,7 +336,7 @@ export default function App() {
           source={source}
           style={styles.webview}
           containerStyle={styles.webview}
-          originWhitelist={['https://*', 'http://*']}
+          originWhitelist={['https://*']}
           javaScriptEnabled
           domStorageEnabled
           sharedCookiesEnabled

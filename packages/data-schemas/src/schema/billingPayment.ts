@@ -71,8 +71,8 @@ const billingPaymentSchema: Schema<IBillingPaymentDocument> = new Schema<IBillin
     },
     status: {
       type: String,
-      enum: ['paid', 'canceled', 'revoked'],
-      default: 'paid',
+      enum: ['pending', 'processing', 'paid', 'canceled', 'revoked'],
+      default: 'pending',
     },
     acknowledgedAt: Date,
     tenantId: {

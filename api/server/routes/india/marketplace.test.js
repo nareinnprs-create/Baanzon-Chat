@@ -47,7 +47,7 @@ describe('india marketplace booking route wiring', () => {
     jest.clearAllMocks();
   });
 
-  const operator = { id: 'u1', capabilities: ['access:admin'] };
+  const operator = { id: 'u1', capabilities: ['access:admin'], twoFactorEnabled: true };
 
   it('wires user-scoped booking list, reschedule and cancel routes', async () => {
     mockApi.listIndiaExpertBookings.mockResolvedValue({ bookings: [{ id: 'b1' }] });
@@ -120,6 +120,7 @@ describe('india marketplace booking route wiring', () => {
     const app = buildApp({
       _id: { toString: () => 'oid1' },
       capabilities: ['access:admin'],
+      twoFactorEnabled: true,
     });
 
     const res = await request(app).patch('/api/india/marketplace/bookings/b1/status');

@@ -12,7 +12,9 @@ const mongoose = require('mongoose');
 const multer = require('multer');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const requireAdminMfa = require('~/server/middleware/requireAdminMfa');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
+const { assertSafeUpload } = require('~/server/utils/magicBytes');
 const student = require('~/server/services/billing/student');
 
 const router = express.Router();
@@ -81,6 +83,29 @@ router.post('/submit', authed, upload.single('id'), async (req, res) => {
     if (!guard(`submit:${req.user.id}`, 5)) {
       return res.status(429).json({ message: 'Too many attempts. Try again in a minute.' });
     }
+    if (req.file) {
+      try {
+        await assertSafeUpload(
+          {
+            buffer: req.file.buffer,
+            mimetype: req.file.mimetype,
+            originalname: req.file.originalname,
+            size: req.file.size,
+          },
+          {
+            scannerUrl: process.env.UPLOAD_SCAN_URL,
+            timeoutMs: Number(process.env.UPLOAD_SCAN_TIMEOUT_MS) || undefined,
+          },
+        );
+      } catch (scanError) {
+        if (scanError?.name === 'UploadScanError') {
+          return res
+            .status(scanError.statusCode || 400)
+            .json({ error: scanError.code, message: scanError.message, code: scanError.code });
+        }
+        throw scanError;
+      }
+    }
     const result = await student.submit({
       userId: req.user.id,
       email: req.body?.email,
@@ -118,7 +143,7 @@ router.post('/resend', authed, async (req, res) => {
 });
 
 /* Admin */
-router.get('/admin/list', authed, requireAdminAccess, async (req, res) => {
+router.get('/admin/list', authed, requireAdminMfa, requireAdminAccess, async (req, res) => {
   try {
     const status = ['pending', 'approved', 'revoked'].includes(String(req.query.status))
       ? String(req.query.status)
@@ -134,7 +159,7 @@ router.get('/admin/list', authed, requireAdminAccess, async (req, res) => {
   }
 });
 
-router.get('/admin/:id/image', authed, requireAdminAccess, async (req, res) => {
+router.get('/admin/:id/image', authed, requireAdminMfa, requireAdminAccess, async (req, res) => {
   try {
     const file = await student.image(req.params.id);
     if (!file) return res.status(404).json({ message: 'Image not available' });
@@ -147,7 +172,7 @@ router.get('/admin/:id/image', authed, requireAdminAccess, async (req, res) => {
   }
 });
 
-router.post('/admin/revoke', authed, requireAdminAccess, async (req, res) => {
+router.post('/admin/revoke', authed, requireAdminMfa, requireAdminAccess, async (req, res) => {
   try {
     const { userId, note } = req.body || {};
     if (!userId) return res.status(400).json({ message: 'userId is required' });

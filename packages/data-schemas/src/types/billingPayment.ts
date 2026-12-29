@@ -17,7 +17,7 @@ export interface IBillingPayment {
   pack?: string;
   amount: number;
   currency?: string;
-  status?: 'paid' | 'canceled' | 'revoked';
+  status?: 'pending' | 'processing' | 'paid' | 'canceled' | 'revoked';
   acknowledgedAt?: Date;
   createdAt?: Date;
   updatedAt?: Date;

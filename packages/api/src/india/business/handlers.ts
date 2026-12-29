@@ -22,6 +22,13 @@ import {
   type InvoiceData,
 } from './billing';
 import {
+  AccountingSyncError,
+  createAccountingSyncAdapter,
+  resolveAccountingWebhookConfig,
+  syncInvoiceWithRetry,
+  verifyAccountingWebhookSignature,
+} from './accounting';
+import {
   BusinessValidationError,
   type BusinessHandlerDeps,
   type BusinessHandlers,
@@ -40,8 +47,8 @@ import {
   type IndiaUsageAction,
 } from '../commerce/credits';
 import { buildExpense, parseBillText, summarizeCashflow, type ExpenseData } from './expenses';
-import { AccountingSyncError, createAccountingSyncAdapter } from './accounting';
 import { CommerceError, type IndiaStore } from '../commerce/errors';
+import { EInvoiceError, createEInvoiceAdapter } from './einvoice';
 import { generateWhatsAppCopilot } from './whatsapp';
 
 export const BUSINESS_KINDS = {
@@ -50,6 +57,7 @@ export const BUSINESS_KINDS = {
   udhaar: 'india_udhaar_entry',
   expense: 'india_expense',
   consent: 'india_consent',
+  accountingSyncDlq: 'india_accounting_sync_dlq',
 } as const;
 
 const AUTH_REQUIRED = 'Authentication required';
@@ -775,14 +783,138 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
           missing: adapter.missing,
         });
       }
-      const result = await adapter.syncInvoice(invoice);
-      return res.json({ ...result, ok: true });
+      const maxAttempts = Number(env.ACCOUNTING_SYNC_MAX_ATTEMPTS);
+      const baseDelayMs = Number(env.ACCOUNTING_SYNC_RETRY_DELAY_MS);
+      try {
+        const result = await syncInvoiceWithRetry(adapter, invoice, {
+          maxAttempts: Number.isFinite(maxAttempts) && maxAttempts > 0 ? maxAttempts : undefined,
+          baseDelayMs: Number.isFinite(baseDelayMs) && baseDelayMs >= 0 ? baseDelayMs : undefined,
+        });
+        return res.json({ ...result, ok: true });
+      } catch (error) {
+        if (error instanceof AccountingSyncError) {
+          try {
+            await store.createIndiaRecord(userId, BUSINESS_KINDS.accountingSyncDlq, {
+              invoiceId: record.id,
+              invoiceNumber: invoice.invoiceNumber,
+              provider: adapter.provider,
+              code: error.code,
+              status: error.status,
+              attempts: error.attempts ?? 1,
+              message: error.message,
+              deadLetteredAt: now().toISOString(),
+            });
+          } catch {
+            // Dead-letter persistence is best-effort; the caller still sees the failure.
+          }
+          return res.status(error.status).json({
+            error: error.message,
+            code: error.code,
+            attempts: error.attempts ?? 1,
+            deadLettered: true,
+          });
+        }
+        throw error;
+      }
     } catch (error) {
       if (error instanceof AccountingSyncError) {
         return res.status(error.status).json({ error: error.message, code: error.code });
       }
       return fail(res, error, 'syncing invoice to accounting');
     }
+  }
+
+  async function submitEInvoice(req: ServerRequest, res: Response): Promise<Response> {
+    const userId = gate(req, res);
+    if (!userId) {
+      return res;
+    }
+    try {
+      const record = await store.getIndiaRecord(userId, BUSINESS_KINDS.invoice, param(req, 'id'));
+      if (!record) {
+        return res.status(404).json({ error: 'Invoice not found' });
+      }
+      const invoice = decorateInvoice(invoiceFromData(record.data), {
+        upiVpa: deps.upiVpa,
+        now: now(),
+      });
+      const adapter = createEInvoiceAdapter({
+        env,
+        ...(deps.einvoiceSigner ? { signer: deps.einvoiceSigner } : {}),
+      });
+      if (!adapter.configured) {
+        return res.status(503).json({
+          error: `E-invoice IRP submission is not configured: missing ${adapter.missing.join(', ')}`,
+          code: 'einvoice_not_configured',
+          missing: adapter.missing,
+        });
+      }
+      const result = await adapter.submitInvoice(invoice);
+      try {
+        await store.updateIndiaRecord(userId, BUSINESS_KINDS.invoice, record.id, {
+          eInvoice: {
+            irn: result.irn,
+            ackNo: result.ackNo,
+            ackDate: result.ackDate,
+            signedQrCode: result.signedQrCode,
+            submittedAt: now().toISOString(),
+          },
+        });
+      } catch {
+        // IRN is already issued; failing to attach it locally must not hide success.
+      }
+      return res.json({ ok: true, eInvoice: result });
+    } catch (error) {
+      if (error instanceof EInvoiceError) {
+        return res.status(error.status).json({
+          error: error.message,
+          code: error.code,
+          ...(error.missing ? { missing: error.missing } : {}),
+        });
+      }
+      return fail(res, error, 'submitting e-invoice');
+    }
+  }
+
+  async function accountingWebhook(req: ServerRequest, res: Response): Promise<Response> {
+    const config = resolveAccountingWebhookConfig(env);
+    if (!config.configured) {
+      return res.status(503).json({
+        error: 'Accounting webhook is not configured',
+        code: 'accounting_webhook_not_configured',
+        missing: config.missing,
+      });
+    }
+    const request = req as ServerRequest & { rawBody?: string };
+    const rawBody =
+      typeof request.rawBody === 'string'
+        ? request.rawBody
+        : typeof req.body === 'string'
+          ? req.body
+          : JSON.stringify(req.body ?? {});
+    const headers = (req.headers ?? {}) as Record<string, unknown>;
+    const signature =
+      headers['x-baanzon-signature'] ?? headers['x-accounting-signature'] ?? undefined;
+    if (!verifyAccountingWebhookSignature(rawBody, signature, config.secret)) {
+      return res
+        .status(401)
+        .json({ error: 'Invalid webhook signature', code: 'invalid_signature' });
+    }
+    let payload: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(rawBody);
+      if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        payload = parsed as Record<string, unknown>;
+      }
+    } catch {
+      payload = {};
+    }
+    return res.json({
+      ok: true,
+      received: true,
+      provider: typeof payload.provider === 'string' ? payload.provider : undefined,
+      event: typeof payload.event === 'string' ? payload.event : undefined,
+    });
   }
 
   async function recordConsentHandler(req: ServerRequest, res: Response): Promise<Response> {
@@ -1250,6 +1382,8 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     exportGstr1Json: exportGstr1JsonHandler,
     exportGstr3bJson: exportGstr3bJsonHandler,
     syncInvoiceAccounting: syncInvoiceAccountingHandler,
+    submitEInvoice,
+    accountingWebhook,
     recordConsent: recordConsentHandler,
     listConsents: listConsentsHandler,
     getReports,

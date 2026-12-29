@@ -2,7 +2,9 @@ import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
 import {
   createDataResidencyHandlers,
+  createResidencyEvaluator,
   evaluateDataResidency,
+  evaluateResidencyRouting,
   normalizeResidencyConstraint,
   resolveEffectiveResidencyPolicy,
   resolveResidencyDeployment,
@@ -159,6 +161,64 @@ describe('data residency evaluation', () => {
     expect(
       resolveEffectiveResidencyPolicy(policies, { userId: 'u2', tenantId: 'tenant-b' }),
     ).toBeUndefined();
+  });
+});
+
+describe('residency routing gate', () => {
+  const policy = {
+    id: 'p1',
+    scope: 'workspace' as const,
+    targetId: 'tenant-a',
+    enabled: true,
+    residency: { region: 'IN', allowedProviders: ['opraiz', 'github'] },
+  };
+  const deployment = {
+    region: 'IN',
+    providerRegions: { opraiz: 'IN', github: 'IN' },
+  };
+
+  it('allows calls when no policy applies', () => {
+    expect(evaluateResidencyRouting({ policy: null, deployment: {}, provider: 'opraiz' })).toEqual({
+      ok: true,
+    });
+  });
+
+  it('fails closed when deployment or provider does not satisfy the policy', () => {
+    expect(
+      evaluateResidencyRouting({ policy, deployment: { region: 'US' }, provider: 'opraiz' }),
+    ).toMatchObject({ ok: false, code: 'residency_unavailable' });
+    expect(evaluateResidencyRouting({ policy, deployment, provider: 'slack' })).toMatchObject({
+      ok: false,
+      code: 'residency_unavailable',
+    });
+    expect(evaluateResidencyRouting({ policy, deployment, provider: 'opraiz' })).toEqual({
+      ok: true,
+    });
+  });
+
+  it('builds an evaluator that fails closed on policy lookup failure', async () => {
+    const evaluator = createResidencyEvaluator({
+      listPolicies: jest.fn().mockRejectedValue(new Error('db down')),
+      getDeployment: () => deployment,
+    });
+    await expect(
+      evaluator({ userId: 'u1', tenantId: 'tenant-a', provider: 'opraiz' }),
+    ).resolves.toEqual({
+      ok: false,
+      code: 'residency_unavailable',
+      reason: 'policy_lookup_failed',
+    });
+
+    const allowedEvaluator = createResidencyEvaluator({
+      listPolicies: jest.fn().mockResolvedValue([policy]),
+      getDeployment: () => deployment,
+    });
+    await expect(
+      allowedEvaluator({ userId: 'u1', tenantId: 'tenant-a', provider: 'opraiz' }),
+    ).resolves.toEqual({ ok: true });
+    await expect(
+      allowedEvaluator({ userId: 'u1', tenantId: 'tenant-a', provider: 'slack' }),
+    ).resolves.toMatchObject({ ok: false, code: 'residency_unavailable' });
   });
 });
 

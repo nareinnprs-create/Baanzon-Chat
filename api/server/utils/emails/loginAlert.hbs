@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+  <body style="font-family: Arial, sans-serif; color: #111827; line-height: 1.5">
+    <h2 style="margin: 0 0 12px">{{appTitle}} — New sign-in</h2>
+    <p>Hi {{name}},</p>
+    <p>We noticed a sign-in to your account from a device we haven't seen before:</p>
+    <ul>
+      <li><strong>Device:</strong> {{deviceName}}</li>
+      <li><strong>IP address:</strong> {{ipAddress}}</li>
+      <li><strong>Time:</strong> {{time}}</li>
+    </ul>
+    <p>If this was you, no action is needed. If you don't recognize it, change your password and review your active sessions.</p>
+    <p><a href="{{securityUrl}}">Review account security</a></p>
+    <p style="color: #6b7280; font-size: 12px">You can turn these alerts off in Settings → Account → Security.</p>
+  </body>
+</html>

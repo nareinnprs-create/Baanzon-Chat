@@ -45,7 +45,7 @@ describe('workflow recovery runtime', () => {
 
     const result = await runWorkflowRecoveryTick();
     expect(models.listWorkflowControlRecords).toHaveBeenCalledWith({
-      pendingActionOnly: true,
+      recoverableOnly: true,
       limit: 50,
     });
     expect(recoverDetachedRun).toHaveBeenNthCalledWith(1, userId, 'run-1');
@@ -96,5 +96,23 @@ describe('workflow recovery runtime', () => {
     await handle.runNow();
     expect(models.listWorkflowControlRecords).toHaveBeenCalled();
     handle.stop();
+  });
+
+  it('runs tenant-stamped records inside their tenant context', async () => {
+    const { getTenantId } = require('@librechat/data-schemas');
+    let observedTenant;
+    const recover = jest.fn(async () => {
+      observedTenant = getTenantId();
+      return true;
+    });
+    const listRecoverable = jest.fn(async () => [
+      { userId, runId: 'run-tenant', tenantId: 'tenant-a' },
+    ]);
+    expect(await runWorkflowRecoveryTick({ listRecoverable, recover })).toEqual({
+      scanned: 1,
+      recovered: 1,
+      failed: 0,
+    });
+    expect(observedTenant).toBe('tenant-a');
   });
 });

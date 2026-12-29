@@ -7,6 +7,9 @@ const mockListDevices = jest.fn();
 const mockRevokeSession = jest.fn();
 const mockRevokeAll = jest.fn();
 const mockRevokeDevice = jest.fn();
+const mockGetLoginAlerts = jest.fn();
+const mockSetLoginAlerts = jest.fn();
+const mockGetPasskeyStatus = jest.fn();
 const mockShowToast = jest.fn();
 const mockLocalize = (key: string) => key;
 
@@ -16,6 +19,9 @@ jest.mock('~/data-provider/AccountSecurity', () => ({
   revokeUserSession: (id: string) => mockRevokeSession(id),
   revokeAllUserSessions: () => mockRevokeAll(),
   revokeUserDevice: (id: string) => mockRevokeDevice(id),
+  getLoginAlertPreference: () => mockGetLoginAlerts(),
+  setLoginAlertPreference: (value: boolean) => mockSetLoginAlerts(value),
+  getPasskeyStatus: () => mockGetPasskeyStatus(),
 }));
 
 jest.mock('~/hooks', () => ({
@@ -51,6 +57,14 @@ describe('SecurityDevices', () => {
     mockRevokeSession.mockReset().mockResolvedValue(undefined);
     mockRevokeAll.mockReset().mockResolvedValue(1);
     mockRevokeDevice.mockReset().mockResolvedValue(undefined);
+    mockGetLoginAlerts.mockReset().mockResolvedValue(true);
+    mockSetLoginAlerts.mockReset().mockImplementation(async (value: boolean) => value);
+    mockGetPasskeyStatus.mockReset().mockResolvedValue({
+      available: false,
+      enabled: false,
+      reason: 'webauthn_dependency_missing',
+      requiredDependency: '@simplewebauthn/server',
+    });
     mockShowToast.mockReset();
   });
 
@@ -100,13 +114,26 @@ describe('SecurityDevices', () => {
     });
   });
 
-  it('persists the login alerts preference locally', async () => {
+  it('persists the login alerts preference on the server instead of localStorage', async () => {
     render(<SecurityDevices />);
     const toggle = await screen.findByRole('switch', { name: 'com_ui_security_login_alerts' });
-    expect(toggle).toBeChecked();
+    await waitFor(() => expect(toggle).toBeChecked());
     fireEvent.click(toggle);
-    expect(toggle).not.toBeChecked();
-    expect(localStorage.getItem('baanzon.security.loginAlerts')).toBe('false');
+    await waitFor(() => expect(mockSetLoginAlerts).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(localStorage.getItem('baanzon.security.loginAlerts')).toBeNull();
+  });
+
+  it('reverts nothing and shows a toast when saving the preference fails', async () => {
+    mockSetLoginAlerts.mockRejectedValueOnce(new Error('offline'));
+    render(<SecurityDevices />);
+    const toggle = await screen.findByRole('switch', { name: 'com_ui_security_login_alerts' });
+    await waitFor(() => expect(toggle).toBeChecked());
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({ message: 'com_ui_error', status: 'error' }),
+    );
+    expect(toggle).toBeChecked();
   });
 
   it('shows an error state and retries loading', async () => {

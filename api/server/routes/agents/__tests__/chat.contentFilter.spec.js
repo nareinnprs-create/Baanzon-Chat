@@ -28,6 +28,8 @@ jest.mock('@librechat/api', () => ({
     record: jest.fn(),
   })),
   resolveBillingLimitsConfig: jest.fn(() => ({})),
+  createResidencyEvaluator: jest.fn(() => async () => ({ ok: true })),
+  resolveResidencyDeployment: jest.fn(() => ({})),
 }));
 
 jest.mock('~/server/middleware', () => ({

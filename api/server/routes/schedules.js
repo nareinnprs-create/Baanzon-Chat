@@ -86,6 +86,7 @@ const handlers = createSchedulesHandlers({
 });
 
 router.get('/', checkSchedulesAccess, handlers.listSchedules);
+router.get('/runs', checkSchedulesAccess, handlers.listScheduleRuns);
 router.get('/:id', checkSchedulesAccess, handlers.getSchedule);
 router.post('/', checkSchedulesCreate, handlers.createSchedule);
 router.patch('/:id', checkSchedulesCreate, handlers.updateSchedule);

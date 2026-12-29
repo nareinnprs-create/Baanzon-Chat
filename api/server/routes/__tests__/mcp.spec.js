@@ -4463,6 +4463,80 @@ describe('MCP Routes', () => {
       const unknown = await request(app).post('/api/mcp/catalog/not-real/install').send({});
       expect(unknown.status).toBe(404);
     });
+
+    it('enforces the remote trust policy and fails closed for untrusted overrides', async () => {
+      const previousPolicy = process.env.MCP_CATALOG_REMOTE_TRUST_POLICY;
+      const previousHosts = process.env.MCP_CATALOG_ALLOWED_REMOTE_HOSTS;
+      process.env.MCP_CATALOG_REMOTE_TRUST_POLICY = 'enforce';
+      process.env.MCP_CATALOG_ALLOWED_REMOTE_HOSTS = 'api.githubcopilot.com';
+      try {
+        mockResolveAllMcpConfigs.mockResolvedValueOnce({});
+        mockRegistryInstance.addServer.mockResolvedValueOnce({
+          serverName: 'github',
+          config: {
+            title: 'GitHub',
+            type: 'streamable-http',
+            url: 'https://api.githubcopilot.com/mcp/',
+          },
+        });
+
+        const catalog = await request(app).get('/api/mcp/catalog');
+        expect(catalog.status).toBe(200);
+        expect(catalog.body.catalog.find((entry) => entry.id === 'github').trusted).toBe(true);
+        const notion = catalog.body.catalog.find((entry) => entry.id === 'notion');
+        expect(notion).toMatchObject({ trusted: false, trustReason: 'host_not_allowed' });
+
+        const untrusted = await request(app)
+          .post('/api/mcp/catalog/github/install')
+          .send({ config: { url: 'https://evil.example/mcp' } });
+        expect(untrusted.status).toBe(403);
+        expect(untrusted.body).toMatchObject({
+          code: 'MCP_REMOTE_NOT_TRUSTED',
+          reason: 'host_not_allowed',
+        });
+        expect(mockRegistryInstance.addServer).not.toHaveBeenCalled();
+
+        const allowed = await request(app).post('/api/mcp/catalog/github/install').send({});
+        expect(allowed.status).toBe(201);
+        expect(mockRegistryInstance.addServer).toHaveBeenCalled();
+      } finally {
+        if (previousPolicy === undefined) {
+          delete process.env.MCP_CATALOG_REMOTE_TRUST_POLICY;
+        } else {
+          process.env.MCP_CATALOG_REMOTE_TRUST_POLICY = previousPolicy;
+        }
+        if (previousHosts === undefined) {
+          delete process.env.MCP_CATALOG_ALLOWED_REMOTE_HOSTS;
+        } else {
+          process.env.MCP_CATALOG_ALLOWED_REMOTE_HOSTS = previousHosts;
+        }
+      }
+    });
+
+    it('denies all remote installs when the enforced allowlist is empty', async () => {
+      const previousPolicy = process.env.MCP_CATALOG_REMOTE_TRUST_POLICY;
+      const previousHosts = process.env.MCP_CATALOG_ALLOWED_REMOTE_HOSTS;
+      process.env.MCP_CATALOG_REMOTE_TRUST_POLICY = 'enforce';
+      process.env.MCP_CATALOG_ALLOWED_REMOTE_HOSTS = '';
+      try {
+        mockResolveAllMcpConfigs.mockResolvedValueOnce({});
+        const response = await request(app).post('/api/mcp/catalog/github/install').send({});
+        expect(response.status).toBe(403);
+        expect(response.body.code).toBe('MCP_REMOTE_NOT_TRUSTED');
+        expect(mockRegistryInstance.addServer).not.toHaveBeenCalled();
+      } finally {
+        if (previousPolicy === undefined) {
+          delete process.env.MCP_CATALOG_REMOTE_TRUST_POLICY;
+        } else {
+          process.env.MCP_CATALOG_REMOTE_TRUST_POLICY = previousPolicy;
+        }
+        if (previousHosts === undefined) {
+          delete process.env.MCP_CATALOG_ALLOWED_REMOTE_HOSTS;
+        } else {
+          process.env.MCP_CATALOG_ALLOWED_REMOTE_HOSTS = previousHosts;
+        }
+      }
+    });
   });
 
   describe('DELETE /servers/:serverName', () => {

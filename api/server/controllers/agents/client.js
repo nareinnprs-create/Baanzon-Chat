@@ -109,6 +109,7 @@ const {
   getRequestMemories,
   getMemoryAgentId,
   createMemoryProcessor,
+  shouldExcludeTemporaryChatMemories,
   agentHasInlineMemoryTools,
   loadAgent: loadAgentFn,
   createMultiAgentMapper,
@@ -2883,6 +2884,7 @@ class AgentClient extends BaseClient {
           userId: this.options.req.user.id + '',
           agentId: agentPartition,
           getFormattedMemories: db.getFormattedMemories,
+          listIndiaRecords: db.listIndiaRecords,
         });
       } catch (error) {
         logger.error('[AgentClient] Error loading partition memories', getSafeErrorMetadata(error));
@@ -3229,6 +3231,16 @@ class AgentClient extends BaseClient {
     const memoryAgentId = getMemoryAgentId(this.options.agent);
     this.processMemory = undefined;
 
+    if (
+      await shouldExcludeTemporaryChatMemories({
+        req: this.options.req,
+        userId,
+        listIndiaRecords: db.listIndiaRecords,
+      })
+    ) {
+      return;
+    }
+
     if (!isMemoryAgentEnabled(memoryConfig)) {
       try {
         const { withKeys, withoutKeys } = await getRequestMemories({
@@ -3236,6 +3248,7 @@ class AgentClient extends BaseClient {
           userId,
           agentId: memoryAgentId,
           getFormattedMemories: db.getFormattedMemories,
+          listIndiaRecords: db.listIndiaRecords,
         });
         return { withKeys, withoutKeys };
       } catch (error) {
@@ -3371,6 +3384,8 @@ class AgentClient extends BaseClient {
       res: this.options.res,
       user: createSafeUser(this.options.req.user),
       tenantId: resolveRequestTenantId(this.options.req),
+      req: this.options.req,
+      listIndiaRecords: db.listIndiaRecords,
     });
 
     this.processMemory = processMemory;
@@ -3381,6 +3396,7 @@ class AgentClient extends BaseClient {
         userId,
         agentId: memoryAgentId,
         getFormattedMemories: db.getFormattedMemories,
+        listIndiaRecords: db.listIndiaRecords,
       }));
     } catch (error) {
       logger.error(
@@ -3427,6 +3443,7 @@ class AgentClient extends BaseClient {
           userId,
           agentId,
           getFormattedMemories: db.getFormattedMemories,
+          listIndiaRecords: db.listIndiaRecords,
         });
         scopes.set(scope, snapshot);
       }),

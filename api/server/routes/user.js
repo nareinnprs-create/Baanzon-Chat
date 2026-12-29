@@ -1,9 +1,15 @@
 const express = require('express');
 const {
   createUserPreferencesHandler,
+  createSecurityPreferencesHandlers,
   createSessionHandlers,
   createRouteAudit,
+  createSharedRateLimitStore,
+  createSharedRateLimitMiddleware,
+  ioredisClient,
+  cacheConfig,
 } = require('@librechat/api');
+const { logger } = require('@librechat/data-schemas');
 const {
   updateUserPluginsController,
   resendVerificationController,
@@ -28,8 +34,11 @@ const {
 } = require('~/server/middleware');
 
 const settings = require('./settings');
+const { getUserExportHandlers } = require('~/server/services/UserExport');
 const {
   updateUserStatefulCodeEnvironment,
+  getUserById,
+  setUserLoginAlerts,
   listActiveSessions,
   deleteSessionForUser,
   deleteAllUserSessions,
@@ -48,6 +57,11 @@ const sessionHandlers = createSessionHandlers({
   deleteAllUserSessions,
 });
 
+const securityPreferences = createSecurityPreferencesHandlers({
+  getUserById,
+  setUserLoginAlerts,
+});
+
 const auditSession = (action) =>
   createRouteAudit({
     recordAuditEntry,
@@ -59,9 +73,33 @@ const auditSession = (action) =>
     }),
   });
 
+const exportRateLimiter = createSharedRateLimitMiddleware(
+  createSharedRateLimitStore({
+    limit: 10,
+    windowMs: 60_000,
+    prefix: 'user:export',
+    redis: cacheConfig?.USE_REDIS ? ioredisClient : null,
+    logger,
+  }),
+  (req) => req.user?.id ?? req.user?._id?.toString?.() ?? 'anonymous',
+);
+
+function exportHandler(name) {
+  return async (req, res) => {
+    const handlers = getUserExportHandlers();
+    if (!handlers) {
+      return res.status(503).json({ message: 'Account export is not available yet' });
+    }
+    return handlers[name](req, res);
+  };
+}
+
 router.use('/settings', settings);
 router.get('/', requireJwtAuth, getUserController);
-router.get('/export', requireJwtAuth, exportUserDataController);
+router.get('/export', requireJwtAuth, exportRateLimiter, exportUserDataController);
+router.post('/export', requireJwtAuth, exportRateLimiter, exportHandler('create'));
+router.get('/export/:id', requireJwtAuth, exportRateLimiter, exportHandler('status'));
+router.get('/export/:id/download', requireJwtAuth, exportRateLimiter, exportHandler('download'));
 router.get('/sessions', requireJwtAuth, sessionHandlers.list);
 router.delete(
   '/sessions',
@@ -76,6 +114,8 @@ router.delete(
   sessionHandlers.revoke,
 );
 router.patch('/preferences', requireJwtAuth, configMiddleware, updateUserPreferences);
+router.get('/security/login-alerts', requireJwtAuth, securityPreferences.getLoginAlerts);
+router.patch('/security/login-alerts', requireJwtAuth, securityPreferences.updateLoginAlerts);
 router.get('/terms', requireJwtAuth, getTermsStatusController);
 router.post('/terms/accept', requireJwtAuth, acceptTermsController);
 router.get('/training-consent', requireJwtAuth, getTrainingConsentController);

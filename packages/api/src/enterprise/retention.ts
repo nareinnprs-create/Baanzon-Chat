@@ -45,8 +45,14 @@ export interface RetentionHandlerDeps {
     conversationDays?: number;
     uploadDays?: number;
     auditDays?: number;
+    memoryDays?: number;
+    artifactDays?: number;
+    workflowDays?: number;
+    indiaRecordDays?: number;
   };
   getDefaults?: (req: ServerRequest) => RetentionHandlerDeps['defaults'];
+  /** Best-effort search-index cleanup hook, forwarded to live purges. */
+  meiliDelete?: (conversationIds: string[]) => Promise<number> | number;
   audit?: (entry: RetentionAuditEntry) => Promise<void> | void;
   logger?: { error: (...args: unknown[]) => void; warn: (...args: unknown[]) => void };
 }
@@ -177,7 +183,7 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
         'workflowDays',
         'indiaRecordDays',
       ] as const) {
-        const parsed = parseDays(body[key], key);
+        const parsed = parseDays(body[key] ?? defaults[key], key);
         if (!parsed.ok) return res.status(400).json({ error: parsed.error });
         if (parsed.value !== undefined) extendedDays[key] = parsed.value;
       }
@@ -379,6 +385,9 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       uploadDays: uploadDays ?? null,
       auditDays: auditDays ?? null,
       ...extended,
+      ...(deps.meiliDelete
+        ? { meiliDelete: async (ids: string[]) => await deps.meiliDelete!(ids) }
+        : {}),
     };
     const report = dryRun
       ? await job.dryRun(caller.tenantId, input)

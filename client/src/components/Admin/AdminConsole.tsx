@@ -8,6 +8,7 @@ import type {
   AdminMember,
   AdminOrganization,
   AdminRole,
+  AdminSsoStatus,
   AdminWorkspace,
 } from '~/data-provider/Admin/Console';
 import type { TranslationKeys } from '~/hooks';
@@ -18,6 +19,7 @@ import {
   deleteAdminGroup,
   deleteOrganization,
   deleteWorkspace,
+  getAdminSsoStatus,
   listAdminGroups,
   listAdminRoleMembers,
   listAdminRoles,
@@ -62,6 +64,9 @@ export default function AdminConsole() {
   const [selectedOrgId, setSelectedOrgId] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ssoStatus, setSsoStatus] = useState<AdminSsoStatus | null>(null);
+  const [ssoLoading, setSsoLoading] = useState(false);
+  const [ssoError, setSsoError] = useState<string | null>(null);
 
   const [groupName, setGroupName] = useState('');
   const [groupDescription, setGroupDescription] = useState('');
@@ -112,6 +117,18 @@ export default function AdminConsole() {
     }
   }, []);
 
+  const loadSso = useCallback(async () => {
+    setSsoLoading(true);
+    setSsoError(null);
+    try {
+      setSsoStatus(await getAdminSsoStatus());
+    } catch (err) {
+      setSsoError((err as Error).message);
+    } finally {
+      setSsoLoading(false);
+    }
+  }, []);
+
   const loadWorkspaces = useCallback(async (organizationId: string) => {
     if (!organizationId) {
       setWorkspaces([]);
@@ -134,7 +151,8 @@ export default function AdminConsole() {
     else if (tab === 'roles') void loadRoles();
     else if (tab === 'organizations') void loadOrganizations();
     else if (tab === 'workspaces') void loadOrganizations();
-  }, [isAdmin, tab, loadGroups, loadRoles, loadOrganizations]);
+    else if (tab === 'sso') void loadSso();
+  }, [isAdmin, tab, loadGroups, loadRoles, loadOrganizations, loadSso]);
 
   useEffect(() => {
     if (isAdmin && tab === 'workspaces' && selectedOrgId) {
@@ -247,6 +265,7 @@ export default function AdminConsole() {
               else if (tab === 'roles') void loadRoles();
               else if (tab === 'organizations') void loadOrganizations();
               else if (tab === 'workspaces') void loadWorkspaces(selectedOrgId);
+              else if (tab === 'sso') void loadSso();
             }}
           >
             {localize('com_ui_admin_console_refresh')}
@@ -287,36 +306,91 @@ export default function AdminConsole() {
           aria-label={activeTab ? localize(activeTab.labelKey as TranslationKeys) : undefined}
         >
           {tab === 'sso' ? (
-            <section className="rounded-xl border border-border-light bg-surface-primary p-4">
+            <section
+              className="rounded-xl border border-border-light bg-surface-primary p-4"
+              data-testid="admin-console-sso"
+            >
               <h2 className="text-sm font-semibold text-text-primary">
                 {localize('com_ui_admin_console_sso_heading')}
               </h2>
               <p className="mt-1 text-xs text-text-secondary">
                 {localize('com_ui_admin_console_sso_description')}
               </p>
-              <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
-                {localize('com_ui_admin_console_sso_status')}
-              </h3>
-              <ul className="mt-2 divide-y divide-border-light text-sm">
-                {(
-                  [
-                    ['com_ui_admin_console_sso_email_login', startupConfig?.emailLoginEnabled],
-                    ['com_ui_admin_console_sso_social_login', startupConfig?.socialLoginEnabled],
-                    ['com_ui_admin_console_sso_registration', startupConfig?.registrationEnabled],
-                  ] as Array<[string, boolean | undefined]>
-                ).map(([labelKey, enabled]) => (
-                  <li key={labelKey} className="flex items-center justify-between gap-2 py-2">
-                    <span className="text-text-primary">
-                      {localize(labelKey as TranslationKeys)}
-                    </span>
-                    <span className="text-xs text-text-secondary">
-                      {enabled === true
-                        ? localize('com_ui_admin_console_sso_enabled')
-                        : localize('com_ui_admin_console_sso_disabled')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              {ssoLoading ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 py-4 text-sm text-text-secondary"
+                >
+                  <Spinner className="size-4" aria-hidden="true" />
+                  {localize('com_ui_admin_console_loading')}
+                </div>
+              ) : ssoError != null ? (
+                <Alert variant="error" role="alert" className="mt-3">
+                  {ssoError}
+                </Alert>
+              ) : (
+                <>
+                  <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
+                    {localize('com_ui_admin_console_sso_status')}
+                  </h3>
+                  <ul className="mt-2 divide-y divide-border-light text-sm">
+                    {(
+                      [
+                        [
+                          'com_ui_admin_console_sso_email_login',
+                          ssoStatus?.emailLoginEnabled ?? startupConfig?.emailLoginEnabled,
+                        ],
+                        [
+                          'com_ui_admin_console_sso_social_login',
+                          ssoStatus?.socialLoginEnabled ?? startupConfig?.socialLoginEnabled,
+                        ],
+                        [
+                          'com_ui_admin_console_sso_registration',
+                          ssoStatus?.registrationEnabled ?? startupConfig?.registrationEnabled,
+                        ],
+                      ] as Array<[string, boolean | null | undefined]>
+                    ).map(([labelKey, enabled]) => (
+                      <li key={labelKey} className="flex items-center justify-between gap-2 py-2">
+                        <span className="text-text-primary">
+                          {localize(labelKey as TranslationKeys)}
+                        </span>
+                        <span className="text-xs text-text-secondary">
+                          {enabled === true
+                            ? localize('com_ui_admin_console_sso_enabled')
+                            : localize('com_ui_admin_console_sso_disabled')}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {(ssoStatus?.providers?.length ?? 0) > 0 && (
+                    <>
+                      <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
+                        {localize('com_ui_admin_console_sso_providers')}
+                      </h3>
+                      <ul className="mt-2 divide-y divide-border-light text-sm">
+                        {ssoStatus!.providers.map((provider) => (
+                          <li
+                            key={provider.id}
+                            data-testid={`admin-console-sso-provider-${provider.id}`}
+                            className="flex items-center justify-between gap-2 py-2"
+                          >
+                            <span className="text-text-primary">
+                              {localize(
+                                `com_ui_admin_console_sso_provider_${provider.id}` as TranslationKeys,
+                              )}
+                            </span>
+                            <span className="text-xs text-text-secondary">
+                              {provider.enabled
+                                ? localize('com_ui_admin_console_sso_enabled')
+                                : localize('com_ui_admin_console_sso_disabled')}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </>
+              )}
               <Alert variant="info" className="mt-3">
                 {localize('com_ui_admin_console_sso_gap')}
               </Alert>

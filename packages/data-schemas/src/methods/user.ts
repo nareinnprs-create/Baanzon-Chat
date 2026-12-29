@@ -63,6 +63,7 @@ export function createUserMethods(
   acceptTerms: (userId: string) => Promise<IUser | null>;
   setTrainingConsent: (userId: string, accepted: boolean) => Promise<IUser | null>;
   setTelemetryOptOut: (userId: string, optedOut: boolean) => Promise<IUser | null>;
+  setUserLoginAlerts: (userId: string, loginAlerts: boolean) => Promise<IUser | null>;
   setPhone: (userId: string, phone: string) => Promise<IUser | 'taken' | null>;
   searchUsers: ({
     searchPattern,
@@ -445,6 +446,20 @@ export function createUserMethods(
     const updated = await User.findOneAndUpdate(
       { _id: userId },
       { $set: { telemetryOptOut: optedOut, telemetryOptOutAt: new Date() } },
+      { new: true, runValidators: true },
+    ).lean<IUser>();
+    if (updated) {
+      await invalidateAuthUserDocCache(userId);
+    }
+    return updated;
+  }
+
+  /** Persists the user's login-alert email preference. */
+  async function setUserLoginAlerts(userId: string, loginAlerts: boolean): Promise<IUser | null> {
+    const User = mongoose.models.User;
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      { $set: { loginAlerts } },
       { new: true, runValidators: true },
     ).lean<IUser>();
     if (updated) {
@@ -1037,6 +1052,7 @@ export function createUserMethods(
     acceptTerms,
     setTrainingConsent,
     setTelemetryOptOut,
+    setUserLoginAlerts,
     setPhone,
     searchUsers,
     getUserById,

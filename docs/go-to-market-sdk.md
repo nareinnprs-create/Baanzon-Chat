@@ -132,3 +132,50 @@ collected automatically today.
 | Marketplace payout provider and CA advice on fees/TDS/GST | operator/legal         | external                       |
 | Pricing page, support contact, public docs URL            | operator               | external                       |
 | Recurring plan auto-renewal / dunning                     | engineering + operator | gap (manual renew helper only) |
+
+## 7. S-31 SDK publish security checklist (operator, before `npm publish`)
+
+The package is **not published** by this repo. Before any publish:
+
+1. **Name/scope and ownership:** decide scoped name (e.g.
+   `@baanzon/chat` or `@opraiz/baanzon-chat`) so an unscoped `baanzon-chat`
+   cannot be typosquatted/owned by someone else; create the npm org with
+   owner + maintainer accounts; enable 2FA (required for publish) on every
+   maintainer; use a granular publish token scoped to the package only and
+   store it in the operator secret store/CI secret, never in `.env` or shell
+   history.
+2. **Provenance / publish path:** publish from a clean checkout of the
+   released tag in CI with `npm publish --provenance --access public` (public
+   GitHub repo + npm provenance) or from an isolated machine; never publish
+   from a dirty working tree. Verify `git status --short` is empty and the tag
+   commit matches the reviewed head.
+3. **Content audit:** run `npm test`, `npm run pack:check`, `npm pack --dry-run`
+   in `sdk/baanzon-chat`; inspect the file list - only `package.json`, `src/`,
+   `README.md`, `LICENSE` and declared files; no `.env`, test fixtures with
+   tokens, source maps or internal URLs. `files` in `package.json` must stay an
+   explicit allowlist.
+4. **Dependency hygiene:** the SDK is zero-dependency; keep it that way unless
+   reviewed. `npm audit --omit=dev --json` in the SDK must report 0
+   high/critical; do not bundle server code or keys.
+5. **Secrets / examples:** confirm examples use placeholders (`bz_live_...`,
+   `https://baanzonchat.opraiz.com`), no real API keys, webhook secrets, JWT or
+   internal hostnames. Grep the packed tarball for `secret`, `token`,
+   `password`, `BEGIN PRIVATE KEY`.
+6. **Security contact / disclosure:** publish `security@…` (or
+   `SECURITY.md`) in repo and package README; state supported versions and
+   response target; enable npm/GitHub private vulnerability reporting.
+7. **License and docs:** MIT `LICENSE` present; README documents API base URL,
+   key handling (server-side only, never embed in browser code), webhook
+   signature verification (`verifyWebhookSignature`, constant-time, reject
+   stale timestamps), retry/rate-limit behavior and error shapes.
+8. **Post-publish verification:** on a clean machine `npm view <pkg> dist.tarball`,
+   install the exact version, run the README quickstart with a test key, verify
+   `npm audit signatures`/provenance attestation, and record the version +
+   tarball SHA-512 in the release log.
+9. **Unpublish/deprecate plan:** never unpublish a version consumers may use;
+   ship a patch and `npm deprecate` the bad version; rotate any leaked key
+   immediately and revoke the publish token.
+
+Operator/security sign-off (name, date, version, tarball hash) is required in
+the release record before the first public publish; no automated publish
+workflow exists in this repo.

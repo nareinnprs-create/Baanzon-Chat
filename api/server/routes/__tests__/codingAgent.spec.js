@@ -35,6 +35,7 @@ jest.mock('@librechat/api', () => ({
   createCodingAgentService: (...args) => mockCreateCodingAgentService(...args),
   createStatefulBridgeFromConfig: (...args) => mockCreateStatefulBridgeFromConfig(...args),
   getCodeApiAuthHeaders: (...args) => mockGetCodeApiAuthHeaders(...args),
+  limiterCache: jest.fn(() => undefined),
   resolveCodingAgentSettings: (...args) => mockResolveCodingAgentSettings(...args),
 }));
 jest.mock(
@@ -152,6 +153,21 @@ describe('coding agent route', () => {
     expect(mockGetCodeApiAuthHeaders).toHaveBeenCalledWith(
       expect.objectContaining({ user: expect.objectContaining({ id: 'user-1' }) }),
     );
+  });
+
+  it('keys unauthenticated fallbacks by normalized IPv6 subnet, not raw address', () => {
+    const { codingAgentKeyGenerator } = require('../codingAgent');
+    const a = codingAgentKeyGenerator({
+      user: {},
+      ip: '2001:db8:1::1',
+    });
+    const b = codingAgentKeyGenerator({
+      user: {},
+      ip: '2001:db8:1::2',
+    });
+    expect(a).toBe('2001:db8:1::/56');
+    expect(b).toBe(a);
+    expect(codingAgentKeyGenerator({ user: { id: 'user-1' }, ip: '2001:db8:1::1' })).toBe('user-1');
   });
 
   it('rate-limits authenticated requests per user', async () => {

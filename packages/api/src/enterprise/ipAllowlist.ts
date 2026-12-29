@@ -305,7 +305,8 @@ export interface IpAllowlistAuditEntry {
   action:
     | 'enterprise.ip_allowlist_updated'
     | 'enterprise.ip_allowlist_deleted'
-    | 'enterprise.ip_allowlist_denied';
+    | 'enterprise.ip_allowlist_denied'
+    | 'enterprise.ip_allowlist_lockout_blocked';
   outcome?: 'success' | 'failure';
   actorId?: string;
   actorName?: string;
@@ -410,6 +411,30 @@ export function createIpAllowlistHandlers(deps: IpAllowlistHandlerDeps) {
         return res
           .status(400)
           .json({ error: 'At least one IP or CIDR is required when the allowlist is enabled' });
+      }
+      const callerIp = extractRequestIp(req as unknown as RequestLike);
+      const targetsCaller =
+        (scope === 'user' && targetId === caller.userId) ||
+        (scope === 'workspace' && caller.tenantId != null && targetId === caller.tenantId);
+      if (enabled && targetsCaller && callerIp) {
+        const verdict = evaluateIpAllowlist({
+          ip: callerIp,
+          userId: scope === 'user' ? caller.userId : undefined,
+          tenantId: scope === 'workspace' ? caller.tenantId : undefined,
+          policies: [{ id: 'pending', scope, targetId, cidrs, enabled }],
+        });
+        if (!verdict.allowed) {
+          await emitAudit(req, caller, {
+            action: 'enterprise.ip_allowlist_lockout_blocked',
+            outcome: 'failure',
+            target: { type: 'ip_allowlist_policy', name: `${scope}:${targetId}` },
+            metadata: { scope, targetId, cidrCount: cidrs.length, callerIp },
+          });
+          return res.status(409).json({
+            error: 'This allowlist would block the current admin session IP',
+            code: 'ip_allowlist_lockout',
+          });
+        }
       }
       const policy = await deps.upsertPolicy(caller.tenantId, {
         scope,

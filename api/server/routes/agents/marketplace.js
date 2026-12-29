@@ -2,8 +2,10 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const { SystemRoles } = require('librechat-data-provider');
-const { createMarketplaceHandlers } = require('@librechat/api');
-const { requireJwtAuth, checkBan } = require('~/server/middleware');
+const { SystemCapabilities } = require('@librechat/data-schemas');
+const { createMarketplaceHandlers, ioredisClient, cacheConfig } = require('@librechat/api');
+const { requireJwtAuth, requireAdminMfa, checkBan } = require('~/server/middleware');
+const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const db = require('~/models');
 
 /**
@@ -13,6 +15,8 @@ const db = require('~/models');
  */
 const router = express.Router();
 router.use(requireJwtAuth, checkBan);
+const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
+const requireMarketplaceAdmin = [requireAdminMfa, requireAdminAccess];
 
 const marketplace = createMarketplaceHandlers({
   kind: 'agent',
@@ -21,6 +25,7 @@ const marketplace = createMarketplaceHandlers({
     installs: mongoose.connection.db.collection('agent_marketplace_installs'),
     reviews: mongoose.connection.db.collection('agent_marketplace_reviews'),
   }),
+  redis: cacheConfig?.USE_REDIS ? ioredisClient : null,
 });
 
 function tenantOf(req) {
@@ -74,9 +79,9 @@ async function loadAgentSource(req, res, next) {
 router.get('/', marketplace.list);
 router.get('/installed', marketplace.installed);
 router.get('/analytics', marketplace.analytics);
-router.get('/moderation', marketplace.moderationQueue);
-router.post('/moderation/:listingId', marketplace.moderate);
-router.post('/moderation/:listingId/verify', marketplace.verify);
+router.get('/moderation', ...requireMarketplaceAdmin, marketplace.moderationQueue);
+router.post('/moderation/:listingId', ...requireMarketplaceAdmin, marketplace.moderate);
+router.post('/moderation/:listingId/verify', ...requireMarketplaceAdmin, marketplace.verify);
 router.get('/listings/:listingId', marketplace.get);
 router.post('/listings/:listingId/install', marketplace.install);
 router.patch('/listings/:listingId/install', marketplace.setInstallEnabled);

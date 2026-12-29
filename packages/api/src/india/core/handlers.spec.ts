@@ -1,5 +1,6 @@
 import express from 'express';
 import request from 'supertest';
+import { createHmac } from 'node:crypto';
 import type { IndiaCoreDb, IndiaRecordLike, EnvLike, LlmCompleter } from './types';
 import { createIndiaCoreHandlers } from './handlers';
 
@@ -420,12 +421,35 @@ describe('India core handlers', () => {
     expect(verified.body.conversationId).toBeTruthy();
     expect(verified.body.mode).toBe('mock');
 
+    const secondPayload = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                contacts: [{ profile: { name: 'Ravi' } }],
+                messages: [{ from: '919876543210', id: 'wamid.2', text: { body: 'today' } }],
+              },
+            },
+          ],
+        },
+      ],
+    };
     const second = await request(app)
       .post('/api/india/messaging/whatsapp/webhook')
       .set('x-no-auth', '1')
       .query({ token: 'wa-secret' })
-      .send(payload);
+      .send(secondPayload);
     expect(second.body.conversationId).toBe(verified.body.conversationId);
+
+    const replay = await request(app)
+      .post('/api/india/messaging/whatsapp/webhook')
+      .set('x-no-auth', '1')
+      .set('x-webhook-token', 'wa-secret')
+      .send(payload);
+    expect(replay.status).toBe(200);
+    expect(replay.body).toMatchObject({ ok: true, duplicate: true, reply: null });
+    expect(replay.body.conversationId).toBe(verified.body.conversationId);
 
     const messages = await request(app).get(
       `/api/india/messaging/conversations/${verified.body.conversationId}/messages`,
@@ -467,6 +491,60 @@ describe('India core handlers', () => {
       .set('x-no-auth', '1')
       .query({ 'hub.verify_token': 'wrong', 'hub.challenge': 'abc123' });
     expect(badChallenge.status).toBe(403);
+  });
+
+  it('verifies WhatsApp X-Hub-Signature-256 and fails closed without a configured secret', async () => {
+    const db = createFakeDb();
+    const rawPayload = {
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                contacts: [{ profile: { name: 'Ravi' } }],
+                messages: [{ from: '919876543210', id: 'wamid.sig', text: { body: 'today' } }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const appSecret = 'meta-secret';
+    const raw = JSON.stringify(rawPayload);
+    const signature = `sha256=${createHmac('sha256', appSecret).update(raw).digest('hex')}`;
+    const app = createApp(db, {
+      env: {
+        NODE_ENV: 'production',
+        WHATSAPP_APP_SECRET: appSecret,
+        INDIA_MESSAGING_OWNER_USER_ID: USER_ID,
+      },
+    });
+
+    const unsigned = await request(app)
+      .post('/api/india/messaging/whatsapp/webhook')
+      .set('x-no-auth', '1')
+      .set('content-type', 'application/json')
+      .send(raw);
+    expect(unsigned.status).toBe(401);
+
+    const signed = await request(app)
+      .post('/api/india/messaging/whatsapp/webhook')
+      .set('x-no-auth', '1')
+      .set('content-type', 'application/json')
+      .set('x-hub-signature-256', signature)
+      .send(raw);
+    expect(signed.status).toBe(200);
+    expect(signed.body.ok).toBe(true);
+
+    const productionUnconfigured = createApp(createFakeDb(), {
+      env: { NODE_ENV: 'production', INDIA_MESSAGING_OWNER_USER_ID: USER_ID },
+    });
+    const rejected = await request(productionUnconfigured)
+      .post('/api/india/messaging/whatsapp/webhook')
+      .set('x-no-auth', '1')
+      .set('x-webhook-token', 'anything')
+      .send(rawPayload);
+    expect(rejected.status).toBe(401);
   });
 
   it('aggregates today from tasks, study sets, habits, business records and notifications', async () => {

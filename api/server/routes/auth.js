@@ -3,6 +3,7 @@ const {
   createSetBalanceConfig,
   forceRefreshCloudFrontAuthCookies,
   createRouteAudit,
+  createPasskeyHandlers,
 } = require('@librechat/api');
 const {
   resetPasswordRequestController,
@@ -131,5 +132,17 @@ router.post('/2fa/disable', middleware.requireJwtAuth, audit('auth.2fa_disabled'
 router.post('/2fa/backup/regenerate', middleware.requireJwtAuth, regenerateBackupCodes);
 
 router.get('/graph-token', middleware.requireJwtAuth, graphTokenController);
+
+/** Passkeys fail closed until a WebAuthn library is installed (see @librechat/api passkeys). */
+const passkeyHandlers = createPasskeyHandlers();
+router.get('/passkeys/status', passkeyHandlers.getStatus);
+router.post(
+  '/passkeys/register/options',
+  middleware.requireJwtAuth,
+  passkeyHandlers.registerOptions,
+);
+router.post('/passkeys/register/verify', middleware.requireJwtAuth, passkeyHandlers.registerVerify);
+router.post('/passkeys/login/options', passkeyHandlers.loginOptions);
+router.post('/passkeys/login/verify', passkeyHandlers.loginVerify);
 
 module.exports = router;

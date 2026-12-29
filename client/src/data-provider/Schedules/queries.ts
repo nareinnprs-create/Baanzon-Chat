@@ -1,8 +1,8 @@
 /* Scheduled chats */
 import { useQuery } from '@tanstack/react-query';
 import { QueryKeys, dataService } from 'librechat-data-provider';
+import type { TSchedulesResponse, TScheduleRunsResponse } from 'librechat-data-provider';
 import type { UseQueryOptions, QueryObserverResult } from '@tanstack/react-query';
-import type { TSchedulesResponse } from 'librechat-data-provider';
 
 export const useSchedulesQuery = (
   config?: UseQueryOptions<TSchedulesResponse>,
@@ -15,4 +15,20 @@ export const useSchedulesQuery = (
     refetchInterval: 60_000,
     ...config,
   });
+};
+
+export const useScheduleRunsQuery = (
+  limit?: number,
+  config?: UseQueryOptions<TScheduleRunsResponse>,
+): QueryObserverResult<TScheduleRunsResponse> => {
+  return useQuery<TScheduleRunsResponse>(
+    [QueryKeys.schedules, 'runs', limit ?? null],
+    () => dataService.getScheduleRuns(limit),
+    {
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
+      refetchInterval: 60_000,
+      ...config,
+    },
+  );
 };

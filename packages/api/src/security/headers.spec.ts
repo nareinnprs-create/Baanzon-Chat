@@ -3,7 +3,11 @@ import request from 'supertest';
 
 import type { Express } from 'express';
 
-import { buildSecurityHeaderOptions, createSecurityHeaders } from './headers';
+import {
+  DEFAULT_PERMISSIONS_POLICY,
+  buildSecurityHeaderOptions,
+  createSecurityHeaders,
+} from './headers';
 
 function appWith(env: NodeJS.ProcessEnv): Express {
   const app = express();
@@ -60,6 +64,7 @@ describe('buildSecurityHeaderOptions', () => {
       HSTS_ENABLED: 'false',
       X_FRAME_OPTIONS: 'off',
       CROSS_ORIGIN_RESOURCE_POLICY: 'false',
+      PERMISSIONS_POLICY: 'off',
     });
 
     expect(options?.hsts).toBe(false);
@@ -67,6 +72,19 @@ describe('buildSecurityHeaderOptions', () => {
     expect(options?.crossOriginResourcePolicy).toBe(false);
     expect(options?.crossOriginOpenerPolicy).toEqual({ policy: 'same-origin' });
     expect(options?.referrerPolicy).toEqual({ policy: 'no-referrer' });
+    expect(options?.permissionsPolicy).toBe(false);
+  });
+
+  it('defaults Permissions-Policy to the restrictive policy and honors overrides safely', () => {
+    expect(buildSecurityHeaderOptions({})?.permissionsPolicy).toBe(DEFAULT_PERMISSIONS_POLICY);
+    expect(
+      buildSecurityHeaderOptions({ PERMISSIONS_POLICY: 'camera=(), microphone=()' })
+        ?.permissionsPolicy,
+    ).toBe('camera=(), microphone=()');
+    expect(
+      buildSecurityHeaderOptions({ PERMISSIONS_POLICY: 'camera=()\r\nX-Injected: 1' })
+        ?.permissionsPolicy,
+    ).toBe(DEFAULT_PERMISSIONS_POLICY);
   });
 });
 
@@ -81,6 +99,7 @@ describe('createSecurityHeaders', () => {
     expect(response.headers['cross-origin-opener-policy']).toBe('same-origin');
     expect(response.headers['cross-origin-resource-policy']).toBe('same-origin');
     expect(response.headers['referrer-policy']).toBe('no-referrer');
+    expect(response.headers['permissions-policy']).toBe(DEFAULT_PERMISSIONS_POLICY);
     expect(response.headers['origin-agent-cluster']).toBe('?1');
     expect(response.headers['content-security-policy']).toBeUndefined();
     expect(response.headers['content-security-policy-report-only']).toBeUndefined();
@@ -96,6 +115,7 @@ describe('createSecurityHeaders', () => {
         CROSS_ORIGIN_RESOURCE_POLICY: 'cross-origin',
         CROSS_ORIGIN_OPENER_POLICY: 'same-origin-allow-popups',
         REFERRER_POLICY: 'strict-origin-when-cross-origin',
+        PERMISSIONS_POLICY: 'camera=(), microphone=(self)',
       }),
     ).get('/health');
 
@@ -106,6 +126,7 @@ describe('createSecurityHeaders', () => {
     expect(response.headers['cross-origin-resource-policy']).toBe('cross-origin');
     expect(response.headers['cross-origin-opener-policy']).toBe('same-origin-allow-popups');
     expect(response.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+    expect(response.headers['permissions-policy']).toBe('camera=(), microphone=(self)');
   });
 
   it('omits headers the operator turned off', async () => {

@@ -30,6 +30,8 @@ jest.mock(
   () => ({
     createConnectorService: jest.fn(() => ({})),
     createConnectorHandlers: jest.fn(() => mockHandlers),
+    createResidencyEvaluator: jest.fn(() => async () => ({ ok: true })),
+    resolveResidencyDeployment: jest.fn(() => ({})),
   }),
   { virtual: true },
 );

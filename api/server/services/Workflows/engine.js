@@ -167,18 +167,67 @@ async function persistControlState(input) {
   }
 }
 
+function isPlainRecord(value) {
+  return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Captures the approval gate's request context (workflow, step input/action
+ * payload, run metadata and variables) on the durable control record so a
+ * detached recovery can relaunch the run with the original context instead of
+ * only the checkpoint.
+ */
+async function buildPendingApprovalContext(event) {
+  const pendingApproval = {
+    stepId: event.stepId ?? '',
+    ...(event.message ? { prompt: event.message } : {}),
+    requestedAt: event.at,
+    ...(event.workflowId ? { workflowId: String(event.workflowId) } : {}),
+  };
+  const stepInput = event.data?.stepInput;
+  if (isPlainRecord(stepInput)) {
+    pendingApproval.stepInput = stepInput;
+  }
+  let run = null;
+  try {
+    run =
+      typeof getWorkflowRun === 'function' ? await getWorkflowRun(event.userId, event.runId) : null;
+  } catch (error) {
+    logger.warn('[workflows] Failed to read run while persisting approval request', error);
+  }
+  if (run?.workflowId != null && !pendingApproval.workflowId) {
+    pendingApproval.workflowId = run.workflowId.toString?.() ?? String(run.workflowId);
+  }
+  if (isPlainRecord(run?.metadata)) {
+    pendingApproval.runMetadata = run.metadata;
+  }
+  let checkpoint = null;
+  try {
+    const state =
+      typeof controllerStore.getState === 'function'
+        ? await controllerStore.getState(event.userId, event.runId)
+        : null;
+    checkpoint = state?.checkpoint ?? null;
+  } catch (error) {
+    logger.warn('[workflows] Failed to read checkpoint while persisting approval request', error);
+  }
+  const variables = checkpoint?.variables ?? run?.variables;
+  if (isPlainRecord(variables)) {
+    pendingApproval.variables = variables;
+  }
+  return pendingApproval;
+}
+
 function persistWorkflowEvent(event) {
   if (event.type === 'run.approval_requested') {
-    void Promise.resolve(
-      controllerStore.saveState(event.userId, event.runId, {
-        state: 'awaiting_approval',
-        pendingApproval: {
-          stepId: event.stepId ?? '',
-          ...(event.message ? { prompt: event.message } : {}),
-          requestedAt: event.at,
-        },
-      }),
-    ).catch((error) => logger.warn('[workflows] Failed to persist approval request', error));
+    void buildPendingApprovalContext(event)
+      .then((pendingApproval) =>
+        controllerStore.saveState(event.userId, event.runId, {
+          state: 'awaiting_approval',
+          pendingApproval,
+        }),
+      )
+      .catch((error) => logger.warn('[workflows] Failed to persist approval request', error));
     if (typeof recordWorkflowApprovalAudit === 'function' && event.stepId) {
       void Promise.resolve(
         recordWorkflowApprovalAudit({
@@ -358,7 +407,7 @@ async function recordRecoveryAudit({ userId, runId, workflowId, stepId, decision
   }
 }
 
-async function markRecoveryRequired(userId, runId, { action, error }) {
+async function markRecoveryRequired(userId, runId, { action, error, preserveApproval = false }) {
   const at = new Date().toISOString();
   if (typeof markWorkflowRunRecoveryRequired === 'function') {
     await markWorkflowRunRecoveryRequired(userId, runId, { action, error, at });
@@ -366,8 +415,8 @@ async function markRecoveryRequired(userId, runId, { action, error }) {
     await markWorkflowRunPaused(userId, runId);
   }
   await controllerStore.saveState(userId, runId, {
-    state: 'paused',
-    pendingApproval: null,
+    state: preserveApproval ? 'awaiting_approval' : 'paused',
+    ...(preserveApproval ? {} : { pendingApproval: null }),
     requestedAction: null,
   });
 }
@@ -380,7 +429,9 @@ async function recoverApprovalDecision(userId, runId, record, approved, requeste
   const at = new Date().toISOString();
   const reason = requested.reason;
   const run = typeof getWorkflowRun === 'function' ? await getWorkflowRun(userId, runId) : null;
-  const workflowId = run?.workflowId?.toString?.() ?? undefined;
+  const workflowId =
+    run?.workflowId?.toString?.() ??
+    (pending.workflowId != null ? String(pending.workflowId) : undefined);
   const stepId = pending.stepId || record.checkpoint?.nextStepId || run?.nextStepId || '';
   await recordRecoveryAudit({
     userId,
@@ -439,6 +490,7 @@ async function recoverApprovalDecision(userId, runId, record, approved, requeste
     await markRecoveryRequired(userId, runId, {
       action: 'approve',
       error: `recovery_required: approval approved for step "${stepId}" but the workflow definition is unavailable`,
+      preserveApproval: true,
     });
     return true;
   }
@@ -447,6 +499,7 @@ async function recoverApprovalDecision(userId, runId, record, approved, requeste
     await markRecoveryRequired(userId, runId, {
       action: 'approve',
       error: `recovery_required: approval step "${stepId}" not found in workflow definition`,
+      preserveApproval: true,
     });
     return true;
   }
@@ -465,7 +518,12 @@ async function recoverApprovalDecision(userId, runId, record, approved, requeste
     return true;
   }
   try {
-    const variables = record.checkpoint?.variables;
+    const variables = pending.variables ?? record.checkpoint?.variables ?? run.variables;
+    const originalMetadata = isPlainRecord(pending.runMetadata)
+      ? pending.runMetadata
+      : isPlainRecord(run.metadata)
+        ? run.metadata
+        : {};
     await controllerStore.saveState(userId, runId, {
       state: 'running',
       pendingApproval: null,
@@ -477,7 +535,15 @@ async function recoverApprovalDecision(userId, runId, record, approved, requeste
       userId,
       variables,
       resume: { startAtStepId: nextStepId, steps, variables },
-      metadata: { triggeredBy: 'recovery', recoveredFromApprovalStep: stepId },
+      metadata: {
+        ...originalMetadata,
+        triggeredBy: 'recovery',
+        ...(originalMetadata.triggeredBy
+          ? { originalTriggeredBy: originalMetadata.triggeredBy }
+          : {}),
+        recoveredFromApprovalStep: stepId,
+        ...(pending.stepInput !== undefined ? { approvalInput: pending.stepInput } : {}),
+      },
     });
     return true;
   } catch (error) {
@@ -486,21 +552,60 @@ async function recoverApprovalDecision(userId, runId, record, approved, requeste
       error: `recovery_required: failed to relaunch run after approval: ${
         error?.message ?? String(error)
       }`,
+      preserveApproval: true,
     });
     return true;
   }
 }
 
 /**
+ * Parks an awaiting-approval run whose owner replica disappeared with
+ * `metadata.recoveryRequired` while keeping `pendingApproval` on the durable
+ * control record, so the user can still approve/reject and recovery can retry.
+ */
+async function parkAwaitingApproval(userId, runId, record) {
+  if (typeof controllerStore.hasLocal === 'function' && controllerStore.hasLocal(userId, runId)) {
+    return false;
+  }
+  let run = null;
+  try {
+    run = typeof getWorkflowRun === 'function' ? await getWorkflowRun(userId, runId) : null;
+  } catch (error) {
+    logger.warn('[workflows] Failed to read run while parking awaiting approval', error);
+  }
+  if (run?.metadata?.recoveryRequired != null) {
+    return false;
+  }
+  const pending = record.pendingApproval;
+  const stepId = pending?.stepId || record.checkpoint?.nextStepId || run?.nextStepId || '';
+  const error = pending
+    ? `recovery_required: run is awaiting approval for step "${stepId}" with no live owner`
+    : `recovery_required: run is awaiting approval for step "${stepId}" but its pending approval context is missing`;
+  await markRecoveryRequired(userId, runId, {
+    action: 'awaiting_approval',
+    error,
+    preserveApproval: pending != null,
+  });
+  return true;
+}
+
+/**
  * Applies a durable control request recorded while no owner replica was live
  * (e.g. after the owning replica crashed and its liveness key expired). The
  * request is claimed atomically first so concurrent recovery workers apply it
- * exactly once.
+ * exactly once. Awaiting-approval records with no requested action are parked
+ * with recoveryRequired while staying recoverable.
  */
 async function recoverDetachedRun(userId, runId) {
   let record = await controllerStore.getState(userId, runId);
   const requested = record?.requestedAction;
-  if (record == null || requested == null) {
+  if (record == null) {
+    return false;
+  }
+  if (requested == null) {
+    if (record.state === 'awaiting_approval') {
+      return await parkAwaitingApproval(userId, runId, record);
+    }
     return false;
   }
   if (typeof controllerStore.claimRequestedAction === 'function') {

@@ -476,6 +476,7 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         return;
       }
       const body = bodyOf(req);
+      const rawBody = (req as unknown as { rawBody?: string | Buffer }).rawBody;
       const verified = verifyWebhookRequest(
         channel,
         {
@@ -484,9 +485,10 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
           body,
         },
         env,
+        rawBody !== undefined ? { rawBody } : {},
       );
       if (!verified) {
-        res.status(401).json({ error: 'Invalid webhook token' });
+        res.status(401).json({ error: 'Invalid webhook signature or token' });
         return;
       }
       const inbound = parseInboundMessage(channel, body);
@@ -495,6 +497,25 @@ export function createIndiaCoreHandlers(deps: IndiaCoreHandlerDeps): IndiaCoreHa
         return;
       }
       const userId = userIdOf(req) ?? nonEmptyString(env.INDIA_MESSAGING_OWNER_USER_ID);
+      if (userId && inbound.messageId) {
+        const seen = await safe(
+          () =>
+            db.listIndiaRecords(userId, KIND_MESSAGE, {
+              limit: 1,
+              filter: { channel, messageId: inbound.messageId, direction: 'inbound' },
+            }),
+          [] as IndiaRecordLike[],
+        );
+        if (seen.length > 0) {
+          res.json({
+            ok: true,
+            duplicate: true,
+            conversationId: (seen[0].data?.conversationId as string | undefined) ?? null,
+            reply: null,
+          });
+          return;
+        }
+      }
       const context = userId ? await loadAutoReplyContext(userId) : undefined;
       const reply = buildAutoReply({ text: inbound.text, context });
       let sendResult: Awaited<ReturnType<typeof sendOutboundMessage>> | null = null;

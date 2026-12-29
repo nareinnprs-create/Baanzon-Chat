@@ -16,6 +16,7 @@ import type {
   DeepResearchPageReader,
   DeepResearchSearchResult,
 } from './types';
+import { sanitizeUntrustedContent } from '../protection/promptInjection';
 import { DeepResearchUnsupportedError } from './types';
 import { resolveResearchTemplate } from './templates';
 
@@ -167,12 +168,13 @@ export function createDeepResearchRunner(deps: DeepResearchRunnerDeps): DeepRese
       const prompt = [
         `Research step: ${step.title}`,
         `Question: ${step.query}`,
-        ...sources.map(
-          (source, index) =>
-            `[${index + 1}] ${source.title}${source.url ? ` (${source.url})` : ''}\n${
-              source.content ?? source.snippet ?? ''
-            }`,
-        ),
+        ...sources.map((source, index) => {
+          const untrusted = sanitizeUntrustedContent(source.content ?? source.snippet ?? '', {
+            wrap: true,
+            source: 'web',
+          });
+          return `[${index + 1}] ${source.title}${source.url ? ` (${source.url})` : ''}\n${untrusted}`;
+        }),
         'Write a concise summary of the findings for this step.',
       ].join('\n\n');
       return { detail: await llm.complete(prompt, signal), citations: toCitations(sources) };

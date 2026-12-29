@@ -54,6 +54,15 @@ describe('connector OAuth state', () => {
     expect(() => verifyOAuthState('', SECRET, { now })).toThrow('malformed token');
   });
 
+  it('fails closed when the signing secret is missing', () => {
+    expect(() => createOAuthState({ userId: 'user-1', provider: 'slack' }, '')).toThrow(
+      expect.objectContaining({ code: 'unavailable', status: 503 }),
+    );
+    expect(() => verifyOAuthState('token.signature', '')).toThrow(
+      expect.objectContaining({ code: 'unavailable', status: 503 }),
+    );
+  });
+
   it('sanitizes return paths to relative in-app paths', () => {
     expect(sanitizeReturnTo('/connectors?tab=browse')).toBe('/connectors?tab=browse');
     expect(sanitizeReturnTo('https://evil.example')).toBeNull();

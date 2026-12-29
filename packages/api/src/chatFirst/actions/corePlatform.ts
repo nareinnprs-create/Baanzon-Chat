@@ -814,11 +814,31 @@ export function createCorePlatformActionHandlers(
       });
       if (raw?.ok === false) {
         const message = raw.summary || raw.error || 'MCP tool failed.';
+        const oauthUrl =
+          typeof raw.oauth_url === 'string'
+            ? raw.oauth_url
+            : typeof raw.oauthUrl === 'string'
+              ? raw.oauthUrl
+              : undefined;
+        const oauthRequired = raw.code === 'OAUTH_REQUIRED' || Boolean(oauthUrl);
+        const clientAction =
+          raw.clientAction && typeof raw.clientAction === 'object'
+            ? raw.clientAction
+            : oauthRequired
+              ? { type: 'open_mcp', url: oauthUrl ?? '/mcp' }
+              : undefined;
         return {
           ok: false,
           code: typeof raw.code === 'string' ? raw.code : 'MCP_TOOL_ERROR',
           summary: message,
           error: message,
+          ...(oauthUrl ? { oauth_url: oauthUrl, oauthUrl } : {}),
+          ...(clientAction ? { clientAction } : {}),
+          ...(typeof raw.action === 'string' ? { action: raw.action } : {}),
+          ...(typeof raw.serverName === 'string' ? { serverName: raw.serverName } : {}),
+          ...(typeof raw.toolName === 'string' ? { toolName: raw.toolName } : {}),
+          ...(typeof raw.url === 'string' ? { url: raw.url } : {}),
+          ...(raw.data !== undefined ? { data: raw.data } : {}),
         };
       }
       const result = raw && typeof raw === 'object' && 'result' in raw ? raw.result : raw;

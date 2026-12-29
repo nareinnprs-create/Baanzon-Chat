@@ -28,6 +28,7 @@ function mapDoc(doc) {
     ...(doc.requestedAction != null ? { requestedAction: doc.requestedAction } : {}),
     ...(doc.pendingApproval != null ? { pendingApproval: doc.pendingApproval } : {}),
     ...(doc.checkpoint != null ? { checkpoint: doc.checkpoint } : {}),
+    ...(doc.tenantId != null ? { tenantId: doc.tenantId } : {}),
   };
 }
 

@@ -75,6 +75,11 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       type: Date,
       required: false,
     },
+    /** Email an alert when a sign-in comes from a device not seen before. */
+    loginAlerts: {
+      type: Boolean,
+      default: true,
+    },
     password: {
       type: String,
       trim: true,

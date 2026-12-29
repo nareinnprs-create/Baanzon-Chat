@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { SystemRoles } from 'librechat-data-provider';
 import type { Request, Response } from 'express';
+import type { RateLimitRedisClient, SharedRateLimiter } from '~/utils/rateLimitStore';
 import type { ServerRequest } from '~/types';
+import { createSharedRateLimitStore } from '~/utils/rateLimitStore';
 
 /**
  * Shared marketplace handlers for Skills and Agents. Listings, installs and
@@ -45,11 +47,27 @@ export type MarketplaceRequest = ServerRequest &
     marketplaceSource?: MarketplaceSource;
   };
 
+export interface MarketplaceRateLimitConfig {
+  limit?: number;
+  windowMs?: number;
+}
+
+export interface MarketplaceRateLimits {
+  publish?: MarketplaceRateLimitConfig;
+  unpublish?: MarketplaceRateLimitConfig;
+  install?: MarketplaceRateLimitConfig;
+  review?: MarketplaceRateLimitConfig;
+}
+
 export interface MarketplaceHandlerDeps {
   kind: 'skill' | 'agent';
   collections: () => MarketplaceCollections;
   now?: () => Date;
   newId?: () => string;
+  /** Shared Redis client for cross-replica rate limits; falls back to memory. */
+  redis?: RateLimitRedisClient | null;
+  rateLimits?: MarketplaceRateLimits;
+  logger?: { warn?: (...args: unknown[]) => void };
 }
 
 export interface MarketplaceHandlers {
@@ -81,7 +99,9 @@ function asNumber(value: unknown, fallback = 0): number {
 }
 
 function tenantOf(req: MarketplaceRequest): string | null {
-  const tenantId = (req.user as { tenantId?: unknown } | undefined)?.tenantId;
+  const tenantId =
+    (req as { tenantId?: unknown }).tenantId ??
+    (req.user as { tenantId?: unknown } | undefined)?.tenantId;
   return typeof tenantId === 'string' && tenantId.length > 0 ? tenantId : null;
 }
 
@@ -133,6 +153,46 @@ function query(req: MarketplaceRequest, key: string): string {
 export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): MarketplaceHandlers {
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? (() => randomUUID());
+  const makeLimiter = (
+    scope: keyof MarketplaceRateLimits,
+    defaultLimit: number,
+    defaultWindowMs: number,
+  ): SharedRateLimiter => {
+    const config = deps.rateLimits?.[scope];
+    return createSharedRateLimitStore({
+      limit: config?.limit ?? defaultLimit,
+      windowMs: config?.windowMs ?? defaultWindowMs,
+      prefix: `marketplace:${deps.kind}:${scope}`,
+      redis: deps.redis ?? null,
+      logger: deps.logger,
+    });
+  };
+  const limiters = {
+    publish: makeLimiter('publish', 20, 60_000),
+    unpublish: makeLimiter('unpublish', 30, 60_000),
+    install: makeLimiter('install', 60, 60_000),
+    review: makeLimiter('review', 20, 60_000),
+  };
+
+  async function checkRateLimit(
+    req: MarketplaceRequest,
+    res: Response,
+    limiter: SharedRateLimiter,
+    scope: string,
+  ): Promise<Response | null> {
+    const key = `${tenantOf(req) ?? 'global'}:${userIdOf(req) || 'anonymous'}:${scope}`;
+    const decision = await limiter.check(key);
+    if (decision.allowed) {
+      return null;
+    }
+    const retryAfterSec = Math.max(1, Math.ceil(decision.retryAfterMs / 1000));
+    res.setHeader?.('Retry-After', String(retryAfterSec));
+    return res.status(429).json({
+      error: 'Too many requests',
+      code: 'rate_limited',
+      retryAfterMs: decision.retryAfterMs,
+    });
+  }
 
   async function reviewStats(listingId: string) {
     const rows = await deps.collections().reviews.find({ listingId }).toArray();
@@ -237,6 +297,8 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
 
   async function publish(req: MarketplaceRequest, res: Response): Promise<Response> {
     try {
+      const limited = await checkRateLimit(req, res, limiters.publish, 'publish');
+      if (limited) return limited;
       const source = req.marketplaceSource;
       if (!source) {
         return res.status(400).json({ error: 'A resource is required to publish' });
@@ -311,6 +373,8 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
 
   async function unpublish(req: MarketplaceRequest, res: Response): Promise<Response> {
     try {
+      const limited = await checkRateLimit(req, res, limiters.unpublish, 'unpublish');
+      if (limited) return limited;
       const source = req.marketplaceSource;
       if (!source) {
         return res.status(400).json({ error: 'A resource is required to unpublish' });
@@ -340,6 +404,8 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
 
   async function install(req: MarketplaceRequest, res: Response): Promise<Response> {
     try {
+      const limited = await checkRateLimit(req, res, limiters.install, 'install');
+      if (limited) return limited;
       const listing = await loadVisibleListing(req, res);
       if (!listing) return res;
       if (listing.status !== 'published') {
@@ -378,6 +444,8 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
 
   async function setInstallEnabled(req: MarketplaceRequest, res: Response): Promise<Response> {
     try {
+      const limited = await checkRateLimit(req, res, limiters.install, 'install');
+      if (limited) return limited;
       const listing = await loadVisibleListing(req, res);
       if (!listing) return res;
       const enabled = req.body?.enabled;
@@ -460,6 +528,8 @@ export function createMarketplaceHandlers(deps: MarketplaceHandlerDeps): Marketp
 
   async function submitReview(req: MarketplaceRequest, res: Response): Promise<Response> {
     try {
+      const limited = await checkRateLimit(req, res, limiters.review, 'review');
+      if (limited) return limited;
       const listing = await loadVisibleListing(req, res);
       if (!listing) return res;
       if (listing.status !== 'published') {

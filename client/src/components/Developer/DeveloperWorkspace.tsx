@@ -86,6 +86,31 @@ type BatchRecord = {
   completed_at?: number | null;
 };
 
+type OAuthClientRecord = {
+  id: string;
+  name: string;
+  clientId: string;
+  secretPrefix: string;
+  scopes: string[];
+  revokedAt?: string;
+  createdAt?: string;
+};
+
+type CreatedOAuthClient = {
+  name: string;
+  clientId: string;
+  clientSecret: string;
+};
+
+type RequestLogRecord = {
+  id?: string;
+  key: string;
+  value: number;
+  unit?: string;
+  recorded_at?: string;
+  metadata?: Record<string, unknown>;
+};
+
 const SCOPES = ['chat', 'models', 'files', 'webhooks', 'batches', 'usage'];
 const WEBHOOK_EVENTS = [
   'chat.completion.completed',
@@ -144,6 +169,19 @@ export default function DeveloperWorkspace() {
   const [playgroundResponse, setPlaygroundResponse] = useState<string | null>(null);
   const [playgroundError, setPlaygroundError] = useState<string | null>(null);
   const [playgroundRunning, setPlaygroundRunning] = useState(false);
+
+  const [oauthClients, setOauthClients] = useState<OAuthClientRecord[] | null>(null);
+  const [oauthLoading, setOauthLoading] = useState(false);
+  const [oauthError, setOauthError] = useState<string | null>(null);
+  const [oauthName, setOauthName] = useState('');
+  const [oauthScopes, setOauthScopes] = useState<string[]>(['chat', 'models']);
+  const [creatingOAuth, setCreatingOAuth] = useState(false);
+  const [createdOAuth, setCreatedOAuth] = useState<CreatedOAuthClient | null>(null);
+  const [busyOAuth, setBusyOAuth] = useState<string | null>(null);
+
+  const [requestLogs, setRequestLogs] = useState<RequestLogRecord[] | null>(null);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState<string | null>(null);
 
   const copy = useCallback(
     async (value: string, id: string) => {
@@ -210,6 +248,36 @@ export default function DeveloperWorkspace() {
     }
   }, []);
 
+  const loadRequestLogs = useCallback(async () => {
+    setLogsLoading(true);
+    setLogsError(null);
+    try {
+      const data = await developerRequest<{ data: RequestLogRecord[] }>(
+        '/api/developer/request-logs?limit=50',
+      );
+      setRequestLogs(data.data ?? []);
+    } catch (error) {
+      setLogsError((error as Error).message);
+    } finally {
+      setLogsLoading(false);
+    }
+  }, []);
+
+  const loadOAuthClients = useCallback(async () => {
+    setOauthLoading(true);
+    setOauthError(null);
+    try {
+      const data = await developerRequest<{ clients: OAuthClientRecord[] }>(
+        '/api/developer/oauth-clients',
+      );
+      setOauthClients(data.clients ?? []);
+    } catch (error) {
+      setOauthError((error as Error).message);
+    } finally {
+      setOauthLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadKeys();
     void loadWebhooks();
@@ -217,10 +285,22 @@ export default function DeveloperWorkspace() {
   }, [loadKeys, loadWebhooks, loadBatches]);
 
   useEffect(() => {
-    if ((tab === 'usage' || tab === 'logs') && usage == null && !usageLoading) {
+    if (tab === 'usage' && usage == null && !usageLoading) {
       void loadUsage();
     }
   }, [tab, usage, usageLoading, loadUsage]);
+
+  useEffect(() => {
+    if (tab === 'logs' && requestLogs == null && !logsLoading) {
+      void loadRequestLogs();
+    }
+  }, [tab, requestLogs, logsLoading, loadRequestLogs]);
+
+  useEffect(() => {
+    if (tab === 'oauth' && oauthClients == null && !oauthLoading) {
+      void loadOAuthClients();
+    }
+  }, [tab, oauthClients, oauthLoading, loadOAuthClients]);
 
   const runPlayground = async () => {
     if (!playgroundKey.trim() || !playgroundPrompt.trim()) {
@@ -434,6 +514,46 @@ export default function DeveloperWorkspace() {
       showToast({ message: (error as Error).message, status: 'error' });
     } finally {
       setBusyBatch(null);
+    }
+  };
+
+  const createOAuthClient = async () => {
+    if (!oauthName.trim() || oauthScopes.length === 0) {
+      return;
+    }
+    setCreatingOAuth(true);
+    try {
+      const result = await developerRequest<{
+        client: OAuthClientRecord & { clientSecret: string };
+      }>('/api/developer/oauth-clients', {
+        method: 'POST',
+        body: JSON.stringify({ name: oauthName.trim(), scopes: oauthScopes }),
+      });
+      setCreatedOAuth({
+        name: result.client.name,
+        clientId: result.client.clientId,
+        clientSecret: result.client.clientSecret,
+      });
+      setOauthName('');
+      await loadOAuthClients();
+    } catch (error) {
+      showToast({ message: (error as Error).message, status: 'error' });
+    } finally {
+      setCreatingOAuth(false);
+    }
+  };
+
+  const revokeOAuthClient = async (id: string) => {
+    setBusyOAuth(id);
+    try {
+      await developerRequest(`/api/developer/oauth-clients/${encodeURIComponent(id)}/revoke`, {
+        method: 'POST',
+      });
+      await loadOAuthClients();
+    } catch (error) {
+      showToast({ message: (error as Error).message, status: 'error' });
+    } finally {
+      setBusyOAuth(null);
     }
   };
 
@@ -1073,21 +1193,21 @@ export default function DeveloperWorkspace() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => void loadUsage()}
+                onClick={() => void loadRequestLogs()}
                 aria-label={localize('com_ui_retry')}
               >
                 <RefreshCw className="size-4" aria-hidden="true" />
               </Button>
             </div>
-            {usageLoading ? (
+            {logsLoading ? (
               <div role="status" className="flex justify-center py-8">
                 <Spinner className="size-5" />
               </div>
-            ) : usageError != null ? (
+            ) : logsError != null ? (
               <Alert variant="error" className="mt-3">
-                {usageError}
+                {logsError}
               </Alert>
-            ) : (usage?.records?.length ?? 0) === 0 ? (
+            ) : (requestLogs?.length ?? 0) === 0 ? (
               <EmptyState
                 icon={ScrollText}
                 title={localize('com_ui_developer_logs_empty')}
@@ -1113,7 +1233,7 @@ export default function DeveloperWorkspace() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-light">
-                    {(usage?.records ?? []).map((record, index) => (
+                    {(requestLogs ?? []).map((record, index) => (
                       <tr key={record.id ?? `${record.key}-${record.recorded_at ?? index}`}>
                         <td className="whitespace-nowrap px-2 py-2 text-xs text-text-secondary">
                           {formatDate(record.recorded_at)}
@@ -1235,11 +1355,192 @@ export default function DeveloperWorkspace() {
             <p className="mt-1 text-xs text-text-secondary">
               {localize('com_ui_developer_oauth_description')}
             </p>
-            <EmptyState
-              icon={AppWindow}
-              title={localize('com_ui_developer_oauth_empty')}
-              description={localize('com_ui_developer_oauth_empty_desc')}
-            />
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <Label htmlFor="developer-oauth-name">
+                  {localize('com_ui_developer_oauth_app_name')}
+                </Label>
+                <Input
+                  id="developer-oauth-name"
+                  value={oauthName}
+                  onChange={(event) => setOauthName(event.target.value)}
+                  placeholder={localize('com_ui_developer_oauth_app_name_placeholder')}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="submit"
+                onClick={() => void createOAuthClient()}
+                disabled={creatingOAuth || !oauthName.trim() || oauthScopes.length === 0}
+              >
+                {creatingOAuth ? (
+                  <Spinner className="size-4" />
+                ) : (
+                  <Plus className="size-4" aria-hidden="true" />
+                )}
+                {localize('com_ui_developer_oauth_create')}
+              </Button>
+            </div>
+            <fieldset className="mt-3">
+              <legend className="text-xs font-medium text-text-secondary">
+                {localize('com_ui_developer_key_scopes')}
+              </legend>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {SCOPES.map((scope) => {
+                  const checked = oauthScopes.includes(scope);
+                  return (
+                    <label
+                      key={scope}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border-light px-3 py-1 text-xs text-text-primary"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setOauthScopes((current) =>
+                            checked
+                              ? current.filter((item) => item !== scope)
+                              : [...current, scope],
+                          )
+                        }
+                        className="size-3.5 accent-accent-primary"
+                      />
+                      {scope}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            {createdOAuth != null && (
+              <Alert variant="success" className="mt-4">
+                <div className="flex flex-col gap-2 text-sm">
+                  <p className="font-medium">
+                    {localize('com_ui_developer_oauth_created')} — {createdOAuth.name}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-text-secondary">
+                      {localize('com_ui_developer_oauth_client_id')}
+                    </span>
+                    <code
+                      data-testid="developer-oauth-client-id"
+                      className="min-w-0 flex-1 break-all rounded bg-surface-secondary px-2 py-1 font-mono text-xs"
+                    >
+                      {createdOAuth.clientId}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void copy(createdOAuth.clientId, 'oauth-client-id')}
+                    >
+                      {copied === 'oauth-client-id' ? (
+                        <Check className="size-4" aria-hidden="true" />
+                      ) : (
+                        <Copy className="size-4" aria-hidden="true" />
+                      )}
+                      {localize('com_ui_developer_copy')}
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-text-secondary">
+                      {localize('com_ui_developer_oauth_client_secret')}
+                    </span>
+                    <code
+                      data-testid="developer-oauth-client-secret"
+                      className="min-w-0 flex-1 break-all rounded bg-surface-secondary px-2 py-1 font-mono text-xs"
+                    >
+                      {createdOAuth.clientSecret}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void copy(createdOAuth.clientSecret, 'oauth-client-secret')}
+                    >
+                      {copied === 'oauth-client-secret' ? (
+                        <Check className="size-4" aria-hidden="true" />
+                      ) : (
+                        <Copy className="size-4" aria-hidden="true" />
+                      )}
+                      {localize('com_ui_developer_copy')}
+                    </Button>
+                  </div>
+                  <p className="text-xs text-text-secondary">
+                    {localize('com_ui_developer_oauth_secret_once')}
+                  </p>
+                </div>
+              </Alert>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-border-light bg-surface-primary p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-text-primary">
+                {localize('com_ui_developer_oauth_list_heading')}
+              </h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void loadOAuthClients()}
+                aria-label={localize('com_ui_retry')}
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+            {oauthLoading ? (
+              <div role="status" className="flex justify-center py-8">
+                <Spinner className="size-5" />
+              </div>
+            ) : oauthError != null ? (
+              <Alert variant="error" className="mt-3">
+                {oauthError}
+              </Alert>
+            ) : (oauthClients?.length ?? 0) === 0 ? (
+              <EmptyState
+                icon={AppWindow}
+                title={localize('com_ui_developer_oauth_empty')}
+                description={localize('com_ui_developer_oauth_empty_desc')}
+              />
+            ) : (
+              <ul className="mt-3 divide-y divide-border-light">
+                {(oauthClients ?? []).map((client) => (
+                  <li
+                    key={client.id}
+                    data-testid={`developer-oauth-client-${client.id}`}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-text-primary">
+                        {client.name}{' '}
+                        <span className="font-mono text-xs text-text-secondary">
+                          {client.clientId}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-xs text-text-secondary">
+                        {client.revokedAt != null
+                          ? localize('com_ui_developer_key_revoked')
+                          : localize('com_ui_developer_key_created_at', {
+                              0: formatDate(client.createdAt),
+                            })}
+                        {client.scopes?.length ? ` · ${client.scopes.join(', ')}` : ''}
+                      </p>
+                    </div>
+                    {client.revokedAt == null && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busyOAuth === client.id}
+                        onClick={() => void revokeOAuthClient(client.id)}
+                      >
+                        {localize('com_ui_developer_revoke')}
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </div>
       )}

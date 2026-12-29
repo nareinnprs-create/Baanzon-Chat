@@ -12,6 +12,8 @@ const {
 const {
   createConnectorService,
   createConnectorToolProvider,
+  createResidencyEvaluator,
+  resolveResidencyDeployment,
   createBrowserAgentService,
   createDiskBrowserArtifactStore,
   createPlaywrightBrowserEngine,
@@ -198,7 +200,35 @@ const audioLlm =
       })
     : undefined;
 
-const connectorService = createConnectorService({ store: db, env: process.env });
+const residencyEvaluator =
+  typeof createResidencyEvaluator === 'function'
+    ? createResidencyEvaluator({
+        listPolicies: (tenantId) =>
+          typeof db.listEnterprisePolicies === 'function'
+            ? db.listEnterprisePolicies('data_residency', tenantId)
+            : Promise.resolve([]),
+        getDeployment: () => resolveResidencyDeployment(undefined, process.env),
+      })
+    : null;
+const connectorService = createConnectorService({
+  store: db,
+  env: process.env,
+  ...(residencyEvaluator
+    ? {
+        residencyCheck: async ({ userId, provider }) => {
+          let tenantId;
+          try {
+            const user =
+              typeof db.findUser === 'function' ? await db.findUser({ _id: userId }) : null;
+            tenantId = user?.tenantId;
+          } catch {
+            return { ok: false, code: 'residency_unavailable', reason: 'tenant_lookup_failed' };
+          }
+          return residencyEvaluator({ userId, tenantId, provider });
+        },
+      }
+    : {}),
+});
 const connectorProvider = createConnectorToolProvider({ service: connectorService });
 
 const browserSettings = resolveBrowserAgentSettings(undefined, process.env);
@@ -905,6 +935,9 @@ function actionToolInstances(userId, req, wanted) {
                     action: 'open_mcp',
                   };
                 }
+              }
+              if (result.clientAction) {
+                failure.clientAction = result.clientAction;
               }
               return capToolResult(JSON.stringify(failure));
             }

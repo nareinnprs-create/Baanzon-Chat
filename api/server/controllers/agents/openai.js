@@ -1085,6 +1085,7 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
             userId,
             memoryAvailable,
             getFormattedMemories: db.getFormattedMemories,
+            listIndiaRecords: db.listIndiaRecords,
           });
           return applyContextToAgent({
             agent: runAgent,

@@ -103,6 +103,8 @@ export type SharedMessage = Pick<
 
 export interface SharedLinksResult {
   links: Array<{
+    /** Mongo resource id used for per-link permission management. */
+    _id: string;
     shareId: string;
     title: string;
     createdAt: Date;
@@ -112,6 +114,12 @@ export interface SharedLinksResult {
     lastViewedAt?: Date;
     expiredAt?: Date;
     passwordProtected?: boolean;
+    /** Whether a public viewer grant currently exists for this link. */
+    public?: boolean;
+    /** Access role of the public grant, when one exists. */
+    publicAccessRoleId?: string;
+    /** Access role of the owner's grant, when one exists. */
+    accessRoleId?: string;
   }>;
   nextCursor?: Date | string;
   hasNextPage: boolean;

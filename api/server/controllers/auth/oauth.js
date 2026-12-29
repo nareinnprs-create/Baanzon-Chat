@@ -89,6 +89,11 @@ function createOAuthHandler(redirectUri = domains.client) {
         });
       } else {
         await setAuthTokens(req.user._id, res, null, req);
+        void require('~/server/services/Security/loginAlerts')
+          .notifyNewLogin({ userId: req.user._id, req })
+          .catch((error) => {
+            logger.error('[OAuth] login alert skipped:', error?.message);
+          });
         if (
           req.user.provider === 'openid' &&
           isEnabled(process.env.OPENID_USE_END_SESSION_ENDPOINT)

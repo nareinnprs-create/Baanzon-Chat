@@ -91,6 +91,119 @@ const INDEX_MIGRATION_SPECS: IndexMigrationSpec[] = [
       { keys: { conversationId: 1, createdAt: -1, _id: -1 } },
     ],
   },
+  {
+    id: '010-indiarecords-upi-reference-index',
+    name: 'india UPI payment reference unique index',
+    collection: 'indiarecords',
+    indexes: [
+      {
+        keys: { kind: 1, 'data.providerTxnId': 1 },
+        options: {
+          unique: true,
+          name: 'india_payment_providerTxnId_unique',
+          partialFilterExpression: {
+            kind: 'india_payment',
+            'data.providerTxnId': { $type: 'string' },
+          },
+        },
+      },
+    ],
+  },
+  {
+    id: '011-billingpayments-indexes',
+    name: 'billing payment reservation indexes',
+    collection: 'billingpayments',
+    indexes: [
+      { keys: { source: 1, externalId: 1 }, options: { unique: true } },
+      { keys: { tokenHash: 1 } },
+      { keys: { userId: 1, createdAt: -1 } },
+    ],
+  },
+  {
+    id: '012-billingwebhookevents-indexes',
+    name: 'billing webhook event dedupe indexes',
+    collection: 'billingwebhookevents',
+    indexes: [
+      { keys: { eventId: 1 }, options: { unique: true } },
+      { keys: { createdAt: 1 }, options: { expireAfterSeconds: 30 * 24 * 60 * 60 } },
+    ],
+  },
+  {
+    id: '013-marketplace-gallery-indexes',
+    name: 'marketplace and artifact gallery indexes',
+    collection: 'agent_marketplace_listings',
+    indexes: [
+      { keys: { kind: 1, status: 1, tenantId: 1, updatedAt: -1 } },
+      { keys: { authorId: 1, tenantId: 1 } },
+      { keys: { tenantId: 1 } },
+    ],
+  },
+  {
+    id: '013-marketplace-gallery-indexes-skill',
+    name: 'skill marketplace indexes',
+    collection: 'skill_marketplace_listings',
+    indexes: [
+      { keys: { kind: 1, status: 1, tenantId: 1, updatedAt: -1 } },
+      { keys: { authorId: 1, tenantId: 1 } },
+      { keys: { tenantId: 1 } },
+    ],
+  },
+  {
+    id: '013-marketplace-gallery-indexes-agent-installs',
+    name: 'agent marketplace install indexes',
+    collection: 'agent_marketplace_installs',
+    indexes: [
+      { keys: { listingId: 1, userId: 1 } },
+      { keys: { userId: 1, kind: 1 } },
+      { keys: { tenantId: 1 } },
+    ],
+  },
+  {
+    id: '013-marketplace-gallery-indexes-skill-installs',
+    name: 'skill marketplace install indexes',
+    collection: 'skill_marketplace_installs',
+    indexes: [
+      { keys: { listingId: 1, userId: 1 } },
+      { keys: { userId: 1, kind: 1 } },
+      { keys: { tenantId: 1 } },
+    ],
+  },
+  {
+    id: '013-marketplace-gallery-indexes-agent-reviews',
+    name: 'agent marketplace review indexes',
+    collection: 'agent_marketplace_reviews',
+    indexes: [
+      { keys: { listingId: 1, userId: 1 } },
+      { keys: { listingId: 1, updatedAt: -1 } },
+      { keys: { tenantId: 1 } },
+    ],
+  },
+  {
+    id: '013-marketplace-gallery-indexes-skill-reviews',
+    name: 'skill marketplace review indexes',
+    collection: 'skill_marketplace_reviews',
+    indexes: [
+      { keys: { listingId: 1, userId: 1 } },
+      { keys: { listingId: 1, updatedAt: -1 } },
+      { keys: { tenantId: 1 } },
+    ],
+  },
+  {
+    id: '013-artifact-gallery-indexes',
+    name: 'artifact gallery indexes',
+    collection: 'artifact_gallery',
+    indexes: [
+      { keys: { tenantId: 1, publishedAt: -1 } },
+      { keys: { artifactId: 1, userId: 1 } },
+      { keys: { type: 1, publishedAt: -1 } },
+    ],
+  },
+  {
+    id: '014-user-exports-indexes',
+    name: 'user export job indexes',
+    collection: 'user_exports',
+    indexes: [{ keys: { userId: 1, createdAt: -1 } }, { keys: { status: 1, expiresAt: 1 } }],
+  },
 ];
 
 function createIndexMigration(spec: IndexMigrationSpec): Migration {
@@ -149,6 +262,8 @@ export const TENANT_VERIFY_COLLECTIONS = [
 interface IndexInfo {
   name?: string;
   key?: Record<string, unknown>;
+  unique?: boolean;
+  partialFilterExpression?: Record<string, unknown>;
 }
 
 interface VerifyConnection {
@@ -198,4 +313,41 @@ export async function verifyTenantIndexes(
     }
   }
   return result;
+}
+
+export interface UpiReferenceIndexVerification {
+  ok: boolean;
+  skipped: boolean;
+  present: boolean;
+}
+
+/**
+ * Verifies the partial unique index that stops one UPI provider reference
+ * (UTR) from settling two payments across accounts. A missing collection is
+ * skipped (fresh database); a present collection without the index fails.
+ */
+export async function verifyUpiReferenceIndex(
+  connection: VerifyConnection,
+): Promise<UpiReferenceIndexVerification> {
+  const db = connection.db;
+  if (db == null) {
+    throw new Error('verifyUpiReferenceIndex: an injected connection is required');
+  }
+  let indexes: IndexInfo[];
+  try {
+    indexes = await db.collection('indiarecords').indexes();
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && (error as { code?: number }).code === 26) {
+      return { ok: true, skipped: true, present: false };
+    }
+    throw error;
+  }
+  const present = indexes.some(
+    (index) =>
+      index.unique === true &&
+      index.key != null &&
+      Object.prototype.hasOwnProperty.call(index.key, 'data.providerTxnId') &&
+      Object.prototype.hasOwnProperty.call(index.key, 'kind'),
+  );
+  return { ok: present, skipped: false, present };
 }

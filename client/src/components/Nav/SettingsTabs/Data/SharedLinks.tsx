@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
 import { Trans } from 'react-i18next';
 import { useRecoilValue } from 'recoil';
 import { Link } from 'react-router-dom';
-import { TrashIcon, ExternalLink, MessageSquare, Lock, Pencil } from 'lucide-react';
+import { ResourceType } from 'librechat-data-provider';
+import { TrashIcon, ExternalLink, MessageSquare, Lock, Pencil, Users } from 'lucide-react';
 import {
   Label,
   Button,
@@ -28,6 +29,7 @@ import {
   useSharedLinksQuery,
   useUpdateSharedLinkMutation,
 } from '~/data-provider';
+import GenericGrantAccessDialog from '~/components/Sharing/GenericGrantAccessDialog';
 import UndoToast from '~/components/Sharing/UndoToast';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
@@ -409,6 +411,22 @@ export default function SharedLinks() {
                 </Button>
               }
             />
+            {row.original._id && (
+              <GenericGrantAccessDialog
+                resourceType={ResourceType.SHARED_LINK}
+                resourceDbId={row.original._id}
+                resourceName={row.original.shareId}
+              >
+                <Button
+                  variant="row-action"
+                  size="icon-sm"
+                  aria-label={localize('com_ui_shared_link_manage_access')}
+                  aria-haspopup="dialog"
+                >
+                  <Users className="size-4" aria-hidden="true" />
+                </Button>
+              </GenericGrantAccessDialog>
+            )}
             <TooltipAnchor
               description={localize('com_ui_shared_link_edit')}
               render={

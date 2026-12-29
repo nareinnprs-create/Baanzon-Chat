@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { EnvLike } from './types';
 import { detectLanguage } from './language';
 
@@ -91,6 +92,28 @@ export function webhookTokenFor(channel: MessagingChannel, env: EnvLike): string
   return raw && raw.length > 0 ? raw : undefined;
 }
 
+function safeEqualString(left: unknown, right: string): boolean {
+  if (typeof left !== 'string' || left.length === 0) {
+    return false;
+  }
+  const a = Buffer.from(left, 'utf8');
+  const b = Buffer.from(right, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Verifies Meta's `X-Hub-Signature-256: sha256=<hex>` over the raw body. */
+export function verifyWhatsAppSignature(
+  rawBody: string | Buffer | undefined,
+  signatureHeader: unknown,
+  appSecret: string,
+): boolean {
+  if (!appSecret || rawBody == null || typeof signatureHeader !== 'string') {
+    return false;
+  }
+  const expected = `sha256=${createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
+  return safeEqualString(signatureHeader, expected);
+}
+
 export function verifyWebhookRequest(
   channel: MessagingChannel,
   req: {
@@ -99,23 +122,41 @@ export function verifyWebhookRequest(
     body?: Record<string, unknown>;
   },
   env: EnvLike,
+  options: { rawBody?: string | Buffer } = {},
 ): boolean {
-  const expected = webhookTokenFor(channel, env);
-  if (!expected) {
-    return true;
-  }
   const headers = req.headers ?? {};
-  const query = req.query ?? {};
-  const body = req.body ?? {};
-  const candidates = [
-    headers['x-webhook-token'],
-    headers['x-telegram-bot-api-secret-token'],
-    query.token,
-    query['hub.verify_token'],
-    body.token,
-    body.verifyToken,
-  ];
-  return candidates.some((candidate) => typeof candidate === 'string' && candidate === expected);
+  if (channel === 'whatsapp') {
+    const appSecret = env.WHATSAPP_APP_SECRET?.trim();
+    if (appSecret) {
+      const rawBody =
+        options.rawBody !== undefined ? options.rawBody : JSON.stringify(req.body ?? {});
+      return verifyWhatsAppSignature(rawBody, headers['x-hub-signature-256'], appSecret);
+    }
+    // Production requires the Meta app-secret signature; a bare verify token is
+    // not proof the POST came from Meta. Fail closed when nothing is configured.
+    if (env.NODE_ENV === 'production') {
+      return false;
+    }
+    const expected = webhookTokenFor('whatsapp', env);
+    if (!expected) {
+      return false;
+    }
+    const query = req.query ?? {};
+    const body = req.body ?? {};
+    const candidates = [
+      headers['x-webhook-token'],
+      query.token,
+      query['hub.verify_token'],
+      body.token,
+      body.verifyToken,
+    ];
+    return candidates.some((candidate) => safeEqualString(candidate, expected));
+  }
+  const expected = webhookTokenFor('telegram', env);
+  if (!expected) {
+    return false;
+  }
+  return safeEqualString(headers['x-telegram-bot-api-secret-token'], expected);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

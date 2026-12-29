@@ -1,10 +1,12 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
+const { ipKeyGenerator } = require('express-rate-limit');
 const {
   createCodingAgentHttpHandlers,
   createCodingAgentService,
   createStatefulBridgeFromConfig,
   getCodeApiAuthHeaders,
+  limiterCache,
   resolveCodingAgentSettings,
 } = require('@librechat/api');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
@@ -14,6 +16,14 @@ const router = express.Router();
 
 const CODING_AGENT_WINDOW_MS = parseInt(process.env.CODING_AGENT_RATE_WINDOW_MS, 10) || 60 * 1000;
 const CODING_AGENT_MAX = parseInt(process.env.CODING_AGENT_RATE_LIMIT, 10) || 60;
+
+const codingAgentKeyGenerator = (req) => {
+  if (req.user?.id) {
+    return String(req.user.id);
+  }
+  const ip = req.ip || req.socket?.remoteAddress || '';
+  return ip ? ipKeyGenerator(ip) : 'unknown';
+};
 
 const codingAgentLimiter = rateLimit({
   windowMs: CODING_AGENT_WINDOW_MS,
@@ -27,7 +37,8 @@ const codingAgentLimiter = rateLimit({
       error: 'Too many coding agent requests. Try again later.',
     });
   },
-  keyGenerator: (req) => req.user?.id || req.ip,
+  keyGenerator: codingAgentKeyGenerator,
+  store: limiterCache('coding_agent_limiter'),
 });
 
 router.use(requireJwtAuth);
@@ -75,3 +86,4 @@ router.post('/tools/execute', withHandlers('executeTool'));
 router.post('/run', withHandlers('runTask'));
 
 module.exports = router;
+module.exports.codingAgentKeyGenerator = codingAgentKeyGenerator;

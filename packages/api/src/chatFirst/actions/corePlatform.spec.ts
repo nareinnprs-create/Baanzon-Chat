@@ -453,6 +453,66 @@ describe('createCorePlatformActionHandlers', () => {
         unconfigured.mcp_actions({ action: 'list_servers' }, ctx),
       ).resolves.toMatchObject({ ok: false, code: 'NOT_CONFIGURED' });
     });
+
+    it('preserves OAuth handoff fields from a failed MCP tool call', async () => {
+      const oauthUrl = '/mcp?server=demo&connect=oauth';
+      const runMcpTool = jest.fn().mockResolvedValue({
+        ok: false,
+        code: 'OAUTH_REQUIRED',
+        summary: 'demo needs you to connect your account.',
+        oauth_url: oauthUrl,
+        oauthUrl,
+        serverName: 'demo',
+        toolName: 'echo',
+        action: 'open_mcp',
+        url: oauthUrl,
+        clientAction: { type: 'open_mcp', url: oauthUrl },
+      });
+      const handlers = createCorePlatformActionHandlers({
+        db: {},
+        services: { runMcpTool },
+      });
+
+      const result = await handlers.mcp_actions(
+        { action: 'run_tool', serverName: 'demo', toolName: 'echo' },
+        ctx,
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        code: 'OAUTH_REQUIRED',
+        oauth_url: oauthUrl,
+        oauthUrl,
+        action: 'open_mcp',
+        url: oauthUrl,
+        clientAction: { type: 'open_mcp', url: oauthUrl },
+        serverName: 'demo',
+        toolName: 'echo',
+      });
+    });
+
+    it('derives the open_mcp clientAction when only oauth_url is returned', async () => {
+      const runMcpTool = jest.fn().mockResolvedValue({
+        ok: false,
+        code: 'OAUTH_REQUIRED',
+        summary: 'Connect your account.',
+        oauth_url: '/mcp?server=demo&connect=oauth',
+      });
+      const handlers = createCorePlatformActionHandlers({
+        db: {},
+        services: { runMcpTool },
+      });
+
+      const result = await handlers.mcp_actions(
+        { action: 'run_tool', serverName: 'demo', toolName: 'echo' },
+        ctx,
+      );
+
+      expect(result.clientAction).toEqual({
+        type: 'open_mcp',
+        url: '/mcp?server=demo&connect=oauth',
+      });
+    });
   });
 
   describe('role_actions', () => {

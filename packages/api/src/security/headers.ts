@@ -37,6 +37,27 @@ export interface SecurityHeaderOptions {
   crossOriginOpenerPolicy: { policy: OpenerPolicy } | false;
   crossOriginResourcePolicy: { policy: ResourcePolicy } | false;
   referrerPolicy: { policy: ReferrerPolicyToken } | false;
+  permissionsPolicy: string | false;
+}
+
+export const DEFAULT_PERMISSIONS_POLICY =
+  'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()';
+
+function parsePermissionsPolicy(value: string | undefined): string | false {
+  if (value === undefined || value.trim() === '') {
+    return DEFAULT_PERMISSIONS_POLICY;
+  }
+  const normalized = normalizeEnvValue(value);
+  if (isFalsyEnvValue(normalized)) {
+    return false;
+  }
+  const policy = value.trim();
+  // Header injection guard: a policy is a single line of feature directives.
+  if (/[\r\n]/.test(policy)) {
+    logger.warn('[SecurityHeaders] Ignoring PERMISSIONS_POLICY containing a newline.');
+    return DEFAULT_PERMISSIONS_POLICY;
+  }
+  return policy;
 }
 
 const FRAME_ACTIONS = new Set<FrameOptionsAction>(['deny', 'sameorigin']);
@@ -158,6 +179,7 @@ export function buildSecurityHeaderOptions(
     crossOriginOpenerPolicy: openerPolicy === false ? false : { policy: openerPolicy },
     crossOriginResourcePolicy: resourcePolicy === false ? false : { policy: resourcePolicy },
     referrerPolicy: referrerToken === false ? false : { policy: referrerToken },
+    permissionsPolicy: parsePermissionsPolicy(env.PERMISSIONS_POLICY),
   };
 }
 
@@ -177,5 +199,22 @@ export function createSecurityHeaders(env: NodeJS.ProcessEnv = process.env): Req
     logger.warn('[SecurityHeaders] Disabled via SECURITY_HEADERS; no baseline headers are set.');
     return null;
   }
-  return helmet(options) as RequestHandler;
+  const { permissionsPolicy, ...helmetOptions } = options;
+  const helmetMiddleware = helmet(helmetOptions) as RequestHandler;
+  if (permissionsPolicy === false) {
+    return helmetMiddleware;
+  }
+  const permissionsPolicyMiddleware: RequestHandler = (_req, res, next) => {
+    res.setHeader('Permissions-Policy', permissionsPolicy);
+    next();
+  };
+  return (req, res, next) => {
+    helmetMiddleware(req, res, (err?: unknown) => {
+      if (err) {
+        next(err);
+        return;
+      }
+      permissionsPolicyMiddleware(req, res, next);
+    });
+  };
 }

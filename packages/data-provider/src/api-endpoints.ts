@@ -515,6 +515,8 @@ export const getAllPromptGroups = () => `${prompts()}/all`;
 /* Scheduled chats */
 export const schedules = () => `${BASE_URL}/api/schedules`;
 export const schedule = (id: string) => `${schedules()}/${encodeURIComponent(id)}`;
+export const scheduleRuns = (limit?: number) =>
+  `${schedules()}/runs${limit != null ? `?limit=${encodeURIComponent(String(limit))}` : ''}`;
 export const runSchedule = (id: string) => `${schedule(id)}/run`;
 
 /* Skills */

@@ -104,6 +104,8 @@ export interface SharedLinksListParams {
 }
 
 export type SharedLinkItem = {
+  /** Mongo resource id used for per-link permission management. */
+  _id?: string;
   shareId: string;
   title: string;
   createdAt: string;
@@ -112,6 +114,10 @@ export type SharedLinkItem = {
   lastViewedAt?: string;
   expiredAt?: string;
   passwordProtected?: boolean;
+  /** Whether a public viewer grant currently exists. */
+  public?: boolean;
+  publicAccessRoleId?: string;
+  accessRoleId?: string;
 };
 
 export interface SharedLinksResponse {

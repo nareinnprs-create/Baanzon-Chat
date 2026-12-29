@@ -26,5 +26,6 @@ const handlers = createAdminStatusHandlers({
 router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess, requireReadConfigs);
 
 router.get('/', handlers.getStatus);
+router.get('/sso', handlers.getSsoStatus);
 
 module.exports = router;

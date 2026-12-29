@@ -206,7 +206,15 @@ describe('retention policy methods and purge', () => {
       uploadDays: null,
       auditDays: 365,
     });
-    expect(created).toMatchObject({ conversationDays: 30, uploadDays: null, auditDays: 365 });
+    expect(created).toMatchObject({
+      conversationDays: 30,
+      uploadDays: null,
+      auditDays: 365,
+      memoryDays: null,
+      artifactDays: null,
+      workflowDays: null,
+      indiaRecordDays: null,
+    });
     await expect(
       methods.createRetentionPolicy('tenant-a', {
         scope: 'user',

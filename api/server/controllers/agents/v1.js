@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const fs = require('fs').promises;
 const { nanoid } = require('nanoid');
 const { logger } = require('@librechat/data-schemas');
+const { validateMagicBytes, assertSafeUpload } = require('~/server/utils/magicBytes');
 const {
   refreshS3Url,
   splitMCPToolKey,
@@ -1957,6 +1958,36 @@ const uploadAgentAvatarHandler = async (req, res) => {
       if (uninspectableField != null) {
         return res.status(400).json(contentFilterUninspectableResponse(uninspectableField));
       }
+    }
+    const magicError = await validateMagicBytes(
+      req.file.path,
+      req.file.mimetype,
+      req.file.originalname,
+    );
+    if (magicError) {
+      return res.status(400).json({ message: magicError });
+    }
+    try {
+      await assertSafeUpload(
+        {
+          path: req.file.path,
+          mimetype: req.file.mimetype,
+          originalname: req.file.originalname,
+          size: req.file.size,
+        },
+        {
+          scannerUrl: process.env.UPLOAD_SCAN_URL,
+          timeoutMs: Number(process.env.UPLOAD_SCAN_TIMEOUT_MS) || undefined,
+          skipMagicBytes: true,
+        },
+      );
+    } catch (scanError) {
+      if (scanError?.name === 'UploadScanError') {
+        return res
+          .status(scanError.statusCode || 400)
+          .json({ message: scanError.message, code: scanError.code });
+      }
+      throw scanError;
     }
 
     const { agent_id } = req.params;

@@ -133,7 +133,10 @@ jobs:
           echo "$SSH_KEY" > pod_key
           chmod 600 pod_key
           SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -o ConnectTimeout=30)
+          # pod-apply-release.sh runs `node scripts/run-migrations.js --tenant`
+          # from the staged slot before booting/flipping (timeout 600s, aborts on
+          # failure or missing tenant index). See docs/deploy-migrations.md.
           ssh -i pod_key -p "${{ secrets.POD_SSH_PORT }}" "${SSH_OPTS[@]}" \
             "root@${{ secrets.POD_SSH_HOST }}" \
-            "chmod +x /workspace/_release/pod-apply-release.sh && timeout 5400 env MODE='$MODE' /workspace/_release/pod-apply-release.sh"
+            "chmod +x /workspace/_release/pod-apply-release.sh && timeout 5400 env MODE='$MODE' MIGRATION_TIMEOUT_SECONDS=600 /workspace/_release/pod-apply-release.sh"
           rm -f pod_key

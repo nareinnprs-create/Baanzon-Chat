@@ -41,6 +41,12 @@ const middleware = require('~/server/middleware');
 
 const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
 
+/**
+ * Admin login, OAuth callbacks, /verify and /oauth/exchange/refresh are the
+ * enrollment/login surface an admin needs BEFORE 2FA is enrolled, so they stay
+ * outside requireAdminMfa. Every other admin mutation/read route requires it.
+ */
+
 const setBalanceConfig = createSetBalanceConfig({
   getAppConfig,
   findBalanceByUser,

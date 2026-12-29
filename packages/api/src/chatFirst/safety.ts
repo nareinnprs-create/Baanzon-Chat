@@ -106,7 +106,11 @@ export interface ApprovalTokenResult {
 
 export type ApprovalTokenVerification =
   | { ok: true; expiresAt: number }
-  | { ok: false; code: 'APPROVAL_INVALID' | 'APPROVAL_EXPIRED'; error: string };
+  | {
+      ok: false;
+      code: 'APPROVAL_INVALID' | 'APPROVAL_EXPIRED' | 'APPROVAL_UNAVAILABLE';
+      error: string;
+    };
 
 interface ApprovalTokenPayload {
   v: 1;
@@ -123,13 +127,12 @@ let processFallbackSecret: Buffer | null = null;
 let warnedMissingApprovalSecret = false;
 
 /**
- * Secret resolution order: CHAT_FIRST_APPROVAL_SECRET, then a domain-separated
- * derivation from JWT_SECRET or CREDENTIALS_KEY/CREDS_KEY, then a random
- * process-local key. The last fallback needs no config but tokens only verify
- * in the process that minted them (lost on restart, not shared across
- * replicas); set CHAT_FIRST_APPROVAL_SECRET for multi-replica deployments.
+ * Secret resolution order: CHAT_FIRST_APPROVAL_SECRET; in production the
+ * explicit secret is mandatory (fail closed). Outside production it falls back
+ * to a domain-separated derivation from JWT_SECRET or CREDENTIALS_KEY/CREDS_KEY,
+ * then a random process-local key so local development needs no config.
  */
-function getApprovalSecret(): Buffer {
+function getApprovalSecret(): Buffer | null {
   const explicit = process.env.CHAT_FIRST_APPROVAL_SECRET?.trim();
   if (explicit) {
     return createHash('sha256').update(`${APPROVAL_SECRET_PREFIX}explicit:${explicit}`).digest();
@@ -137,8 +140,11 @@ function getApprovalSecret(): Buffer {
   if (!warnedMissingApprovalSecret) {
     warnedMissingApprovalSecret = true;
     logger.warn(
-      '[chatFirst] CHAT_FIRST_APPROVAL_SECRET is not set; approval tokens fall back to a derived or process-local key. Set CHAT_FIRST_APPROVAL_SECRET so approvals verify across replicas and restarts.',
+      '[chatFirst] CHAT_FIRST_APPROVAL_SECRET is not set; approval tokens are unavailable in production and fall back to a derived or process-local key otherwise. Set CHAT_FIRST_APPROVAL_SECRET.',
     );
+  }
+  if (process.env.NODE_ENV === 'production') {
+    return null;
   }
   const jwt = process.env.JWT_SECRET?.trim();
   if (jwt) {
@@ -187,11 +193,19 @@ export function hashApprovalInput(input: unknown): string {
   return createHash('sha256').update(canonicalJson(input)).digest('hex');
 }
 
-function signApprovalPayload(encodedPayload: string): string {
-  return createHmac('sha256', getApprovalSecret()).update(encodedPayload).digest('base64url');
+function signApprovalPayload(encodedPayload: string, secret: Buffer): string {
+  return createHmac('sha256', secret).update(encodedPayload).digest('base64url');
 }
 
 export function createApprovalToken(params: CreateApprovalTokenParams): ApprovalTokenResult {
+  const secret = getApprovalSecret();
+  if (!secret) {
+    const error = new Error('Approval signing secret is not configured') as Error & {
+      code?: string;
+    };
+    error.code = 'APPROVAL_UNAVAILABLE';
+    throw error;
+  }
   const now = params.now ?? Date.now();
   const ttlMs = params.ttlMs && params.ttlMs > 0 ? params.ttlMs : APPROVAL_TOKEN_TTL_MS;
   const payload: ApprovalTokenPayload = {
@@ -204,7 +218,7 @@ export function createApprovalToken(params: CreateApprovalTokenParams): Approval
     exp: now + ttlMs,
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const signature = signApprovalPayload(encodedPayload);
+  const signature = signApprovalPayload(encodedPayload, secret);
   return { token: `${encodedPayload}.${signature}`, expiresAt: payload.exp };
 }
 
@@ -218,6 +232,14 @@ export function verifyApprovalToken(
     code: 'APPROVAL_INVALID',
     error: 'Approval token is missing or invalid.',
   };
+  const secret = getApprovalSecret();
+  if (!secret) {
+    return {
+      ok: false,
+      code: 'APPROVAL_UNAVAILABLE',
+      error: 'Approval signing secret is not configured.',
+    };
+  }
   if (typeof token !== 'string' || !token) {
     return invalid;
   }
@@ -226,7 +248,7 @@ export function verifyApprovalToken(
     return invalid;
   }
   const [encodedPayload, providedSignature] = parts;
-  const expectedSignature = signApprovalPayload(encodedPayload);
+  const expectedSignature = signApprovalPayload(encodedPayload, secret);
   const providedBuffer = Buffer.from(providedSignature, 'base64url');
   const expectedBuffer = Buffer.from(expectedSignature, 'base64url');
   if (
@@ -310,6 +332,9 @@ export function capToolResult(value: unknown, maxChars: number = MAX_TOOL_OUTPUT
         'approval',
         'pendingApproval',
         'clientAction',
+        'oauth_url',
+        'oauthUrl',
+        'action',
       ]) {
         if (source[key] !== undefined) {
           capped[key] = source[key];

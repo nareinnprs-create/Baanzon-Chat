@@ -9,6 +9,8 @@ const {
   createBatchHandlers,
   createBatchProcessor,
   createUsageHandlers,
+  createRequestLogHandlers,
+  createOAuthClientHandlers,
   createFileHandlers,
   createCaptureRequest,
   createCaptureResponse,
@@ -20,6 +22,7 @@ const {
   GetModelController,
 } = require('~/server/controllers/agents/openai');
 const { configMiddleware, requireJwtAuth } = require('~/server/middleware');
+const checkIpAllowlist = require('~/server/middleware/ipAllowlist');
 const { getAppConfig } = require('~/server/services/Config');
 const { processDeleteRequest } = require('~/server/services/Files/process');
 const { createMulterInstance } = require('./files/multer');
@@ -162,6 +165,16 @@ const usageHandlers = createUsageHandlers({
   sumUsageRecords: db.sumUsageRecords,
 });
 
+const requestLogHandlers = createRequestLogHandlers({
+  listUsageRecords: db.listUsageRecords,
+});
+
+const oauthClientHandlers = createOAuthClientHandlers({
+  createOAuthClient: db.createOAuthClient,
+  listOAuthClients: db.listOAuthClients,
+  revokeOAuthClient: db.revokeOAuthClient,
+});
+
 const fileHandlers = createFileHandlers({
   listFiles: async ({ userId }) => (await db.getFiles({ user: userId })) ?? [],
   getFile: async (fileId, userId) => {
@@ -243,6 +256,8 @@ function attachChatWebhookEvents(req, res, emit) {
 router.use(preAuthTenantMiddleware);
 router.use(publicApiAuth);
 router.use(syncTenantFromRequest);
+// API-key routes do not pass through requireJwtAuth, so enforce the enterprise IP allowlist here too.
+router.use(checkIpAllowlist);
 
 const modelsRouter = express.Router();
 modelsRouter.use(requirePublicApiScope('models'));
@@ -396,6 +411,13 @@ developerBatches.get('/:id/results', batchHandlers.results);
 developerRouter.use('/batches', developerBatches);
 
 developerRouter.get('/usage', usageHandlers.getUsage);
+developerRouter.get('/request-logs', requestLogHandlers.list);
+
+const developerOAuthClients = express.Router();
+developerOAuthClients.get('/', oauthClientHandlers.list);
+developerOAuthClients.post('/', oauthClientHandlers.create);
+developerOAuthClients.post('/:id/revoke', oauthClientHandlers.revoke);
+developerRouter.use('/oauth-clients', developerOAuthClients);
 
 router.developer = developerRouter;
 router.emitWebhookEvent = emitWebhookEvent;

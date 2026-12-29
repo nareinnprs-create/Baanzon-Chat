@@ -105,6 +105,9 @@ const MemoryEntrySchema: Schema<IMemoryEntry> = new Schema({
 
 MemoryEntrySchema.index({ userId: 1, agentId: 1, key: 1 });
 MemoryEntrySchema.index({ userId: 1, 'embedding.vectorId': 1 });
+/** Tenant-scoped recall/backfill scans; mirrors the tenant isolation filter. */
+MemoryEntrySchema.index({ tenantId: 1, userId: 1, updated_at: -1, _id: -1 });
+MemoryEntrySchema.index({ tenantId: 1, userId: 1, 'embedding.vectorId': 1 });
 /** Expired memories are removed by MongoDB itself (TTL sweep runs every ~60s). */
 MemoryEntrySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 

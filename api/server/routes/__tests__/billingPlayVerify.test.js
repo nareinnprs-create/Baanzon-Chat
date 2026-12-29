@@ -19,6 +19,13 @@ jest.mock('~/db/models', () => ({
   BillingPayment: {
     findOne: jest.fn(),
     create: jest.fn(),
+    updateOne: jest.fn(),
+    deleteOne: jest.fn(),
+  },
+  BillingWebhookEvent: {
+    create: jest.fn(),
+    findOne: jest.fn(),
+    updateOne: jest.fn(),
     deleteOne: jest.fn(),
   },
 }));
@@ -84,6 +91,7 @@ describe('Play verify idempotency', () => {
     jest.clearAllMocks();
     BillingPayment.findOne.mockResolvedValue(null);
     BillingPayment.deleteOne.mockResolvedValue({ deletedCount: 1 });
+    BillingPayment.updateOne.mockResolvedValue({ modifiedCount: 1 });
     BillingPayment.create.mockImplementation(async (doc) => createdDoc(doc));
     usage.grantPack.mockResolvedValue(undefined);
     usage.setSubscription.mockResolvedValue(undefined);
@@ -116,13 +124,17 @@ describe('Play verify idempotency', () => {
         productId: PACK_PRODUCT,
         pack: 'pro_pack',
         kind: 'pack',
-        status: 'paid',
+        status: 'pending',
       }),
     );
     expect(usage.grantPack).toHaveBeenCalledTimes(1);
-    expect(usage.grantPack).toHaveBeenCalledWith('u1', 500, 30);
+    expect(usage.grantPack).toHaveBeenCalledWith('u1', 500, 30, 'play:GPA.ORDER-1');
     expect(BillingPayment.create.mock.invocationCallOrder[0]).toBeLessThan(
       usage.grantPack.mock.invocationCallOrder[0],
+    );
+    expect(BillingPayment.updateOne).toHaveBeenCalledWith(
+      { _id: 'pay1' },
+      { $set: { status: 'paid', acknowledgedAt: expect.any(Date) } },
     );
   });
 
@@ -136,6 +148,7 @@ describe('Play verify idempotency', () => {
     expect(calls.publisherGets).toBe(1);
 
     const stored = createdDoc(BillingPayment.create.mock.calls[0][0]);
+    stored.status = 'paid';
     BillingPayment.findOne.mockResolvedValue(stored);
 
     const replay = await request(app())
@@ -162,6 +175,7 @@ describe('Play verify idempotency', () => {
       .send({ purchaseToken: 'token-a', productId: PACK_PRODUCT });
     expect(first.status).toBe(200);
     const existing = createdDoc(BillingPayment.create.mock.calls[0][0]);
+    existing.status = 'paid';
 
     BillingPayment.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
     BillingPayment.create.mockRejectedValueOnce(
@@ -201,6 +215,54 @@ describe('Play verify idempotency', () => {
       .send({ purchaseToken: 'token-fail', productId: PACK_PRODUCT });
     expect(retry.status).toBe(200);
     expect(usage.grantPack).toHaveBeenCalledTimes(2);
+    expect(usage.grantPack.mock.calls[0][3]).toBe(usage.grantPack.mock.calls[1][3]);
+  });
+
+  it('resumes a pending/processing reservation left by a crash without re-verifying', async () => {
+    const calls = installGoogleFetch();
+    BillingPayment.findOne.mockResolvedValue({
+      _id: 'pay-stuck',
+      source: 'play',
+      userId: 'u1',
+      externalId: 'GPA.STUCK',
+      productId: PACK_PRODUCT,
+      kind: 'pack',
+      pack: 'pro_pack',
+      status: 'processing',
+    });
+    const res = await request(app())
+      .post('/verify')
+      .send({ purchaseToken: 'token-stuck', productId: PACK_PRODUCT });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ verified: true, idempotent: true, pack: 'pro_pack' });
+    expect(usage.grantPack).toHaveBeenCalledWith('u1', 500, 30, 'play:GPA.STUCK');
+    expect(BillingPayment.updateOne).toHaveBeenCalledWith(
+      { _id: 'pay-stuck' },
+      { $set: { status: 'paid' } },
+    );
+    expect(calls.publisherGets).toBe(0);
+    expect(BillingPayment.create).not.toHaveBeenCalled();
+  });
+
+  it('re-grants with the same idempotency key after a crash between grant and finalize', async () => {
+    BillingPayment.updateOne
+      .mockResolvedValueOnce({ modifiedCount: 1 })
+      .mockRejectedValueOnce(new Error('crash before finalize'));
+
+    const first = await request(app())
+      .post('/verify')
+      .send({ purchaseToken: 'token-crash', productId: PACK_PRODUCT });
+    expect(first.status).toBe(500);
+    expect(usage.grantPack).toHaveBeenCalledTimes(1);
+    expect(BillingPayment.deleteOne).toHaveBeenCalledWith({ _id: 'pay1' });
+
+    const retry = await request(app())
+      .post('/verify')
+      .send({ purchaseToken: 'token-crash', productId: PACK_PRODUCT });
+    expect(retry.status).toBe(200);
+    expect(usage.grantPack).toHaveBeenCalledTimes(2);
+    expect(usage.grantPack.mock.calls[0][3]).toBe('play:GPA.ORDER-1');
+    expect(usage.grantPack.mock.calls[1][3]).toBe('play:GPA.ORDER-1');
   });
 
   it('rejects a purchase token already recorded for another account', async () => {

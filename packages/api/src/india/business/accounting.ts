@@ -1,15 +1,23 @@
 import { exportInvoiceXml, type InvoiceData } from './billing';
+import { verifyHmacSignature } from './signature';
 
 export type AccountingSyncProvider = 'tally' | 'zoho';
 
 export class AccountingSyncError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message: string) {
+  retryable: boolean;
+  attempts?: number;
+  constructor(status: number, code: string, message: string, retryable?: boolean) {
     super(message);
     this.name = 'AccountingSyncError';
     this.status = status;
     this.code = code;
+    this.retryable =
+      retryable ??
+      (status >= 500 &&
+        code !== 'accounting_sync_not_configured' &&
+        code !== 'accounting_sync_unavailable');
   }
 }
 
@@ -177,4 +185,206 @@ export function createAccountingSyncAdapter(
       return { ok: true, provider: config.provider, reference, status: response.status };
     },
   };
+}
+
+export interface AccountingSyncRetryOptions {
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+function clampAttempts(value: number | undefined): number {
+  if (value == null || !Number.isFinite(value) || value <= 0) {
+    return 3;
+  }
+  return Math.min(10, Math.max(1, Math.floor(value)));
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Retries a transient accounting sync failure with bounded exponential backoff.
+ * Unconfigured/unavailable failures are not retried; the last error is rethrown
+ * with `attempts` set so the handler can record a dead letter.
+ */
+export async function syncInvoiceWithRetry(
+  adapter: Pick<AccountingSyncAdapter, 'syncInvoice'>,
+  invoice: InvoiceData,
+  options: AccountingSyncRetryOptions = {},
+): Promise<{
+  ok: true;
+  provider: AccountingSyncProvider;
+  reference: string | null;
+  status: number;
+  attempts: number;
+}> {
+  const maxAttempts = clampAttempts(options.maxAttempts);
+  const baseDelayMs =
+    options.baseDelayMs != null && Number.isFinite(options.baseDelayMs) && options.baseDelayMs >= 0
+      ? Math.floor(options.baseDelayMs)
+      : 100;
+  const sleep = options.sleep ?? defaultSleep;
+  let attempt = 0;
+  for (;;) {
+    attempt += 1;
+    try {
+      const result = await adapter.syncInvoice(invoice);
+      return { ...result, attempts: attempt };
+    } catch (error) {
+      const retryable = error instanceof AccountingSyncError ? error.retryable : true;
+      if (!retryable || attempt >= maxAttempts) {
+        if (error instanceof AccountingSyncError) {
+          error.attempts = attempt;
+        }
+        throw error;
+      }
+      await sleep(baseDelayMs * 2 ** (attempt - 1));
+    }
+  }
+}
+
+export interface AccountingSyncDeadLetter {
+  id: string;
+  invoiceNumber: string;
+  provider: AccountingSyncProvider;
+  code: string;
+  status: number;
+  attempts: number;
+  message: string;
+  deadLetteredAt: string;
+}
+
+export interface AccountingSyncQueueJob {
+  id: string;
+  invoice: InvoiceData;
+  attempts: number;
+  state: 'queued' | 'synced' | 'dead_letter';
+  reference?: string | null;
+  error?: { code: string; status: number; message: string };
+}
+
+export interface AccountingSyncQueue {
+  enqueue(invoice: InvoiceData): AccountingSyncQueueJob;
+  processNext(): Promise<
+    | { status: 'empty' }
+    | { status: 'synced'; job: AccountingSyncQueueJob }
+    | { status: 'dead_letter'; job: AccountingSyncQueueJob; deadLetter: AccountingSyncDeadLetter }
+  >;
+  pending(): AccountingSyncQueueJob[];
+  deadLetters(): AccountingSyncDeadLetter[];
+}
+
+/**
+ * Bounded in-process retry queue with a dead-letter list. Durable queueing
+ * across restarts is an operator/external concern; this seam keeps failed jobs
+ * inspectable and retryable within the process.
+ */
+export function createAccountingSyncQueue(options: {
+  adapter: Pick<AccountingSyncAdapter, 'provider' | 'syncInvoice'>;
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  maxDeadLetters?: number;
+  now?: () => Date;
+  generateId?: () => string;
+}): AccountingSyncQueue {
+  const pendingJobs: AccountingSyncQueueJob[] = [];
+  const deadLetterJobs: AccountingSyncDeadLetter[] = [];
+  const maxDeadLetters = Math.max(1, Math.min(1000, Math.floor(options.maxDeadLetters ?? 100)));
+  const now = options.now ?? (() => new Date());
+  let sequence = 0;
+  const nextId = () => options.generateId?.() ?? `acct-${now().getTime()}-${++sequence}`;
+
+  return {
+    enqueue(invoice) {
+      const job: AccountingSyncQueueJob = {
+        id: nextId(),
+        invoice,
+        attempts: 0,
+        state: 'queued',
+      };
+      pendingJobs.push(job);
+      return job;
+    },
+    pending() {
+      return pendingJobs.filter((job) => job.state === 'queued');
+    },
+    deadLetters() {
+      return [...deadLetterJobs];
+    },
+    async processNext() {
+      const job = pendingJobs.find((entry) => entry.state === 'queued');
+      if (!job) {
+        return { status: 'empty' };
+      }
+      try {
+        const result = await syncInvoiceWithRetry(options.adapter, job.invoice, {
+          maxAttempts: options.maxAttempts,
+          baseDelayMs: options.baseDelayMs,
+          sleep: options.sleep,
+        });
+        job.attempts = result.attempts;
+        job.state = 'synced';
+        job.reference = result.reference;
+        return { status: 'synced', job };
+      } catch (error) {
+        const syncError =
+          error instanceof AccountingSyncError
+            ? error
+            : new AccountingSyncError(502, 'accounting_sync_failed', 'Accounting sync failed');
+        job.attempts = syncError.attempts ?? 1;
+        job.state = 'dead_letter';
+        job.error = {
+          code: syncError.code,
+          status: syncError.status,
+          message: syncError.message,
+        };
+        const deadLetter: AccountingSyncDeadLetter = {
+          id: job.id,
+          invoiceNumber: job.invoice.invoiceNumber,
+          provider: options.adapter.provider,
+          code: syncError.code,
+          status: syncError.status,
+          attempts: job.attempts,
+          message: syncError.message,
+          deadLetteredAt: now().toISOString(),
+        };
+        deadLetterJobs.push(deadLetter);
+        if (deadLetterJobs.length > maxDeadLetters) {
+          deadLetterJobs.splice(0, deadLetterJobs.length - maxDeadLetters);
+        }
+        return { status: 'dead_letter', job, deadLetter };
+      }
+    },
+  };
+}
+
+export interface AccountingWebhookConfig {
+  configured: boolean;
+  secret: string;
+  missing: string[];
+}
+
+export function resolveAccountingWebhookConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): AccountingWebhookConfig {
+  const secret = envString(env, 'ACCOUNTING_WEBHOOK_SECRET');
+  return {
+    configured: Boolean(secret),
+    secret,
+    missing: secret ? [] : ['ACCOUNTING_WEBHOOK_SECRET'],
+  };
+}
+
+export function verifyAccountingWebhookSignature(
+  rawBody: string,
+  signature: unknown,
+  secret: string,
+): boolean {
+  return verifyHmacSignature(rawBody, signature, secret);
 }

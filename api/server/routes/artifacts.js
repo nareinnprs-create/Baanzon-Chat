@@ -1,6 +1,11 @@
 const express = require('express');
 const mongoose = require('mongoose');
-const { createArtifactHandlers, createArtifactGalleryHandlers } = require('@librechat/api');
+const {
+  createArtifactHandlers,
+  createArtifactGalleryHandlers,
+  ioredisClient,
+  cacheConfig,
+} = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const db = require('~/models');
 
@@ -23,6 +28,7 @@ const handlers = createArtifactHandlers(artifactDeps);
 const gallery = createArtifactGalleryHandlers({
   ...artifactDeps,
   gallery: () => mongoose.connection.db.collection('artifact_gallery'),
+  redis: cacheConfig?.USE_REDIS ? ioredisClient : null,
 });
 
 router.use(requireJwtAuth);

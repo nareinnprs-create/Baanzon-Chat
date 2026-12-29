@@ -7,6 +7,13 @@ export interface CloudFrontFullConfig extends NonNullable<CloudFrontConfig> {
   keyPairId: string | null;
 }
 
+/**
+ * CloudFront signed URLs are bearer credentials: config may request a shorter
+ * expiry (default 1 hour) but runtime clamps anything longer to 24h, and
+ * callers must re-request a fresh signed URL after expiry rather than storing
+ * the signed URL as permanent state.
+ */
+
 let cloudFrontConfig: CloudFrontFullConfig | null = null;
 
 export function initializeCloudFront(config: CloudFrontConfig): boolean {

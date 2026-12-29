@@ -14,15 +14,31 @@ let _mockDeleteOptions: { onSuccess?: () => Promise<void>; onError?: (error: unk
 let mockUpdateOptions: { onSuccess?: () => Promise<void>; onError?: (error: unknown) => void } = {};
 let mockLinks = [
   {
+    _id: 'link-db-1',
     shareId: 'share-1',
     title: 'Chat A',
     createdAt: '2026-01-01T00:00:00.000Z',
     conversationId: 'convo-1',
     viewCount: 3,
     passwordProtected: true,
+    public: true,
+    publicAccessRoleId: 'sharedLink_viewer',
     expiredAt: null as string | null,
   },
 ];
+
+jest.mock('~/components/Sharing/GenericGrantAccessDialog', () => ({
+  __esModule: true,
+  default: ({
+    children,
+    resourceDbId,
+    resourceType,
+  }: {
+    children?: React.ReactNode;
+    resourceDbId?: string;
+    resourceType?: string;
+  }) => <div data-testid={`grant-dialog-${resourceType}-${resourceDbId}`}>{children}</div>,
+}));
 
 jest.mock('~/data-provider', () => ({
   useSharedLinksQuery: () => ({
@@ -108,12 +124,15 @@ describe('SharedLinks manager', () => {
   beforeEach(() => {
     mockLinks = [
       {
+        _id: 'link-db-1',
         shareId: 'share-1',
         title: 'Chat A',
         createdAt: '2026-01-01T00:00:00.000Z',
         conversationId: 'convo-1',
         viewCount: 3,
         passwordProtected: true,
+        public: true,
+        publicAccessRoleId: 'sharedLink_viewer',
         expiredAt: null,
       },
     ];
@@ -127,6 +146,15 @@ describe('SharedLinks manager', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('exposes per-link access management when the list returns the link _id', async () => {
+    renderSharedLinks();
+    await openManager();
+    expect(screen.getByTestId('grant-dialog-sharedLink-link-db-1')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'com_ui_shared_link_manage_access' }),
+    ).toBeInTheDocument();
   });
 
   it('edits expiry and password through the update mutation', async () => {

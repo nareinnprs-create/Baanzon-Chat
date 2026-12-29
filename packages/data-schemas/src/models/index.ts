@@ -6,6 +6,7 @@ import { createSkillSyncCredentialModel } from './skillSyncCredential';
 import { createOpenIDRefreshFlightModel } from './openidRefreshFlight';
 import { createKnowledgeCollectionModel } from './knowledgeCollection';
 import { createStudySessionModel, createStudySetModel } from './study';
+import { createBillingWebhookEventModel } from './billingWebhookEvent';
 import { createAgentTriggerUserPurgeModel } from './triggerUserPurge';
 import { createWorkflowApprovalAuditModel } from './workflowApproval';
 import { createRefreshTokenBridgeModel } from './refreshTokenBridge';
@@ -33,6 +34,7 @@ import { createWorkflowRunModel } from './workflowRun';
 import { createUsageRecordModel } from './usageRecord';
 import { createChatProjectModel } from './chatProject';
 import { createAgentApiKeyModel } from './agentApiKey';
+import { createOAuthClientModel } from './oauthClient';
 import { createTransactionModel } from './transaction';
 import { createPromptGroupModel } from './promptGroup';
 import { createSystemGrantModel } from './systemGrant';
@@ -96,6 +98,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   Message: ReturnType<typeof createMessageModel>;
   Agent: ReturnType<typeof createAgentModel>;
   AgentApiKey: ReturnType<typeof createAgentApiKeyModel>;
+  OAuthClient: ReturnType<typeof createOAuthClientModel>;
   AgentCategory: ReturnType<typeof createAgentCategoryModel>;
   MCPServer: ReturnType<typeof createMCPServerModel>;
   Role: ReturnType<typeof createRoleModel>;
@@ -163,6 +166,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   EvalRun: ReturnType<typeof createEvalRunModel>;
   Feedback: ReturnType<typeof createFeedbackModel>;
   BillingPayment: ReturnType<typeof createBillingPaymentModel>;
+  BillingWebhookEvent: ReturnType<typeof createBillingWebhookEventModel>;
   AudioOverview: ReturnType<typeof createAudioOverviewModel>;
   BrowserRun: ReturnType<typeof createBrowserRunModel>;
   Connector: ReturnType<typeof createConnectorModel>;
@@ -184,6 +188,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     Message: createMessageModel(mongoose),
     Agent: createAgentModel(mongoose),
     AgentApiKey: createAgentApiKeyModel(mongoose),
+    OAuthClient: createOAuthClientModel(mongoose),
     AgentCategory: createAgentCategoryModel(mongoose),
     MCPServer: createMCPServerModel(mongoose),
     Role: createRoleModel(mongoose),
@@ -251,6 +256,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     EvalRun: createEvalRunModel(mongoose),
     Feedback: createFeedbackModel(mongoose),
     BillingPayment: createBillingPaymentModel(mongoose),
+    BillingWebhookEvent: createBillingWebhookEventModel(mongoose),
     AudioOverview: createAudioOverviewModel(mongoose),
     BrowserRun: createBrowserRunModel(mongoose),
     Connector: createConnectorModel(mongoose),

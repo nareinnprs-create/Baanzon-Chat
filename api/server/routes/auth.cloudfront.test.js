@@ -7,6 +7,13 @@ jest.mock('@librechat/api', () => ({
   createRouteAudit: jest.fn(() => (req, res, next) => next()),
   createSetBalanceConfig: jest.fn(() => (req, res, next) => next()),
   forceRefreshCloudFrontAuthCookies: (...args) => mockForceRefreshCloudFrontAuthCookies(...args),
+  createPasskeyHandlers: jest.fn(() => ({
+    getStatus: (req, res) => res.status(200).json({ available: false }),
+    registerOptions: (req, res) => res.status(501).json({}),
+    registerVerify: (req, res) => res.status(501).json({}),
+    loginOptions: (req, res) => res.status(501).json({}),
+    loginVerify: (req, res) => res.status(501).json({}),
+  })),
 }));
 
 jest.mock('~/server/controllers/AuthController', () => ({

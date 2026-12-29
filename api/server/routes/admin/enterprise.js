@@ -16,6 +16,7 @@ const { SystemCapabilities, logger } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const { requireJwtAuth, requireAdminMfa, configMiddleware } = require('~/server/middleware');
 const { resetIpAllowlistCache } = require('~/server/middleware/ipAllowlist');
+const { deleteMeiliConversations } = require('~/server/services/Retention/scheduler');
 const db = require('~/models');
 
 const router = express.Router();
@@ -69,12 +70,17 @@ const retentionHandlers = createRetentionHandlers({
   updatePolicy: db.updateRetentionPolicy,
   deletePolicy: db.deleteRetentionPolicy,
   runPurge: db.runRetentionPurge,
+  meiliDelete: deleteMeiliConversations,
   getDefaults: (req) => {
     const retention = req.config?.enterprise?.retention;
     return {
       conversationDays: retention?.defaultConversationDays,
       uploadDays: retention?.defaultUploadDays,
       auditDays: retention?.defaultAuditDays,
+      memoryDays: retention?.defaultMemoryDays,
+      artifactDays: retention?.defaultArtifactDays,
+      workflowDays: retention?.defaultWorkflowDays,
+      indiaRecordDays: retention?.defaultIndiaRecordDays,
     };
   },
   audit: auditEntry,

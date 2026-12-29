@@ -109,7 +109,8 @@ export type ConnectorErrorCode =
   | 'oauth_failed'
   | 'provider_error'
   | 'unavailable'
-  | 'mock_disabled';
+  | 'mock_disabled'
+  | 'residency_unavailable';
 
 export class ConnectorError extends Error {
   readonly code: ConnectorErrorCode;
@@ -334,6 +335,8 @@ export interface ConnectorSyncJob {
   durationMs: number;
   resultCount: number | null;
   error: string | null;
+  /** Failed jobs are flagged for operator DLQ triage/retry. */
+  deadLettered?: boolean;
 }
 
 export interface ConnectorSyncLogEntry {

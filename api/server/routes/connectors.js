@@ -1,10 +1,44 @@
 const express = require('express');
-const { createConnectorService, createConnectorHandlers } = require('@librechat/api');
+const {
+  createConnectorService,
+  createConnectorHandlers,
+  createDurableConnectorSyncStore,
+  createResidencyEvaluator,
+  resolveResidencyDeployment,
+} = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const methods = require('~/models');
 
 const router = express.Router();
-const service = createConnectorService({ store: methods, env: process.env });
+const syncStore =
+  typeof createDurableConnectorSyncStore === 'function' &&
+  typeof methods.createIndiaRecord === 'function' &&
+  typeof methods.listIndiaRecords === 'function'
+    ? createDurableConnectorSyncStore(methods)
+    : undefined;
+const residencyEvaluator = createResidencyEvaluator({
+  listPolicies: (tenantId) =>
+    typeof methods.listEnterprisePolicies === 'function'
+      ? methods.listEnterprisePolicies('data_residency', tenantId)
+      : Promise.resolve([]),
+  getDeployment: () => resolveResidencyDeployment(undefined, process.env),
+});
+const service = createConnectorService({
+  store: methods,
+  env: process.env,
+  ...(syncStore ? { syncStore } : {}),
+  residencyCheck: async ({ userId, provider }) => {
+    let tenantId;
+    try {
+      const user =
+        typeof methods.findUser === 'function' ? await methods.findUser({ _id: userId }) : null;
+      tenantId = user?.tenantId;
+    } catch {
+      return { ok: false, code: 'residency_unavailable', reason: 'tenant_lookup_failed' };
+    }
+    return residencyEvaluator({ userId, tenantId, provider });
+  },
+});
 const handlers = createConnectorHandlers({ service });
 
 // Provider redirects land here without a bearer token; the signed OAuth state

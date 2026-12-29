@@ -18,8 +18,21 @@ test('manifest is a valid MV3 extension', () => {
   assert.equal(manifest.options_ui.page, 'options/options.html');
 });
 
+test('extension pages enforce a restrictive CSP', () => {
+  assert.equal(
+    manifest.content_security_policy?.extension_pages,
+    "script-src 'self'; object-src 'none'",
+  );
+});
+
 test('manifest uses minimal permissions', () => {
-  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'contextMenus', 'scripting', 'sidePanel', 'storage']);
+  assert.deepEqual([...manifest.permissions].sort(), [
+    'activeTab',
+    'contextMenus',
+    'scripting',
+    'sidePanel',
+    'storage',
+  ]);
   assert.ok(!manifest.permissions.includes('<all_urls>'));
   assert.ok(!manifest.permissions.includes('tabs'));
   assert.ok(!manifest.permissions.includes('webRequest'));
@@ -39,7 +52,11 @@ test('all files referenced by the manifest exist', () => {
   for (const file of files) {
     assert.ok(fs.existsSync(path.join(ROOT, file)), `missing ${file}`);
   }
-  const html = [manifest.action.default_popup, manifest.side_panel.default_path, manifest.options_ui.page];
+  const html = [
+    manifest.action.default_popup,
+    manifest.side_panel.default_path,
+    manifest.options_ui.page,
+  ];
   for (const page of html) {
     const source = fs.readFileSync(path.join(ROOT, page), 'utf8');
     for (const match of source.matchAll(/(?:href|src)="([^"]+)"/g)) {

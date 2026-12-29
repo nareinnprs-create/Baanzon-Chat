@@ -1026,6 +1026,7 @@ const executeResponse = async (envelope, { req, res }) => {
             userId: principal.userId,
             memoryAvailable,
             getFormattedMemories: db.getFormattedMemories,
+            listIndiaRecords: db.listIndiaRecords,
           });
           return applyContextToAgent({
             agent: runAgent,

@@ -6,6 +6,7 @@ import type {
   ConnectorStore,
   UpsertConnectorConnectionInput,
 } from './types';
+import { createDurableConnectorSyncStore } from './sync';
 import { createConnectorService } from './service';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -187,6 +188,29 @@ describe('createConnectorService in mock mode', () => {
     );
   });
 
+  it('fails closed when the data-residency gate rejects the connector provider', async () => {
+    const { store } = createFakeStore();
+    const residencyCheck = jest.fn(async () => ({
+      ok: false as const,
+      code: 'residency_unavailable',
+      reason: 'provider_not_allowed:slack',
+    }));
+    const service = createConnectorService({
+      store,
+      env: { NODE_ENV: 'test', CONNECTORS_STATE_SECRET: 'test-secret' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+      residencyCheck,
+    });
+    await expect(service.executeTool('user-1', 'slack', 'list_channels', {})).rejects.toMatchObject(
+      {
+        code: 'residency_unavailable',
+        status: 451,
+      },
+    );
+    expect(residencyCheck).toHaveBeenCalledWith({ userId: 'user-1', provider: 'slack' });
+    expect(store.getConnectorConnectionWithTokens).not.toHaveBeenCalled();
+  });
+
   it('rejects unknown providers, operations and invalid state', async () => {
     const { store } = createFakeStore();
     const service = createConnectorService({
@@ -288,6 +312,89 @@ describe('createConnectorService in mock mode', () => {
     await expect(
       service.startOAuth('user-1', 'github', { redirectUri: REDIRECT_URI }),
     ).rejects.toMatchObject({ code: 'unavailable', status: 503 });
+  });
+
+  it('requires CONNECTORS_STATE_SECRET in production and fails closed without it', async () => {
+    const { store } = createFakeStore();
+    const service = createConnectorService({
+      store,
+      env: { NODE_ENV: 'production' } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    await expect(
+      service.startOAuth('user-1', 'github', { redirectUri: REDIRECT_URI }),
+    ).rejects.toMatchObject({ code: 'unavailable', status: 503 });
+    await expect(
+      service.handleCallback({
+        provider: 'github',
+        code: 'code',
+        state: 'state.sig',
+        redirectUri: REDIRECT_URI,
+      }),
+    ).rejects.toMatchObject({ code: 'unavailable', status: 503 });
+  });
+
+  it('persists sync jobs/logs across service instances through the durable store', async () => {
+    const records = new Map<
+      string,
+      { id: string; data: Record<string, unknown>; createdAt: string }
+    >();
+    let seq = 0;
+    const indiaRecords = {
+      async createIndiaRecord(userId: string, kind: string, data: Record<string, unknown>) {
+        seq += 1;
+        const id = `rec-${seq}`;
+        records.set(id, {
+          id,
+          data: { ...data, userId, kind },
+          createdAt: new Date(NOW.getTime() + seq).toISOString(),
+        });
+        return { id };
+      },
+      async listIndiaRecords(
+        userId: string,
+        kind: string,
+        options: { limit?: number; filter?: Record<string, unknown> } = {},
+      ) {
+        return [...records.values()]
+          .filter(
+            (row) =>
+              row.data.userId === userId &&
+              row.data.kind === kind &&
+              Object.entries(options.filter ?? {}).every(([key, value]) => row.data[key] === value),
+          )
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .slice(0, options.limit ?? 50)
+          .map((row) => ({ ...row, data: { ...row.data } }));
+      },
+      async deleteIndiaRecord(_userId: string, _kind: string, id: string) {
+        return records.delete(id);
+      },
+    };
+    const syncStore = createDurableConnectorSyncStore(indiaRecords, { now: () => NOW });
+    const { store } = createFakeStore();
+    const env = { NODE_ENV: 'test', CONNECTORS_STATE_SECRET: 'test-secret' } as NodeJS.ProcessEnv;
+    const first = createConnectorService({ store, env, syncStore, now: () => NOW });
+    const redirectUri = 'https://app.example/api/connectors/jira/oauth/callback';
+    const started = await first.startOAuth('user-1', 'jira', { redirectUri });
+    const state = new URL(started.authorizationUrl).searchParams.get('state') ?? '';
+    await first.handleCallback({ provider: 'jira', code: 'mock_jira', state, redirectUri });
+    const job = await first.startSync('user-1', 'jira');
+    expect(job.status).toBe('completed');
+
+    const second = createConnectorService({ store, env, syncStore, now: () => NOW });
+    const jobs = await second.listSyncJobs('user-1', 'jira');
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ id: job.id, status: 'completed', operation: 'list_items' });
+    const logs = await second.listSyncLogs('user-1', 'jira');
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ jobId: job.id, level: 'info' });
+
+    await expect(second.startSync('user-1', 'notion')).rejects.toMatchObject({
+      code: 'not_connected',
+    });
+    const failed = await second.listSyncJobs('user-1', 'notion');
+    expect(failed[0]).toMatchObject({ status: 'failed', deadLettered: true });
   });
 });
 

@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { logger } from '@librechat/data-schemas';
 import type { ArtifactType } from '@librechat/data-schemas';
 import type { Response } from 'express';
+import type { RateLimitRedisClient, SharedRateLimiter } from '~/utils/rateLimitStore';
 import type { ArtifactHandlerDeps } from './handlers';
 import type { ServerRequest } from '~/types/http';
+import { createSharedRateLimitStore } from '~/utils/rateLimitStore';
 import { ARTIFACT_TYPES } from './handlers';
 
 /** Minimal collection surface used for public artifact gallery entries. */
@@ -23,6 +25,11 @@ export interface ArtifactGalleryDeps extends ArtifactHandlerDeps {
   gallery: () => GalleryCollection;
   now?: () => Date;
   newId?: () => string;
+  redis?: RateLimitRedisClient | null;
+  rateLimits?: {
+    publish?: { limit?: number; windowMs?: number };
+    remix?: { limit?: number; windowMs?: number };
+  };
 }
 
 export interface ArtifactGalleryHandlers {
@@ -47,7 +54,9 @@ function artifactTypeOf(value: unknown): ArtifactType {
 }
 
 function tenantOf(req: ServerRequest): string | null {
-  const tenantId = (req.user as { tenantId?: unknown } | undefined)?.tenantId;
+  const tenantId =
+    (req as { tenantId?: unknown }).tenantId ??
+    (req.user as { tenantId?: unknown } | undefined)?.tenantId;
   return typeof tenantId === 'string' && tenantId.length > 0 ? tenantId : null;
 }
 
@@ -82,6 +91,42 @@ function galleryView(doc: Record<string, unknown>, includeContent: boolean) {
 export function createArtifactGalleryHandlers(deps: ArtifactGalleryDeps): ArtifactGalleryHandlers {
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? (() => randomUUID());
+  const limiters: Record<'publish' | 'remix', SharedRateLimiter> = {
+    publish: createSharedRateLimitStore({
+      limit: deps.rateLimits?.publish?.limit ?? 20,
+      windowMs: deps.rateLimits?.publish?.windowMs ?? 60_000,
+      prefix: 'artifacts:gallery:publish',
+      redis: deps.redis ?? null,
+      logger,
+    }),
+    remix: createSharedRateLimitStore({
+      limit: deps.rateLimits?.remix?.limit ?? 30,
+      windowMs: deps.rateLimits?.remix?.windowMs ?? 60_000,
+      prefix: 'artifacts:gallery:remix',
+      redis: deps.redis ?? null,
+      logger,
+    }),
+  };
+
+  async function checkRateLimit(
+    req: ServerRequest,
+    res: Response,
+    scope: 'publish' | 'remix',
+  ): Promise<Response | null> {
+    const userId = req.user?.id ?? 'anonymous';
+    const key = `${tenantOf(req) ?? 'global'}:${userId}:${scope}`;
+    const decision = await limiters[scope].check(key);
+    if (decision.allowed) {
+      return null;
+    }
+    const retryAfterSec = Math.max(1, Math.ceil(decision.retryAfterMs / 1000));
+    res.setHeader?.('Retry-After', String(retryAfterSec));
+    return res.status(429).json({
+      error: 'Too many requests',
+      code: 'rate_limited',
+      retryAfterMs: decision.retryAfterMs,
+    });
+  }
 
   async function ownedArtifact(req: ServerRequest) {
     const userId = req.user?.id ?? '';
@@ -93,6 +138,8 @@ export function createArtifactGalleryHandlers(deps: ArtifactGalleryDeps): Artifa
 
   async function publish(req: ServerRequest, res: Response): Promise<Response> {
     try {
+      const limited = await checkRateLimit(req, res, 'publish');
+      if (limited) return limited;
       const owned = await ownedArtifact(req);
       if ('error' in owned) {
         return res
@@ -204,6 +251,8 @@ export function createArtifactGalleryHandlers(deps: ArtifactGalleryDeps): Artifa
 
   async function remix(req: ServerRequest, res: Response): Promise<Response> {
     try {
+      const limited = await checkRateLimit(req, res, 'remix');
+      if (limited) return limited;
       const userId = req.user?.id ?? '';
       if (!userId) {
         return res.status(401).json({ error: 'Unauthorized' });

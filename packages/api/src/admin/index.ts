@@ -8,8 +8,17 @@ export { createAdminUsersHandlers } from './users';
 export { createAdminAuditLogHandlers } from './auditLog';
 export { createAdminUsageHandlers } from './usage';
 export type { AdminUsageHandlerDeps, AdminUsageRollupRow } from './usage';
-export { createAdminStatusHandlers, summarizeAdminConfigStatus } from './status';
-export type { AdminConfigStatus, AdminStatusDeps } from './status';
+export {
+  createAdminStatusHandlers,
+  summarizeAdminConfigStatus,
+  summarizeAdminSsoStatus,
+} from './status';
+export type {
+  AdminConfigStatus,
+  AdminStatusDeps,
+  AdminSsoProviderStatus,
+  AdminSsoStatus,
+} from './status';
 export { createAdminCodeEnvironmentHandlers } from './code';
 export { createAdminProvidersHandlers } from './providers';
 export type { AdminProvidersDeps, SanitizedCustomProvider } from './providers';

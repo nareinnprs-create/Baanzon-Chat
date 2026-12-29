@@ -6,6 +6,8 @@ const DEVICE_ID = '507f1f77bcf86cd799439012';
 
 const mockModels = {
   updateUserStatefulCodeEnvironment: jest.fn(),
+  getUserById: jest.fn(),
+  setUserLoginAlerts: jest.fn(),
   listActiveSessions: jest.fn(),
   deleteSessionForUser: jest.fn(),
   deleteAllUserSessions: jest.fn(),
@@ -157,5 +159,27 @@ describe('user session and device management routes', () => {
     });
     await request(buildApp()).post(`/api/devices/${DEVICE_ID}/revoke`).expect(404);
     expect(mockModels.updateDevice).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/user/security/login-alerts returns the server preference (default enabled)', async () => {
+    mockModels.getUserById.mockResolvedValue({ loginAlerts: undefined });
+    const response = await request(buildApp()).get('/api/user/security/login-alerts').expect(200);
+    expect(mockModels.getUserById).toHaveBeenCalledWith('user-1', 'loginAlerts');
+    expect(response.body).toEqual({ loginAlerts: true });
+  });
+
+  it('PATCH /api/user/security/login-alerts persists a boolean and rejects invalid input', async () => {
+    mockModels.setUserLoginAlerts.mockResolvedValue({ loginAlerts: false });
+    const saved = await request(buildApp())
+      .patch('/api/user/security/login-alerts')
+      .send({ loginAlerts: false })
+      .expect(200);
+    expect(mockModels.setUserLoginAlerts).toHaveBeenCalledWith('user-1', false);
+    expect(saved.body).toEqual({ loginAlerts: false });
+
+    await request(buildApp())
+      .patch('/api/user/security/login-alerts')
+      .send({ loginAlerts: 'no' })
+      .expect(400);
   });
 });

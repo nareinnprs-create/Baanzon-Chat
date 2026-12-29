@@ -4,6 +4,7 @@ import { logger, encodeCursor } from '@librechat/data-schemas';
 import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import type { Request, Response } from 'express';
 import type { PublicApiRequest } from './auth';
+import { fetchWithPinnedDns } from '../protection/pinnedFetch';
 import { sendOpenAIError } from './errors';
 
 export interface HostAddress {
@@ -409,7 +410,8 @@ function serializeDelivery(delivery: WebhookDeliveryRecord) {
 }
 
 export function createWebhookDispatcher(deps: WebhookDispatcherDeps) {
-  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  /** Injected fetch is for tests/trusted callers; production uses pinned DNS. */
+  const injectedFetch = deps.fetchImpl;
   const sleep =
     deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const now = deps.now ?? (() => new Date());
@@ -434,13 +436,19 @@ export function createWebhookDispatcher(deps: WebhookDispatcherDeps) {
       if (!target.ok) {
         throw new Error(`Blocked webhook target: ${target.reason}`);
       }
-      const response = await fetchImpl(target.url, {
-        method,
-        headers,
-        body,
-        signal: init.signal,
-        redirect: 'manual',
-      });
+      const response = injectedFetch
+        ? await injectedFetch(target.url, {
+            method,
+            headers,
+            body,
+            signal: init.signal,
+            redirect: 'manual',
+          })
+        : await fetchWithPinnedDns(
+            target.url,
+            { method, headers, body, signal: init.signal },
+            target.addresses,
+          );
       if (![301, 302, 303, 307, 308].includes(response.status)) {
         return response;
       }

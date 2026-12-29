@@ -28,6 +28,9 @@ import { sanitizeContentDispositionFilename } from '~/storage/validation';
 import { getCloudFrontConfig } from '~/cdn/cloudfront';
 import { s3Config } from '~/storage/s3/s3Config';
 
+/** Hard ceiling for signed download URLs (24h); config may only request less. */
+const MAX_CLOUDFRONT_URL_EXPIRY_SECONDS = 24 * 60 * 60;
+
 let _cloudFrontClient: CloudFrontClient | null = null;
 
 function getOrCreateCloudFrontClient(): CloudFrontClient {
@@ -104,7 +107,11 @@ function signUrl(url: string | URL): string {
     throw new Error('[signUrl] Signing keys not configured.');
   }
 
-  const expiry = config.urlExpiry ?? s3Config.S3_URL_EXPIRY_SECONDS;
+  const configuredExpiry = Number(config.urlExpiry ?? s3Config.S3_URL_EXPIRY_SECONDS);
+  const expiry =
+    Number.isFinite(configuredExpiry) && configuredExpiry > 0
+      ? Math.min(Math.floor(configuredExpiry), MAX_CLOUDFRONT_URL_EXPIRY_SECONDS)
+      : Math.min(s3Config.S3_URL_EXPIRY_SECONDS, MAX_CLOUDFRONT_URL_EXPIRY_SECONDS);
   const expiresAtMs = Date.now() + expiry * 1000;
   const expiresAtEpoch = Math.floor(expiresAtMs / 1000);
 

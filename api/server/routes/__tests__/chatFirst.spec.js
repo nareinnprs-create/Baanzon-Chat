@@ -223,6 +223,41 @@ describe('chat-first execute route', () => {
     }
   });
 
+  it('fails closed in production when CHAT_FIRST_APPROVAL_SECRET is missing', async () => {
+    const previous = {
+      NODE_ENV: process.env.NODE_ENV,
+      CHAT_FIRST_APPROVAL_SECRET: process.env.CHAT_FIRST_APPROVAL_SECRET,
+    };
+    process.env.NODE_ENV = 'production';
+    delete process.env.CHAT_FIRST_APPROVAL_SECRET;
+    try {
+      const pending = await request(app())
+        .post('/execute')
+        .send({ command: 'browse', prompt: 'open https://example.com' });
+      expect(pending.status).toBe(503);
+      expect(pending.body).toMatchObject({ ok: false, code: 'APPROVAL_UNAVAILABLE' });
+      expect(pending.body.approvalToken).toBeUndefined();
+
+      const approved = await request(app()).post('/execute').send({
+        command: 'browse',
+        prompt: 'open https://example.com',
+        approved: true,
+        approvalToken: 'forged',
+      });
+      expect(approved.status).toBe(503);
+      expect(approved.body).toMatchObject({ ok: false, code: 'APPROVAL_UNAVAILABLE' });
+      expect(mockInvoke).not.toHaveBeenCalled();
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
+
   it('lists recent chat-first audit entries for the signed-in user', async () => {
     const res = await request(app()).get('/audit?limit=10');
     expect(res.status).toBe(200);

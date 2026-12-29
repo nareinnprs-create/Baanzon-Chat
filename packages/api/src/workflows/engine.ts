@@ -615,7 +615,10 @@ export function createWorkflowEngine(deps: WorkflowEngineDeps): WorkflowEngine {
         emit('run.approval_requested', {
           stepId: step.id,
           ...(prompt ? { message: prompt } : {}),
-          data: { stepId: step.id },
+          data: {
+            stepId: step.id,
+            ...(step.input !== undefined ? { stepInput: step.input } : {}),
+          },
         });
         const decision = await controller.requestApproval(step.id, step.timeoutMs);
         if (controller.isCancelled()) {

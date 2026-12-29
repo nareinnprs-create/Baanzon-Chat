@@ -15,6 +15,7 @@ const mockDeleteOrganization = jest.fn();
 const mockListWorkspaces = jest.fn();
 const mockCreateWorkspace = jest.fn();
 const mockDeleteWorkspace = jest.fn();
+const mockGetAdminSsoStatus = jest.fn();
 const mockShowToast = jest.fn();
 
 jest.mock('~/data-provider/Admin/Console', () => ({
@@ -29,6 +30,7 @@ jest.mock('~/data-provider/Admin/Console', () => ({
   listWorkspaces: (...args: unknown[]) => mockListWorkspaces(...args),
   createWorkspace: (...args: unknown[]) => mockCreateWorkspace(...args),
   deleteWorkspace: (...args: unknown[]) => mockDeleteWorkspace(...args),
+  getAdminSsoStatus: (...args: unknown[]) => mockGetAdminSsoStatus(...args),
 }));
 
 jest.mock('~/data-provider', () => ({
@@ -92,6 +94,15 @@ describe('AdminConsole', () => {
       .mockResolvedValue([{ id: 'w1', organizationId: 'o1', name: 'Core', visibility: 'org' }]);
     mockCreateWorkspace.mockReset().mockResolvedValue({ id: 'w2', name: 'Growth' });
     mockDeleteWorkspace.mockReset().mockResolvedValue(undefined);
+    mockGetAdminSsoStatus.mockReset().mockResolvedValue({
+      emailLoginEnabled: true,
+      socialLoginEnabled: false,
+      registrationEnabled: false,
+      providers: [
+        { id: 'google', enabled: true },
+        { id: 'openid', enabled: false },
+      ],
+    });
     mockShowToast.mockReset();
   });
 
@@ -149,9 +160,16 @@ describe('AdminConsole', () => {
     );
   });
 
-  it('shows SSO deployment status and the honest configuration gap', () => {
+  it('loads per-provider SSO status and shows the read-only configuration note', async () => {
     renderConsole();
     fireEvent.click(screen.getByTestId('admin-console-tab-sso'));
+    await waitFor(() => expect(mockGetAdminSsoStatus).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId('admin-console-sso-provider-google')).toHaveTextContent(
+      'com_ui_admin_console_sso_enabled',
+    );
+    expect(screen.getByTestId('admin-console-sso-provider-openid')).toHaveTextContent(
+      'com_ui_admin_console_sso_disabled',
+    );
     expect(screen.getByText('com_ui_admin_console_sso_gap')).toBeInTheDocument();
     expect(
       screen.getByRole('link', { name: 'com_ui_admin_console_sso_open_enterprise' }),

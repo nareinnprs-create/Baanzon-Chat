@@ -4,6 +4,7 @@ import {
   TENANT_VERIFY_COLLECTIONS,
   runBootMigrations,
   verifyTenantIndexes,
+  verifyUpiReferenceIndex,
 } from './migrations';
 
 interface FakeIndexCall {
@@ -83,7 +84,46 @@ describe('boot migrations', () => {
       _id: -1,
     });
     expect(byCollection('indiarecords')).toContainEqual({ user: 1, kind: 1, createdAt: -1 });
+    expect(byCollection('indiarecords')).toContainEqual({ kind: 1, 'data.providerTxnId': 1 });
+    expect(byCollection('billingpayments')).toContainEqual({ source: 1, externalId: 1 });
+    expect(byCollection('billingwebhookevents')).toContainEqual({ eventId: 1 });
     expect(byCollection('artifacts')).toContainEqual({ user: 1, createdAt: -1, _id: -1 });
+    expect(byCollection('agent_marketplace_listings')).toContainEqual({
+      kind: 1,
+      status: 1,
+      tenantId: 1,
+      updatedAt: -1,
+    });
+    expect(byCollection('agent_marketplace_installs')).toContainEqual({
+      listingId: 1,
+      userId: 1,
+    });
+    expect(byCollection('agent_marketplace_reviews')).toContainEqual({
+      listingId: 1,
+      updatedAt: -1,
+    });
+    expect(byCollection('skill_marketplace_listings')).toContainEqual({
+      authorId: 1,
+      tenantId: 1,
+    });
+    expect(byCollection('skill_marketplace_installs')).toContainEqual({ userId: 1, kind: 1 });
+    expect(byCollection('skill_marketplace_reviews')).toContainEqual({ tenantId: 1 });
+    expect(byCollection('artifact_gallery')).toContainEqual({ tenantId: 1, publishedAt: -1 });
+    expect(byCollection('user_exports')).toContainEqual({ userId: 1, createdAt: -1 });
+    expect(byCollection('user_exports')).toContainEqual({ status: 1, expiresAt: 1 });
+
+    const upiIndex = indexCalls.find(
+      (call) =>
+        call.collection === 'indiarecords' &&
+        (call.keys as Record<string, number>)['data.providerTxnId'] === 1,
+    );
+    expect(upiIndex?.options).toMatchObject({
+      unique: true,
+      partialFilterExpression: {
+        kind: 'india_payment',
+        'data.providerTxnId': { $type: 'string' },
+      },
+    });
   });
 
   it('marks unique index specs as unique', () => {
@@ -166,5 +206,61 @@ describe('verifyTenantIndexes', () => {
 
   it('throws without a connection', async () => {
     await expect(verifyTenantIndexes({})).rejects.toThrow(/injected connection/);
+  });
+});
+
+describe('verifyUpiReferenceIndex', () => {
+  it('passes when the partial unique UPI reference index exists', async () => {
+    const connection = {
+      db: {
+        collection: () => ({
+          indexes: async () => [
+            { name: 'user_1_kind_1_createdAt_-1', key: { user: 1, kind: 1, createdAt: -1 } },
+            {
+              name: 'india_payment_providerTxnId_unique',
+              key: { kind: 1, 'data.providerTxnId': 1 },
+              unique: true,
+            },
+          ],
+        }),
+      },
+    };
+    await expect(verifyUpiReferenceIndex(connection)).resolves.toEqual({
+      ok: true,
+      skipped: false,
+      present: true,
+    });
+  });
+
+  it('fails when the index is missing or non-unique, and skips a fresh collection', async () => {
+    const nonUnique = {
+      db: {
+        collection: () => ({
+          indexes: async () => [{ key: { kind: 1, 'data.providerTxnId': 1 } }],
+        }),
+      },
+    };
+    await expect(verifyUpiReferenceIndex(nonUnique)).resolves.toMatchObject({
+      ok: false,
+      present: false,
+    });
+
+    const missingCollection = {
+      db: {
+        collection: () => ({
+          indexes: async () => {
+            const error = new Error('ns does not exist') as Error & { code: number };
+            error.code = 26;
+            throw error;
+          },
+        }),
+      },
+    };
+    await expect(verifyUpiReferenceIndex(missingCollection)).resolves.toEqual({
+      ok: true,
+      skipped: true,
+      present: false,
+    });
+    await expect(verifyUpiReferenceIndex({})).rejects.toThrow(/injected connection/);
   });
 });

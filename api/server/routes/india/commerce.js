@@ -1,6 +1,7 @@
 const express = require('express');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const requireAdminMfa = require('~/server/middleware/requireAdminMfa');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const configMiddleware = require('~/server/middleware/config/app');
 const db = require('~/models');
@@ -158,6 +159,7 @@ router.get(
 router.post(
   '/payments/subscriptions',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     enrollIndiaPlanSubscription({
       db,
@@ -183,6 +185,7 @@ router.post(
 router.post(
   '/payments/renewals/run',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     runIndiaPlanRenewals({
       db,
@@ -196,6 +199,7 @@ router.post(
 router.post(
   '/payments/refunds',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     reverseIndiaPaymentCredits({
       db,
@@ -210,6 +214,7 @@ router.post(
 router.post(
   '/payments/grants/:id/reverse',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     reverseIndiaCreditGrant({
       db,
@@ -281,6 +286,7 @@ router.get(
 router.post(
   '/payments/subscriptions/invoices',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     generateIndiaPlanInvoice({
       db,

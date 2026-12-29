@@ -618,6 +618,95 @@ describe('UPI payment lifecycle', () => {
       }),
     ).rejects.toMatchObject({ status: 409 });
   });
+
+  it('maps a Mongo duplicate-key race on the unique UPI reference index to a clean 409', async () => {
+    const { store } = makeStore();
+    const racingStore: IndiaStore = {
+      ...store,
+      // Simulate both requests passing the pre-check before either commits.
+      findIndiaRecordsByFilter: async () => [],
+      updateIndiaRecordIf: async (userId, kind, id, expected, patch) => {
+        if (patch.providerTxnId) {
+          throw Object.assign(new Error('E11000 duplicate key error'), { code: 11000 });
+        }
+        return store.updateIndiaRecordIf
+          ? store.updateIndiaRecordIf(userId, kind, id, expected, patch)
+          : store.updateIndiaRecord(userId, kind, id, patch);
+      },
+    } as IndiaStore & { findIndiaRecordsByFilter: () => Promise<IndiaStoreRecord[]> };
+    const created = await createIndiaUpiPayment({
+      db: store,
+      userId: 'u1',
+      body: { planId: 'student-daily' },
+      env: mockEnv,
+    });
+    await expect(
+      verifyIndiaUpiPayment({
+        db: racingStore,
+        userId: 'u1',
+        body: { paymentId: created.payment.id, providerTxnId: 'MOCK-RACE-UTR-1' },
+        env: mockEnv,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: 'This UPI transaction reference has already been used',
+    });
+    const { transactions } = await listIndiaPaymentTransactions({ db: store, userId: 'u1' });
+    expect(transactions[0].status).toBe('pending');
+    const credits = await getIndiaPaymentCredits({ db: store, userId: 'u1' });
+    expect(credits.balance).toBe(0);
+  });
+
+  it('fails closed when live UPI verification errors or omits a reference', async () => {
+    const { store } = makeStore();
+    const env = { ...liveEnv, UPI_VERIFY_URL: 'https://payments.example/verify' };
+    const created = await createIndiaUpiPayment({
+      db: store,
+      userId: 'u1',
+      body: { planId: 'family-weekly' },
+      env: liveEnv,
+    });
+    const networkError = jest.fn().mockRejectedValue(new Error('socket hang up'));
+    await expect(
+      verifyIndiaUpiPayment({
+        db: store,
+        userId: 'u1',
+        body: { paymentId: created.payment.id },
+        env,
+        fetchImpl: networkError as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ status: 502 });
+
+    const httpError = jest.fn().mockResolvedValue({ ok: false, status: 500 } as Response);
+    await expect(
+      verifyIndiaUpiPayment({
+        db: store,
+        userId: 'u1',
+        body: { paymentId: created.payment.id },
+        env,
+        fetchImpl: httpError as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ status: 502 });
+
+    const missingReference = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ paid: true, amountInr: 79 }),
+    } as Response);
+    await expect(
+      verifyIndiaUpiPayment({
+        db: store,
+        userId: 'u1',
+        body: { paymentId: created.payment.id },
+        env,
+        fetchImpl: missingReference as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const { transactions } = await listIndiaPaymentTransactions({ db: store, userId: 'u1' });
+    expect(transactions[0].status).toBe('pending');
+    const credits = await getIndiaPaymentCredits({ db: store, userId: 'u1' });
+    expect(credits.balance).toBe(0);
+  });
 });
 
 describe('India referrals', () => {

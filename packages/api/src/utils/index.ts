@@ -25,6 +25,7 @@ export * from './promise';
 export * from './proxy';
 export * from './query';
 export * from './ports';
+export * from './rateLimitStore';
 export * from './sanitizeTitle';
 export * from './text';
 export * from './yaml';

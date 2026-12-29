@@ -68,6 +68,17 @@ const handlers = createBusinessHandlers({
   },
 });
 
+// Inbound accounting webhook: authenticated by HMAC signature, not a user JWT.
+router.post(
+  '/accounting/webhook',
+  express.json({
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  }),
+  handlers.accountingWebhook,
+);
+
 router.use(requireJwtAuth, configMiddleware);
 
 router.post('/whatsapp-copilot', handlers.whatsappCopilot);
@@ -78,6 +89,7 @@ router.patch('/invoices/:id', handlers.updateInvoice);
 router.post('/invoices/:id/payment', handlers.recordPayment);
 router.get('/invoices/:id/export', handlers.exportInvoice);
 router.post('/invoices/:id/sync-accounting', handlers.syncInvoiceAccounting);
+router.post('/invoices/:id/submit-einvoice', handlers.submitEInvoice);
 router.get('/reports/gst.csv', handlers.exportGstCsv);
 router.get('/reports/gstr1.json', handlers.exportGstr1Json);
 router.get('/reports/gstr3b.json', handlers.exportGstr3bJson);

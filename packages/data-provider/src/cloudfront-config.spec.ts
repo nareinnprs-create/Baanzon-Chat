@@ -47,6 +47,26 @@ describe('cloudfrontConfigSchema cookieDomain validation', () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it('defaults urlExpiry to one hour and rejects values above 24 hours', () => {
+    const defaults = cloudfrontConfigSchema.safeParse({ domain: 'https://cdn.example.com' });
+    expect(defaults.success).toBe(true);
+    if (defaults.success) {
+      expect(defaults.data?.urlExpiry).toBe(3600);
+    }
+    expect(
+      cloudfrontConfigSchema.safeParse({
+        domain: 'https://cdn.example.com',
+        urlExpiry: 86401,
+      }).success,
+    ).toBe(false);
+    expect(
+      cloudfrontConfigSchema.safeParse({
+        domain: 'https://cdn.example.com',
+        urlExpiry: 86400,
+      }).success,
+    ).toBe(true);
+  });
 });
 
 describe('cloudfrontConfigSchema cross-field refinements', () => {

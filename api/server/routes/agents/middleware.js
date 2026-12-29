@@ -10,7 +10,17 @@ const {
 } = require('@librechat/api');
 const { getEffectivePermissions } = require('~/server/services/PermissionService');
 const { getAppConfig } = require('~/server/services/Config');
+const checkIpAllowlist = require('~/server/middleware/ipAllowlist');
 const db = require('~/models');
+
+/** API-key/agent auth paths bypass requireJwtAuth, so chain the IP allowlist after auth. */
+function withIpAllowlist(authMiddleware) {
+  return (req, res, next) =>
+    authMiddleware(req, res, (err) => {
+      if (err) return next(err);
+      return checkIpAllowlist(req, res, next);
+    });
+}
 
 const apiKeyMiddleware = createRequireApiKeyAuth({
   validateAgentApiKey: db.validateAgentApiKey,
@@ -18,20 +28,24 @@ const apiKeyMiddleware = createRequireApiKeyAuth({
   isPrincipalActive: db.isAgentTriggerPrincipalActive,
 });
 
-const requireRemoteAgentAuth = createRemoteAgentAuth({
-  apiKeyMiddleware,
-  findUser: db.findUser,
-  getRolesByNames: db.findRolesByNames,
-  updateUser: db.updateUser,
-  isPrincipalActive: db.isAgentTriggerPrincipalActive,
-  getAppConfig,
-});
+const requireRemoteAgentAuth = withIpAllowlist(
+  createRemoteAgentAuth({
+    apiKeyMiddleware,
+    findUser: db.findUser,
+    getRolesByNames: db.findRolesByNames,
+    updateUser: db.updateUser,
+    isPrincipalActive: db.isAgentTriggerPrincipalActive,
+    getAppConfig,
+  }),
+);
 
-const requireAgentManagementAuth = createAgentManagementAuth({
-  findUser: db.findUser,
-  isPrincipalActive: db.isAgentTriggerPrincipalActive,
-  getAppConfig,
-});
+const requireAgentManagementAuth = withIpAllowlist(
+  createAgentManagementAuth({
+    findUser: db.findUser,
+    isPrincipalActive: db.isAgentTriggerPrincipalActive,
+    getAppConfig,
+  }),
+);
 
 const checkRemoteAgentsFeature = generateCheckAccess({
   permissionType: PermissionTypes.REMOTE_AGENTS,

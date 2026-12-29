@@ -15,6 +15,11 @@ export interface ChatFirstActionResult {
   code?: string;
   error?: string;
   clientAction?: { type: string; [key: string]: unknown };
+  oauth_url?: string;
+  oauthUrl?: string;
+  action?: string;
+  serverName?: string;
+  toolName?: string;
 }
 
 export type ChatFirstActionHandler = (

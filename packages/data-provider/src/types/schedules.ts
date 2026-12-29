@@ -152,6 +152,7 @@ export type TSchedule = {
 };
 
 export type TScheduleRun = {
+  id?: string;
   scheduleId: string;
   scheduledFor: string;
   firedAt?: string;
@@ -160,6 +161,10 @@ export type TScheduleRun = {
   error?: string;
   droppedFileIds?: string[];
   durationMs?: number;
+};
+
+export type TScheduleRunsResponse = {
+  runs: TScheduleRun[];
 };
 
 /** Server-resolved policy the dialog must mirror. Sourced from the same

@@ -66,7 +66,17 @@ jest.mock('~/server/middleware', () => ({
     req.user = mockCurrentUser;
     next();
   },
+  requireAdminMfa: jest.requireActual('../../../middleware/requireAdminMfa'),
   checkBan: (_req, _res, next) => next(),
+}));
+
+jest.mock('~/server/middleware/roles/capabilities', () => ({
+  requireCapability: () => (req, res, next) => {
+    if (req.user?.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    return next();
+  },
 }));
 
 jest.mock('~/models', () => ({
@@ -120,7 +130,13 @@ describe('agent marketplace routes', () => {
       .send({ agentId: 'agent-1' });
     expect(nonOwner.status).toBe(403);
 
-    mockCurrentUser = { id: 'admin', role: 'ADMIN', tenantId: 'tenant-a', name: 'Admin' };
+    mockCurrentUser = {
+      id: 'admin',
+      role: 'ADMIN',
+      tenantId: 'tenant-a',
+      name: 'Admin',
+      twoFactorEnabled: true,
+    };
     const queue = await request(app).get('/api/agents/marketplace/moderation');
     expect(queue.status).toBe(200);
     expect(queue.body.listings).toHaveLength(1);
@@ -176,5 +192,31 @@ describe('agent marketplace routes', () => {
       .post('/api/agents/marketplace/unpublish')
       .send({ agentId: 'agent-1' });
     expect(unpublish.body.listing.status).toBe('unpublished');
+  });
+
+  it('requires admin MFA on agent marketplace moderation routes', async () => {
+    const previous = process.env.ADMIN_MFA_REQUIRED;
+    delete process.env.ADMIN_MFA_REQUIRED;
+    mockCurrentUser = {
+      id: 'admin',
+      role: 'ADMIN',
+      tenantId: 'tenant-a',
+      name: 'Admin',
+      twoFactorEnabled: false,
+    };
+    try {
+      const queue = await request(app).get('/api/agents/marketplace/moderation');
+      expect(queue.status).toBe(403);
+      expect(queue.body).toMatchObject({ error: 'MFA required', code: 'mfa_required' });
+
+      const moderate = await request(app)
+        .post('/api/agents/marketplace/moderation/listing-1')
+        .send({ action: 'approve' });
+      expect(moderate.status).toBe(403);
+      expect(moderate.body).toMatchObject({ error: 'MFA required', code: 'mfa_required' });
+    } finally {
+      if (previous === undefined) delete process.env.ADMIN_MFA_REQUIRED;
+      else process.env.ADMIN_MFA_REQUIRED = previous;
+    }
   });
 });

@@ -31,6 +31,8 @@ import {
 import { createAgentCategoryMethods, type AgentCategoryMethods } from './agentCategory';
 /* Agent API Keys */
 import { createAgentApiKeyMethods, type AgentApiKeyMethods } from './agentApiKey';
+/* Developer OAuth clients */
+import { createOAuthClientMethods, type OAuthClientMethods } from './oauthClient';
 /* Public API: webhooks and batches */
 import { createWebhookMethods, type WebhookMethods } from './webhook';
 import { createBatchMethods, type BatchMethods } from './batch';
@@ -373,6 +375,7 @@ export type AllMethods = UserMethods &
   ToolFavoriteMethods &
   AgentCategoryMethods &
   AgentApiKeyMethods &
+  OAuthClientMethods &
   WebhookMethods &
   BatchMethods &
   MCPServerMethods &
@@ -638,6 +641,7 @@ export function createMethods(
     ...createToolFavoriteMethods(mongoose),
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
+    ...createOAuthClientMethods(mongoose),
     ...createWebhookMethods(mongoose),
     ...createBatchMethods(mongoose),
     ...createMCPServerMethods(mongoose),
@@ -741,6 +745,7 @@ export type {
   ToolFavoriteMethods,
   AgentCategoryMethods,
   AgentApiKeyMethods,
+  OAuthClientMethods,
   WebhookMethods,
   BatchMethods,
   MCPServerMethods,

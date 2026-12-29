@@ -324,7 +324,11 @@ function resolveSpawn(argv: string[]): string[] {
   return argv;
 }
 
-/** Default local runner: spawn without a shell, scrubbed env, timeout and output cap. */
+/**
+ * Default local runner: spawn without a shell, scrubbed env, timeout and output cap.
+ * It is NOT an OS sandbox: the child runs with the API process's user privileges and
+ * can read anything that user can read, so use the stateful bridge for real isolation.
+ */
 export function createLocalCommandRunner(): CommandRunner {
   return {
     run(argv, options) {

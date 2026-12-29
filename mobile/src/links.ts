@@ -14,8 +14,12 @@ export function isHandledScheme(url: string): boolean {
 }
 
 export function isInlineLoadableUrl(url: string): boolean {
+  // Cleartext web navigations are never loaded in the app WebView; https only.
   return (
-    isWebUrl(url) || url.startsWith('about:') || url.startsWith('blob:') || url.startsWith('data:')
+    /^https:\/\//i.test(url) ||
+    url.startsWith('about:') ||
+    url.startsWith('blob:') ||
+    url.startsWith('data:')
   );
 }
 

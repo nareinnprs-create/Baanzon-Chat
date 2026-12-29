@@ -30,6 +30,8 @@ const {
   MCPAuthenticationRejectedError,
   MCPAuthenticationRefreshError,
   OpenIDReauthRequiredError,
+  resolveMcpCatalogTrustPolicy,
+  evaluateRemoteMcpConfig,
 } = require('@librechat/api');
 const {
   createMCPServerController,
@@ -239,6 +241,20 @@ function findCatalogEntry(catalogId) {
   );
 }
 
+const DEFAULT_REMOTE_CATALOG_HOSTS = MCP_CATALOG.filter(
+  (entry) => entry.transport !== 'stdio' && typeof entry.config?.url === 'string',
+).map((entry) => {
+  try {
+    return new URL(entry.config.url).hostname;
+  } catch {
+    return '';
+  }
+});
+
+function currentCatalogTrustPolicy() {
+  return resolveMcpCatalogTrustPolicy(process.env, DEFAULT_REMOTE_CATALOG_HOSTS);
+}
+
 function catalogEntryMatchesServer(entry, serverName, serverConfig) {
   const normalizedServer = normalizeCatalogName(serverName);
   const normalizedTitle = normalizeCatalogName(serverConfig?.title);
@@ -289,6 +305,7 @@ router.get('/catalog', requireJwtAuth, checkMCPUsePermissions, async (req, res) 
       }
     }
 
+    const trustPolicy = currentCatalogTrustPolicy();
     const catalog = MCP_CATALOG.map((entry) => {
       const installed = installedEntries
         .filter(([serverName, serverConfig]) =>
@@ -299,6 +316,7 @@ router.get('/catalog', requireJwtAuth, checkMCPUsePermissions, async (req, res) 
           title: serverConfig?.title ?? entry.name,
           toolCount: toolCounts[serverName] ?? null,
         }));
+      const trust = evaluateRemoteMcpConfig(entry.config, trustPolicy);
       return {
         id: entry.id,
         name: entry.name,
@@ -307,6 +325,8 @@ router.get('/catalog', requireJwtAuth, checkMCPUsePermissions, async (req, res) 
         transport: entry.transport,
         docsUrl: entry.docsUrl,
         defaultConfig: entry.config,
+        trusted: trust.allowed,
+        ...(trust.allowed ? {} : { trustReason: trust.reason }),
         installed: installed.length > 0,
         installedServers: installed,
       };
@@ -364,6 +384,19 @@ router.post('/catalog/:catalogId/install', requireJwtAuth, checkMCPCreate, async
       return res.status(400).json({ error: 'config must be an object' });
     }
     const mergedConfig = { ...entry.config, ...(overrides ?? {}) };
+    const trustPolicy = currentCatalogTrustPolicy();
+    const trust = evaluateRemoteMcpConfig(mergedConfig, trustPolicy);
+    if (!trust.allowed) {
+      logger.warn('[MCP Catalog] Rejected untrusted remote MCP install', {
+        catalogId: entry.id,
+        reason: trust.reason,
+      });
+      return res.status(403).json({
+        error: 'Remote MCP server is not allowed by the catalog trust policy',
+        code: 'MCP_REMOTE_NOT_TRUSTED',
+        reason: trust.reason,
+      });
+    }
     const originalBody = req.body;
     req.body = { ...(originalBody ?? {}), config: mergedConfig };
     try {

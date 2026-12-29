@@ -162,7 +162,11 @@ describe('workflow pause/resume handlers', () => {
     enforcer.check.mockResolvedValue({ allowed: true, limit: -1, used: 0, remaining: -1 });
     enforcer.record.mockResolvedValue(undefined);
     configForRequest.mockReturnValue({});
-    getWorkflow.mockResolvedValue({ _id: 'wf-1', enabled: true });
+    getWorkflow.mockResolvedValue({
+      _id: 'wf-1',
+      enabled: true,
+      createdBy: { toString: () => userId },
+    });
     newRunId.mockReturnValue('run-1');
   });
 
@@ -494,6 +498,7 @@ describe('workflow pause/resume handlers', () => {
   it('updates and deletes triggers with ownership checks', async () => {
     getWorkflowTrigger.mockResolvedValueOnce({
       _id: 't1',
+      workflowId: 'wf-1',
       createdBy: { toString: () => userId },
       type: 'interval',
       everyMs: 60000,
@@ -525,6 +530,7 @@ describe('workflow pause/resume handlers', () => {
 
     getWorkflowTrigger.mockResolvedValueOnce({
       _id: 't2',
+      workflowId: 'wf-1',
       createdBy: { toString: () => 'someone-else' },
       type: 'webhook',
       enabled: true,
@@ -538,6 +544,7 @@ describe('workflow pause/resume handlers', () => {
 
     getWorkflowTrigger.mockResolvedValueOnce({
       _id: 't3',
+      workflowId: 'wf-1',
       createdBy: { toString: () => userId },
       type: 'webhook',
       enabled: true,
@@ -552,6 +559,7 @@ describe('workflow pause/resume handlers', () => {
 
     getWorkflowTrigger.mockResolvedValueOnce({
       _id: 't4',
+      workflowId: 'wf-1',
       createdBy: { toString: () => userId },
       type: 'once',
       at: new Date('2026-01-01T00:00:00Z'),
@@ -570,14 +578,77 @@ describe('workflow pause/resume handlers', () => {
       expect.objectContaining({ enabled: true, nextRunAt: new Date('2026-01-01T00:00:00Z') }),
     );
 
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't1',
+      workflowId: 'wf-1',
+      createdBy: { toString: () => userId },
+      type: 'interval',
+      enabled: true,
+    });
     deleteWorkflowTrigger.mockResolvedValueOnce(true);
     const deleted = mockRes();
     await handlers.deleteTrigger({ user: { _id: userId }, params: { triggerId: 't1' } }, deleted);
     expect(deleted.status).toHaveBeenCalledWith(200);
-    deleteWorkflowTrigger.mockResolvedValueOnce(false);
+    getWorkflowTrigger.mockResolvedValueOnce(null);
     const missing = mockRes();
     await handlers.deleteTrigger({ user: { _id: userId }, params: { triggerId: 'nope' } }, missing);
     expect(missing.status).toHaveBeenCalledWith(404);
+  });
+
+  it('rejects triggers whose workflow belongs to another owner or tenant', async () => {
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't-foreign',
+      workflowId: 'wf-foreign',
+      createdBy: { toString: () => userId },
+      type: 'webhook',
+      enabled: true,
+    });
+    getWorkflow.mockResolvedValueOnce({
+      _id: 'wf-foreign',
+      enabled: true,
+      createdBy: { toString: () => 'someone-else' },
+    });
+    const foreignUpdate = mockRes();
+    await handlers.updateTrigger(
+      { user: { _id: userId }, params: { triggerId: 't-foreign' }, body: { enabled: false } },
+      foreignUpdate,
+    );
+    expect(foreignUpdate.status).toHaveBeenCalledWith(404);
+    expect(updateWorkflowTrigger).not.toHaveBeenCalled();
+
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't-foreign',
+      workflowId: 'wf-foreign',
+      createdBy: { toString: () => userId },
+      type: 'webhook',
+      enabled: true,
+    });
+    getWorkflow.mockResolvedValueOnce({
+      _id: 'wf-foreign',
+      enabled: true,
+      createdBy: { toString: () => userId },
+      tenantId: 'tenant-b',
+    });
+    const foreignTenant = mockRes();
+    await handlers.deleteTrigger(
+      { user: { _id: userId, tenantId: 'tenant-a' }, params: { triggerId: 't-foreign' } },
+      foreignTenant,
+    );
+    expect(foreignTenant.status).toHaveBeenCalledWith(404);
+    expect(deleteWorkflowTrigger).not.toHaveBeenCalled();
+
+    getWorkflow.mockResolvedValueOnce({
+      _id: 'wf-1',
+      enabled: true,
+      createdBy: { toString: () => 'someone-else' },
+    });
+    const foreignCreate = mockRes();
+    await handlers.createTrigger(
+      { user: { _id: userId }, params: { id: 'wf-1' }, body: { type: 'webhook' } },
+      foreignCreate,
+    );
+    expect(foreignCreate.status).toHaveBeenCalledWith(404);
+    expect(createWorkflowTrigger).not.toHaveBeenCalled();
   });
 
   it('verifies webhook tokens before starting a run', async () => {
@@ -586,6 +657,7 @@ describe('workflow pause/resume handlers', () => {
     getWorkflowTrigger.mockResolvedValue({
       _id: 't1',
       workflowId: { toString: () => 'wf-1' },
+      createdBy: { toString: () => userId },
       type: 'webhook',
       enabled: true,
       webhookTokenHash: hash,
@@ -669,5 +741,54 @@ describe('workflow pause/resume handlers', () => {
     );
     expect(failed.status).toHaveBeenCalledWith(500);
     expect(recordWorkflowTriggerResult).toHaveBeenCalledWith('t1', { error: 'engine down' });
+  });
+
+  it('rejects webhook triggers whose owner or tenant differs from the workflow', async () => {
+    const token = 'b'.repeat(64);
+    const hash = hashWorkflowWebhookToken(token);
+    startDetachedRun.mockClear();
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't1',
+      workflowId: 'wf-1',
+      createdBy: { toString: () => 'someone-else' },
+      type: 'webhook',
+      enabled: true,
+      webhookTokenHash: hash,
+    });
+    getWorkflow.mockResolvedValueOnce({
+      _id: 'wf-1',
+      enabled: true,
+      createdBy: { toString: () => userId },
+    });
+    const wrongOwner = mockRes();
+    await handlers.webhookTrigger(
+      { params: { triggerId: 't1' }, headers: { 'x-workflow-trigger-token': token } },
+      wrongOwner,
+    );
+    expect(wrongOwner.status).toHaveBeenCalledWith(404);
+    expect(startDetachedRun).not.toHaveBeenCalled();
+
+    getWorkflowTrigger.mockResolvedValueOnce({
+      _id: 't1',
+      workflowId: 'wf-1',
+      createdBy: { toString: () => userId },
+      tenantId: 'tenant-a',
+      type: 'webhook',
+      enabled: true,
+      webhookTokenHash: hash,
+    });
+    getWorkflow.mockResolvedValueOnce({
+      _id: 'wf-1',
+      enabled: true,
+      tenantId: 'tenant-b',
+      createdBy: { toString: () => userId },
+    });
+    const wrongTenant = mockRes();
+    await handlers.webhookTrigger(
+      { params: { triggerId: 't1' }, headers: { 'x-workflow-trigger-token': token } },
+      wrongTenant,
+    );
+    expect(wrongTenant.status).toHaveBeenCalledWith(404);
+    expect(startDetachedRun).not.toHaveBeenCalled();
   });
 });

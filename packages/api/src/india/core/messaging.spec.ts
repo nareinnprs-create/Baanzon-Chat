@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import {
   buildAutoReply,
   getMessagingStatus,
@@ -5,6 +6,7 @@ import {
   sendOutboundMessage,
   stableHash,
   verifyWebhookRequest,
+  verifyWhatsAppSignature,
 } from './messaging';
 
 describe('India core messaging', () => {
@@ -38,8 +40,19 @@ describe('India core messaging', () => {
     );
   });
 
-  it('verifies webhook tokens when configured', () => {
-    expect(verifyWebhookRequest('whatsapp', {}, {})).toBe(true);
+  it('fails closed when no webhook secret is configured', () => {
+    expect(verifyWebhookRequest('whatsapp', {}, {})).toBe(false);
+    expect(verifyWebhookRequest('telegram', {}, {})).toBe(false);
+    expect(
+      verifyWebhookRequest(
+        'whatsapp',
+        { headers: { 'x-webhook-token': 'anything' } },
+        { NODE_ENV: 'production', WHATSAPP_VERIFY_TOKEN: 'wa-secret' },
+      ),
+    ).toBe(false);
+  });
+
+  it('verifies webhook tokens/signatures when configured', () => {
     const env = { WHATSAPP_VERIFY_TOKEN: 'wa-secret', TELEGRAM_WEBHOOK_SECRET: 'tg-secret' };
     expect(verifyWebhookRequest('whatsapp', {}, env)).toBe(false);
     expect(verifyWebhookRequest('whatsapp', { query: { token: 'wa-secret' } }, env)).toBe(true);
@@ -53,7 +66,38 @@ describe('India core messaging', () => {
         env,
       ),
     ).toBe(true);
-    expect(verifyWebhookRequest('telegram', { query: { token: 'wrong' } }, env)).toBe(false);
+    expect(verifyWebhookRequest('telegram', { query: { token: 'tg-secret' } }, env)).toBe(false);
+
+    const rawBody = JSON.stringify({ entry: [] });
+    const appSecret = 'meta-app-secret';
+    const signature = `sha256=${createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
+    const signedEnv = { NODE_ENV: 'production', WHATSAPP_APP_SECRET: appSecret };
+    expect(verifyWhatsAppSignature(rawBody, signature, appSecret)).toBe(true);
+    expect(verifyWhatsAppSignature(rawBody, 'sha256=bad', appSecret)).toBe(false);
+    expect(verifyWhatsAppSignature(undefined, signature, appSecret)).toBe(false);
+    expect(
+      verifyWebhookRequest(
+        'whatsapp',
+        { headers: { 'x-hub-signature-256': signature }, body: { entry: [] } },
+        signedEnv,
+        { rawBody },
+      ),
+    ).toBe(true);
+    expect(
+      verifyWebhookRequest(
+        'whatsapp',
+        { headers: { 'x-hub-signature-256': 'sha256=bad' }, body: { entry: [] } },
+        signedEnv,
+        { rawBody },
+      ),
+    ).toBe(false);
+    expect(
+      verifyWebhookRequest(
+        'whatsapp',
+        { headers: { 'x-webhook-token': 'wa-secret' }, body: {} },
+        { NODE_ENV: 'production', WHATSAPP_VERIFY_TOKEN: 'wa-secret' },
+      ),
+    ).toBe(false);
   });
 
   it('parses WhatsApp and Telegram inbound payloads', () => {

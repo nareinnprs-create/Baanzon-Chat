@@ -13,9 +13,10 @@ const mockRequireAdminAccess = jest.fn((req, res, next) => {
 
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
-    req.user = { id: 'admin-1' };
+    req.user = { id: 'admin-1', twoFactorEnabled: req.headers['x-mfa'] !== 'off' };
     next();
   },
+  requireAdminMfa: jest.requireActual('../../middleware/requireAdminMfa'),
 }));
 jest.mock('~/server/middleware/config/app', () => (_req, _res, next) => next());
 jest.mock('~/server/middleware/roles/capabilities', () => ({
@@ -81,5 +82,16 @@ describe('feedback admin routes', () => {
         .status,
     ).toBe(403);
     expect(mockAdminUpdate).not.toHaveBeenCalled();
+  });
+
+  it('requires MFA on feedback admin routes', async () => {
+    const app = buildApp();
+    const res = await request(app)
+      .get('/api/feedback/admin')
+      .set('x-admin', 'true')
+      .set('x-mfa', 'off');
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ error: 'MFA required', code: 'mfa_required' });
+    expect(mockAdminList).not.toHaveBeenCalled();
   });
 });

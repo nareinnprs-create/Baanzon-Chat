@@ -190,7 +190,11 @@ describe('india commerce route wiring', () => {
       balance: 0,
     });
     const userApp = buildApp();
-    const operatorApp = buildApp({ id: 'u1', capabilities: ['access:admin'] });
+    const operatorApp = buildApp({
+      id: 'u1',
+      capabilities: ['access:admin'],
+      twoFactorEnabled: true,
+    });
 
     let res = await request(userApp).get('/api/india/payments/subscriptions');
     expect(res.status).toBe(200);
@@ -362,7 +366,7 @@ describe('india commerce route wiring', () => {
     });
     expect(res.status).toBe(403);
 
-    const adminApp = buildApp({ id: 'u1', capabilities: ['access:admin'] });
+    const adminApp = buildApp({ id: 'u1', capabilities: ['access:admin'], twoFactorEnabled: true });
     res = await request(adminApp)
       .post('/api/india/payments/subscriptions/invoices')
       .send({ planId: 'sme-monthly', referenceId: 'pay-1' });

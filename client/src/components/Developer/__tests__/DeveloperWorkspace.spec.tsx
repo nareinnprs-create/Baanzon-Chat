@@ -67,6 +67,10 @@ describe('DeveloperWorkspace new tabs', () => {
       if (path === '/api/developer/webhooks') return Promise.resolve({ data: [] });
       if (path === '/api/developer/batches') return Promise.resolve({ data: [] });
       if (path === '/api/developer/usage') return Promise.resolve(usageResponse);
+      if (path === '/api/developer/request-logs?limit=50') {
+        return Promise.resolve({ data: usageResponse.records, limit: 50 });
+      }
+      if (path === '/api/developer/oauth-clients') return Promise.resolve({ clients: [] });
       return Promise.resolve({});
     });
     mockShowToast.mockReset();
@@ -86,9 +90,12 @@ describe('DeveloperWorkspace new tabs', () => {
     expect(screen.getByTestId('developer-usage')).toHaveTextContent('2026-01-02');
   });
 
-  it('shows usage records in the logs tab', async () => {
+  it('loads recent request logs from the dedicated endpoint in the logs tab', async () => {
     render(<DeveloperWorkspace />);
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_logs' }));
+    await waitFor(() =>
+      expect(mockRequest).toHaveBeenCalledWith('/api/developer/request-logs?limit=50', undefined),
+    );
     expect(await screen.findByTestId('developer-logs')).toHaveTextContent('gpt-4o-mini');
     expect(screen.getByTestId('developer-logs')).toHaveTextContent('public_api.requests');
   });
@@ -124,9 +131,67 @@ describe('DeveloperWorkspace new tabs', () => {
     );
   });
 
-  it('shows the honest OAuth apps empty state', () => {
+  it('loads OAuth apps and shows the empty state when none exist', async () => {
     render(<DeveloperWorkspace />);
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_oauth' }));
-    expect(screen.getByTestId('developer-oauth')).toHaveTextContent('com_ui_developer_oauth_empty');
+    await waitFor(() =>
+      expect(mockRequest).toHaveBeenCalledWith('/api/developer/oauth-clients', undefined),
+    );
+    expect(await screen.findByTestId('developer-oauth')).toHaveTextContent(
+      'com_ui_developer_oauth_empty',
+    );
+  });
+
+  it('creates an OAuth app, shows the secret once, and revokes it', async () => {
+    let clients: Array<Record<string, unknown>> = [];
+    mockRequest.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === '/api/api-keys') return Promise.resolve({ keys: [] });
+      if (path === '/api/developer/webhooks') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/batches') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/oauth-clients' && options?.method === 'POST') {
+        const created = {
+          id: 'oc-1',
+          name: 'Docs app',
+          clientId: 'bz_oauth_abc',
+          secretPrefix: 'bz_oauth_secret_123456',
+          scopes: ['chat', 'models'],
+          createdAt: '2026-01-02T10:00:00.000Z',
+        };
+        clients = [created];
+        return Promise.resolve({
+          client: { ...created, clientSecret: 'bz_oauth_secret_full' },
+        });
+      }
+      if (path === '/api/developer/oauth-clients') return Promise.resolve({ clients });
+      if (path === '/api/developer/oauth-clients/oc-1/revoke') {
+        clients = clients.map((client) => ({
+          ...client,
+          revokedAt: '2026-01-03T10:00:00.000Z',
+        }));
+        return Promise.resolve({ client: clients[0] });
+      }
+      return Promise.resolve({});
+    });
+    render(<DeveloperWorkspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_oauth' }));
+    await screen.findByText('com_ui_developer_oauth_empty');
+    fireEvent.change(screen.getByLabelText('com_ui_developer_oauth_app_name'), {
+      target: { value: 'Docs app' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_oauth_create' }));
+    expect(await screen.findByTestId('developer-oauth-client-id')).toHaveTextContent(
+      'bz_oauth_abc',
+    );
+    expect(screen.getByTestId('developer-oauth-client-secret')).toHaveTextContent(
+      'bz_oauth_secret_full',
+    );
+    expect(await screen.findByTestId('developer-oauth-client-oc-1')).toHaveTextContent('Docs app');
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_revoke' }));
+    await waitFor(() =>
+      expect(mockRequest).toHaveBeenCalledWith(
+        '/api/developer/oauth-clients/oc-1/revoke',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
   });
 });

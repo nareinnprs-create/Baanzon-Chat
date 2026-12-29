@@ -94,6 +94,23 @@ export async function deleteAdminGroup(id: string) {
   await adminRequest(`/api/admin/groups/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+export type AdminSsoProviderStatus = {
+  id: string;
+  enabled: boolean;
+};
+
+export type AdminSsoStatus = {
+  emailLoginEnabled: boolean;
+  socialLoginEnabled: boolean;
+  registrationEnabled: boolean | null;
+  providers: AdminSsoProviderStatus[];
+};
+
+export async function getAdminSsoStatus(): Promise<AdminSsoStatus> {
+  const data = await adminRequest<{ sso: AdminSsoStatus }>('/api/admin/status/sso');
+  return data.sso;
+}
+
 export async function listAdminRoles() {
   const data = await adminRequest<{ roles?: AdminRole[]; total?: number }>('/api/admin/roles');
   return { roles: data.roles ?? [], total: data.total ?? 0 };

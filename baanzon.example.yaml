@@ -92,7 +92,7 @@ cache: true
 #   #   API: api.example.com, CloudFront CNAME: cdn.example.com, cookieDomain: ".example.com"
 #   cookieDomain: ".example.com"            # Required for "cookies" - shared parent domain
 #   cookieExpiry: 1800                      # Cookie lifetime in seconds (max: 604800 / 7 days, default: 1800 / 30 min)
-#   urlExpiry: 3600                         # Signed CloudFront download URL lifetime in seconds
+#   urlExpiry: 3600                         # Signed CloudFront download URL lifetime in seconds (default 3600, max 86400 / 24h; refresh by re-requesting)
 #   # Optional multi-region S3/CloudFront layout. Default: false.
 #   # When enabled, new object keys include:
 #   #   /i/r/{storageRegion}/t/{tenantId}/images/{userId}/{file}   (private inline images)

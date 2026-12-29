@@ -22,6 +22,7 @@ const usage = require('~/server/services/billing/usage');
 const studentService = require('~/server/services/billing/student');
 const { PLAY_PRODUCTS, PACKS, resolvePlayProduct } = require('~/server/services/billing/catalog');
 const { BillingPayment } = require('~/db/models');
+const webhookEvents = require('~/server/services/billing/webhookEvents');
 
 require('~/models');
 
@@ -151,6 +152,63 @@ async function findExistingPlayPayment(query) {
   return BillingPayment.findOne({ source: 'play', ...query });
 }
 
+function playEntitlement(payment, fallbackSku) {
+  const sku = resolvePlayProduct(payment?.productId || '') || fallbackSku;
+  if (!sku) {
+    return null;
+  }
+  const credits =
+    sku.credits ?? (payment?.pack && PACKS[payment.pack] ? PACKS[payment.pack].credits : undefined);
+  return { sku, credits };
+}
+
+/**
+ * Crash-safe reservation finalization: the row is created `pending`, moved to
+ * `processing`, granted idempotently, then finalized `paid`. A retry on a
+ * pending/processing row resumes the same grant key, so a crash between any
+ * two steps neither loses nor duplicates the entitlement.
+ */
+async function grantAndFinalizePlayPayment(payment, fallbackSku, { acknowledged } = {}) {
+  const entitlement = playEntitlement(payment, fallbackSku);
+  if (!entitlement) {
+    throw new Error('Unknown product');
+  }
+  const { sku, credits } = entitlement;
+  if (payment._id) {
+    await BillingPayment.updateOne(
+      { _id: payment._id, status: 'pending' },
+      { $set: { status: 'processing' } },
+    ).catch(() => {});
+  }
+  if (sku.kind === 'pack') {
+    await usage.grantPack(
+      payment.userId,
+      credits ?? 0,
+      sku.validDays || 30,
+      `play:${payment.externalId || payment._id}`,
+    );
+  } else {
+    await usage.setSubscription(
+      payment.userId,
+      payment.tier || sku.tier,
+      'active',
+      payment.product || sku.product,
+    );
+  }
+  const acknowledgedAt = acknowledged ? new Date() : payment.acknowledgedAt;
+  if (payment._id) {
+    await BillingPayment.updateOne(
+      { _id: payment._id },
+      { $set: { status: 'paid', ...(acknowledged ? { acknowledgedAt } : {}) } },
+    );
+  }
+  return { ...payment, status: 'paid', acknowledgedAt };
+}
+
+function isFinalPlayStatus(status) {
+  return !status || status === 'paid' || status === 'revoked' || status === 'canceled';
+}
+
 const GOOGLE_OIDC_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 let cachedGoogleCerts = null;
 
@@ -255,7 +313,8 @@ router.post('/verify', authed, async (req, res) => {
     const email = req.user?.email || '';
     const tokenHash = hashPurchaseToken(purchaseToken);
 
-    // A replayed purchase token is already recorded: return the original grant.
+    // A replayed purchase token is already recorded: return the original grant,
+    // or resume a reservation left pending/processing by a crash.
     const prior = await findExistingPlayPayment({ tokenHash });
     if (prior) {
       if (!sameOwner(prior, userId)) {
@@ -263,7 +322,18 @@ router.post('/verify', authed, async (req, res) => {
           .status(409)
           .json({ message: 'Purchase token has already been used by another account' });
       }
-      return res.json(playResponse(prior, sku, { idempotent: true }));
+      if (isFinalPlayStatus(prior.status)) {
+        return res.json(playResponse(prior, sku, { idempotent: true }));
+      }
+      const recovered = await grantAndFinalizePlayPayment(prior, sku, {
+        acknowledged: Boolean(prior.acknowledgedAt),
+      });
+      return res.json(
+        playResponse(recovered, sku, {
+          idempotent: true,
+          acknowledged: Boolean(recovered.acknowledgedAt),
+        }),
+      );
     }
 
     let verified = false;
@@ -342,8 +412,7 @@ router.post('/verify', authed, async (req, res) => {
         pack: sku.pack,
         amount: sku.amountInr,
         currency: 'INR',
-        status: 'paid',
-        acknowledgedAt: acknowledged ? new Date() : undefined,
+        status: 'pending',
       });
     } catch (err) {
       if (!isDuplicateKeyError(err)) {
@@ -360,18 +429,27 @@ router.post('/verify', authed, async (req, res) => {
           .status(409)
           .json({ message: 'Purchase has already been recorded for another account' });
       }
-      return res.json(playResponse(existing, sku, { idempotent: true }));
+      if (isFinalPlayStatus(existing.status)) {
+        return res.json(playResponse(existing, sku, { idempotent: true }));
+      }
+      const recovered = await grantAndFinalizePlayPayment(existing, sku, {
+        acknowledged: Boolean(existing.acknowledgedAt),
+      });
+      return res.json(
+        playResponse(recovered, sku, {
+          idempotent: true,
+          acknowledged: Boolean(recovered.acknowledgedAt),
+        }),
+      );
     }
 
     // Grant the entitlement exactly like the Dodo webhook does.
+    let finalized;
     try {
-      if (sku.kind === 'pack') {
-        await usage.grantPack(userId, sku.credits, sku.validDays || 30);
-      } else {
-        await usage.setSubscription(userId, sku.tier, 'active', sku.product);
-      }
+      finalized = await grantAndFinalizePlayPayment(payment, sku, { acknowledged });
     } catch (grantErr) {
-      // Remove the reservation so a retry can verify and grant cleanly.
+      // Remove the un-granted reservation so a retry can verify cleanly. If the
+      // process died instead, the pending row is resumed by the prior lookup.
       try {
         await BillingPayment.deleteOne({ _id: payment._id });
       } catch (cleanupErr) {
@@ -380,7 +458,9 @@ router.post('/verify', authed, async (req, res) => {
       throw grantErr;
     }
 
-    return res.json(playResponse(payment, sku, { acknowledged }));
+    return res.json(
+      playResponse(finalized, sku, { acknowledged: Boolean(finalized.acknowledgedAt) }),
+    );
   } catch (err) {
     logger.error('[billing-play] verify failed:', err);
     return res.status(500).json({ message: err.message || 'Verification failed' });
@@ -430,6 +510,13 @@ const RTDN_ENDED = new Set([
   'voided',
 ]);
 
+function safeTokenEqual(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 router.post('/rtdn', async (req, res) => {
   const oidcAudience = process.env.PLAY_RTDN_OIDC_AUDIENCE;
   const secret = process.env.PLAY_RTDN_TOKEN;
@@ -439,30 +526,55 @@ router.post('/rtdn', async (req, res) => {
     }
   } else if (process.env.NODE_ENV !== 'production' && secret) {
     const provided = req.get('x-rtdn-token') || req.query.token;
-    if (provided !== secret) {
+    if (!safeTokenEqual(provided, secret)) {
       return res.status(401).json({ message: 'invalid RTDN token' });
     }
   } else {
     return res.status(503).json({ message: 'RTDN is not configured' });
   }
 
+  let payload;
   try {
     const raw = req.body?.message?.data;
-    const payload = raw ? JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) : req.body;
-    const notification = payload?.subscriptionNotification;
-    const voided = payload?.voidedPurchaseNotification;
+    payload = raw ? JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) : req.body;
+  } catch {
+    return res.json({ received: true, ignored: 'malformed payload' });
+  }
+  const notification = payload?.subscriptionNotification;
+  const voided = payload?.voidedPurchaseNotification;
+  const kind = voided ? 'voided' : RTDN_TYPES[notification?.notificationType];
+  const eventId =
+    req.body?.message?.messageId ||
+    crypto
+      .createHash('sha256')
+      .update(JSON.stringify(req.body ?? {}))
+      .digest('hex');
+
+  let claim;
+  try {
+    claim = await webhookEvents.claimEvent({ scope: 'play-rtdn', eventId, type: kind || '' });
+  } catch (err) {
+    logger.error('[billing-play] rtdn claim failed:', err);
+    return res.status(500).json({ received: false, error: 'processing failed' });
+  }
+  if (claim.duplicate) {
+    return res.json({ received: true, duplicate: true });
+  }
+
+  try {
     const purchaseToken = notification?.purchaseToken || voided?.purchaseToken;
     if (!purchaseToken) {
+      await webhookEvents.markEventProcessed(claim.key, 'ignored');
       return res.json({ received: true, ignored: 'no purchase token' });
     }
 
     const tokenHash = crypto.createHash('sha256').update(purchaseToken).digest('hex');
     const payment = await BillingPayment.findOne({ tokenHash }).sort({ createdAt: -1 });
     if (!payment?.userId) {
+      await webhookEvents.markEventProcessed(claim.key, 'ignored');
       return res.json({ received: true, ignored: 'unknown purchase token' });
     }
 
-    const kind = voided ? 'voided' : RTDN_TYPES[notification?.notificationType];
     if (RTDN_ENDED.has(kind)) {
       if (payment.kind === 'pack') {
         if (payment.status !== 'revoked') {
@@ -484,12 +596,14 @@ router.post('/rtdn', async (req, res) => {
       payment.status = 'paid';
     }
     await payment.save();
+    await webhookEvents.markEventProcessed(claim.key, 'processed');
     logger.info(`[billing-play] rtdn ${kind || 'unknown'} for ${payment.userId}`);
     return res.json({ received: true, kind: kind || 'unknown' });
   } catch (err) {
-    // Acknowledge anyway: a malformed message must not loop in Pub/Sub forever.
+    await webhookEvents.releaseEvent(claim.key);
+    // Surface a retryable failure so Pub/Sub redelivers instead of dropping it.
     logger.error('[billing-play] rtdn failed:', err);
-    return res.json({ received: true, error: 'processing failed' });
+    return res.status(500).json({ received: false, error: 'processing failed' });
   }
 });
 

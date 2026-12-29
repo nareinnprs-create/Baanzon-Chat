@@ -9,6 +9,7 @@ import {
   findConnectorToolByName,
   getConnectorToolDefinitions as listConnectorToolDefinitions,
 } from './providers';
+import { sanitizeUntrustedContent } from '../protection/promptInjection';
 import { ConnectorError } from './types';
 
 export const CONNECTOR_TOOL_PREFIX = 'connector_';
@@ -123,7 +124,11 @@ export function createConnectorToolInstance({
           toolName,
           mode: execution.mode,
         });
-        return truncateResult(execution.result);
+        return sanitizeUntrustedContent(truncateResult(execution.result), {
+          wrap: true,
+          source: 'connector',
+          maxLength: MAX_TOOL_RESULT_CHARS,
+        });
       } catch (error) {
         if (error instanceof ConnectorError) {
           return `Connector tool "${toolName}" failed (${error.code}): ${error.message}`;

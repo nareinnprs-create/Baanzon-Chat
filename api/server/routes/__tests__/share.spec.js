@@ -502,6 +502,34 @@ describe('share routes', () => {
     );
   });
 
+  it('passes through _id and access/public role fields in the shared-link list', async () => {
+    getSharedLinks.mockResolvedValue({
+      links: [
+        {
+          _id: '507f1f77bcf86cd799439011',
+          shareId: 'share-1',
+          title: 'Chat A',
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+          conversationId: 'convo-1',
+          public: true,
+          publicAccessRoleId: 'sharedLink_viewer',
+          accessRoleId: 'sharedLink_owner',
+        },
+      ],
+      hasNextPage: false,
+    });
+
+    const response = await request(buildApp()).get('/api/share');
+
+    expect(response.status).toBe(200);
+    expect(response.body.links[0]).toMatchObject({
+      _id: '507f1f77bcf86cd799439011',
+      public: true,
+      publicAccessRoleId: 'sharedLink_viewer',
+      accessRoleId: 'sharedLink_owner',
+    });
+  });
+
   it('rejects a cursor the validator refuses before querying', async () => {
     mockIsValidSharedLinksCursor.mockReturnValueOnce(false);
 

@@ -290,7 +290,9 @@ export const cloudfrontConfigSchema = z
     distributionId: z.string().optional(),
     invalidateOnDelete: z.boolean().default(false),
     imageSigning: cloudfrontSigningSchema.default('none'),
-    urlExpiry: z.number().positive().default(3600),
+    // Signed download URLs are bearer credentials: clamp their lifetime to 24h
+    // (default 1h). Callers that need fresh access re-request a signed URL.
+    urlExpiry: z.number().positive().max(86400).default(3600),
     cookieExpiry: z.number().positive().max(604800).default(1800),
     cookieDomain: z
       .string()
@@ -2951,6 +2953,10 @@ export const enterpriseConfigSchema = z.object({
       defaultConversationDays: z.number().int().positive().max(3650).optional(),
       defaultUploadDays: z.number().int().positive().max(3650).optional(),
       defaultAuditDays: z.number().int().positive().max(3650).optional(),
+      defaultMemoryDays: z.number().int().positive().max(3650).optional(),
+      defaultArtifactDays: z.number().int().positive().max(3650).optional(),
+      defaultWorkflowDays: z.number().int().positive().max(3650).optional(),
+      defaultIndiaRecordDays: z.number().int().positive().max(3650).optional(),
     })
     .optional(),
   compliance: z

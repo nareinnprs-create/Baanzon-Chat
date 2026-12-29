@@ -404,7 +404,17 @@ const startServer = async () => {
   app.use(noIndex);
   /* Dodo webhook signatures cover raw bytes: keep this mount before express.json. */
   app.use('/api/billing/webhook', express.raw({ type: '*/*', limit: '256kb' }));
-  app.use(express.json({ limit: '3mb' }));
+  app.use(
+    express.json({
+      limit: '3mb',
+      verify: (req, _res, buf) => {
+        const url = req.originalUrl || '';
+        if (url.includes('/india/messaging/') || url.includes('/accounting/webhook')) {
+          req.rawBody = buf;
+        }
+      },
+    }),
+  );
   app.use(express.urlencoded({ extended: true, limit: '3mb' }));
   app.use(handleJsonParseError);
 

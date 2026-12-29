@@ -319,6 +319,27 @@ function requestUser(req: ServerRequest): { id: string; tenantId?: string; role?
 
 type ScheduleHandler = (req: ServerRequest, res: Response) => Promise<void>;
 
+export const SCHEDULE_RUN_HISTORY_DEFAULT_LIMIT = 20;
+export const SCHEDULE_RUN_HISTORY_MAX_LIMIT = 50;
+
+export type WireScheduleRun = Pick<
+  IScheduleRun,
+  'scheduleId' | 'scheduledFor' | 'firedAt' | 'conversationId' | 'status' | 'error' | 'durationMs'
+> & { id: string };
+
+export function toWireScheduleRun(run: IScheduleRun): WireScheduleRun {
+  return {
+    id: run._id != null ? String(run._id) : `${run.scheduleId}:${String(run.scheduledFor)}`,
+    scheduleId: run.scheduleId,
+    scheduledFor: run.scheduledFor,
+    ...(run.firedAt != null && { firedAt: run.firedAt }),
+    ...(run.conversationId != null && { conversationId: run.conversationId }),
+    status: run.status,
+    ...(run.error != null && { error: run.error }),
+    ...(run.durationMs != null && { durationMs: run.durationMs }),
+  };
+}
+
 export interface SchedulesHandlers {
   listSchedules: ScheduleHandler;
   getSchedule: ScheduleHandler;
@@ -326,6 +347,7 @@ export interface SchedulesHandlers {
   updateSchedule: ScheduleHandler;
   deleteSchedule: ScheduleHandler;
   runScheduleNow: ScheduleHandler;
+  listScheduleRuns: ScheduleHandler;
 }
 
 export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesHandlers {
@@ -1109,6 +1131,24 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     res.json({ scheduleId: schedule.id, conversationId: result.conversationId, status: 'started' });
   }
 
+  async function listScheduleRuns(req: ServerRequest, res: Response): Promise<void> {
+    const user = requestUser(req);
+    let limit = SCHEDULE_RUN_HISTORY_DEFAULT_LIMIT;
+    const rawLimit = (req.query as { limit?: unknown } | undefined)?.limit;
+    if (rawLimit !== undefined && rawLimit !== '') {
+      const parsed = typeof rawLimit === 'string' ? Number(rawLimit) : NaN;
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > SCHEDULE_RUN_HISTORY_MAX_LIMIT) {
+        res.status(400).json({
+          error: `limit must be an integer between 1 and ${SCHEDULE_RUN_HISTORY_MAX_LIMIT}`,
+        });
+        return;
+      }
+      limit = parsed;
+    }
+    const runs = await deps.methods.getRecentRunsForUser(user.id, limit);
+    res.json({ runs: runs.map(toWireScheduleRun) });
+  }
+
   return {
     listSchedules,
     getSchedule,
@@ -1116,6 +1156,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     updateSchedule,
     deleteSchedule,
     runScheduleNow,
+    listScheduleRuns,
   };
 }
 

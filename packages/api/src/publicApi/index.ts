@@ -3,5 +3,7 @@ export * from './auth';
 export * from './webhooks';
 export * from './batches';
 export * from './usage';
+export * from './requestLogs';
+export * from './oauthClients';
 export * from './files';
 export * from './capture';

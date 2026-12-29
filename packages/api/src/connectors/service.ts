@@ -34,15 +34,21 @@ import {
   revokeConnectorToken,
   verifyOAuthState,
 } from './oauth';
+import { createConnectorSyncRegistry, type ConnectorSyncStore } from './sync';
 import { executeConnectorOperation } from './client';
-import { createConnectorSyncRegistry } from './sync';
 import { ConnectorError } from './types';
 
 export interface ConnectorServiceDeps {
   store: ConnectorStore;
+  /** Optional durable sync job/log store (Mongo-backed via IndiaRecord). */
+  syncStore?: ConnectorSyncStore;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: ConnectorFetch;
   now?: () => Date;
+  residencyCheck?: (input: {
+    userId: string;
+    provider: ConnectorProviderId;
+  }) => Promise<{ ok: true } | { ok: false; code: string; reason?: string }>;
 }
 
 export interface ConnectorService {
@@ -167,7 +173,7 @@ function countResultItems(result: unknown): number | null {
 export function createConnectorService(deps: ConnectorServiceDeps): ConnectorService {
   const env = deps.env ?? process.env;
   const fetchImpl = getFetch(deps);
-  const syncRegistry = createConnectorSyncRegistry(() => getNow(deps));
+  const syncRegistry = createConnectorSyncRegistry(() => getNow(deps), deps.syncStore);
 
   function configFor(provider: ConnectorProviderId) {
     return getConnectorOAuthConfig(provider, env);
@@ -439,6 +445,16 @@ export function createConnectorService(deps: ConnectorServiceDeps): ConnectorSer
     if (params == null || typeof params !== 'object' || Array.isArray(params)) {
       throw new ConnectorError('invalid_params', 'Tool parameters must be an object', 400);
     }
+    if (deps.residencyCheck) {
+      const decision = await deps.residencyCheck({ userId, provider: definition.id });
+      if (!decision.ok) {
+        throw new ConnectorError(
+          'residency_unavailable',
+          `Data residency policy blocks connector provider ${definition.id}`,
+          451,
+        );
+      }
+    }
     const record = await deps.store.getConnectorConnectionWithTokens(userId, definition.id);
     if (!record) {
       throw new ConnectorError(
@@ -544,7 +560,7 @@ export function createConnectorService(deps: ConnectorServiceDeps): ConnectorSer
     try {
       const executed = await executeTool(userId, definition.id, operation, params);
       const finishedAt = getNow(deps);
-      const job = syncRegistry.recordJob({
+      const job = await syncRegistry.recordJob({
         userId,
         provider: definition.id,
         operation,
@@ -556,7 +572,7 @@ export function createConnectorService(deps: ConnectorServiceDeps): ConnectorSer
         resultCount: countResultItems(executed.result),
         error: null,
       });
-      syncRegistry.recordLog({
+      await syncRegistry.recordLog({
         jobId: job.id,
         userId,
         provider: definition.id,
@@ -568,7 +584,7 @@ export function createConnectorService(deps: ConnectorServiceDeps): ConnectorSer
     } catch (error) {
       const finishedAt = getNow(deps);
       const message = error instanceof Error ? error.message : 'Connector sync failed';
-      const job = syncRegistry.recordJob({
+      const job = await syncRegistry.recordJob({
         userId,
         provider: definition.id,
         operation,
@@ -579,8 +595,9 @@ export function createConnectorService(deps: ConnectorServiceDeps): ConnectorSer
         durationMs: Math.max(0, Date.now() - startedMs),
         resultCount: null,
         error: message,
+        deadLettered: true,
       });
-      syncRegistry.recordLog({
+      await syncRegistry.recordLog({
         jobId: job.id,
         userId,
         provider: definition.id,
@@ -603,14 +620,14 @@ export function createConnectorService(deps: ConnectorServiceDeps): ConnectorSer
     userId: string,
     provider?: ConnectorProviderId,
   ): Promise<ConnectorSyncJob[]> {
-    return syncRegistry.listJobs(userId, resolveProviderFilter(provider));
+    return await syncRegistry.listJobs(userId, resolveProviderFilter(provider));
   }
 
   async function listSyncLogs(
     userId: string,
     provider?: ConnectorProviderId,
   ): Promise<ConnectorSyncLogEntry[]> {
-    return syncRegistry.listLogs(userId, resolveProviderFilter(provider));
+    return await syncRegistry.listLogs(userId, resolveProviderFilter(provider));
   }
 
   return {

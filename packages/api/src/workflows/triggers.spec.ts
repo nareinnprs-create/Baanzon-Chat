@@ -36,6 +36,11 @@ describe('workflow trigger config normalization', () => {
         timezone: ' UTC ',
       }),
     ).toEqual({ type: 'cron', expression: '0 9 * * *', timezone: 'UTC' });
+    expect(normalizeWorkflowTriggerConfig({ type: 'cron', expression: '0 9 * * *' })).toEqual({
+      type: 'cron',
+      expression: '0 9 * * *',
+      timezone: 'UTC',
+    });
     expect(normalizeWorkflowTriggerConfig({ type: 'webhook', name: '' })).toEqual({
       type: 'webhook',
     });
@@ -68,6 +73,18 @@ describe('cron helpers', () => {
   it('computes the next cron occurrence and validates expressions', () => {
     const next = nextCronOccurrence('0 9 * * *', new Date('2026-01-01T00:00:00.000Z'), 'UTC');
     expect(next?.toISOString()).toBe('2026-01-01T09:00:00.000Z');
+    // Uses the trigger timezone, not the server's local timezone.
+    expect(
+      nextCronOccurrence(
+        '0 9 * * *',
+        new Date('2026-01-01T00:00:00.000Z'),
+        'Asia/Kolkata',
+      )?.toISOString(),
+    ).toBe('2026-01-01T03:30:00.000Z');
+    // Missing timezone defaults to UTC rather than server local time.
+    expect(
+      nextCronOccurrence('0 9 * * *', new Date('2026-01-01T00:00:00.000Z'))?.toISOString(),
+    ).toBe('2026-01-01T09:00:00.000Z');
     expect(nextCronOccurrence('not a cron', new Date())).toBeNull();
     expect(isValidWorkflowCron('0 9 * * *', 'UTC')).toBe(true);
     expect(isValidWorkflowCron('0 9 * * *', 'Bad/Zone')).toBe(false);

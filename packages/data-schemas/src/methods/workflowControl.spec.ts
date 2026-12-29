@@ -143,6 +143,11 @@ describe('workflow control durable records', () => {
 
     const actions = await methods.listWorkflowControlRecords({ pendingActionOnly: true });
     expect(actions.map((row) => row.runId)).toEqual(['run-action']);
+    const recoverable = await methods.listWorkflowControlRecords({ recoverableOnly: true });
+    expect(recoverable.map((row) => row.runId)).toEqual(
+      expect.arrayContaining(['run-action', 'run-approval', 'run-other']),
+    );
+    expect(recoverable.map((row) => row.runId)).not.toContain('run-done');
     const all = await methods.listWorkflowControlRecords({ limit: 2 });
     expect(all).toHaveLength(2);
 

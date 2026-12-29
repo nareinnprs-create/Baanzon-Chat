@@ -22,6 +22,9 @@ const mockRequireCapability = jest.fn((capability) => (req, res, next) => {
 const mockGetStatus = jest.fn((_req, res) =>
   res.status(200).json({ status: 'ok', dependencies: { database: 'ok' } }),
 );
+const mockGetSsoStatus = jest.fn((_req, res) =>
+  res.status(200).json({ sso: { providers: [{ id: 'google', enabled: false }] } }),
+);
 const mockGetAppConfig = jest.fn(async () => ({ registration: { registrationEnabled: true } }));
 const mockPing = jest.fn(async () => ({ ok: 1 }));
 const mockMongoose = {
@@ -36,7 +39,10 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
-  createAdminStatusHandlers: jest.fn(() => ({ getStatus: mockGetStatus })),
+  createAdminStatusHandlers: jest.fn(() => ({
+    getStatus: mockGetStatus,
+    getSsoStatus: mockGetSsoStatus,
+  })),
 }));
 
 jest.mock('~/server/middleware/roles/capabilities', () => ({
@@ -84,6 +90,14 @@ describe('admin status routes', () => {
       registration: { registrationEnabled: true },
     });
     expect(mockGetAppConfig).toHaveBeenCalledWith({ baseOnly: true });
+  });
+
+  it('protects and delegates GET /api/admin/status/sso', async () => {
+    const app = createApp();
+    const response = await request(app).get('/api/admin/status/sso').expect(200);
+    expect(response.body).toEqual({ sso: { providers: [{ id: 'google', enabled: false }] } });
+    expect(middlewareCalls).toEqual(['jwt', 'access:admin', 'read:configs']);
+    expect(mockGetSsoStatus).toHaveBeenCalledTimes(1);
   });
 
   it('protects and delegates GET /api/admin/status', async () => {

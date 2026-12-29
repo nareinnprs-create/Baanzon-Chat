@@ -1,6 +1,7 @@
 const express = require('express');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const requireAdminMfa = require('~/server/middleware/requireAdminMfa');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const db = require('~/models');
 const {
@@ -66,6 +67,7 @@ router.get(
 router.patch(
   '/marketplace/bookings/:id/status',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     updateIndiaExpertBookingStatus({
       db,
@@ -105,6 +107,7 @@ router.post(
 router.post(
   '/marketplace/bookings/:id/payment',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     initiateIndiaExpertPayment({
       db,
@@ -117,6 +120,7 @@ router.post(
 router.post(
   '/marketplace/bookings/:id/payout',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     requestIndiaExpertPayout({
       db,
@@ -130,6 +134,7 @@ router.post(
 router.post(
   '/marketplace/bookings/:id/settle',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     settleIndiaExpertBookingPayment({
       db,
@@ -143,6 +148,7 @@ router.post(
 router.post(
   '/marketplace/bookings/:id/refund',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     refundIndiaExpertBooking({
       db,
@@ -156,6 +162,7 @@ router.post(
 router.patch(
   '/marketplace/bookings/:id/payout/status',
   requireAdminAccess,
+  requireAdminMfa,
   route(async (req) =>
     updateIndiaExpertPayoutStatus({
       db,

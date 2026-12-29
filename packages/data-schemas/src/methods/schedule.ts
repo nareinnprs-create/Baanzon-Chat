@@ -294,6 +294,11 @@ export type ScheduleMethods = {
     userId: string | Types.ObjectId,
     statuses?: readonly ScheduleRunStatus[],
   ) => Promise<IScheduleRun[]>;
+  /** Recent run rows across all of a user's schedules, bounded to `limit` (max 50). */
+  getRecentRunsForUser: (
+    userId: string | Types.ObjectId,
+    limit?: number,
+  ) => Promise<IScheduleRun[]>;
   suspendUserSchedulesForDeletion: (
     userId: string | Types.ObjectId,
     token: string,
@@ -1780,6 +1785,19 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       .lean<IScheduleRun[]>();
   }
 
+  /** Recent run rows across a user's schedules, newest first, bounded. */
+  async function getRecentRunsForUser(
+    userId: string | Types.ObjectId,
+    limit: number = 20,
+  ): Promise<IScheduleRun[]> {
+    const bound = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 50) : 20;
+    return ScheduleRun()
+      .find({ user: userId })
+      .sort({ firedAt: -1, scheduledFor: -1, _id: -1 })
+      .limit(bound)
+      .lean<IScheduleRun[]>();
+  }
+
   /**
    * Marks all of a user's schedules non-claimable ahead of account deletion, so
    * the engine cannot fire a new occurrence while the cascade runs. Rotates each
@@ -2141,6 +2159,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     markScheduleDeleting,
     getActiveRunsForSchedule,
     getActiveRunsForUser,
+    getRecentRunsForUser,
     suspendUserSchedulesForDeletion,
     restoreUserSchedulesFromDeletion,
     getDeletingSchedules,

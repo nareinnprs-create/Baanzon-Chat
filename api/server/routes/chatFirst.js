@@ -164,12 +164,40 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
 
   if (plan.approval && body.approved !== true) {
     const meta = getChatFirstToolMeta(plan.toolId);
-    const { token: approvalToken, expiresAt: approvalExpiresAt } = createApprovalToken({
-      userId,
-      toolId: plan.toolId,
-      toolName: plan.toolName,
-      input: plan.input,
-    });
+    let approvalToken;
+    let approvalExpiresAt;
+    try {
+      ({ token: approvalToken, expiresAt: approvalExpiresAt } = createApprovalToken({
+        userId,
+        toolId: plan.toolId,
+        toolName: plan.toolName,
+        input: plan.input,
+      }));
+    } catch (error) {
+      if (error?.code !== 'APPROVAL_UNAVAILABLE') {
+        throw error;
+      }
+      await recordChatFirstAudit(auditDeps(), {
+        userId,
+        source: 'execute',
+        toolId: plan.toolId,
+        toolName: plan.toolName,
+        ok: false,
+        code: 'APPROVAL_UNAVAILABLE',
+        status: 503,
+        durationMs: Date.now() - startedAt,
+        conversationId,
+        role: plan.role,
+        promptPreview: plan.prompt,
+      });
+      return res.status(503).json({
+        ok: false,
+        toolId: plan.toolId,
+        toolName: plan.toolName,
+        code: 'APPROVAL_UNAVAILABLE',
+        error: 'Approval signing is not configured on this deployment.',
+      });
+    }
     const payload = {
       ok: true,
       toolId: plan.toolId,
@@ -206,6 +234,7 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
       input: plan.input,
     });
     if (!verification.ok) {
+      const status = verification.code === 'APPROVAL_UNAVAILABLE' ? 503 : 403;
       await recordChatFirstAudit(auditDeps(), {
         userId,
         source: 'execute',
@@ -213,13 +242,13 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
         toolName: plan.toolName,
         ok: false,
         code: verification.code,
-        status: 403,
+        status,
         durationMs: Date.now() - startedAt,
         conversationId,
         role: plan.role,
         promptPreview: plan.prompt,
       });
-      return res.status(403).json({
+      return res.status(status).json({
         ok: false,
         toolId: plan.toolId,
         toolName: plan.toolName,

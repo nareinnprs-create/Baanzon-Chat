@@ -100,6 +100,10 @@ describe('workflow approval gate step', () => {
 
     const handle = engine.start({ runId: 'r1', workflowId: 'wf-1', userId: 'u1' });
     await waitFor(() => events.some((event) => event.type === 'run.approval_requested'));
+    expect(events.find((event) => event.type === 'run.approval_requested')?.data).toMatchObject({
+      stepId: 'gate',
+      stepInput: { prompt: 'Deploy?' },
+    });
     expect(handle.controller.isPaused()).toBe(false);
     expect(started).toEqual([]);
     expect(runs.transitions.map((t) => t.to)).toContain('paused');

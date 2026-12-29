@@ -248,6 +248,12 @@ type IndiaPaymentLookupStore = IndiaStore & {
   ) => Promise<IndiaStoreRecord[]>;
 };
 
+function isDuplicateKeyError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = (error as { code?: unknown }).code;
+  return code === 11000 || code === 11001;
+}
+
 async function paymentReferenceAlreadyUsed(params: {
   db: IndiaStore;
   userId: string;
@@ -568,15 +574,23 @@ export async function verifyIndiaUpiPayment(params: {
     providerTxnId,
     paidAt: now.toISOString(),
   };
-  const updated = db.updateIndiaRecordIf
-    ? await db.updateIndiaRecordIf(
-        userId,
-        'india_payment',
-        payment.id,
-        { status: 'pending' },
-        paidPatch,
-      )
-    : await db.updateIndiaRecord(userId, 'india_payment', payment.id, paidPatch);
+  let updated;
+  try {
+    updated = db.updateIndiaRecordIf
+      ? await db.updateIndiaRecordIf(
+          userId,
+          'india_payment',
+          payment.id,
+          { status: 'pending' },
+          paidPatch,
+        )
+      : await db.updateIndiaRecord(userId, 'india_payment', payment.id, paidPatch);
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      throw new CommerceError(409, 'This UPI transaction reference has already been used');
+    }
+    throw error;
+  }
   if (!updated) {
     const latest = await db.getIndiaRecord(userId, 'india_payment', payment.id);
     if (!latest) {

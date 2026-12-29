@@ -36,6 +36,11 @@ import type { BaseMessage, ToolMessage } from '@librechat/agents/langchain/messa
 import type { DynamicStructuredTool } from '@librechat/agents/langchain/tools';
 import type { Response as ServerResponse } from 'express';
 import type { ServerRequest, RunLLMConfig } from '~/types';
+import {
+  isMemoryEnabled,
+  shouldExcludeTemporaryChatMemories,
+  type ListMemoryPreferenceRecords,
+} from '~/memory';
 import { resolveConfigHeaders, createSafeUser, getSafeErrorMetadata } from '~/utils';
 import { contentFilterModelBoundBlockResponse } from '~/middleware/contentFilter';
 import { extractMemoryContent } from '~/protection/adapters/submissions';
@@ -43,7 +48,6 @@ import { assertModelBoundContent } from '~/middleware/modelBoundContent';
 import { GenerationJobManager } from '~/stream/GenerationJobManager';
 import { inspectContent } from '~/protection/runtime';
 import { checkAccess } from '~/middleware/access';
-import { isMemoryEnabled } from '~/memory';
 import Tokenizer from '~/utils/tokenizer';
 
 type RequiredMemoryMethods = Pick<
@@ -514,12 +518,14 @@ export async function buildInlineMemoryContext({
   userId,
   memoryAvailable,
   getFormattedMemories,
+  listIndiaRecords,
 }: {
   agent: InlineMemoryAgent;
   req: ServerRequest;
   userId: string | ObjectId;
   memoryAvailable: boolean;
   getFormattedMemories: MemoryMethods['getFormattedMemories'];
+  listIndiaRecords?: ListMemoryPreferenceRecords;
 }): Promise<string> {
   if (!memoryAvailable || !agentHasInlineMemoryTools(agent)) {
     return '';
@@ -530,6 +536,7 @@ export async function buildInlineMemoryContext({
       userId,
       agentId: getMemoryAgentId(agent),
       getFormattedMemories,
+      listIndiaRecords,
     });
     return memories.withKeys
       ? `${memoryInstructions}\n\n# Existing memory about the user:\n${memories.withKeys}`
@@ -552,12 +559,14 @@ export function getRequestMemories({
   userId,
   agentId,
   getFormattedMemories,
+  listIndiaRecords,
 }: {
   req: object;
   userId: string | ObjectId;
   /** Agent partition; omit for the shared personal pool */
   agentId?: string;
   getFormattedMemories: MemoryMethods['getFormattedMemories'];
+  listIndiaRecords?: ListMemoryPreferenceRecords;
 }): Promise<FormattedMemoriesResult> {
   let partitions = requestMemoriesCache.get(req);
   if (!partitions) {
@@ -567,7 +576,23 @@ export function getRequestMemories({
   const partitionKey = agentId ?? '';
   let cached = partitions.get(partitionKey);
   if (!cached) {
-    cached = getFormattedMemories({ userId, agentId });
+    cached = (async () => {
+      if (
+        await shouldExcludeTemporaryChatMemories({
+          req,
+          userId: String(userId),
+          listIndiaRecords,
+        })
+      ) {
+        return {
+          withKeys: '',
+          withoutKeys: '',
+          totalTokens: 0,
+          tokenCountsByKey: new Map<string, number>(),
+        };
+      }
+      return getFormattedMemories({ userId, agentId });
+    })();
     partitions.set(partitionKey, cached);
   }
   return cached;
@@ -638,6 +663,7 @@ export async function buildInlineMemoryTool({
   userId,
   memoryMethods,
   getRoleByName,
+  listIndiaRecords,
 }: {
   toolName: string;
   req: ServerRequest;
@@ -645,8 +671,18 @@ export async function buildInlineMemoryTool({
   userId: string | ObjectId;
   memoryMethods: Pick<MemoryMethods, 'setMemory' | 'deleteMemory' | 'getFormattedMemories'>;
   getRoleByName: GetRoleByName;
+  listIndiaRecords?: ListMemoryPreferenceRecords;
 }): Promise<DynamicStructuredTool | null> {
   if (!agentHasInlineMemoryTools(agent)) {
+    return null;
+  }
+  if (
+    await shouldExcludeTemporaryChatMemories({
+      req,
+      userId: String(userId),
+      listIndiaRecords,
+    })
+  ) {
     return null;
   }
 
@@ -1033,6 +1069,8 @@ export async function createMemoryProcessor({
   jobCreatedAt,
   user,
   tenantId,
+  req,
+  listIndiaRecords,
 }: {
   res: ServerResponse;
   messageId: string;
@@ -1047,6 +1085,9 @@ export async function createMemoryProcessor({
   jobCreatedAt?: number;
   user?: IUser;
   tenantId?: string;
+  /** Request context used for temporary-chat exclusion; omitted by direct callers. */
+  req?: object;
+  listIndiaRecords?: ListMemoryPreferenceRecords;
 }): Promise<
   [
     string,
@@ -1056,6 +1097,16 @@ export async function createMemoryProcessor({
     ) => Promise<(TAttachment | null)[] | undefined>,
   ]
 > {
+  if (
+    req != null &&
+    (await shouldExcludeTemporaryChatMemories({
+      req,
+      userId: String(userId),
+      listIndiaRecords,
+    }))
+  ) {
+    return ['', async () => undefined];
+  }
   const { validKeys, instructions, llmConfig, tokenLimit } = config;
   const finalInstructions = instructions || getDefaultInstructions(validKeys, tokenLimit);
 

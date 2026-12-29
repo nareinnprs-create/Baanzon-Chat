@@ -9,6 +9,11 @@
  * Behaviour: no applicable rule -> allow. Once a user, workspace or global rule
  * applies, an unparseable IP, invalid CIDR, empty list or non-matching IP is
  * denied (403) and audited. A DB lookup failure under enforcement is 503.
+ *
+ * Policy cache is per process with a 30s TTL. Admin mutations call
+ * resetIpAllowlistCache() for the handling process only; other replicas pick up
+ * changes on TTL expiry (or restart), so keep TTL short / reset all processes
+ * if strict immediate revocation across replicas is required.
  */
 const POLICY_CACHE_TTL_MS = 30 * 1000;
 

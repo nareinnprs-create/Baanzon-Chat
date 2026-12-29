@@ -1,7 +1,7 @@
 const express = require('express');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
-const { requireJwtAuth } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa } = require('~/server/middleware');
 const configMiddleware = require('~/server/middleware/config/app');
 const { handlers } = require('~/server/services/Feedback/handlers');
 
@@ -13,9 +13,9 @@ router.use(requireJwtAuth);
 router.use(configMiddleware);
 
 // Admin triage routes must be registered before /:id, which would otherwise match.
-router.get('/admin', requireAdminAccess, handlers.adminList);
-router.patch('/admin/:id', requireAdminAccess, handlers.adminUpdate);
-router.post('/admin/:id/moderate', requireAdminAccess, handlers.adminModerate);
+router.get('/admin', requireAdminMfa, requireAdminAccess, handlers.adminList);
+router.patch('/admin/:id', requireAdminMfa, requireAdminAccess, handlers.adminUpdate);
+router.post('/admin/:id/moderate', requireAdminMfa, requireAdminAccess, handlers.adminModerate);
 
 router.get('/', handlers.list);
 router.post('/', handlers.create);

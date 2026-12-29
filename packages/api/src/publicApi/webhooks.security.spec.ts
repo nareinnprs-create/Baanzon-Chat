@@ -122,6 +122,31 @@ describe('webhook SSRF validation', () => {
     expect(isPrivateAddress('2606:2800:220:1:248:1893:25c8:1946')).toBe(false);
   });
 
+  it('resolves a webhook hostname once per hop so the connect cannot rebind', async () => {
+    const { store } = makeStore();
+    const resolveHost = jest.fn(async () => [PUBLIC_IP]);
+    const fetchImpl = jest.fn(async () => fetchResponse(200, 'ok'));
+    const dispatcher = createWebhookDispatcher({
+      store,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      resolveHost,
+      retryDelaysMs: [0],
+    });
+    const result = await dispatcher.deliver({
+      webhook,
+      event: 'webhook.test',
+      eventId: 'evt_single_resolve',
+      data: {},
+    });
+    expect(result?.status).toBe('delivered');
+    expect(resolveHost).toHaveBeenCalledTimes(1);
+    expect(resolveHost).toHaveBeenCalledWith('hooks.example.test');
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://hooks.example.test/events',
+      expect.objectContaining({ redirect: 'manual' }),
+    );
+  });
+
   it('blocks hostnames whose DNS resolves to a private address and DNS failures', async () => {
     const privateDns = jest.fn(async () => [{ address: '10.0.0.8', family: 4 }]);
     await expect(

@@ -157,15 +157,21 @@ const summary = () => async (userId) => {
 };
 
 /** Grant pack credits with a validity window. A new purchase re-windows the
- * whole pool: credits stack, expiry is 30 days from the latest purchase. */
-async function grantPack(userId, credits, validDays = 30) {
-  await users().updateOne(
-    { _id: new mongoose.Types.ObjectId(String(userId)) },
-    {
-      $inc: { packCredits: credits },
-      $set: { packExpiresAt: new Date(Date.now() + validDays * 24 * 60 * 60 * 1000) },
-    },
-  );
+ * whole pool: credits stack, expiry is 30 days from the latest purchase.
+ * With an idempotency key the credit increment is atomic and applied at most
+ * once per key (retries after a crash finalize without double-crediting). */
+async function grantPack(userId, credits, validDays = 30, idempotencyKey) {
+  const _id = new mongoose.Types.ObjectId(String(userId));
+  const update = {
+    $inc: { packCredits: credits },
+    $set: { packExpiresAt: new Date(Date.now() + validDays * 24 * 60 * 60 * 1000) },
+  };
+  if (typeof idempotencyKey === 'string' && idempotencyKey.length > 0) {
+    update.$push = { billingGrantKeys: { $each: [idempotencyKey], $slice: -200 } };
+    await users().updateOne({ _id, billingGrantKeys: { $ne: idempotencyKey } }, update);
+    return;
+  }
+  await users().updateOne({ _id }, update);
 }
 
 /** Claw back pack credits after a refund/void/dispute; never goes below zero. */

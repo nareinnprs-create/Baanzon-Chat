@@ -63,3 +63,36 @@ export async function listUserDevices(): Promise<UserDevice[]> {
 export async function revokeUserDevice(id: string): Promise<void> {
   await requestJson(`/api/devices/${encodeURIComponent(id)}/revoke`, { method: 'POST' });
 }
+
+export async function getLoginAlertPreference(): Promise<boolean> {
+  const data = await requestJson<{ loginAlerts?: boolean }>('/api/user/security/login-alerts');
+  return data.loginAlerts !== false;
+}
+
+export async function setLoginAlertPreference(loginAlerts: boolean): Promise<boolean> {
+  const data = await requestJson<{ loginAlerts?: boolean }>('/api/user/security/login-alerts', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ loginAlerts }),
+  });
+  return data.loginAlerts !== false;
+}
+
+export type PasskeyStatus = {
+  available: boolean;
+  enabled: boolean;
+  reason?: string;
+  requiredDependency?: string;
+  browserDependency?: string;
+};
+
+export async function getPasskeyStatus(): Promise<PasskeyStatus> {
+  const data = await requestJson<PasskeyStatus>('/api/auth/passkeys/status');
+  return {
+    available: data?.available === true,
+    enabled: data?.enabled === true,
+    reason: data?.reason,
+    requiredDependency: data?.requiredDependency,
+    browserDependency: data?.browserDependency,
+  };
+}

@@ -76,11 +76,38 @@ export {
 export {
   AccountingSyncError,
   createAccountingSyncAdapter,
+  createAccountingSyncQueue,
   resolveAccountingSyncConfig,
+  resolveAccountingWebhookConfig,
+  syncInvoiceWithRetry,
+  verifyAccountingWebhookSignature,
   type AccountingSyncAdapter,
   type AccountingSyncConfig,
+  type AccountingSyncDeadLetter,
   type AccountingSyncProvider,
+  type AccountingSyncQueue,
+  type AccountingSyncQueueJob,
+  type AccountingSyncRetryOptions,
+  type AccountingWebhookConfig,
 } from './accounting';
+export {
+  EInvoiceError,
+  IRP_API_KEY,
+  IRP_CLIENT_ID,
+  IRP_CLIENT_SECRET,
+  IRP_ENDPOINT,
+  IRP_GSTIN,
+  IRP_SIGNING_KEY,
+  createEInvoiceAdapter,
+  resolveEInvoiceConfig,
+  verifyEInvoiceSignature,
+  type CreateEInvoiceAdapterOptions,
+  type EInvoiceAdapter,
+  type EInvoiceConfig,
+  type EInvoiceSigner,
+  type EInvoiceSubmissionResult,
+} from './einvoice';
+export { signHmacPayload, verifyHmacSignature } from './signature';
 export {
   buildReminderMessage,
   buildUdhaarEntry,

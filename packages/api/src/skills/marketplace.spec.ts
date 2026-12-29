@@ -102,7 +102,7 @@ const source = (overrides: Partial<MarketplaceSource> = {}): MarketplaceSource =
   ...overrides,
 });
 
-function build() {
+function build(overrides: Partial<Parameters<typeof createMarketplaceHandlers>[0]> = {}) {
   const collections = {
     listings: createMemoryCollection(),
     installs: createMemoryCollection(),
@@ -114,6 +114,7 @@ function build() {
     collections: () => collections,
     now: () => new Date('2026-12-27T00:00:00.000Z'),
     newId: () => `listing-${++id}`,
+    ...overrides,
   });
   return { collections, handlers };
 }
@@ -267,5 +268,86 @@ describe('createMarketplaceHandlers', () => {
       badReview,
     );
     expect(badReview.statusCode).toBe(400);
+  });
+
+  it('rate limits reviews and publishes per user with 429 and Retry-After', async () => {
+    const { handlers } = build({
+      rateLimits: {
+        review: { limit: 2, windowMs: 60_000 },
+        publish: { limit: 2, windowMs: 60_000 },
+      },
+    });
+    await handlers.publish(req(owner, { source: source() }), mockRes());
+    await handlers.moderate(
+      req(admin, { params: { listingId: 'listing-1' }, body: { action: 'approve' } }),
+      mockRes(),
+    );
+    expect(
+      (
+        await handlers.submitReview(
+          req(member, { params: { listingId: 'listing-1' }, body: { rating: 5, comment: 'a' } }),
+          mockRes(),
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await handlers.submitReview(
+          req(member, { params: { listingId: 'listing-1' }, body: { rating: 4, comment: 'b' } }),
+          mockRes(),
+        )
+      ).statusCode,
+    ).toBe(200);
+    const limitedRes = mockRes();
+    await handlers.submitReview(
+      req(member, { params: { listingId: 'listing-1' }, body: { rating: 3, comment: 'c' } }),
+      limitedRes,
+    );
+    expect(limitedRes.statusCode).toBe(429);
+    expect(limitedRes.body).toMatchObject({ code: 'rate_limited' });
+
+    // Publishing twice in the window is rate limited.
+    await handlers.publish(req(owner, { source: source({ resourceId: 'skill-2' }) }), mockRes());
+    const publishLimited = mockRes();
+    await handlers.publish(
+      req(owner, { source: source({ resourceId: 'skill-3' }) }),
+      publishLimited,
+    );
+    expect(publishLimited.statusCode).toBe(429);
+
+    // A different user is unaffected by the member's review bucket.
+    const otherUser = mockRes();
+    await handlers.submitReview(
+      req(owner, { params: { listingId: 'listing-1' }, body: { rating: 5, comment: 'ok' } }),
+      otherUser,
+    );
+    expect(otherUser.statusCode).toBe(200);
+  });
+
+  it('keeps listings, installs and reviews isolated across tenants', async () => {
+    const { handlers } = build();
+    await handlers.publish(req(owner, { source: source() }), mockRes());
+    await handlers.moderate(
+      req(admin, { params: { listingId: 'listing-1' }, body: { action: 'approve' } }),
+      mockRes(),
+    );
+    const outsiderGet = mockRes();
+    await handlers.get(req(outsider, { params: { listingId: 'listing-1' } }), outsiderGet);
+    expect(outsiderGet.statusCode).toBe(404);
+
+    const outsiderInstall = mockRes();
+    await handlers.install(req(outsider, { params: { listingId: 'listing-1' } }), outsiderInstall);
+    expect(outsiderInstall.statusCode).toBe(404);
+
+    const outsiderReview = mockRes();
+    await handlers.submitReview(
+      req(outsider, { params: { listingId: 'listing-1' }, body: { rating: 1 } }),
+      outsiderReview,
+    );
+    expect(outsiderReview.statusCode).toBe(404);
+
+    const outsiderInstalled = mockRes();
+    await handlers.installed(req(outsider), outsiderInstalled);
+    expect(outsiderInstalled.body.listings).toHaveLength(0);
   });
 });

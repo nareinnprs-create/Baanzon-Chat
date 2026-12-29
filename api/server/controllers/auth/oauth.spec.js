@@ -34,6 +34,10 @@ jest.mock('~/server/services/AuthService', () => ({
   setAuthTokens: (...args) => mockSetAuthTokens(...args),
 }));
 
+jest.mock('~/server/services/Security/loginAlerts', () => ({
+  notifyNewLogin: jest.fn().mockResolvedValue({ newDevice: false, alerted: false }),
+}));
+
 jest.mock('~/server/services/OpenIDRefreshRecovery', () => ({
   sendOpenIDAuthResponse: (...args) => mockSendOpenIDAuthResponse(...args),
 }));

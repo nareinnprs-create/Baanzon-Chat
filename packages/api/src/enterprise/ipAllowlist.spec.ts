@@ -255,6 +255,51 @@ describe('createIpAllowlistHandlers', () => {
     expect(status).toHaveBeenCalledWith(200);
   });
 
+  it('blocks an admin from locking their own session out and audits it', async () => {
+    const d = deps();
+    const handlers = createIpAllowlistHandlers(d);
+    const blocked = res();
+    await handlers.upsertPolicy(
+      req({
+        ip: '203.0.113.9',
+        body: {
+          scope: 'user',
+          targetId: 'admin-1',
+          cidrs: ['198.51.100.0/24'],
+          enabled: true,
+        },
+      }),
+      blocked.res,
+    );
+    expect(d.upsertPolicy).not.toHaveBeenCalled();
+    expect(blocked.status).toHaveBeenCalledWith(409);
+    expect(blocked.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'ip_allowlist_lockout' }),
+    );
+    expect(d.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'enterprise.ip_allowlist_lockout_blocked',
+        outcome: 'failure',
+      }),
+    );
+
+    const allowed = res();
+    await handlers.upsertPolicy(
+      req({
+        ip: '203.0.113.9',
+        body: {
+          scope: 'user',
+          targetId: 'admin-1',
+          cidrs: ['203.0.113.0/24'],
+          enabled: true,
+        },
+      }),
+      allowed.res,
+    );
+    expect(d.upsertPolicy).toHaveBeenCalledTimes(1);
+    expect(allowed.status).toHaveBeenCalledWith(200);
+  });
+
   it('rejects invalid CIDRs, empty enabled lists and bad scopes', async () => {
     const d = deps();
     const handlers = createIpAllowlistHandlers(d);

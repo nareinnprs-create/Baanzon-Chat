@@ -376,6 +376,29 @@ if [ "$MODE" = preview ]; then
   echo "[apply] preview: db=$PREVIEW_DB PREVIEW=true DOMAIN_CLIENT=http://localhost:4000"
 fi
 
+# ---- pre-flip migrations: boot migrations + tenant indexes + verification ---
+# Runs from the staged release against the database the staged slot will use
+# (production for cut, seeded preview DB for preview), before the staging slot
+# boots or traffic flips. The runner exits non-zero on a failed migration or a
+# collection missing a tenantId index, so a bad migration aborts the deploy with
+# the active release untouched. Operators can tune the bound with
+# MIGRATION_TIMEOUT_SECONDS; see docs/deploy-migrations.md.
+MIGRATION_TIMEOUT_SECONDS=${MIGRATION_TIMEOUT_SECONDS:-600}
+if [ -z "${NODE_BIN:-}" ] || [ ! -x "$NODE_BIN" ]; then
+  echo "[apply] pre-flip migrations FAILED: no node binary available"
+  exit 1
+fi
+if [ ! -f "$STAGE_DIR/scripts/run-migrations.js" ]; then
+  echo "[apply] pre-flip migrations FAILED: scripts/run-migrations.js missing from staged release"
+  exit 1
+fi
+echo "[apply] running pre-flip migrations + tenant index verification (timeout ${MIGRATION_TIMEOUT_SECONDS}s)"
+if ! (cd "$STAGE_DIR" && timeout "$MIGRATION_TIMEOUT_SECONDS" env NODE_ENV=production "$NODE_BIN" scripts/run-migrations.js --tenant); then
+  echo "[apply] pre-flip migrations FAILED - active release untouched, no flip"
+  exit 1
+fi
+echo "[apply] pre-flip migrations and tenant index verification passed"
+
 # ---- one-time migration: install gate + move api off 3080 -------------------
 # The gate owns 3080 for the pod's lifetime; the api slots move to 3090/3091.
 # This is the ONLY deploy that interrupts (the api restarts onto 3090); every

@@ -163,6 +163,13 @@ export function createWorkflowControlMethods(
       filter.pendingApproval = { $exists: true, $ne: null };
       filter.state = { $nin: TERMINAL_STATES };
     }
+    if (options?.recoverableOnly) {
+      filter.$or = [
+        { requestedAction: { $exists: true, $ne: null } },
+        { state: 'awaiting_approval' },
+        { pendingApproval: { $exists: true, $ne: null }, state: { $nin: TERMINAL_STATES } },
+      ];
+    }
     if (options?.states?.length) {
       filter.state = { $in: options.states };
     }

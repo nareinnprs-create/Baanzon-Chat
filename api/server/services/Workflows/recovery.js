@@ -1,20 +1,26 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, tenantStorage } = require('@librechat/data-schemas');
 const models = require('~/models');
 const { recoverDetachedRun } = require('./engine');
 
 /**
  * Startup/periodic recovery runner for durable workflow control requests. It
- * scans control records with a pending `requestedAction` and applies them via
- * `recoverDetachedRun` (cancel/pause/resume and approve/reject where the
- * persisted checkpoint allows a relaunch). One loop per process; the action
- * claim in `recoverDetachedRun` keeps concurrent workers from applying twice.
+ * scans control records with a pending `requestedAction` or an
+ * `awaiting_approval` state and applies/park them via `recoverDetachedRun`
+ * (cancel/pause/resume and approve/reject where the persisted checkpoint
+ * allows a relaunch; awaiting-approval runs without an action are parked with
+ * `metadata.recoveryRequired` while staying recoverable). One loop per process;
+ * the action claim in `recoverDetachedRun` keeps concurrent workers from
+ * applying twice.
  *
- * Detached-run context limitation: a relaunched approval recovery has no
- * original HTTP request, so request-scoped values (headers, IP, locale, request
- * config) are not restored. It runs with the workflow owner's user identity and
- * the persisted checkpoint/variables only, using the user-scoped MCP runtime.
- * Runs that cannot be relaunched (missing workflow definition/run) are parked
- * paused with `metadata.recoveryRequired` and audited instead of being dropped.
+ * Detached-run context: the original approval request context (workflow id,
+ * step input/action payload, run metadata and variables) is persisted on the
+ * durable control record, so a relaunched approval restores the run context
+ * instead of depending on the original HTTP request (headers, IP, locale and
+ * request config are intentionally not persisted). It runs with the workflow
+ * owner's user identity and the persisted checkpoint/variables, using the
+ * user-scoped MCP runtime. Runs that cannot be relaunched (missing workflow
+ * definition/run) are parked with `metadata.recoveryRequired` and audited
+ * instead of being dropped.
  */
 
 let recoveryHandle = null;
@@ -33,7 +39,7 @@ async function runWorkflowRecoveryTick(overrides = {}) {
         return [];
       }
       return await models.listWorkflowControlRecords({
-        pendingActionOnly: true,
+        recoverableOnly: true,
         limit: overrides.limit != null && overrides.limit > 0 ? overrides.limit : 50,
       });
     });
@@ -54,7 +60,13 @@ async function runWorkflowRecoveryTick(overrides = {}) {
       continue;
     }
     try {
-      const applied = await recover(userId, runId);
+      const tenantId =
+        typeof record.tenantId === 'string' && record.tenantId.trim() !== ''
+          ? record.tenantId
+          : undefined;
+      const applied = tenantId
+        ? await tenantStorage.run({ tenantId }, () => recover(userId, runId))
+        : await recover(userId, runId);
       if (applied) {
         recovered += 1;
       }

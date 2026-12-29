@@ -88,7 +88,7 @@ const version = {
   createdAt: new Date('2026-12-26T00:00:00.000Z'),
 };
 
-function build() {
+function build(overrides: Record<string, unknown> = {}) {
   const gallery = memoryGallery();
   const deps = {
     getArtifact: jest.fn(async (userId: string, id: string) =>
@@ -119,6 +119,7 @@ function build() {
     gallery: () => gallery,
     now: () => new Date('2026-12-27T00:00:00.000Z'),
     newId: () => 'entry-1',
+    ...overrides,
   };
   const handlers = createArtifactGalleryHandlers(deps as never);
   return { gallery, deps, handlers };
@@ -215,5 +216,62 @@ describe('createArtifactGalleryHandlers', () => {
       missing,
     );
     expect(missing.statusCode).toBe(404);
+  });
+
+  it('blocks cross-tenant gallery reads and remixes', async () => {
+    const { handlers, deps } = build();
+    await handlers.publish(
+      req({ id: 'user-1', tenantId: 'tenant-a', name: 'Owner' }, { params: { id: 'art-1' } }),
+      mockRes(),
+    );
+    const outsiderGet = mockRes();
+    await handlers.getGalleryItem(
+      req({ id: 'user-9', tenantId: 'tenant-b' }, { params: { entryId: 'entry-1' } }),
+      outsiderGet,
+    );
+    expect(outsiderGet.statusCode).toBe(404);
+
+    const outsiderRemix = mockRes();
+    await handlers.remix(
+      req({ id: 'user-9', tenantId: 'tenant-b' }, { params: { entryId: 'entry-1' } }),
+      outsiderRemix,
+    );
+    expect(outsiderRemix.statusCode).toBe(404);
+    expect(deps.createArtifact).not.toHaveBeenCalled();
+  });
+
+  it('rate limits publish and remix endpoints per user', async () => {
+    const { handlers, deps } = build({
+      rateLimits: {
+        publish: { limit: 1, windowMs: 60_000 },
+        remix: { limit: 1, windowMs: 60_000 },
+      },
+    });
+    await handlers.publish(
+      req({ id: 'user-1', tenantId: 'tenant-a', name: 'Owner' }, { params: { id: 'art-1' } }),
+      mockRes(),
+    );
+    const secondPublish = mockRes();
+    await handlers.publish(
+      req({ id: 'user-1', tenantId: 'tenant-a', name: 'Owner' }, { params: { id: 'art-1' } }),
+      secondPublish,
+    );
+    expect(secondPublish.statusCode).toBe(429);
+
+    const firstRemix = mockRes();
+    await handlers.remix(
+      req({ id: 'user-2', tenantId: 'tenant-a' }, { params: { entryId: 'entry-1' }, body: {} }),
+      firstRemix,
+    );
+    expect(firstRemix.statusCode).toBe(201);
+    deps.createArtifact.mockClear();
+    const secondRemix = mockRes();
+    await handlers.remix(
+      req({ id: 'user-2', tenantId: 'tenant-a' }, { params: { entryId: 'entry-1' }, body: {} }),
+      secondRemix,
+    );
+    expect(secondRemix.statusCode).toBe(429);
+    expect(secondRemix.body).toMatchObject({ code: 'rate_limited' });
+    expect(deps.createArtifact).not.toHaveBeenCalled();
   });
 });

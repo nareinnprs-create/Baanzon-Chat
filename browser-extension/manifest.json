@@ -33,6 +33,9 @@
     "open_in_tab": true
   },
   "permissions": ["storage", "activeTab", "scripting", "contextMenus", "sidePanel"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  },
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_scripts": [
     {

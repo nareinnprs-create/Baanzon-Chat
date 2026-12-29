@@ -62,4 +62,13 @@ describe('requireAdminMfa', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(requireAdminMfa.isAdminMfaRequired()).toBe(false);
   });
+
+  it('warns operators when the break-glass override disables MFA', () => {
+    process.env.ADMIN_MFA_REQUIRED = 'false';
+    const warn = jest.fn();
+    expect(requireAdminMfa.warnIfAdminMfaDisabled({ warn })).toBe(true);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ADMIN_MFA_REQUIRED is disabled'));
+    delete process.env.ADMIN_MFA_REQUIRED;
+    expect(requireAdminMfa.warnIfAdminMfaDisabled({ warn })).toBe(false);
+  });
 });

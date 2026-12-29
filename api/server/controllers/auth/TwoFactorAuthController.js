@@ -6,6 +6,7 @@ const {
   verifyBackupCode,
 } = require('~/server/services/twoFactorService');
 const { setAuthTokens } = require('~/server/services/AuthService');
+const { notifyNewLogin } = require('~/server/services/Security/loginAlerts');
 const { getUserById } = require('~/models');
 
 /**
@@ -51,6 +52,9 @@ const verify2FAWithTempToken = async (req, res) => {
     userData.id = user._id.toString();
 
     const authToken = await setAuthTokens(user._id, res, null, req);
+    void notifyNewLogin({ userId: user._id, req }).catch((error) => {
+      logger.error('[verify2FAWithTempToken] login alert skipped:', error?.message);
+    });
     return res.status(200).json({ token: authToken, user: userData });
   } catch (err) {
     logger.error('[verify2FAWithTempToken]', err);

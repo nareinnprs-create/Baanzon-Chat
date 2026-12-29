@@ -1,6 +1,10 @@
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
-import { createAdminStatusHandlers, summarizeAdminConfigStatus } from './status';
+import {
+  createAdminStatusHandlers,
+  summarizeAdminConfigStatus,
+  summarizeAdminSsoStatus,
+} from './status';
 
 const NOW = new Date('2026-12-26T12:00:00.000Z');
 
@@ -86,6 +90,73 @@ describe('summarizeAdminConfigStatus', () => {
   });
 });
 
+describe('summarizeAdminSsoStatus', () => {
+  it('derives per-provider availability without leaking secrets or URLs', () => {
+    const summary = summarizeAdminSsoStatus({ registration: { registrationEnabled: false } }, {
+      GOOGLE_CLIENT_ID: 'google-id',
+      GOOGLE_CLIENT_SECRET: 'google-secret',
+      GITHUB_CLIENT_ID: 'gh-id',
+      GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPENID_CLIENT_ID: 'oidc-id',
+      OPENID_CLIENT_SECRET: 'oidc-secret',
+      OPENID_ISSUER: 'https://issuer.example.com',
+      OPENID_SESSION_SECRET: 'session-secret',
+      SAML_ENTRY_POINT: 'https://saml.example.com',
+      SAML_ISSUER: 'saml-issuer',
+      SAML_CERT: 'cert-body',
+      SAML_SESSION_SECRET: 'saml-secret',
+      LDAP_URL: 'ldap://ldap.example.com',
+      LDAP_USER_SEARCH_BASE: 'dc=example,dc=com',
+      ALLOW_SOCIAL_LOGIN: 'true',
+    } as NodeJS.ProcessEnv);
+    expect(summary).toEqual({
+      emailLoginEnabled: true,
+      socialLoginEnabled: true,
+      registrationEnabled: false,
+      providers: [
+        { id: 'google', enabled: true },
+        { id: 'github', enabled: true },
+        { id: 'discord', enabled: false },
+        { id: 'facebook', enabled: false },
+        { id: 'apple', enabled: false },
+        { id: 'openid', enabled: true },
+        { id: 'saml', enabled: false },
+        { id: 'ldap', enabled: true },
+      ],
+    });
+    const serialized = JSON.stringify(summary);
+    for (const secret of [
+      'google-secret',
+      'gh-secret',
+      'oidc-secret',
+      'session-secret',
+      'saml-secret',
+      'cert-body',
+      'issuer.example.com',
+      'ldap.example.com',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it('enables SAML when OpenID is not configured and Apple only with all credentials', () => {
+    const summary = summarizeAdminSsoStatus(undefined, {
+      SAML_ENTRY_POINT: 'https://saml',
+      SAML_ISSUER: 'issuer',
+      SAML_CERT: 'cert',
+      SAML_SESSION_SECRET: 'secret',
+      APPLE_CLIENT_ID: 'id',
+      APPLE_TEAM_ID: 'team',
+      APPLE_KEY_ID: 'key',
+      APPLE_PRIVATE_KEY_PATH: '/key.p8',
+      ALLOW_EMAIL_LOGIN: 'false',
+    } as NodeJS.ProcessEnv);
+    expect(summary.emailLoginEnabled).toBe(false);
+    expect(summary.providers.find((provider) => provider.id === 'saml')?.enabled).toBe(true);
+    expect(summary.providers.find((provider) => provider.id === 'apple')?.enabled).toBe(true);
+  });
+});
+
 describe('createAdminStatusHandlers', () => {
   it('returns 401 without an authenticated admin caller', async () => {
     const handlers = createAdminStatusHandlers({
@@ -134,6 +205,37 @@ describe('createAdminStatusHandlers', () => {
         searchConfigured: false,
       },
     });
+  });
+
+  it('returns secret-free per-provider SSO status for admins', async () => {
+    const handlers = createAdminStatusHandlers({
+      pingDatabase: async () => true,
+      getConfig: async () => ({ registration: { registrationEnabled: true } }),
+      env: {
+        GOOGLE_CLIENT_ID: 'id',
+        GOOGLE_CLIENT_SECRET: 'do-not-leak',
+      } as NodeJS.ProcessEnv,
+    });
+    const { res, state } = mockResponse();
+    await handlers.getSsoStatus(request(), res);
+    expect(state.statusCode).toBe(200);
+    expect(state.body).toEqual({
+      sso: expect.objectContaining({
+        registrationEnabled: true,
+        providers: expect.arrayContaining([{ id: 'google', enabled: true }]),
+      }),
+    });
+    expect(JSON.stringify(state.body)).not.toContain('do-not-leak');
+  });
+
+  it('requires an authenticated admin caller for SSO status', async () => {
+    const handlers = createAdminStatusHandlers({
+      pingDatabase: async () => true,
+      env: {} as NodeJS.ProcessEnv,
+    });
+    const { res, state } = mockResponse();
+    await handlers.getSsoStatus(request({ user: undefined }), res);
+    expect(state.statusCode).toBe(401);
   });
 
   it('degrades cleanly when the database ping or config read fails', async () => {

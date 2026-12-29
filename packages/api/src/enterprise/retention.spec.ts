@@ -181,6 +181,50 @@ describe('retention handlers', () => {
     expect(missing.status).toHaveBeenCalledWith(404);
   });
 
+  it('applies extended retention defaults on create and forwards meiliDelete on purge', async () => {
+    const meiliDelete = jest.fn(async () => 3);
+    const deps = createDeps({
+      defaults: {
+        conversationDays: 30,
+        uploadDays: 60,
+        auditDays: 365,
+        memoryDays: 90,
+        artifactDays: 45,
+        workflowDays: 120,
+        indiaRecordDays: 180,
+      },
+      meiliDelete,
+    });
+    const handlers = createRetentionHandlers(deps);
+    const created = createRes();
+    await handlers.createPolicy(
+      createReq({ body: { scope: 'user', targetId: 'u1' } }),
+      created.res,
+    );
+    expect(deps.createPolicy).toHaveBeenCalledWith(
+      'tenant-a',
+      expect.objectContaining({
+        memoryDays: 90,
+        artifactDays: 45,
+        workflowDays: 120,
+        indiaRecordDays: 180,
+      }),
+    );
+
+    const run = createRes();
+    await handlers.runPolicyById(
+      createReq({ params: { id: policy.id }, body: { dryRun: false } }),
+      run.res,
+    );
+    expect(deps.runPurge).toHaveBeenCalledWith(
+      'tenant-a',
+      expect.objectContaining({ meiliDelete: expect.any(Function) }),
+    );
+    const input = deps.runPurge.mock.calls[deps.runPurge.mock.calls.length - 1][1];
+    await input.meiliDelete(['c1']);
+    expect(meiliDelete).toHaveBeenCalledWith(['c1']);
+  });
+
   it('runs a policy in dry-run and live mode and audits the result', async () => {
     const deps = createDeps();
     const handlers = createRetentionHandlers(deps);

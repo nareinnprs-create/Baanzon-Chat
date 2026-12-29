@@ -169,6 +169,17 @@ describe('memory persistent vector index, backfill and temporary exclusion', () 
     expect(included.body.memories.map((memory) => memory.key)).toEqual(['city']);
   });
 
+  it('fails closed on temporary recall when the preference lookup fails', async () => {
+    mockListIndiaRecords.mockRejectedValueOnce(new Error('preference store unavailable'));
+    mockGetAllUserMemories.mockResolvedValue([
+      { key: 'city', value: 'Pune', tokenCount: 1, updated_at: '2026-12-20T00:00:00.000Z' },
+    ]);
+    const excluded = await request(app).get('/api/memories/recall?q=city&isTemporary=true');
+    expect(excluded.status).toBe(200);
+    expect(excluded.body).toMatchObject({ memories: [], excluded: 'temporary_chat' });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('persists excludeTemporaryChats through PATCH /preferences and returns it on GET /', async () => {
     const patch = await request(app)
       .patch('/api/memories/preferences')

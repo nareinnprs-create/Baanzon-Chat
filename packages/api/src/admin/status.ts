@@ -68,6 +68,79 @@ export function summarizeAdminConfigStatus(
   };
 }
 
+export interface AdminSsoProviderStatus {
+  id: 'google' | 'github' | 'discord' | 'facebook' | 'apple' | 'openid' | 'saml' | 'ldap';
+  enabled: boolean;
+}
+
+export interface AdminSsoStatus {
+  emailLoginEnabled: boolean;
+  socialLoginEnabled: boolean;
+  registrationEnabled: boolean | null;
+  providers: AdminSsoProviderStatus[];
+}
+
+const hasEnv = (env: NodeJS.ProcessEnv, key: string): boolean => Boolean(env[key]?.trim());
+
+/**
+ * Secret-free per-provider SSO availability derived from the same startup rules
+ * as `/api/config`. Client ids, secrets, issuers, certs and URLs are never
+ * echoed - only enabled booleans.
+ */
+export function summarizeAdminSsoStatus(
+  config: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): AdminSsoStatus {
+  const raw = isRecord(config) ? config : {};
+  const root = isRecord(raw.config) ? raw.config : raw;
+  const registration = isRecord(root.registration) ? root.registration : {};
+  const openidEnabled =
+    hasEnv(env, 'OPENID_CLIENT_ID') &&
+    (boolFlag(env.OPENID_USE_PKCE) || hasEnv(env, 'OPENID_CLIENT_SECRET')) &&
+    hasEnv(env, 'OPENID_ISSUER') &&
+    hasEnv(env, 'OPENID_SESSION_SECRET');
+  const samlEnabled =
+    hasEnv(env, 'SAML_ENTRY_POINT') &&
+    hasEnv(env, 'SAML_ISSUER') &&
+    hasEnv(env, 'SAML_CERT') &&
+    hasEnv(env, 'SAML_SESSION_SECRET');
+  const ldapEnabled = hasEnv(env, 'LDAP_URL') && hasEnv(env, 'LDAP_USER_SEARCH_BASE');
+  return {
+    emailLoginEnabled: env.ALLOW_EMAIL_LOGIN === undefined ? true : boolFlag(env.ALLOW_EMAIL_LOGIN),
+    socialLoginEnabled: boolFlag(env.ALLOW_SOCIAL_LOGIN),
+    registrationEnabled: optionalBool(registration.registrationEnabled),
+    providers: [
+      {
+        id: 'google',
+        enabled: hasEnv(env, 'GOOGLE_CLIENT_ID') && hasEnv(env, 'GOOGLE_CLIENT_SECRET'),
+      },
+      {
+        id: 'github',
+        enabled: hasEnv(env, 'GITHUB_CLIENT_ID') && hasEnv(env, 'GITHUB_CLIENT_SECRET'),
+      },
+      {
+        id: 'discord',
+        enabled: hasEnv(env, 'DISCORD_CLIENT_ID') && hasEnv(env, 'DISCORD_CLIENT_SECRET'),
+      },
+      {
+        id: 'facebook',
+        enabled: hasEnv(env, 'FACEBOOK_CLIENT_ID') && hasEnv(env, 'FACEBOOK_CLIENT_SECRET'),
+      },
+      {
+        id: 'apple',
+        enabled:
+          hasEnv(env, 'APPLE_CLIENT_ID') &&
+          hasEnv(env, 'APPLE_TEAM_ID') &&
+          hasEnv(env, 'APPLE_KEY_ID') &&
+          hasEnv(env, 'APPLE_PRIVATE_KEY_PATH'),
+      },
+      { id: 'openid', enabled: openidEnabled },
+      { id: 'saml', enabled: !openidEnabled && samlEnabled },
+      { id: 'ldap', enabled: ldapEnabled },
+    ],
+  };
+}
+
 export function createAdminStatusHandlers(deps: AdminStatusDeps) {
   const env = deps.env ?? process.env;
   const now = deps.now ?? (() => new Date());
@@ -109,5 +182,26 @@ export function createAdminStatusHandlers(deps: AdminStatusDeps) {
     }
   }
 
-  return { getStatus };
+  async function getSsoStatus(req: ServerRequest, res: Response) {
+    try {
+      const caller = resolveCaller(req);
+      if (!caller) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      let config: unknown;
+      if (deps.getConfig) {
+        try {
+          config = await deps.getConfig(req);
+        } catch (err) {
+          logger.warn('[adminStatus] config read failed:', err);
+        }
+      }
+      return res.status(200).json({ sso: summarizeAdminSsoStatus(config, env) });
+    } catch (err) {
+      logger.error('[adminStatus] sso status error:', err);
+      return res.status(500).json({ error: 'Failed to load SSO status' });
+    }
+  }
+
+  return { getStatus, getSsoStatus };
 }

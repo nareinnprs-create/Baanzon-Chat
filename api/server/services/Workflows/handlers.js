@@ -24,7 +24,7 @@ const {
   sanitizeWorkflowTrigger,
   nextCronOccurrence,
 } = require('@librechat/api');
-const logger = require('@librechat/data-schemas').logger;
+const { logger, runAsSystem, tenantStorage } = require('@librechat/data-schemas');
 const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
 const {
   startDetachedRun,
@@ -42,6 +42,59 @@ function resolveUserId(req) {
     return null;
   }
   return user._id?.toString() ?? user.id ?? null;
+}
+
+function resolveTenantId(req) {
+  const tenant = req?.tenantId ?? req?.user?.tenantId;
+  return typeof tenant === 'string' && tenant.trim() !== '' ? tenant.trim() : undefined;
+}
+
+function idString(value) {
+  if (value == null) {
+    return undefined;
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  return typeof value.toString === 'function' ? value.toString() : undefined;
+}
+
+function workflowOwnedByUser(workflow, userId) {
+  const owner = idString(workflow?.createdBy);
+  return owner != null && owner === userId;
+}
+
+function workflowVisibleToTenant(workflow, tenantId) {
+  const workflowTenant = idString(workflow?.tenantId);
+  if (!workflowTenant) {
+    return true;
+  }
+  return tenantId != null && workflowTenant === tenantId;
+}
+
+function isWorkflowAccessible(workflow, userId, req) {
+  return (
+    workflow != null &&
+    workflowOwnedByUser(workflow, userId) &&
+    workflowVisibleToTenant(workflow, resolveTenantId(req))
+  );
+}
+
+async function loadOwnedTrigger(req, userId, triggerId) {
+  const existing =
+    typeof getWorkflowTrigger === 'function' ? await getWorkflowTrigger(triggerId) : null;
+  if (!existing || idString(existing.createdBy) !== userId) {
+    return null;
+  }
+  const workflowId = idString(existing.workflowId);
+  if (!workflowId || typeof getWorkflow !== 'function') {
+    return null;
+  }
+  const workflow = await getWorkflow(workflowId);
+  if (!isWorkflowAccessible(workflow, userId, req)) {
+    return null;
+  }
+  return existing;
 }
 
 async function list(req, res) {
@@ -300,6 +353,12 @@ async function listTriggers(req, res) {
     typeof req.query?.workflowId === 'string' && req.query.workflowId.trim() !== ''
       ? req.query.workflowId.trim()
       : undefined;
+  if (workflowId != null && typeof getWorkflow === 'function') {
+    const workflow = await getWorkflow(workflowId);
+    if (!isWorkflowAccessible(workflow, userId, req)) {
+      return res.status(200).json({ triggers: [] });
+    }
+  }
   const triggers = await listWorkflowTriggers(userId, {
     ...(workflowId != null ? { workflowId } : {}),
     ...(parseLimit(req.query?.limit) != null ? { limit: parseLimit(req.query.limit) } : {}),
@@ -317,7 +376,7 @@ async function createTrigger(req, res) {
   }
   const workflowId = req.params.id;
   const workflow = await getWorkflow(workflowId);
-  if (!workflow) {
+  if (!isWorkflowAccessible(workflow, userId, req)) {
     return res.status(404).json({ error: 'Workflow not found' });
   }
   let config;
@@ -370,9 +429,8 @@ async function updateTrigger(req, res) {
     return res.status(401).json({ error: 'Authentication required' });
   }
   const triggerId = req.params.triggerId;
-  const existing =
-    typeof getWorkflowTrigger === 'function' ? await getWorkflowTrigger(triggerId) : null;
-  if (!existing || existing.createdBy?.toString?.() !== userId) {
+  const existing = await loadOwnedTrigger(req, userId, triggerId);
+  if (!existing) {
     return res.status(404).json({ error: 'Workflow trigger not found' });
   }
   const body = req.body ?? {};
@@ -456,6 +514,10 @@ async function deleteTrigger(req, res) {
   if (!userId) {
     return res.status(401).json({ error: 'Authentication required' });
   }
+  const existing = await loadOwnedTrigger(req, userId, req.params.triggerId);
+  if (!existing) {
+    return res.status(404).json({ error: 'Workflow trigger not found' });
+  }
   const deleted = await deleteWorkflowTrigger(req.params.triggerId, userId);
   if (!deleted) {
     return res.status(404).json({ error: 'Workflow trigger not found' });
@@ -476,6 +538,16 @@ function extractWebhookToken(req) {
   return '';
 }
 
+async function loadWorkflowForWebhook(workflowId, tenantId) {
+  if (typeof getWorkflow !== 'function') {
+    return null;
+  }
+  if (tenantId) {
+    return await tenantStorage.run({ tenantId }, () => getWorkflow(workflowId));
+  }
+  return await runAsSystem(() => getWorkflow(workflowId));
+}
+
 /** Public webhook endpoint: verifies the trigger token, then starts a detached run. */
 async function webhookTrigger(req, res) {
   const triggerId = req.params.triggerId;
@@ -483,89 +555,128 @@ async function webhookTrigger(req, res) {
   if (!token) {
     return res.status(401).json({ error: 'Webhook token required' });
   }
-  const trigger =
-    typeof getWorkflowTrigger === 'function' ? await getWorkflowTrigger(triggerId) : null;
+  // The public webhook route has no authenticated tenant context; look up the
+  // trigger by its unguessable id under a system context, then run every scoped
+  // operation in the trigger/workflow's tenant context.
+  let trigger = null;
+  try {
+    trigger =
+      typeof getWorkflowTrigger === 'function'
+        ? await runAsSystem(async () => await getWorkflowTrigger(triggerId))
+        : null;
+  } catch (error) {
+    logger.warn('[workflows] Failed to load webhook trigger', error);
+    trigger = null;
+  }
   if (!trigger || trigger.type !== 'webhook' || trigger.enabled === false) {
     return res.status(404).json({ error: 'Workflow webhook not found' });
   }
   if (!verifyWorkflowWebhookToken(token, trigger.webhookTokenHash)) {
     return res.status(401).json({ error: 'Invalid webhook token' });
   }
-  const workflowId = trigger.workflowId?.toString?.() ?? trigger.workflowId;
-  const workflow = await getWorkflow(workflowId);
+  const workflowId = idString(trigger.workflowId);
+  if (!workflowId) {
+    return res.status(404).json({ error: 'Workflow not found' });
+  }
+  const triggerTenant = idString(trigger.tenantId) || undefined;
+  let workflow = null;
+  try {
+    workflow = await loadWorkflowForWebhook(workflowId, triggerTenant);
+  } catch (error) {
+    logger.warn('[workflows] Failed to load webhook workflow', error);
+    workflow = null;
+  }
   if (!workflow) {
     return res.status(404).json({ error: 'Workflow not found' });
+  }
+  const workflowTenant = idString(workflow.tenantId) || undefined;
+  if (triggerTenant && workflowTenant && triggerTenant !== workflowTenant) {
+    return res.status(404).json({ error: 'Workflow webhook not found' });
   }
   if (workflow.enabled === false) {
     return res.status(409).json({ error: 'Workflow is disabled' });
   }
-  const userId = workflow.createdBy?.toString?.() ?? workflow.createdBy;
-  let plan = 'free';
-  if (typeof getUserById === 'function') {
-    try {
-      const owner = await getUserById(userId, 'subscriptionTier');
-      plan = String(owner?.subscriptionTier || 'free').toLowerCase();
-    } catch (error) {
-      logger.warn('[workflows] Failed to resolve webhook owner plan, defaulting to free', error);
-    }
-  }
-  try {
-    const usage = await enforcer.check({
-      userId,
-      plan,
-      resource: 'workflowExecutions',
-      window: 'month',
-      config: configForRequest(req),
-    });
-    if (!usage.allowed) {
-      return res.status(402).json({
-        code: 'cap_reached',
-        message: 'Monthly workflow run limit reached on your plan - upgrade for more runs.',
-      });
-    }
-  } catch (error) {
-    logger.warn('[workflows] Entitlement check failed, allowing webhook run', error);
-  }
-  const runId = newRunId(workflowId);
-  const claimed = await claimWebhookWorkflowTrigger(triggerId, { now: new Date(), runId });
-  if (!claimed) {
+  const triggerOwner = idString(trigger.createdBy);
+  const userId = idString(workflow.createdBy);
+  if (!userId || !triggerOwner || triggerOwner !== userId) {
     return res.status(404).json({ error: 'Workflow webhook not found' });
   }
-  const variables =
-    req.body != null && typeof req.body.variables === 'object' && !Array.isArray(req.body.variables)
-      ? req.body.variables
-      : undefined;
-  try {
-    await startDetachedRun({
-      runId,
-      workflowId,
-      userId,
-      variables,
-      metadata: { triggeredBy: 'webhook', triggerId },
-    });
-  } catch (error) {
-    logger.error('[workflows] Failed to start webhook run', error);
-    if (typeof recordWorkflowTriggerResult === 'function') {
+  const tenantId = triggerTenant ?? workflowTenant;
+  const runScoped = (fn) =>
+    tenantId ? tenantStorage.run({ tenantId }, fn) : Promise.resolve().then(fn);
+
+  return runScoped(async () => {
+    let plan = 'free';
+    if (typeof getUserById === 'function') {
       try {
-        await recordWorkflowTriggerResult(triggerId, { error: error?.message ?? String(error) });
-      } catch {
-        // Recording the trigger error must not mask the start failure response.
+        const owner = await getUserById(userId, 'subscriptionTier');
+        plan = String(owner?.subscriptionTier || 'free').toLowerCase();
+      } catch (error) {
+        logger.warn('[workflows] Failed to resolve webhook owner plan, defaulting to free', error);
       }
     }
-    return res.status(500).json({ error: 'Failed to start workflow run' });
-  }
-  try {
-    await enforcer.record({
-      userId,
-      resource: 'workflowExecutions',
-      value: 1,
-      unit: 'run',
-      metadata: { workflowId, runId, triggerId },
-    });
-  } catch (error) {
-    logger.warn('[workflows] Failed to record workflow usage', error);
-  }
-  return res.status(202).json({ runId });
+    try {
+      const usage = await enforcer.check({
+        userId,
+        plan,
+        resource: 'workflowExecutions',
+        window: 'month',
+        config: configForRequest(req),
+      });
+      if (!usage.allowed) {
+        return res.status(402).json({
+          code: 'cap_reached',
+          message: 'Monthly workflow run limit reached on your plan - upgrade for more runs.',
+        });
+      }
+    } catch (error) {
+      logger.warn('[workflows] Entitlement check failed, allowing webhook run', error);
+    }
+    const runId = newRunId(workflowId);
+    const claimed = await claimWebhookWorkflowTrigger(triggerId, { now: new Date(), runId });
+    if (!claimed) {
+      return res.status(404).json({ error: 'Workflow webhook not found' });
+    }
+    const variables =
+      req.body != null &&
+      typeof req.body.variables === 'object' &&
+      !Array.isArray(req.body.variables)
+        ? req.body.variables
+        : undefined;
+    try {
+      await startDetachedRun({
+        runId,
+        workflowId,
+        userId,
+        variables,
+        metadata: { triggeredBy: 'webhook', triggerId },
+      });
+    } catch (error) {
+      logger.error('[workflows] Failed to start webhook run', error);
+      if (typeof recordWorkflowTriggerResult === 'function') {
+        try {
+          await recordWorkflowTriggerResult(triggerId, {
+            error: error?.message ?? String(error),
+          });
+        } catch {
+          // Recording the trigger error must not mask the start failure response.
+        }
+      }
+      return res.status(500).json({ error: 'Failed to start workflow run' });
+    }
+    try {
+      await enforcer.record({
+        userId,
+        resource: 'workflowExecutions',
+        value: 1,
+        unit: 'run',
+        metadata: { workflowId, runId, triggerId },
+      });
+    } catch (error) {
+      logger.warn('[workflows] Failed to record workflow usage', error);
+    }
+    return res.status(202).json({ runId });
+  });
 }
 
 module.exports = {

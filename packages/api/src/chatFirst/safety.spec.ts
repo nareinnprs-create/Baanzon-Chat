@@ -81,13 +81,15 @@ describe('chat-first approval tokens', () => {
     expect(hashApprovalInput({ a: [2, 1] })).not.toBe(hashApprovalInput({ a: [1, 2] }));
   });
 
-  it('still verifies when no approval secret is configured (process-local fallback)', () => {
+  it('still verifies when no approval secret is configured outside production (process-local fallback)', () => {
     const previous = {
+      NODE_ENV: process.env.NODE_ENV,
       CHAT_FIRST_APPROVAL_SECRET: process.env.CHAT_FIRST_APPROVAL_SECRET,
       JWT_SECRET: process.env.JWT_SECRET,
       CREDENTIALS_KEY: process.env.CREDENTIALS_KEY,
       CREDS_KEY: process.env.CREDS_KEY,
     };
+    process.env.NODE_ENV = 'test';
     delete process.env.CHAT_FIRST_APPROVAL_SECRET;
     delete process.env.JWT_SECRET;
     delete process.env.CREDENTIALS_KEY;
@@ -95,6 +97,59 @@ describe('chat-first approval tokens', () => {
     try {
       const { token } = createApprovalToken(binding);
       expect(verifyApprovalToken(token, binding).ok).toBe(true);
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
+
+  it('fails closed in production when CHAT_FIRST_APPROVAL_SECRET is missing', () => {
+    const previous = {
+      NODE_ENV: process.env.NODE_ENV,
+      CHAT_FIRST_APPROVAL_SECRET: process.env.CHAT_FIRST_APPROVAL_SECRET,
+      JWT_SECRET: process.env.JWT_SECRET,
+    };
+    process.env.NODE_ENV = 'production';
+    delete process.env.CHAT_FIRST_APPROVAL_SECRET;
+    process.env.JWT_SECRET = 'known-jwt-secret';
+    try {
+      expect(() => createApprovalToken(binding)).toThrow(/secret is not configured/i);
+      expect(verifyApprovalToken('anything', binding)).toMatchObject({
+        ok: false,
+        code: 'APPROVAL_UNAVAILABLE',
+      });
+      expect(() => createApprovalToken({ ...binding, userId: 'user-2' })).toThrow(
+        /secret is not configured/i,
+      );
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
+
+  it('works in production when CHAT_FIRST_APPROVAL_SECRET is set', () => {
+    const previous = {
+      NODE_ENV: process.env.NODE_ENV,
+      CHAT_FIRST_APPROVAL_SECRET: process.env.CHAT_FIRST_APPROVAL_SECRET,
+    };
+    process.env.NODE_ENV = 'production';
+    process.env.CHAT_FIRST_APPROVAL_SECRET = 'prod-approval-secret';
+    try {
+      const { token } = createApprovalToken({ ...binding, now: 1_000 });
+      expect(verifyApprovalToken(token, binding, { now: 1_000 })).toEqual({
+        ok: true,
+        expiresAt: 1_000 + APPROVAL_TOKEN_TTL_MS,
+      });
     } finally {
       for (const [key, value] of Object.entries(previous)) {
         if (value === undefined) {

@@ -17,6 +17,8 @@ const {
   SkillSampleUnavailableError,
   SKILL_SAMPLE_MAX_LENGTH,
   createMarketplaceHandlers,
+  ioredisClient,
+  cacheConfig,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const {
@@ -39,7 +41,7 @@ const {
   getSkillFileByPath,
   getRoleByName,
 } = require('~/models');
-const { requireJwtAuth, canAccessSkillResource } = require('~/server/middleware');
+const { requireJwtAuth, requireAdminMfa, canAccessSkillResource } = require('~/server/middleware');
 const { grantPermission } = require('~/server/services/PermissionService');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { createFileLimiters } = require('~/server/middleware/limiters/uploadLimiters');
@@ -350,6 +352,7 @@ const skillMarketplace = createMarketplaceHandlers({
     installs: mongoose.connection.db.collection('skill_marketplace_installs'),
     reviews: mongoose.connection.db.collection('skill_marketplace_reviews'),
   }),
+  redis: cacheConfig?.USE_REDIS ? ioredisClient : null,
 });
 
 const withSkillMarketplaceSource = (req, res, next) => {
@@ -397,9 +400,9 @@ router.post(
 router.get('/marketplace', skillMarketplace.list);
 router.get('/marketplace/installed', skillMarketplace.installed);
 router.get('/marketplace/analytics', skillMarketplace.analytics);
-router.get('/marketplace/moderation', skillMarketplace.moderationQueue);
-router.post('/marketplace/moderation/:listingId', skillMarketplace.moderate);
-router.post('/marketplace/moderation/:listingId/verify', skillMarketplace.verify);
+router.get('/marketplace/moderation', requireAdminMfa, skillMarketplace.moderationQueue);
+router.post('/marketplace/moderation/:listingId', requireAdminMfa, skillMarketplace.moderate);
+router.post('/marketplace/moderation/:listingId/verify', requireAdminMfa, skillMarketplace.verify);
 router.get('/marketplace/listings/:listingId', skillMarketplace.get);
 router.post('/marketplace/listings/:listingId/install', skillMarketplace.install);
 router.patch('/marketplace/listings/:listingId/install', skillMarketplace.setInstallEnabled);

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildReleaseConfig, DEFAULT_UPDATER_ENDPOINT } from './tauri-config.mjs';
 
+const PUBKEY = 'dW50cnVzdGVkIGNvbW1lbnQ6';
+const SIGNING_KEY = 'dW50cnVzdGVkIHNlY3JldCBrZXk=';
+
 test('no pubkey means no updater block and no updater artifacts', () => {
   assert.deepEqual(buildReleaseConfig({}), {});
   assert.deepEqual(buildReleaseConfig({ TAURI_UPDATER_PUBKEY: '   ' }), {});
@@ -12,11 +15,14 @@ test('no pubkey means no updater block and no updater artifacts', () => {
 });
 
 test('a real pubkey enables the updater with the hosted manifest endpoint', () => {
-  const config = buildReleaseConfig({ TAURI_UPDATER_PUBKEY: 'dW50cnVzdGVkIGNvbW1lbnQ6' });
+  const config = buildReleaseConfig({
+    TAURI_UPDATER_PUBKEY: PUBKEY,
+    TAURI_SIGNING_PRIVATE_KEY: SIGNING_KEY,
+  });
   assert.deepEqual(config, {
     plugins: {
       updater: {
-        pubkey: 'dW50cnVzdGVkIGNvbW1lbnQ6',
+        pubkey: PUBKEY,
         endpoints: [DEFAULT_UPDATER_ENDPOINT],
       },
     },
@@ -24,13 +30,53 @@ test('a real pubkey enables the updater with the hosted manifest endpoint', () =
   });
 });
 
-test('endpoint override must be https', () => {
+test('updater build fails closed when the signing key is missing or a placeholder', () => {
+  assert.throws(
+    () => buildReleaseConfig({ TAURI_UPDATER_PUBKEY: PUBKEY }),
+    /TAURI_SIGNING_PRIVATE_KEY/,
+  );
   assert.throws(
     () =>
       buildReleaseConfig({
-        TAURI_UPDATER_PUBKEY: 'dW50cnVzdGVkIGNvbW1lbnQ6',
+        TAURI_UPDATER_PUBKEY: PUBKEY,
+        TAURI_SIGNING_PRIVATE_KEY: 'REPLACE_WITH_SIGNING_KEY',
+      }),
+    /TAURI_SIGNING_PRIVATE_KEY/,
+  );
+});
+
+test('TAURI_REQUIRE_UPDATER fails closed without a pubkey', () => {
+  assert.throws(
+    () => buildReleaseConfig({ TAURI_REQUIRE_UPDATER: 'true' }),
+    /TAURI_UPDATER_PUBKEY/,
+  );
+});
+
+test('invalid pubkey and non-https or credentialed endpoints are rejected', () => {
+  assert.throws(
+    () =>
+      buildReleaseConfig({
+        TAURI_UPDATER_PUBKEY: 'not a base64 key!!',
+        TAURI_SIGNING_PRIVATE_KEY: SIGNING_KEY,
+      }),
+    /base64/,
+  );
+  assert.throws(
+    () =>
+      buildReleaseConfig({
+        TAURI_UPDATER_PUBKEY: PUBKEY,
+        TAURI_SIGNING_PRIVATE_KEY: SIGNING_KEY,
         TAURI_UPDATER_ENDPOINT: 'http://insecure.example/updates',
       }),
     /https/,
+  );
+  assert.throws(
+    () =>
+      buildReleaseConfig({
+        TAURI_UPDATER_PUBKEY: PUBKEY,
+        TAURI_SIGNING_PRIVATE_KEY: SIGNING_KEY,
+        TAURI_UPDATER_ENDPOINT: 'https://user:pass@updates.example/manifest.json',
+      }),
+    /credentials/,
   );
 });
