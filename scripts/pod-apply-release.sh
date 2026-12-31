@@ -274,11 +274,13 @@ fi
 # independently (the root tree is what carries express, mongoose and dotenv),
 # and a workspace package resolves only when its self-link was repointed.
 relink_workspace_links "$STAGE_DIR"
-if ! (cd "$STAGE_DIR" 2>/dev/null && node -e "require('dotenv'); require('@librechat/api')" >/dev/null 2>&1); then
+# process.exit(0): @librechat/api opens a Redis connection when Redis is
+# running on the pod; without an explicit exit the probe process never exits.
+if ! (cd "$STAGE_DIR" 2>/dev/null && node -e "require('dotenv'); require('@librechat/api'); process.exit(0)" >/dev/null 2>&1); then
   echo "[apply] staged root deps unresolvable - refusing to boot"
   exit 1
 fi
-if ! (cd "$STAGE_DIR/api" 2>/dev/null && node -e "require('cookie-parser')" >/dev/null 2>&1); then
+if ! (cd "$STAGE_DIR/api" 2>/dev/null && node -e "require('cookie-parser'); process.exit(0)" >/dev/null 2>&1); then
   echo "[apply] staged api deps unresolvable - refusing to boot"
   exit 1
 fi
