@@ -63,7 +63,13 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error('[run-migrations] failed:', error);
-  process.exit(1);
-});
+main()
+  .then(() => {
+    // @librechat/api opens a Redis handle when USE_REDIS is set; without an
+    // explicit exit this CLI would hang after mongoose.disconnect().
+    process.exit(process.exitCode ?? 0);
+  })
+  .catch((error) => {
+    console.error('[run-migrations] failed:', error);
+    process.exit(1);
+  });
