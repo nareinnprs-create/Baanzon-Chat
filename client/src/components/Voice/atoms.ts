@@ -3,7 +3,9 @@ import type {
   VoiceCatalogEntry,
   VoiceErrorCode,
   VoiceMode,
+  VoicePendingToolApproval,
   VoiceStatus,
+  VoiceToolCallState,
   VoiceTranscript,
 } from './types';
 
@@ -79,6 +81,8 @@ export const resetVoiceSessionAtom = atom(null, (_get, set) => {
   set(voiceTranscriptsAtom, []);
   set(voiceErrorAtom, null);
   set(voiceErrorCodeAtom, null);
+  set(voiceToolCallsAtom, []);
+  set(voicePendingToolApprovalAtom, null);
 });
 
 /* -- Realtime voice (server cascade) ------------------------------------- */
@@ -100,3 +104,9 @@ export const voiceSelectedVoiceAtom = atom<string | null>(null);
 
 /** Server-selected interaction mode from the `ready` frame. */
 export const voiceModeAtom = atom<VoiceMode>('hands-free');
+
+/** Tool calls streamed during the current session, newest state per callId. */
+export const voiceToolCallsAtom = atom<VoiceToolCallState[]>([]);
+
+/** The side-effect tool call awaiting explicit user confirmation, if any. */
+export const voicePendingToolApprovalAtom = atom<VoicePendingToolApproval | null>(null);

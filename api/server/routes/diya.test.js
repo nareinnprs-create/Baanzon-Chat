@@ -118,6 +118,28 @@ describe('diya route wiring', () => {
     else process.env.OPRAIZ_API_KEY = originalEnv.key;
   });
 
+  it('infers the reply language from Indic script when no language hint is sent', async () => {
+    const fetchSpy = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () => ({
+        choices: [{ message: { content: 'नमस्ते, मैं दिया हूँ।' } }],
+        usage: { total_tokens: 12 },
+      }),
+    });
+    global.fetch = fetchSpy;
+    const app = buildApp();
+
+    const res = await request(app)
+      .post('/api/diya/turn')
+      .send({ text: 'नमस्ते दिया, तुम कैसी हो?' });
+
+    expect(res.status).toBe(200);
+    expect(mockBuildSpokenLanguageHint).toHaveBeenCalledWith('hi');
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0][1].body));
+    expect(sent.messages[0].content).toContain('The user is speaking Hindi.');
+    expect(res.body.language).toBe('hi');
+  });
+
   it('answers greetings from the fast path, returns language and meters the turn', async () => {
     const fetchSpy = jest.fn();
     global.fetch = fetchSpy;

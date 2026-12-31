@@ -129,6 +129,58 @@ describe('streamChat liveness', () => {
     await expect(streamChat(baseOpts)).rejects.toMatchObject({ code: 'network' });
   });
 
+  it('sends tool definitions and assembles streamed tool call deltas', async () => {
+    const captured: { body?: Record<string, unknown> } = {};
+    global.fetch = jest.fn(async (_url, init) => {
+      captured.body = JSON.parse(String((init as RequestInit).body));
+      return chunkResponse([
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","function":{"name":"task_list","arguments":"{\\"lim"}}]}}]}\n',
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"it\\":2}"}}]}}]}\n',
+        'data: {"choices":[{"delta":{"content":"Checking."}}]}\n',
+      ]);
+    }) as unknown as typeof fetch;
+    const calls: unknown[] = [];
+    const full = await streamChat({
+      ...baseOpts,
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'task_list',
+            description: 'List tasks',
+            parameters: { type: 'object' },
+          },
+        },
+      ],
+      onToolCalls: (c) => calls.push(...c),
+    });
+    expect(full).toBe('Checking.');
+    expect(captured.body?.tools).toEqual([
+      {
+        type: 'function',
+        function: { name: 'task_list', description: 'List tasks', parameters: { type: 'object' } },
+      },
+    ]);
+    expect(calls).toEqual([
+      {
+        id: 'call-1',
+        type: 'function',
+        function: { name: 'task_list', arguments: '{"limit":2}' },
+      },
+    ]);
+  });
+
+  it('omits tools from the request when none are supplied', async () => {
+    const captured: { body?: Record<string, unknown> } = {};
+    global.fetch = jest.fn(async (_url, init) => {
+      captured.body = JSON.parse(String((init as RequestInit).body));
+      return chunkResponse(['data: {"choices":[{"delta":{"content":"Hi"}}]}\n']);
+    }) as unknown as typeof fetch;
+    await streamChat(baseOpts);
+    expect(captured.body).toBeDefined();
+    expect(captured.body?.tools).toBeUndefined();
+  });
+
   it('returns empty on a pre-aborted fetch and times out a hanging fetch', async () => {
     global.fetch = jest.fn(async (_url, init) => {
       const signal = (init as RequestInit).signal as AbortSignal;

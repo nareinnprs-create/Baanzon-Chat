@@ -1,6 +1,6 @@
 import { getDefaultStore } from 'jotai';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { VoiceStatus } from '../types';
+import type { VoicePendingToolApproval, VoiceStatus, VoiceToolCallState } from '../types';
 import { VoiceRealtimeOverlay } from '../VoiceRealtime';
 import { voiceRealtimeOpenAtom } from '../atoms';
 import { VOICE_LABELS as L } from '../labels';
@@ -9,6 +9,9 @@ const mockSessionState = {
   status: 'connecting' as VoiceStatus,
   error: null as string | null,
   calls: 0,
+  pendingToolApproval: null as VoicePendingToolApproval | null,
+  toolCalls: [] as VoiceToolCallState[],
+  confirmTool: jest.fn(),
 };
 
 jest.mock('~/hooks/useVoiceRealtime', () => {
@@ -28,6 +31,9 @@ jest.mock('~/hooks/useVoiceRealtime', () => {
         end: onEnd,
         toggleMuted: jest.fn(),
         setVoice: jest.fn(),
+        confirmTool: mockSessionState.confirmTool,
+        pendingToolApproval: mockSessionState.pendingToolApproval,
+        toolCalls: mockSessionState.toolCalls,
       };
     },
   };
@@ -42,6 +48,9 @@ describe('VoiceRealtimeOverlay', () => {
     mockSessionState.status = 'connecting';
     mockSessionState.error = null;
     mockSessionState.calls = 0;
+    mockSessionState.pendingToolApproval = null;
+    mockSessionState.toolCalls = [];
+    mockSessionState.confirmTool.mockClear();
   });
 
   afterEach(() => {
@@ -79,5 +88,43 @@ describe('VoiceRealtimeOverlay', () => {
     await screen.findByTestId('voice-realtime-error');
     fireEvent.click(screen.getByTestId('diya-orb'));
     await waitFor(() => expect(mockSessionState.calls).toBe(3));
+  });
+
+  it('renders a pending tool approval panel and sends explicit approve/reject', async () => {
+    mockSessionState.pendingToolApproval = {
+      callId: 'call-1',
+      toolName: 'task_create',
+      approval: {
+        category: 'side_effect',
+        reason: 'This action changes your data and needs your confirmation.',
+        allowedDecisions: ['approve', 'reject'],
+      },
+    };
+    openOverlay();
+    const panel = await screen.findByTestId('voice-tool-approval');
+    expect(panel).toHaveTextContent('Approval needed');
+    expect(panel).toHaveTextContent('task create');
+    expect(panel).toHaveTextContent('This action changes your data and needs your confirmation.');
+    expect(panel).toHaveTextContent('side_effect');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(mockSessionState.confirmTool).toHaveBeenCalledWith('call-1', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(mockSessionState.confirmTool).toHaveBeenCalledWith('call-1', false);
+  });
+
+  it('renders streamed tool call status lines', async () => {
+    mockSessionState.toolCalls = [
+      {
+        callId: 'call-2',
+        toolName: 'task_list',
+        status: 'running',
+        updatedAt: 1,
+      },
+    ];
+    openOverlay();
+    const status = await screen.findByTestId('voice-tool-status');
+    expect(status).toHaveTextContent('task list');
+    expect(status).toHaveTextContent('Running');
   });
 });

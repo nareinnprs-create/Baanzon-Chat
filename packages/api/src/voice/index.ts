@@ -9,6 +9,7 @@ export * from './transcript';
 export * from './metrics';
 export * from './visualContext';
 export * from './visualChat';
+export * from './toolBridge';
 export * from './providers/liveness';
 export * from './providers/sentences';
 export * from './providers/sttFlux';

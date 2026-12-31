@@ -2,7 +2,9 @@ import { Provider as JotaiProvider, createStore } from 'jotai';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import useDiyaVoice, { DIYA_TURN_TIMEOUT_MS } from '~/hooks/useDiyaVoice';
+import { createDiyaTextStream } from '~/hooks/Chat/diyaChatBridge';
 import { voiceTranscriptsAtom } from '~/components/Voice/atoms';
+import { getFallbackPlayer } from '~/utils/voice/output';
 
 /**
  * Drives the Diya Orb state machine with fakes for the microphone, recorder,
@@ -122,6 +124,36 @@ function mockFetch(): jest.Mock {
       return Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['wav'])) });
     }
     return Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
+  });
+}
+
+function ttsTexts(fetchMock: jest.Mock): string[] {
+  return fetchMock.mock.calls
+    .filter(([url]) => String(url) === '/api/voice/tts')
+    .map(([, init]) => JSON.parse(String((init as RequestInit | undefined)?.body)).text as string);
+}
+
+async function triggerTurn(result: { current: ReturnType<typeof useDiyaVoice> }) {
+  mockVadState.level = 0.9;
+  await waitFor(() => expect(FakeRecorder.instances.length).toBeGreaterThan(0), { timeout: 2000 });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  mockVadState.level = 0;
+  void result;
+}
+
+/** Ends the current sentence playback (the audio element is a module singleton). */
+async function releasePlayback() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  const player = getFallbackPlayer();
+  act(() => {
+    player?.onended?.(new Event('ended'));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -454,6 +486,178 @@ describe('useDiyaVoice (server audio)', () => {
     await waitFor(() => expect(capturedSignal?.aborted).toBe(true), { timeout: 3000 });
     await waitFor(() => expect(result.current.error).toBeTruthy(), { timeout: 2000 });
     expect(result.current.status).toBe('listening');
+    act(() => result.current.stop());
+  });
+
+  it('synthesizes complete sentences while the chat reply is still streaming', async () => {
+    const stream = createDiyaTextStream();
+    let resolveTurn: ((reply: string) => void) | undefined;
+    const turn = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveTurn = resolve;
+        }),
+    );
+    const { result } = renderVoice({ turn, stream, turnTimeoutMs: 5000 });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+
+    act(() => stream.push('First sentence. Sec'));
+    await waitFor(() => expect(ttsTexts(fetchMock)).toEqual(['First sentence.']), {
+      timeout: 4000,
+    });
+    expect(result.current.status).toBe('speaking');
+
+    // Finish playback of the first sentence, then stream the rest.
+    await releasePlayback();
+    act(() => stream.push('ond sentence. '));
+    await waitFor(
+      () => expect(ttsTexts(fetchMock)).toEqual(['First sentence.', 'Second sentence.']),
+      {
+        timeout: 4000,
+      },
+    );
+    await releasePlayback();
+
+    resolveTurn?.('First sentence. Second sentence.');
+    await waitFor(
+      () =>
+        expect(
+          result.current.transcripts.some(
+            (line) =>
+              line.role === 'assistant' &&
+              line.final &&
+              line.text === 'First sentence. Second sentence.',
+          ),
+        ).toBe(true),
+      { timeout: 4000 },
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(ttsTexts(fetchMock)).toEqual(['First sentence.', 'Second sentence.']);
+    expect(result.current.status).toBe('listening');
+    act(() => result.current.stop());
+  });
+
+  it('speaks only the unspoken tail when the final reply resolves', async () => {
+    const stream = createDiyaTextStream();
+    let resolveTurn: ((reply: string) => void) | undefined;
+    const turn = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveTurn = resolve;
+        }),
+    );
+    const { result } = renderVoice({ turn, stream, turnTimeoutMs: 5000 });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+
+    act(() => stream.push('First sentence. '));
+    await waitFor(() => expect(ttsTexts(fetchMock)).toEqual(['First sentence.']), {
+      timeout: 4000,
+    });
+
+    resolveTurn?.('First sentence. Second sentence.');
+    await releasePlayback();
+    await waitFor(
+      () => expect(ttsTexts(fetchMock)).toEqual(['First sentence.', 'Second sentence.']),
+      {
+        timeout: 4000,
+      },
+    );
+    await releasePlayback();
+    await waitFor(() => expect(result.current.status).toBe('listening'), { timeout: 4000 });
+    expect(ttsTexts(fetchMock)).toEqual(['First sentence.', 'Second sentence.']);
+    act(() => result.current.stop());
+  });
+
+  it('does not speak the final reply twice after streaming it', async () => {
+    const stream = createDiyaTextStream();
+    let resolveTurn: ((reply: string) => void) | undefined;
+    const turn = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveTurn = resolve;
+        }),
+    );
+    const { result } = renderVoice({ turn, stream, turnTimeoutMs: 5000 });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+
+    act(() => stream.push('Only sentence. '));
+    await waitFor(() => expect(ttsTexts(fetchMock)).toEqual(['Only sentence.']), { timeout: 4000 });
+    await releasePlayback();
+    resolveTurn?.('Only sentence.');
+    await waitFor(() => expect(result.current.status).toBe('listening'), { timeout: 4000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(ttsTexts(fetchMock)).toEqual(['Only sentence.']);
+    act(() => result.current.stop());
+  });
+
+  it('cancels streaming speech and ignores stale deltas after barge-in', async () => {
+    const stream = createDiyaTextStream();
+    let capturedSignal: AbortSignal | undefined;
+    const turn = jest.fn((_text: string, _history: unknown, signal: AbortSignal) => {
+      capturedSignal = signal;
+      return new Promise<string>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    });
+    const { result } = renderVoice({ turn, stream, turnTimeoutMs: 5000 });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+
+    act(() => stream.push('First sentence. '));
+    await waitFor(() => expect(ttsTexts(fetchMock)).toEqual(['First sentence.']), {
+      timeout: 4000,
+    });
+    await waitFor(() => expect(result.current.status).toBe('speaking'), { timeout: 2000 });
+
+    mockVadState.level = 0.9;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    });
+    mockVadState.level = 0;
+    await waitFor(() => expect(result.current.status).toBe('listening'), { timeout: 2000 });
+    expect(capturedSignal?.aborted).toBe(true);
+
+    act(() => stream.push('Second sentence. '));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    expect(ttsTexts(fetchMock)).toEqual(['First sentence.']);
+    act(() => result.current.stop());
+  });
+
+  it('speaks the final reply normally when no stream is provided', async () => {
+    const { result } = renderVoice({
+      turn: jest.fn(() => Promise.resolve('Fallback reply.')),
+      turnTimeoutMs: 5000,
+    });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(ttsTexts(fetchMock)).toEqual(['Fallback reply.']), {
+      timeout: 4000,
+    });
+    await releasePlayback();
+    await waitFor(() => expect(result.current.status).toBe('listening'), { timeout: 4000 });
     act(() => result.current.stop());
   });
 });

@@ -6188,5 +6188,15 @@
   "com_ui_bookmarks_restored": "Bookmark restored.",
   "com_ui_marketplace_agent_id_label": "Agent ID",
   "com_ui_marketplace_publish_agent": "Publish agent",
-  "com_ui_marketplace_publish_agent_failed": "Publish agent failed"
+  "com_ui_marketplace_publish_agent_failed": "Publish agent failed",
+  "com_ui_voice_tool_approval_title": "Approval needed",
+  "com_ui_voice_tool_approval_prompt": "{{tool}} wants to run. {{reason}}",
+  "com_ui_voice_tool_approve": "Approve",
+  "com_ui_voice_tool_reject": "Reject",
+  "com_ui_voice_tool_status_pending_approval": "Waiting for approval",
+  "com_ui_voice_tool_status_running": "Running",
+  "com_ui_voice_tool_status_completed": "Done",
+  "com_ui_voice_tool_status_denied": "Denied",
+  "com_ui_voice_tool_status_error": "Failed",
+  "com_ui_voice_tool_status_cancelled": "Cancelled"
 }

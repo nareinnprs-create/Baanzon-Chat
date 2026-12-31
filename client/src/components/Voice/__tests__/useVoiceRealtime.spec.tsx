@@ -6,8 +6,10 @@ import {
   voiceErrorAtom,
   voiceErrorCodeAtom,
   voiceModeAtom,
+  voicePendingToolApprovalAtom,
   voiceSelectedVoiceAtom,
   voiceStatusAtom,
+  voiceToolCallsAtom,
   voiceTranscriptsAtom,
   voiceVoicesAtom,
 } from '../atoms';
@@ -468,5 +470,162 @@ describe('useVoiceRealtime (protocol v1)', () => {
       result.current.end();
     });
     expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('tracks tool-call status and never auto-approves side-effect tools', async () => {
+    const { result, store } = renderRealtime();
+    const ws = await waitForSocket();
+
+    act(() => {
+      ws.emit({
+        type: 'tool-call',
+        callId: 'c1',
+        toolName: 'task_list',
+        status: 'running',
+        turnId: 't1',
+        seq: 2,
+      });
+    });
+    expect(store.get(voiceToolCallsAtom)).toEqual([
+      expect.objectContaining({ callId: 'c1', toolName: 'task_list', status: 'running' }),
+    ]);
+    expect(result.current.toolCalls).toEqual([
+      expect.objectContaining({ callId: 'c1', status: 'running' }),
+    ]);
+
+    act(() => {
+      ws.emit({
+        type: 'tool-call',
+        callId: 'c2',
+        toolName: 'task_create',
+        status: 'pending-approval',
+        approval: {
+          category: 'side_effect',
+          reason: 'This action changes your data and needs your confirmation.',
+          allowedDecisions: ['approve', 'reject'],
+        },
+        turnId: 't1',
+        seq: 3,
+      });
+    });
+    expect(result.current.pendingToolApproval).toMatchObject({
+      callId: 'c2',
+      toolName: 'task_create',
+      approval: { category: 'side_effect' },
+    });
+    expect(store.get(voicePendingToolApprovalAtom)).toMatchObject({ callId: 'c2' });
+    expect(store.get(voiceToolCallsAtom).find((c) => c.callId === 'c2')).toMatchObject({
+      status: 'pending-approval',
+    });
+    // Pending state alone never sends a confirmation frame.
+    expect(ws.parsedSent().some((frame) => frame.type === 'tool-confirm')).toBe(false);
+
+    act(() => {
+      result.current.confirmTool('c2', true);
+    });
+    expect(ws.parsedSent()).toContainEqual({
+      type: 'tool-confirm',
+      callId: 'c2',
+      approved: true,
+    });
+    expect(result.current.pendingToolApproval).toBeNull();
+    expect(store.get(voicePendingToolApprovalAtom)).toBeNull();
+
+    act(() => {
+      ws.emit({
+        type: 'tool-call',
+        callId: 'c2',
+        toolName: 'task_create',
+        status: 'completed',
+        turnId: 't1',
+        seq: 4,
+      });
+    });
+    expect(store.get(voiceToolCallsAtom).find((c) => c.callId === 'c2')).toMatchObject({
+      status: 'completed',
+    });
+  });
+
+  it('sends an explicit reject confirmation', async () => {
+    const { result } = renderRealtime();
+    const ws = await waitForSocket();
+    act(() => {
+      ws.emit({
+        type: 'tool-call',
+        callId: 'c3',
+        toolName: 'office_create_document',
+        status: 'pending-approval',
+        approval: { category: 'destructive', reason: 'Needs approval.' },
+        seq: 2,
+      });
+    });
+    act(() => {
+      result.current.confirmTool('c3', false);
+    });
+    expect(ws.parsedSent()).toContainEqual({
+      type: 'tool-confirm',
+      callId: 'c3',
+      approved: false,
+    });
+    expect(result.current.pendingToolApproval).toBeNull();
+  });
+
+  it('clears pending approval on denied, cancelled, interrupted and state frames', async () => {
+    const { result, store } = renderRealtime();
+    const ws = await waitForSocket();
+
+    const emitPending = (callId: string, seq: number) =>
+      act(() => {
+        ws.emit({
+          type: 'tool-call',
+          callId,
+          toolName: 'task_create',
+          status: 'pending-approval',
+          approval: { category: 'side_effect', reason: 'Needs approval.' },
+          seq,
+        });
+      });
+
+    emitPending('c-denied', 2);
+    act(() => {
+      ws.emit({
+        type: 'tool-call',
+        callId: 'c-denied',
+        toolName: 'task_create',
+        status: 'denied',
+        seq: 3,
+      });
+    });
+    expect(result.current.pendingToolApproval).toBeNull();
+    expect(store.get(voiceToolCallsAtom).find((c) => c.callId === 'c-denied')).toMatchObject({
+      status: 'denied',
+    });
+
+    emitPending('c-cancelled', 4);
+    act(() => {
+      ws.emit({
+        type: 'tool-call',
+        callId: 'c-cancelled',
+        toolName: 'task_create',
+        status: 'cancelled',
+        seq: 5,
+      });
+    });
+    expect(result.current.pendingToolApproval).toBeNull();
+    expect(store.get(voiceToolCallsAtom).find((c) => c.callId === 'c-cancelled')).toMatchObject({
+      status: 'cancelled',
+    });
+
+    emitPending('c-interrupted', 6);
+    act(() => {
+      ws.emit({ type: 'interrupted', text: '', turnId: 't1', seq: 7 });
+    });
+    expect(result.current.pendingToolApproval).toBeNull();
+
+    emitPending('c-listening', 8);
+    act(() => {
+      ws.emit({ type: 'state', state: 'listening', seq: 9 });
+    });
+    expect(result.current.pendingToolApproval).toBeNull();
   });
 });

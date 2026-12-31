@@ -98,6 +98,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
  */
 export default function VoicePanel({
   turn,
+  stream,
   vad,
   tickMs,
   autoStart,
@@ -153,6 +154,7 @@ export default function VoicePanel({
 
   const voice = useDiyaVoice({
     turn: turn ?? defaultTurn,
+    stream,
     language,
     vad,
     tickMs,

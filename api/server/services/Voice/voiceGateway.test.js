@@ -47,6 +47,11 @@ jest.mock(
       delete: jest.fn(),
     })),
     createVoiceCostLedger: jest.fn(() => ({ record: jest.fn() })),
+    getChatFirstToolDefinitions: jest.fn(() => []),
+    createVoiceToolBridge: jest.fn(({ definitions, execute }) => ({
+      definitions: definitions ?? [],
+      execute,
+    })),
     verifyVoiceToken: jest.fn((token, secret) =>
       token === 'good.jwt.token' && secret === 'secret'
         ? { userId: 'u1', exp: Math.floor(Date.now() / 1000) + 60 }

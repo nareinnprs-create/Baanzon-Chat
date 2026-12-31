@@ -3,6 +3,9 @@ import type { VoiceSocket } from './session';
 import { createVoiceGateway, type VoiceGatewayDeps } from './session';
 import { DEFAULT_VOICE_CONFIG } from './config';
 
+type VoiceChatOpts = Parameters<NonNullable<VoiceGatewayDeps['chat']>>[0];
+type VoiceToolInput = Parameters<NonNullable<VoiceGatewayDeps['voiceTools']>['execute']>[0];
+
 /** Fake browser socket: records sends, dispatches through captured handlers. */
 function fakeSocket() {
   const handlers: Record<string, Array<(...args: unknown[]) => void>> = {};
@@ -378,5 +381,279 @@ describe('voice session', () => {
     await gateway.handleConnection(client.ws, { token: 'jwt' });
     expect(client.json()[0]).toMatchObject({ type: 'error', code: 'cap' });
     expect(client.closeCount()).toBe(1);
+  });
+
+  describe('voice.tools', () => {
+    const wait = (ms = 25) => new Promise((r) => setTimeout(r, ms));
+
+    function toolBridge(
+      executed: VoiceToolInput[],
+      execute?: (input: VoiceToolInput) => Promise<string>,
+    ) {
+      return {
+        definitions: [
+          { name: 'task_list', description: 'List tasks', parameters: { type: 'object' } },
+          { name: 'task_create', description: 'Create task', parameters: { type: 'object' } },
+        ],
+        execute:
+          execute ??
+          (async (input: VoiceToolInput) => {
+            executed.push(input);
+            return JSON.stringify({ ok: true, summary: 'done' });
+          }),
+      };
+    }
+
+    it('keeps tools off by default when voice.tools is not enabled', async () => {
+      const stt = fakeStt([{ kind: 'end-of-turn', text: 'list my tasks' }]);
+      let seenTools: unknown = 'unset';
+      const executed: VoiceToolInput[] = [];
+      const { deps, saveTurns } = makeDeps({
+        createStt: stt.open,
+        flags: {},
+        voiceTools: toolBridge(executed),
+        chat: async (opts) => {
+          seenTools = opts.tools;
+          opts.onDelta('No tools here.');
+          return 'No tools here.';
+        },
+      });
+      const gateway = createVoiceGateway(deps);
+      const client = fakeSocket();
+      await gateway.handleConnection(client.ws, { token: 'jwt' });
+      client.emitMessage(JSON.stringify({ type: 'start' }));
+      stt.fire();
+      await wait();
+      expect(seenTools).toBeUndefined();
+      expect(executed).toEqual([]);
+      expect(client.json().some((m) => m.type === 'tool-call')).toBe(false);
+      expect(saveTurns.map((t) => t.text)).toEqual(['list my tasks', 'No tools here.']);
+    });
+
+    it('runs read-only tools automatically and persists only the final reply', async () => {
+      const stt = fakeStt([{ kind: 'end-of-turn', text: 'list my tasks' }]);
+      const executed: VoiceToolInput[] = [];
+      const chatCalls: VoiceChatOpts[] = [];
+      let call = 0;
+      const { deps, saveTurns, spoken } = makeDeps({
+        createStt: stt.open,
+        flags: { 'voice.tools': true },
+        voiceTools: toolBridge(executed),
+        chat: async (opts) => {
+          chatCalls.push(opts);
+          if (call++ === 0) {
+            opts.onToolCalls?.([
+              {
+                id: 'call-read',
+                type: 'function',
+                function: { name: 'task_list', arguments: '{"limit":2}' },
+              },
+            ]);
+            return '';
+          }
+          opts.onDelta('You have two tasks.');
+          return 'You have two tasks.';
+        },
+      });
+      const gateway = createVoiceGateway(deps);
+      const client = fakeSocket();
+      await gateway.handleConnection(client.ws, { token: 'jwt' });
+      client.emitMessage(JSON.stringify({ type: 'start' }));
+      stt.fire();
+      await wait(40);
+
+      expect(chatCalls[0].tools?.map((t) => t.function.name)).toEqual(['task_list', 'task_create']);
+      expect(executed).toHaveLength(1);
+      expect(executed[0]).toMatchObject({
+        userId: 'user-1',
+        conversationId: '11111111-1111-4111-8111-111111111111',
+        name: 'task_list',
+        args: { limit: 2 },
+      });
+      const msgs = client.json();
+      expect(msgs.some((m) => m.type === 'tool-call' && m.status === 'pending-approval')).toBe(
+        false,
+      );
+      expect(
+        msgs.filter((m) => m.type === 'tool-call' && m.callId === 'call-read').map((m) => m.status),
+      ).toEqual(['running', 'completed']);
+      expect(spoken).toEqual(['You have two tasks.']);
+      expect(saveTurns.map((t) => t.role)).toEqual(['user', 'assistant']);
+      expect(saveTurns[1].text).toBe('You have two tasks.');
+      expect(chatCalls[1].messages.some((m) => m.role === 'tool')).toBe(true);
+    });
+
+    it('requires explicit confirmation for side-effect tools and never auto-approves', async () => {
+      const stt = fakeStt([{ kind: 'end-of-turn', text: 'remind me to call mom' }]);
+      const executed: VoiceToolInput[] = [];
+      let call = 0;
+      const { deps, saveTurns } = makeDeps({
+        createStt: stt.open,
+        flags: { 'voice.tools': true },
+        voiceTools: toolBridge(executed),
+        chat: async (opts) => {
+          if (call++ === 0) {
+            opts.onToolCalls?.([
+              {
+                id: 'call-write',
+                type: 'function',
+                function: { name: 'task_create', arguments: '{"title":"Call mom"}' },
+              },
+            ]);
+            return '';
+          }
+          return 'Task created.';
+        },
+      });
+      const gateway = createVoiceGateway(deps);
+      const client = fakeSocket();
+      await gateway.handleConnection(client.ws, { token: 'jwt' });
+      client.emitMessage(JSON.stringify({ type: 'start' }));
+      stt.fire();
+      await wait(40);
+
+      expect(executed).toEqual([]);
+      const pending = client
+        .json()
+        .find((m) => m.type === 'tool-call' && m.status === 'pending-approval');
+      expect(pending).toMatchObject({
+        callId: 'call-write',
+        toolName: 'task_create',
+        approval: { category: 'side_effect' },
+      });
+
+      client.emitMessage(
+        JSON.stringify({ type: 'tool-confirm', callId: 'call-write', approved: true }),
+      );
+      await wait(40);
+      expect(executed).toHaveLength(1);
+      expect(executed[0]).toMatchObject({ name: 'task_create', args: { title: 'Call mom' } });
+      const statuses = client
+        .json()
+        .filter((m) => m.type === 'tool-call' && m.callId === 'call-write')
+        .map((m) => m.status);
+      expect(statuses).toEqual(['pending-approval', 'running', 'completed']);
+      expect(saveTurns[1].text).toBe('Task created.');
+    });
+
+    it('denies side-effect tools when confirmation is rejected', async () => {
+      const stt = fakeStt([{ kind: 'end-of-turn', text: 'create a task' }]);
+      const executed: VoiceToolInput[] = [];
+      let call = 0;
+      const { deps } = makeDeps({
+        createStt: stt.open,
+        flags: { 'voice.tools': true },
+        voiceTools: toolBridge(executed),
+        chat: async (opts) => {
+          if (call++ === 0) {
+            opts.onToolCalls?.([
+              {
+                id: 'call-deny',
+                type: 'function',
+                function: { name: 'task_create', arguments: '{"title":"x"}' },
+              },
+            ]);
+            return '';
+          }
+          return 'Okay, not created.';
+        },
+      });
+      const gateway = createVoiceGateway(deps);
+      const client = fakeSocket();
+      await gateway.handleConnection(client.ws, { token: 'jwt' });
+      client.emitMessage(JSON.stringify({ type: 'start' }));
+      stt.fire();
+      await wait(40);
+      client.emitMessage(
+        JSON.stringify({ type: 'tool-confirm', callId: 'call-deny', approved: false }),
+      );
+      await wait(40);
+      expect(executed).toEqual([]);
+      expect(client.json().some((m) => m.type === 'tool-call' && m.status === 'denied')).toBe(true);
+      expect(
+        client
+          .json()
+          .some(
+            (m) => m.type === 'assistant-transcript' && m.final && m.text === 'Okay, not created.',
+          ),
+      ).toBe(true);
+    });
+
+    it('cancels a pending confirmation on barge-in without executing the tool', async () => {
+      const stt = fakeStt([{ kind: 'end-of-turn', text: 'create a task' }]);
+      const executed: VoiceToolInput[] = [];
+      const { deps, saveTurns } = makeDeps({
+        createStt: stt.open,
+        flags: { 'voice.tools': true },
+        voiceTools: toolBridge(executed),
+        chat: async (opts) => {
+          opts.onToolCalls?.([
+            {
+              id: 'call-pending',
+              type: 'function',
+              function: { name: 'task_create', arguments: '{"title":"x"}' },
+            },
+          ]);
+          return '';
+        },
+      });
+      const gateway = createVoiceGateway(deps);
+      const client = fakeSocket();
+      await gateway.handleConnection(client.ws, { token: 'jwt' });
+      client.emitMessage(JSON.stringify({ type: 'start' }));
+      stt.fire();
+      await wait(40);
+      expect(
+        client.json().some((m) => m.type === 'tool-call' && m.status === 'pending-approval'),
+      ).toBe(true);
+      client.emitMessage(JSON.stringify({ type: 'barge-in' }));
+      await wait(40);
+      expect(executed).toEqual([]);
+      expect(client.json().some((m) => m.type === 'tool-call' && m.status === 'completed')).toBe(
+        false,
+      );
+      expect(saveTurns.map((t) => t.role)).toEqual(['user']);
+    });
+
+    it('aborts an in-flight tool when the user barges in', async () => {
+      const stt = fakeStt([{ kind: 'end-of-turn', text: 'list my tasks' }]);
+      let seenSignal: AbortSignal | undefined;
+      const executed: VoiceToolInput[] = [];
+      const { deps, saveTurns } = makeDeps({
+        createStt: stt.open,
+        flags: { 'voice.tools': true },
+        voiceTools: toolBridge(executed, async (input) => {
+          executed.push(input);
+          seenSignal = input.signal;
+          return new Promise<string>((_, reject) => {
+            input.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          });
+        }),
+        chat: async (opts) => {
+          opts.onToolCalls?.([
+            {
+              id: 'call-running',
+              type: 'function',
+              function: { name: 'task_list', arguments: '{}' },
+            },
+          ]);
+          return '';
+        },
+      });
+      const gateway = createVoiceGateway(deps);
+      const client = fakeSocket();
+      await gateway.handleConnection(client.ws, { token: 'jwt' });
+      client.emitMessage(JSON.stringify({ type: 'start' }));
+      stt.fire();
+      await wait(40);
+      expect(executed).toHaveLength(1);
+      client.emitMessage(JSON.stringify({ type: 'barge-in' }));
+      await wait(40);
+      expect(seenSignal?.aborted).toBe(true);
+      expect(client.json().some((m) => m.type === 'tool-call' && m.status === 'completed')).toBe(
+        false,
+      );
+      expect(saveTurns.map((t) => t.role)).toEqual(['user']);
+    });
   });
 });

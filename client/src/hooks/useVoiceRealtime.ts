@@ -4,6 +4,8 @@ import type {
   RealtimeClientMessage,
   RealtimeServerMessage,
   VoiceErrorCode,
+  VoicePendingToolApproval,
+  VoiceToolCallState,
 } from '~/components/Voice/types';
 import {
   appendVoiceTranscriptAtom,
@@ -17,9 +19,11 @@ import {
   voiceModeAtom,
   voiceMutedAtom,
   voiceOutputLevelAtom,
+  voicePendingToolApprovalAtom,
   voiceRemainingSecondsAtom,
   voiceSelectedVoiceAtom,
   voiceStatusAtom,
+  voiceToolCallsAtom,
   voiceVoicesAtom,
 } from '~/components/Voice/atoms';
 import { createVoiceActivityDetector } from '~/utils/voice/vad';
@@ -217,6 +221,30 @@ export interface VoiceRealtimeHandle {
   setVoice: (id: string) => void;
   /** Hold-to-talk gate: only while held does capture audio leave the browser. */
   setHolding?: (holding: boolean) => void;
+  /** Side-effect tool call awaiting explicit confirmation, if any. */
+  pendingToolApproval: VoicePendingToolApproval | null;
+  /** Latest state per streamed tool call. */
+  toolCalls: VoiceToolCallState[];
+  /** Explicit approve/reject for a pending tool call; never auto-approved. */
+  confirmTool: (callId: string, approved: boolean) => void;
+}
+
+/** Best-effort spoken prompt; visible banner is the authoritative control. */
+function announceToolApproval(toolName: string, reason: string): void {
+  try {
+    if (
+      typeof window === 'undefined' ||
+      typeof SpeechSynthesisUtterance === 'undefined' ||
+      typeof window.speechSynthesis?.speak !== 'function'
+    ) {
+      return;
+    }
+    const readable = toolName.replace(/_/g, ' ');
+    const utterance = new SpeechSynthesisUtterance(`${readable} needs approval. ${reason}`);
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    /* optional announcement; never block approval UI */
+  }
 }
 
 function errorMessageFor(code: VoiceErrorCode, fallback: string | undefined): string {
@@ -273,6 +301,10 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
   const setCaptions = useSetAtom(voiceCaptionsAtom);
   const appendTranscript = useSetAtom(appendVoiceTranscriptAtom);
   const upsertTranscript = useSetAtom(upsertVoiceTranscriptAtom);
+  const setToolCalls = useSetAtom(voiceToolCallsAtom);
+  const setPendingToolApproval = useSetAtom(voicePendingToolApprovalAtom);
+  const pendingToolApproval = useAtomValue(voicePendingToolApprovalAtom);
+  const toolCalls = useAtomValue(voiceToolCallsAtom);
   const reset = useSetAtom(resetVoiceSessionAtom);
 
   const mutedRef = useRef(false);
@@ -386,9 +418,10 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
     r.activeTurnId = undefined;
     r.assistantText.clear();
     r.resumeSent = false;
+    setPendingToolApproval(null);
     setOutputLevel(0);
     setMicLevel(0);
-  }, [setMicLevel, setOutputLevel]);
+  }, [setMicLevel, setOutputLevel, setPendingToolApproval]);
 
   const end = useCallback(() => {
     teardown();
@@ -427,6 +460,23 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
   const setHolding = useCallback((holding: boolean) => {
     holdingRef.current = holding;
   }, []);
+
+  const confirmTool = useCallback(
+    (callId: string, approved: boolean) => {
+      const ws = refs.current.ws;
+      if (!refs.current.ended && ws?.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: 'tool-confirm',
+            callId,
+            approved,
+          } satisfies RealtimeClientMessage),
+        );
+      }
+      setPendingToolApproval((prev) => (prev?.callId === callId ? null : prev));
+    },
+    [setPendingToolApproval],
+  );
 
   useEffect(() => {
     if (!token) {
@@ -558,6 +608,7 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
           if (msg.state === 'listening') {
             setBargeIn(false);
             r.activeTurnId = undefined;
+            setPendingToolApproval(null);
           }
           // The playback drain flips speaking → listening itself; a server
           // 'listening' while audio is still queued is only advisory.
@@ -662,11 +713,13 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
             at: Date.now(),
           });
           r.assistantText.delete(key);
+          setPendingToolApproval(null);
           return;
         }
         case 'audio-clear': {
           clearPlayback();
           setBargeIn(true);
+          setPendingToolApproval(null);
           return;
         }
         case 'playback-drained': {
@@ -674,7 +727,40 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
           r.activeTurnId = undefined;
           setOutputLevel(0);
           setBargeIn(false);
+          setPendingToolApproval(null);
           setStatus((prev) => (prev === 'speaking' ? 'listening' : prev));
+          return;
+        }
+        case 'tool-call': {
+          const state: VoiceToolCallState = {
+            callId: msg.callId,
+            toolName: msg.toolName,
+            status: msg.status,
+            ...(msg.approval ? { approval: msg.approval } : {}),
+            ...(msg.error ? { error: msg.error } : {}),
+            ...(msg.turnId ? { turnId: msg.turnId } : {}),
+            updatedAt: Date.now(),
+          };
+          setToolCalls((prev) => {
+            const index = prev.findIndex((entry) => entry.callId === msg.callId);
+            if (index === -1) {
+              return [...prev, state];
+            }
+            const next = prev.slice();
+            next[index] = state;
+            return next;
+          });
+          if (msg.status === 'pending-approval' && msg.approval) {
+            setPendingToolApproval({
+              callId: msg.callId,
+              toolName: msg.toolName,
+              approval: msg.approval,
+              ...(msg.turnId ? { turnId: msg.turnId } : {}),
+            });
+            announceToolApproval(msg.toolName, msg.approval.reason);
+          } else {
+            setPendingToolApproval((prev) => (prev?.callId === msg.callId ? null : prev));
+          }
           return;
         }
         case 'voice-change': {
@@ -701,6 +787,7 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
         case 'error': {
           const code = msg.code;
           setErrorCode(code);
+          setPendingToolApproval(null);
           if (TERMINAL_ERROR_CODES.includes(code)) {
             r.terminalError = true;
             setError(errorMessageFor(code, msg.message));
@@ -925,6 +1012,7 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
           return;
         }
         r.ws = undefined;
+        setPendingToolApproval(null);
         if (r.terminalError) {
           return;
         }
@@ -992,7 +1080,15 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  return { end, toggleMuted, setVoice, setHolding };
+  return {
+    end,
+    toggleMuted,
+    setVoice,
+    setHolding,
+    confirmTool,
+    pendingToolApproval,
+    toolCalls,
+  };
 }
 
 export default useVoiceRealtime;

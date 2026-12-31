@@ -7,7 +7,7 @@
  */
 import { ContentTypes, routeChatFirstIntent } from 'librechat-data-provider';
 import type { Agents, TMessage } from 'librechat-data-provider';
-import type { VoiceTranscript } from '~/components/Voice/types';
+import type { VoiceTextStream, VoiceTranscript } from '~/components/Voice/types';
 import { VOICE_LANGUAGES } from '~/components/Voice/languages';
 import { normalizeVoiceLang } from '~/components/Voice/audio';
 
@@ -80,7 +80,38 @@ export type DiyaChatTurnEvent =
 export interface DiyaChatTranscriptStore {
   getTranscripts: () => VoiceTranscript[];
   setTranscripts: (lines: VoiceTranscript[]) => void;
+  /** Receives incremental assistant text (never tool/prompt/final events). */
+  onAssistantDelta?: (delta: string) => void;
   now?: () => number;
+}
+
+/** Minimal pub/sub for chat-path assistant deltas consumed by `useDiyaVoice`. */
+export interface DiyaTextStream extends VoiceTextStream {
+  push: (delta: string) => void;
+}
+
+export function createDiyaTextStream(): DiyaTextStream {
+  const listeners = new Set<(delta: string) => void>();
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    push: (delta) => {
+      if (!delta) {
+        return;
+      }
+      for (const listener of [...listeners]) {
+        try {
+          listener(delta);
+        } catch {
+          /* a speech listener must not break chat event handling */
+        }
+      }
+    },
+  };
 }
 
 export interface DiyaChatEventWriter {
@@ -181,6 +212,7 @@ export function createDiyaChatEventWriter(deps: DiyaChatTranscriptStore): DiyaCh
       case 'assistant-delta': {
         const text = `${streamText}${event.text}`;
         setAssistantLine(text, false);
+        deps.onAssistantDelta?.(event.text);
         return;
       }
       case 'tool': {
@@ -425,6 +457,150 @@ export function condenseSpokenReply(text: string, maxChars = DIYA_SPOKEN_MAX_CHA
     summary = boundary > maxChars * 0.5 ? cut.slice(0, boundary) : cut;
   }
   return summary.endsWith('…') ? summary : `${summary.trimEnd()}…`;
+}
+
+export interface StreamingSpeechBufferOptions {
+  /** Cap on total condensed characters emitted, matching the spoken summary cap. */
+  maxChars?: number;
+  /** Minimum chars before the first incomplete clause is flushed on a comma. */
+  firstClauseMinChars?: number;
+}
+
+export interface StreamingSpeechBuffer {
+  /** Adds a raw delta and returns any newly completed speakable pieces. */
+  push: (delta: string) => string[];
+  /** Closes the stream; returns only the remaining unspoken tail of `finalText`. */
+  finish: (finalText: string) => string[];
+  /** True once any non-empty delta was pushed. */
+  hasInput: () => boolean;
+  reset: () => void;
+}
+
+const SENTENCE_CHUNK_RE = /^[^.!?…।॥]+[.!?…।॥]+["')\]]*\s+/;
+
+/**
+ * Turns incremental assistant text into speakable sentences while the reply
+ * streams. Complete sentences (or an early first clause) are emitted as soon
+ * as they are known; `finish` reconciles the final (possibly condensed or
+ * rewritten) reply so already-spoken text is never repeated.
+ */
+export function createStreamingSpeechBuffer(
+  options: StreamingSpeechBufferOptions = {},
+): StreamingSpeechBuffer {
+  const maxChars = options.maxChars ?? DIYA_SPOKEN_MAX_CHARS;
+  const firstClauseMinChars = options.firstClauseMinChars ?? 24;
+  let pending = '';
+  let spoken: string[] = [];
+  let spokenChars = 0;
+  let hadInput = false;
+  let capped = false;
+
+  const clean = (text: string) => condenseSpokenReply(text, Number.MAX_SAFE_INTEGER);
+
+  const reset = () => {
+    pending = '';
+    spoken = [];
+    spokenChars = 0;
+    hadInput = false;
+    capped = false;
+  };
+
+  const push = (delta: string): string[] => {
+    if (!delta) {
+      return [];
+    }
+    hadInput = true;
+    if (capped) {
+      return [];
+    }
+    pending += delta;
+    // Never speak fenced code; hold an unclosed fence until it completes.
+    pending = pending.replace(/```[\s\S]*?```/g, ' ');
+    const fenceStart = pending.indexOf('```');
+    const safe = fenceStart === -1 ? pending : pending.slice(0, fenceStart);
+    const pieces: string[] = [];
+    let consumed = 0;
+
+    const emit = (raw: string): boolean => {
+      const piece = clean(raw);
+      if (piece === '') {
+        return true;
+      }
+      const addition = spoken.length === 0 ? piece.length : piece.length + 1;
+      if (spokenChars + addition > maxChars) {
+        capped = true;
+        return false;
+      }
+      spoken.push(piece);
+      spokenChars += addition;
+      pieces.push(piece);
+      return true;
+    };
+
+    while (consumed < safe.length) {
+      const rest = safe.slice(consumed);
+      const sentence = SENTENCE_CHUNK_RE.exec(rest);
+      if (sentence != null) {
+        consumed += sentence[0].length;
+        if (!emit(sentence[0])) {
+          consumed = safe.length;
+          break;
+        }
+        continue;
+      }
+      if (spoken.length === 0 && firstClauseMinChars > 0) {
+        const clause = new RegExp(`^[^,;:—–\\n.!?…।॥]{${firstClauseMinChars},}[,;:—–]\\s*`).exec(
+          rest,
+        );
+        if (clause != null) {
+          consumed += clause[0].length;
+          if (!emit(clause[0])) {
+            consumed = safe.length;
+          }
+          continue;
+        }
+      }
+      break;
+    }
+    const leftover = safe.slice(consumed);
+    pending = fenceStart === -1 ? leftover : `${leftover}${pending.slice(fenceStart)}`;
+    return pieces;
+  };
+
+  const finish = (finalText: string): string[] => {
+    const final = String(finalText ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const spokenText = spoken.join(' ').trim();
+    let tail = '';
+    if (final !== '' && spokenText === '') {
+      tail = final;
+    } else if (final !== '' && (final === spokenText || final.startsWith(spokenText))) {
+      tail = final.slice(spokenText.length);
+    } else if (final !== '' && !spokenText.startsWith(final)) {
+      // Diverged (rewrite/condense): keep only the part past the shared prefix.
+      const limit = Math.min(final.length, spokenText.length);
+      let i = 0;
+      while (i < limit && final[i] === spokenText[i]) {
+        i += 1;
+      }
+      let cut = i;
+      if (cut < final.length && cut < spokenText.length && !/\s/.test(final[cut])) {
+        const space = spokenText.lastIndexOf(' ', cut);
+        cut = space > 0 ? space : 0;
+      }
+      tail = final.slice(cut);
+    }
+    tail = tail.replace(/^[\s.,;:!?…।॥-]+/, '').trim();
+    return tail === '' ? [] : [tail];
+  };
+
+  return {
+    push,
+    finish,
+    hasInput: () => hadInput,
+    reset,
+  };
 }
 
 const APPROVAL_APPROVE = [

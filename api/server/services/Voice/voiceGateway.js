@@ -23,6 +23,8 @@ const {
   createVoiceCostLedger,
   verifyVoiceToken,
   resolveFlagMap,
+  createVoiceToolBridge,
+  getChatFirstToolDefinitions,
   VOICE_PROTOCOL,
 } = require('@librechat/api');
 const { synthesize } = require('~/server/services/Voice/ttsLadder');
@@ -425,6 +427,37 @@ async function attachVoiceGateway(server) {
     return resolveFlagMap(configFlags, Array.isArray(overrides) ? overrides : []);
   };
 
+  // Tool bridge stays behind the `voice.tools` flag (checked per connection in
+  // the session); the executor reuses the same chat-first tool instances and
+  // approval policy as the chat route.
+  let voiceToolDefinitions = [];
+  if (typeof getChatFirstToolDefinitions === 'function') {
+    try {
+      voiceToolDefinitions = getChatFirstToolDefinitions() || [];
+    } catch (err) {
+      logger.warn('[voiceGateway] voice tool definitions unavailable', { error: err.message });
+    }
+  }
+  const voiceTools =
+    typeof createVoiceToolBridge === 'function'
+      ? createVoiceToolBridge({
+          definitions: voiceToolDefinitions,
+          execute: async ({ userId, conversationId, name, args, signal }) => {
+            const { createChatFirstTools } = require('~/server/services/Tools/chatFirstTools');
+            const [instance] = await createChatFirstTools({
+              toolNames: [name],
+              userId,
+              req: { user: { _id: userId }, body: { conversationId } },
+            });
+            if (!instance) {
+              throw new Error('This tool is not configured on this deployment.');
+            }
+            const raw = await instance.invoke(args, signal ? { signal } : undefined);
+            return typeof raw === 'string' ? raw : JSON.stringify(raw);
+          },
+        })
+      : undefined;
+
   const gateway = createVoiceGateway({
     config,
     cf: { accountId, token },
@@ -441,6 +474,7 @@ async function attachVoiceGateway(server) {
     recordTurnCost: (entry) => costLedger.record(entry),
     synthesize: (text, lang, opts) => synthesize(text, lang, process.env, opts),
     getFlags,
+    ...(voiceTools ? { voiceTools } : {}),
     ...(bhashiniStt ? { bhashiniStt } : {}),
     store: {
       loadContext: (userId, cid) =>

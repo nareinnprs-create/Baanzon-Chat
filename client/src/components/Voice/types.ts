@@ -57,10 +57,18 @@ export type VoiceTurnFn = (
   attachment?: VoiceTurnAttachment,
 ) => Promise<string>;
 
+/** Incremental assistant text source for the active voice turn (chat path). */
+export interface VoiceTextStream {
+  /** Subscribes to assistant deltas; returns an unsubscribe function. */
+  subscribe: (listener: (delta: string) => void) => () => void;
+}
+
 /** Options accepted by {@link useDiyaVoice} and `VoicePanel`. */
 export interface VoiceOptions {
   /** The conversation seam; the panel supplies the authenticated default. */
   turn?: VoiceTurnFn;
+  /** Streaming assistant text for the turn; enables first-sentence speech. */
+  stream?: VoiceTextStream;
   /**
    * A language the user pinned for this session. Empty/undefined means
    * automatic detection; when set it is the STT hint and the seed for the
@@ -109,6 +117,39 @@ export type VoiceErrorCode =
   | 'session'
   | 'rate';
 
+/** Lifecycle of one server-side tool call streamed over the voice socket. */
+export type VoiceToolCallStatus =
+  | 'pending-approval'
+  | 'running'
+  | 'completed'
+  | 'denied'
+  | 'error'
+  | 'cancelled';
+
+export interface VoiceToolApprovalInfo {
+  category: string;
+  reason: string;
+  allowedDecisions?: string[];
+}
+
+/** Client-side snapshot of the latest tool-call frame for one callId. */
+export interface VoiceToolCallState {
+  callId: string;
+  toolName: string;
+  status: VoiceToolCallStatus;
+  approval?: VoiceToolApprovalInfo;
+  error?: string;
+  turnId?: string;
+  updatedAt: number;
+}
+
+export interface VoicePendingToolApproval {
+  callId: string;
+  toolName: string;
+  approval: VoiceToolApprovalInfo;
+  turnId?: string;
+}
+
 /** Server -> client control frames (protocol v1); reply audio is binary PCM. */
 export type RealtimeServerMessage =
   | {
@@ -139,6 +180,16 @@ export type RealtimeServerMessage =
   | { type: 'voice-change'; voice: VoiceCatalogEntry; seq?: number }
   | { type: 'mode'; mode: VoiceMode; seq?: number }
   | { type: 'tts-mode'; engine: 'server' | 'client'; lang: string; seq?: number }
+  | {
+      type: 'tool-call';
+      callId: string;
+      toolName: string;
+      status: VoiceToolCallStatus;
+      approval?: VoiceToolApprovalInfo;
+      error?: string;
+      turnId?: string;
+      seq?: number;
+    }
   | { type: 'error'; code: VoiceErrorCode; message: string; turnId?: string; seq?: number }
   | { type: 'pong'; seq?: number };
 
@@ -153,4 +204,5 @@ export type RealtimeClientMessage =
   | { type: 'resume'; sessionId?: string; lastSeq?: number }
   | { type: 'voice-change'; voice: string }
   | { type: 'mode'; mode: VoiceMode }
-  | { type: 'playback-drained'; turnId?: string };
+  | { type: 'playback-drained'; turnId?: string }
+  | { type: 'tool-confirm'; callId: string; approved: boolean };

@@ -72,6 +72,28 @@ const SYSTEM_PROMPT = [
 /** Greeting fast-path: greetings answer instantly without the model round
  *  trip, so "hey Diya" acks in well under a second. Localized for the most
  *  common languages; the model handles everything else. */
+/** Infer an Indic/Urdu language from the input script when STT omitted a hint. */
+function inferLanguageFromScript(text) {
+  const ranges = [
+    [/[\u0900-\u097F]/, 'hi'],
+    [/[\u0980-\u09FF]/, 'bn'],
+    [/[\u0A00-\u0A7F]/, 'pa'],
+    [/[\u0A80-\u0AFF]/, 'gu'],
+    [/[\u0B00-\u0B7F]/, 'or'],
+    [/[\u0B80-\u0BFF]/, 'ta'],
+    [/[\u0C00-\u0C7F]/, 'te'],
+    [/[\u0C80-\u0CFF]/, 'kn'],
+    [/[\u0D00-\u0D7F]/, 'ml'],
+    [/[\u0600-\u06FF]/, 'ur'],
+  ];
+  for (const [pattern, lang] of ranges) {
+    if (pattern.test(text)) {
+      return lang;
+    }
+  }
+  return null;
+}
+
 const GREETING_RE =
   /^(hey|hi|hello|yo|namaste|namaskar|vanakkam|namaskaram|hola|salut|bonjour|ciao|good\s+(morning|afternoon|evening)|olá|नमस्ते|नमस्कार|वणक्कम|నమస్కారం|নমস্কার|ਸਤ ਸ੍ਰੀ ਅਕਾਲ|નમસ્તે|ನಮಸ್ಕಾರ)[\s,.!]*(diya|दिया|தியா|దియా|দিয়া|ਦਿਆ|દિયા|ದಿಯಾ|ദിയ)?[\s!.]*$/i;
 
@@ -167,7 +189,7 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
   }
 
   const trimmed = text.trim();
-  const spokenLanguage = normalizeVoiceLang(language);
+  const spokenLanguage = normalizeVoiceLang(language) ?? inferLanguageFromScript(trimmed);
 
   try {
     if ((await voiceQuotaLeft(req)) <= 0) {

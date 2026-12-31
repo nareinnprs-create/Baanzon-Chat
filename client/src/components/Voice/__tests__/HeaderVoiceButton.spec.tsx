@@ -1,15 +1,26 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { getDefaultStore } from 'jotai';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { voiceRealtimeOpenAtom } from '~/components/Voice/atoms';
 import HeaderVoiceButton from '../HeaderVoiceButton';
 import { VOICE_LABELS as L } from '../labels';
 
+let mockPanelProps: Record<string, unknown> = {};
+let mockOnEvent: ((event: unknown) => void) | undefined;
+
 jest.mock('~/components/Voice/VoicePanel', () => ({
   __esModule: true,
-  default: () => <div data-testid="voice-panel" />,
+  default: (props: Record<string, unknown>) => {
+    mockPanelProps = props;
+    return <div data-testid="voice-panel" />;
+  },
 }));
 
 jest.mock('~/components/Voice/useDiyaChatTurn', () => ({
   __esModule: true,
-  default: () => jest.fn(),
+  default: (options?: { onEvent?: (event: unknown) => void }) => {
+    mockOnEvent = options?.onEvent;
+    return jest.fn();
+  },
 }));
 
 jest.mock('~/utils/voice/output', () => ({
@@ -17,6 +28,10 @@ jest.mock('~/utils/voice/output', () => ({
 }));
 
 describe('HeaderVoiceButton', () => {
+  beforeEach(() => {
+    getDefaultStore().set(voiceRealtimeOpenAtom, false);
+  });
+
   it('moves focus into the overlay, closes on Escape and restores focus to the trigger', async () => {
     render(<HeaderVoiceButton />);
 
@@ -55,5 +70,24 @@ describe('HeaderVoiceButton', () => {
     render(<HeaderVoiceButton />);
     await screen.findByRole('dialog', { name: L.title });
     expect(window.location.search).toBe('');
+  });
+
+  it('forwards chat assistant deltas to the voice stream and never tool events', async () => {
+    const seen: string[] = [];
+    render(<HeaderVoiceButton />);
+    fireEvent.click(screen.getByRole('button', { name: L.title }));
+    await screen.findByRole('dialog', { name: L.title });
+    const stream = mockPanelProps.stream as {
+      subscribe: (listener: (delta: string) => void) => () => void;
+    };
+    const unsubscribe = stream.subscribe((delta) => seen.push(delta));
+    act(() => {
+      mockOnEvent?.({ type: 'tool', name: 'search', status: 'running', toolCallId: 't1' });
+      mockOnEvent?.({ type: 'assistant-delta', text: 'Hello. ' });
+      mockOnEvent?.({ type: 'pending-action', action: {}, prompt: 'Allow search?' });
+      mockOnEvent?.({ type: 'final', text: 'Hello.' });
+    });
+    unsubscribe();
+    expect(seen).toEqual(['Hello. ']);
   });
 });

@@ -8,6 +8,7 @@ import type {
   VoiceTurnFn,
 } from '~/components/Voice/types';
 import type { AudioLevelSampler, VoiceActivityDetector } from '~/utils/voice';
+import type { StreamingSpeechBuffer } from '~/hooks/Chat/diyaChatBridge';
 import type { PlayingBuffer } from '~/utils/voice/output';
 import {
   appendVoiceTranscriptAtom,
@@ -33,10 +34,13 @@ import {
   createWebAudioVadSampler,
   isDiyaVoiceSupported,
 } from '~/utils/voice';
+import {
+  DIYA_CHAT_REPLY_TIMEOUT_MS,
+  createStreamingSpeechBuffer,
+} from '~/hooks/Chat/diyaChatBridge';
 import { normalizeVoiceLang, synthesizeSpeech, transcribeAudio } from '~/components/Voice/audio';
 import { chunkForSpeech as chunkTextForSpeech } from '~/components/Chat/Input/Voice/speech';
 import { announceDiyaOpen, setDiyaSessionActive } from '~/components/Voice/events';
-import { DIYA_CHAT_REPLY_TIMEOUT_MS } from '~/hooks/Chat/diyaChatBridge';
 import { VoiceQuotaError } from '~/components/Voice/audio';
 import { VOICE_LABELS } from '~/components/Voice/labels';
 import { DiyaTurnError } from '~/components/Voice/api';
@@ -175,6 +179,7 @@ function pickRecorderMime(): string | undefined {
 export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceResult {
   const {
     turn: injectedTurn,
+    stream: textStream,
     language: pinnedLanguage,
     vad,
     tickMs = DEFAULT_TICK_MS,
@@ -232,6 +237,18 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
   const speakingRef = useRef(false);
   /** Incremented on every cancel so a stale sentence loop stops. */
   const speakTokenRef = useRef(0);
+  /** Pending synthesized-text pieces for the active turn (streamed or final). */
+  const speechQueueRef = useRef<string[]>([]);
+  /** True once no more pieces can arrive for the current speech run. */
+  const speechClosedRef = useRef(true);
+  const speechLoopActiveRef = useRef(false);
+  const speechFailedRef = useRef(false);
+  /** True while a turn is streaming assistant deltas that may be spoken. */
+  const speechTurnActiveRef = useRef(false);
+  const streamBufferRef = useRef<StreamingSpeechBuffer | null>(null);
+  if (streamBufferRef.current == null) {
+    streamBufferRef.current = createStreamingSpeechBuffer();
+  }
   /** One element for the whole session: unlocking it once inside the tap keeps
    *  every later play() allowed on iOS and Android PWAs. */
   const playerRef = useRef<HTMLAudioElement | null>(null);
@@ -323,6 +340,10 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
     // Bumping the token stops a sentence loop that is between chunks, so the
     // rest of the reply cannot play over the user who just interrupted.
     speakTokenRef.current += 1;
+    speechQueueRef.current = [];
+    speechClosedRef.current = true;
+    speechTurnActiveRef.current = false;
+    streamBufferRef.current?.reset();
     const audio = audioRef.current;
     if (audio) {
       try {
@@ -416,6 +437,12 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
         timedOut = true;
         controller.abort();
       }, turnTimeoutRef.current);
+      // Fresh speech queue + streaming buffer for this turn.
+      speechQueueRef.current = [];
+      speechClosedRef.current = false;
+      speechFailedRef.current = false;
+      speechTurnActiveRef.current = true;
+      streamBufferRef.current?.reset();
       // Mic off while Diya thinks and speaks; the VAD stays on for barge-in.
       stopRecordingRef.current();
       if (!mutedRef.current) {
@@ -436,6 +463,7 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
           : await Promise.reject(new DiyaTurnError('unavailable'));
         clearTimeout(timeout);
         if (controller.signal.aborted || stoppedRef.current) {
+          cancelPlayback();
           if (timedOut) {
             clearStreamingAssistant();
             setError(VOICE_LABELS.turnTimeout);
@@ -476,10 +504,11 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
         lastFailedTurnRef.current = null;
         setCanRetryTurn(false);
         setError(null);
-        speakRef.current(reply);
+        finishStreamedSpeechRef.current(reply);
       } catch (caught) {
         clearTimeout(timeout);
         if (controller.signal.aborted || stoppedRef.current) {
+          cancelPlayback();
           clearStreamingAssistant();
           if (timedOut && !stoppedRef.current) {
             lastFailedTurnRef.current = { text, attachment };
@@ -492,6 +521,7 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
           return;
         }
         turnControllerRef.current = null;
+        cancelPlayback();
         clearStreamingAssistant();
         if (caught instanceof DiyaTurnError && caught.code === 'quota') {
           // Daily minutes exhausted (429): end the session cleanly.
@@ -509,7 +539,15 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
         }
       }
     },
-    [appendTranscript, clearStreamingAssistant, jotaiStore, setError, setStatus, teardown],
+    [
+      appendTranscript,
+      cancelPlayback,
+      clearStreamingAssistant,
+      jotaiStore,
+      setError,
+      setStatus,
+      teardown,
+    ],
   );
 
   /** Sends one recorded utterance to the server for transcription, then the turn. */
@@ -648,29 +686,39 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
   startRecordingRef.current = startRecording;
   stopRecordingRef.current = stopRecording;
 
-  /** Synthesizes and plays the reply sentence-by-sentence in the fixed voice. */
-  const speak = useCallback(
-    async (text: string) => {
-      if (stoppedRef.current || mutedRef.current) {
-        return;
+  /** Drains the speech queue, pausing between pieces while a reply still streams. */
+  const pumpSpeech = useCallback(async () => {
+    if (speechLoopActiveRef.current) {
+      return;
+    }
+    speechLoopActiveRef.current = true;
+    // The server resolves the final voice from the text's script, so the
+    // session language is a better hint than a client-side script guess that
+    // cannot tell Marathi from Hindi.
+    const lang = pinnedLanguageRef.current || sessionLangRef.current;
+    const token = speakTokenRef.current;
+    const cancelled = () =>
+      stoppedRef.current || mutedRef.current || speakTokenRef.current !== token;
+    const player = primePlayer();
+    let failed = false;
+    let quotaHit = false;
+    try {
+      if (speechQueueRef.current.length > 0 && !cancelled()) {
+        setStatus('speaking');
       }
-      const chunks = chunkTextForSpeech(text);
-      const pieces = chunks.length > 0 ? chunks : [text];
-      // The server resolves the final voice from the text's script, so the
-      // session language is a better hint than a client-side script guess that
-      // cannot tell Marathi from Hindi.
-      const lang = pinnedLanguageRef.current || sessionLangRef.current;
-      const token = speakTokenRef.current;
-      const cancelled = () =>
-        stoppedRef.current || mutedRef.current || speakTokenRef.current !== token;
-      const player = primePlayer();
-      let failed = false;
-      let quotaHit = false;
-      setStatus('speaking');
-      for (const piece of pieces) {
+      while (true) {
         if (cancelled()) {
-          finishSpeaking();
-          return;
+          speechQueueRef.current = [];
+          speechClosedRef.current = true;
+          break;
+        }
+        const piece = speechQueueRef.current.shift();
+        if (piece === undefined) {
+          if (!speechClosedRef.current) {
+            // Reply still streaming: wait for the next sentence to arrive.
+            return;
+          }
+          break;
         }
         let blob: Blob;
         try {
@@ -689,8 +737,9 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
           break;
         }
         if (cancelled()) {
-          finishSpeaking();
-          return;
+          speechQueueRef.current = [];
+          speechClosedRef.current = true;
+          break;
         }
         // Web Audio first: it survives the iOS ringer switch and gives this
         // sentence its own source, so a later reply cannot steal it.
@@ -699,8 +748,9 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
           try {
             const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
             if (cancelled()) {
-              finishSpeaking();
-              return;
+              speechQueueRef.current = [];
+              speechClosedRef.current = true;
+              break;
             }
             const playing = playBuffer(decoded);
             if (playing != null) {
@@ -711,8 +761,9 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
                 playingRef.current = null;
               }
               if (cancelled()) {
-                finishSpeaking();
-                return;
+                speechQueueRef.current = [];
+                speechClosedRef.current = true;
+                break;
               }
               continue;
             }
@@ -721,8 +772,9 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
           }
         }
         if (cancelled()) {
-          finishSpeaking();
-          return;
+          speechQueueRef.current = [];
+          speechClosedRef.current = true;
+          break;
         }
         if (player == null) {
           // No Web Audio and no element: nothing can play this reply.
@@ -755,29 +807,122 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
           audioRef.current = null;
         }
         if (cancelled()) {
-          finishSpeaking();
-          return;
+          speechQueueRef.current = [];
+          speechClosedRef.current = true;
+          break;
         }
         if (failed) {
           break;
         }
       }
-      if (quotaHit) {
-        teardown();
-        setError(VOICE_LABELS.quotaReached);
-        setStatus('error');
+    } finally {
+      speechLoopActiveRef.current = false;
+    }
+    if (cancelled()) {
+      finishSpeaking();
+      return;
+    }
+    if (quotaHit) {
+      speechFailedRef.current = true;
+      speechQueueRef.current = [];
+      speechClosedRef.current = true;
+      teardown();
+      setError(VOICE_LABELS.quotaReached);
+      setStatus('error');
+      return;
+    }
+    if (failed) {
+      speechFailedRef.current = true;
+      speechQueueRef.current = [];
+      speechClosedRef.current = true;
+      setError(VOICE_LABELS.speakFailed);
+      finishSpeaking();
+      return;
+    }
+    finishSpeaking();
+  }, [finishSpeaking, primePlayer, setError, setStatus, teardown]);
+
+  const enqueueSpeech = useCallback(
+    (pieces: string[]) => {
+      if (speechFailedRef.current) {
         return;
       }
-      if (failed) {
-        setError(VOICE_LABELS.speakFailed);
+      const chunks: string[] = [];
+      for (const piece of pieces) {
+        for (const chunk of chunkTextForSpeech(piece)) {
+          chunks.push(chunk);
+        }
       }
-      finishSpeaking();
+      if (chunks.length === 0) {
+        return;
+      }
+      speechQueueRef.current.push(...chunks);
+      void pumpSpeech();
     },
-    [finishSpeaking, primePlayer, setError, setStatus, teardown],
+    [pumpSpeech],
+  );
+
+  /** Synthesizes and plays a complete (non-streamed) reply in the fixed voice. */
+  const speak = useCallback(
+    async (text: string) => {
+      if (stoppedRef.current || mutedRef.current) {
+        return;
+      }
+      speechFailedRef.current = false;
+      const chunks = chunkTextForSpeech(text);
+      const pieces = chunks.length > 0 ? chunks : [text];
+      speechQueueRef.current = [...pieces];
+      speechClosedRef.current = true;
+      await pumpSpeech();
+    },
+    [pumpSpeech],
   );
 
   const speakRef = useRef(speak);
   speakRef.current = speak;
+
+  /** Reconciles the final reply with any sentences already spoken while streaming. */
+  const finishStreamedSpeech = useCallback(
+    (finalText: string) => {
+      speechTurnActiveRef.current = false;
+      const buffer = streamBufferRef.current;
+      const streamed = buffer?.hasInput() ?? false;
+      speechClosedRef.current = true;
+      if (!streamed) {
+        buffer?.reset();
+        void speak(finalText);
+        return;
+      }
+      const tail = buffer?.finish(finalText) ?? [];
+      buffer?.reset();
+      if (tail.length > 0) {
+        enqueueSpeech(tail);
+        return;
+      }
+      if (!speechLoopActiveRef.current) {
+        finishSpeaking();
+      }
+    },
+    [enqueueSpeech, finishSpeaking, speak],
+  );
+
+  const finishStreamedSpeechRef = useRef(finishStreamedSpeech);
+  finishStreamedSpeechRef.current = finishStreamedSpeech;
+
+  useEffect(() => {
+    if (textStream == null) {
+      return undefined;
+    }
+    return textStream.subscribe((delta) => {
+      if (!speechTurnActiveRef.current) {
+        return;
+      }
+      const pieces = streamBufferRef.current?.push(delta) ?? [];
+      if (pieces.length > 0) {
+        enqueueSpeech(pieces);
+      }
+    });
+  }, [enqueueSpeech, textStream]);
 
   const startCapture = useCallback(async (): Promise<CaptureOutcome> => {
     const mediaDevices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;

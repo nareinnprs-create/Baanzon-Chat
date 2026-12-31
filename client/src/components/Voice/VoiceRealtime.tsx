@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Mic, Shield } from 'lucide-react';
 import { Button } from '@librechat/client';
 import { Provider, createStore, useAtomValue, useAtom, useSetAtom } from 'jotai';
+import type { VoiceToolCallStatus } from './types';
 import {
   voiceCaptionsAtom,
   voiceErrorAtom,
@@ -31,6 +32,7 @@ import { isQuotaError, isVoiceActive } from './status';
 import { inertBackground, trapTabKey } from './focus';
 import { primeAudio } from '~/utils/voice/primeAudio';
 import useWakeLock from '~/hooks/useWakeLock';
+import i18n from '~/locales/i18n';
 import { cn } from '~/utils';
 
 /**
@@ -57,6 +59,31 @@ const HINTS = {
 function remainingLabel(seconds: number): string {
   return formatVoiceLabel('remaining', { time: formatVoiceDuration(seconds) });
 }
+
+const untypedTranslate = i18n.t as unknown as (
+  key: string,
+  options?: Record<string, unknown>,
+) => string;
+
+function toolLabel(
+  key: string,
+  fallback: string,
+  values?: Record<string, string | number>,
+): string {
+  return untypedTranslate(key, { ...(values ?? {}), defaultValue: fallback });
+}
+
+const TOOL_STATUS_LABELS: Record<VoiceToolCallStatus, { key: string; fallback: string }> = {
+  'pending-approval': {
+    key: 'com_ui_voice_tool_status_pending_approval',
+    fallback: 'Waiting for approval',
+  },
+  running: { key: 'com_ui_voice_tool_status_running', fallback: 'Running' },
+  completed: { key: 'com_ui_voice_tool_status_completed', fallback: 'Done' },
+  denied: { key: 'com_ui_voice_tool_status_denied', fallback: 'Denied' },
+  error: { key: 'com_ui_voice_tool_status_error', fallback: 'Failed' },
+  cancelled: { key: 'com_ui_voice_tool_status_cancelled', fallback: 'Cancelled' },
+};
 
 function SessionPanel({ onClose }: { onClose: () => void }) {
   const [attempt, setAttempt] = useState(0);
@@ -92,6 +119,8 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
 
   const showCaptions = captions && transcripts.length > 0;
   const remainingText = remainingLabel(remaining);
+  const pendingApproval = session.pendingToolApproval;
+  const toolCalls = session.toolCalls ?? [];
 
   const hasRemaining = remaining > 0;
   useEffect(() => {
@@ -209,6 +238,61 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
             </Button>
           ) : null}
         </div>
+
+        {pendingApproval != null ? (
+          <section
+            role="alertdialog"
+            aria-labelledby="voice-tool-approval-title"
+            data-testid="voice-tool-approval"
+            className="flex flex-col gap-2 rounded-xl border-2 border-status-warning-border bg-status-warning-subtle p-3"
+          >
+            <h2 id="voice-tool-approval-title" className="text-sm font-semibold text-text-primary">
+              {toolLabel('com_ui_voice_tool_approval_title', 'Approval needed')}
+            </h2>
+            <p className="text-sm text-text-primary">
+              {toolLabel('com_ui_voice_tool_approval_prompt', '{{tool}} wants to run. {{reason}}', {
+                tool: pendingApproval.toolName.replace(/_/g, ' '),
+                reason: pendingApproval.approval.reason,
+              })}
+            </p>
+            <p className="text-xs text-text-secondary">{pendingApproval.approval.category}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                className="min-h-11"
+                onClick={() => session.confirmTool(pendingApproval.callId, true)}
+              >
+                {toolLabel('com_ui_voice_tool_approve', 'Approve')}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                onClick={() => session.confirmTool(pendingApproval.callId, false)}
+              >
+                {toolLabel('com_ui_voice_tool_reject', 'Reject')}
+              </Button>
+            </div>
+          </section>
+        ) : null}
+
+        {toolCalls.length > 0 ? (
+          <ul
+            aria-live="polite"
+            data-testid="voice-tool-status"
+            className="flex flex-col gap-1 rounded-xl border border-border-light bg-surface-secondary p-3 text-xs text-text-secondary"
+          >
+            {toolCalls.slice(-4).map((call) => {
+              const status = TOOL_STATUS_LABELS[call.status];
+              return (
+                <li key={call.callId} className="flex items-center justify-between gap-2">
+                  <span>{call.toolName.replace(/_/g, ' ')}</span>
+                  <span>{toolLabel(status.key, status.fallback)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
 
         {error != null ? (
           <VoiceErrorAlert

@@ -8,6 +8,8 @@ import {
   collectToolProgress,
   condenseSpokenReply,
   createDiyaChatEventWriter,
+  createDiyaTextStream,
+  createStreamingSpeechBuffer,
   extractMessageText,
   parseSpokenApproval,
   resolveVoiceFeatureHandoff,
@@ -389,5 +391,77 @@ describe('createDiyaChatEventWriter', () => {
     writer({ type: 'aborted' });
     expect(getLines().some((line) => line.final === false)).toBe(false);
     expect(getLines().filter((line) => line.role === 'user')).toHaveLength(1);
+  });
+
+  it('routes only assistant deltas to the speech stream, never tool or prompt events', () => {
+    const deltas: string[] = [];
+    let lines: VoiceTranscript[] = [];
+    const writer = createDiyaChatEventWriter({
+      getTranscripts: () => lines,
+      setTranscripts: (next) => {
+        lines = next;
+      },
+      onAssistantDelta: (delta) => deltas.push(delta),
+      now: () => 1,
+    });
+    writer({ type: 'user', text: 'weather?' });
+    writer({ type: 'tool', name: 'search', status: 'running', toolCallId: 't1' });
+    writer({ type: 'assistant-delta', text: 'It is ' });
+    writer({ type: 'assistant-delta', text: 'sunny.' });
+    writer({ type: 'pending-action', action: toolAction, prompt: 'Allow search?' });
+    writer({ type: 'final', text: 'It is sunny.' });
+    expect(deltas).toEqual(['It is ', 'sunny.']);
+  });
+});
+
+describe('createDiyaTextStream', () => {
+  it('delivers deltas to subscribers and stops after unsubscribe', () => {
+    const stream = createDiyaTextStream();
+    const seen: string[] = [];
+    const unsubscribe = stream.subscribe((delta) => seen.push(delta));
+    stream.push('Hello. ');
+    unsubscribe();
+    stream.push('Ignored.');
+    expect(seen).toEqual(['Hello. ']);
+  });
+});
+
+describe('createStreamingSpeechBuffer', () => {
+  it('emits complete sentences as deltas arrive and holds the partial tail', () => {
+    const buffer = createStreamingSpeechBuffer();
+    expect(buffer.push('First sentence. Sec')).toEqual(['First sentence.']);
+    expect(buffer.push('ond sentence. Third')).toEqual(['Second sentence.']);
+    expect(buffer.finish('First sentence. Second sentence. Third one.')).toEqual(['Third one.']);
+  });
+
+  it('does not repeat the final reply when everything was already spoken', () => {
+    const buffer = createStreamingSpeechBuffer();
+    expect(buffer.push('Only sentence. ')).toEqual(['Only sentence.']);
+    expect(buffer.finish('Only sentence.')).toEqual([]);
+  });
+
+  it('reconciles a rewritten final reply without replaying spoken text', () => {
+    const buffer = createStreamingSpeechBuffer();
+    expect(buffer.push('The weather is sunny. ')).toEqual(['The weather is sunny.']);
+    expect(buffer.finish('The weather is sunny and warm.')).toEqual(['and warm.']);
+  });
+
+  it('flushes an early first clause for low latency', () => {
+    const buffer = createStreamingSpeechBuffer({ firstClauseMinChars: 10 });
+    expect(buffer.push('Here is a quick summary, with more')).toEqual(['Here is a quick summary,']);
+    expect(buffer.push(' detail to follow. ')).toEqual(['with more detail to follow.']);
+  });
+
+  it('never speaks fenced code, even across deltas', () => {
+    const buffer = createStreamingSpeechBuffer();
+    expect(buffer.push('First. ```js\nconst x = 1. ')).toEqual(['First.']);
+    expect(buffer.push('\n```\nSecond. ')).toEqual(['Second.']);
+  });
+
+  it('respects the spoken character cap and strips markdown', () => {
+    const buffer = createStreamingSpeechBuffer({ maxChars: 40 });
+    expect(buffer.push('**Intro** sentence. ')).toEqual(['Intro sentence.']);
+    expect(buffer.push('More text that exceeds the cap. ')).toEqual([]);
+    expect(buffer.finish('Intro sentence.…')).toEqual([]);
   });
 });

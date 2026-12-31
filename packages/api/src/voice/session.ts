@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import type { TFeatureFlagMap } from 'librechat-data-provider';
+import { getChatFirstToolIdForToolName, type TFeatureFlagMap } from 'librechat-data-provider';
 import type WebSocketType from 'ws';
 import type { VoiceLease, VoiceRedisLike, VoiceSessionRegistry, VoiceUsageStore } from './metering';
 import type { BhashiniSttResult, BhashiniTtsResult } from './providers/bhashini';
@@ -22,9 +22,16 @@ import {
   type VoiceMetrics,
   type VoiceTurnTrace,
 } from './metrics';
+import {
+  streamChat,
+  type VoiceChatMessage,
+  type VoiceChatTool,
+  type VoiceChatToolCall,
+} from './providers/llmOpraiz';
+import { capToolResult, createApprovalToken, verifyApprovalToken } from '../chatFirst/safety';
 import { detectLanguage, encodeWav, sttWhisper } from './providers/sttWhisper';
-import { streamChat, type VoiceChatMessage } from './providers/llmOpraiz';
 import { openNovaStt, type NovaSttOptions } from './providers/sttNova';
+import { voiceToolApproval, type VoiceToolBridge } from './toolBridge';
 import { normalizeVoiceLang, resolveVoiceLang } from './transcript';
 import { openFluxStt, type FluxStt } from './providers/sttFlux';
 import { openAuraTts, type AuraTts } from './providers/ttsAura';
@@ -251,6 +258,8 @@ export interface VoiceGatewayDeps {
     timeoutMs?: number;
   }) => Promise<BhashiniTtsResult>;
   chat?: typeof streamChat;
+  /** Optional chat-first tool bridge; gated by the `voice.tools` flag. */
+  voiceTools?: VoiceToolBridge;
   whisper?: typeof sttWhisper;
   now?: () => number;
   log?: (level: 'info' | 'warn' | 'error', message: string, meta?: Record<string, unknown>) => void;
@@ -281,6 +290,14 @@ const RESUME_TTL_MS = 60_000;
 const MAX_PREROLL_BYTES = CLIENT_SAMPLE_RATE * 2 * 2;
 /** Cap the turn buffer at 90s of PCM to bound pod memory. */
 const MAX_TURN_PCM_BYTES = CLIENT_SAMPLE_RATE * 2 * 90;
+/** Side-effect tool confirmations expire; silence never approves. */
+const TOOL_APPROVAL_TIMEOUT_MS = 30_000;
+/** Bound a single tool execution so a stuck tool cannot pin the voice turn. */
+const TOOL_EXECUTION_TIMEOUT_MS = 30_000;
+/** Tool-call rounds per voice turn. */
+const MAX_VOICE_TOOL_ROUNDS = 4;
+/** Cap tool output fed back to the realtime LLM. */
+const MAX_VOICE_TOOL_RESULT_CHARS = 8000;
 
 interface SpeculativeTurn {
   turnId: string;
@@ -663,6 +680,15 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
     let turnCostRecorded = false;
     let turnStartedAt = now();
     let turnTtsErrorSent = false;
+    /** Per-session pending side-effect confirmations, keyed by tool callId. */
+    const pendingToolApprovals = new Map<
+      string,
+      {
+        binding: { userId: string; toolId: string; toolName: string; input: unknown };
+        token: string;
+        resolve: (approved: boolean) => void;
+      }
+    >();
 
     let sessionId = '';
     let resumed = false;
@@ -1097,6 +1123,21 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
         case 'barge-in':
           interrupt({ fromServer: false });
           break;
+        case 'tool-confirm': {
+          const callId = typeof msg.callId === 'string' ? msg.callId : '';
+          const pending = callId ? pendingToolApprovals.get(callId) : undefined;
+          if (!pending) {
+            break;
+          }
+          pendingToolApprovals.delete(callId);
+          if (msg.approved !== true) {
+            pending.resolve(false);
+            break;
+          }
+          const verification = verifyApprovalToken(pending.token, pending.binding);
+          pending.resolve(verification.ok);
+          break;
+        }
         case 'stop':
           void close('client stop');
           break;
@@ -1350,7 +1391,12 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
     }
 
     function startSpeculative(text: string) {
-      if (!flagOn('voice.provider.opraiz') || state() !== 'listening' || !text.trim()) {
+      if (
+        !flagOn('voice.provider.opraiz') ||
+        flagOn('voice.tools', false) ||
+        state() !== 'listening' ||
+        !text.trim()
+      ) {
         return;
       }
       const specAbort = new AbortController();
@@ -1451,6 +1497,82 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
       } catch (err) {
         log('warn', 'voice cost record failed', { error: (err as Error).message });
       }
+    }
+
+    function denyPendingToolApprovals() {
+      for (const pending of pendingToolApprovals.values()) {
+        pending.resolve(false);
+      }
+      pendingToolApprovals.clear();
+    }
+
+    function requestToolApproval(
+      callId: string,
+      toolName: string,
+      args: Record<string, unknown>,
+    ): Promise<boolean> {
+      const binding = {
+        userId: uid,
+        toolId: getChatFirstToolIdForToolName(toolName) ?? 'chat',
+        toolName,
+        input: args,
+      };
+      let token: string;
+      try {
+        token = createApprovalToken(binding).token;
+      } catch {
+        return Promise.resolve(false);
+      }
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          pendingToolApprovals.delete(callId);
+          resolve(false);
+        }, TOOL_APPROVAL_TIMEOUT_MS);
+        timer.unref?.();
+        pendingToolApprovals.set(callId, {
+          binding,
+          token,
+          resolve: (approved) => {
+            clearTimeout(timer);
+            pendingToolApprovals.delete(callId);
+            resolve(approved);
+          },
+        });
+      });
+    }
+
+    function executeToolWithCancel(
+      promise: Promise<string>,
+      signal: AbortSignal | undefined,
+      timeoutMs: number,
+    ): Promise<string> {
+      return new Promise<string>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new Error('aborted'));
+          return;
+        }
+        let settled = false;
+        const finish = (fn: () => void) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
+          fn();
+        };
+        const onAbort = () => finish(() => reject(new Error('aborted')));
+        const timer = setTimeout(
+          () => finish(() => reject(new ProviderTimeoutError('tool'))),
+          timeoutMs,
+        );
+        timer.unref?.();
+        signal?.addEventListener('abort', onAbort, { once: true });
+        promise.then(
+          (value) => finish(() => resolve(value)),
+          (err) => finish(() => reject(err)),
+        );
+      });
     }
 
     async function beginTurn(
@@ -1801,7 +1923,226 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
       try {
         let full = '';
         let lastError: unknown = null;
-        if (opts?.precomputedReply?.text?.trim()) {
+        const toolBridge = deps.voiceTools;
+        const toolsActive =
+          flagOn('voice.tools', false) &&
+          Boolean(toolBridge) &&
+          (toolBridge?.definitions.length ?? 0) > 0;
+        if (toolsActive && toolBridge) {
+          const toolPayload: VoiceChatTool[] = toolBridge.definitions.map((definition) => ({
+            type: 'function',
+            function: {
+              name: definition.name,
+              ...(definition.description ? { description: definition.description } : {}),
+              parameters: definition.parameters ?? { type: 'object', properties: {} },
+            },
+          }));
+          const toolMessages: VoiceChatMessage[] = [...history];
+          const allowedToolNames = new Set(toolBridge.definitions.map((d) => d.name));
+          let finalText = '';
+          for (let round = 0; round < MAX_VOICE_TOOL_ROUNDS; round += 1) {
+            if (closed || turnInterrupted) {
+              return;
+            }
+            let content = '';
+            let toolCalls: VoiceChatToolCall[] = [];
+            let roundError: unknown = null;
+            let roundModel = models[0];
+            for (const model of models) {
+              if (closed || turnInterrupted) {
+                return;
+              }
+              content = '';
+              toolCalls = [];
+              try {
+                const modelAbort = abort;
+                const chatPromise = chat({
+                  baseUrl: deps.llm.baseUrl,
+                  apiKey: deps.llm.apiKey,
+                  model,
+                  messages: toolMessages,
+                  tools: toolPayload,
+                  maxTokens: deps.config.maxTokens,
+                  temperature: deps.config.temperature,
+                  signal: modelAbort.signal,
+                  timeoutMs: deps.config.llmTimeoutMs,
+                  onDelta: () => {},
+                  onToolCalls: (calls) => {
+                    toolCalls = calls;
+                  },
+                });
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const timeoutPromise = new Promise<never>((_, reject) => {
+                  timer = setTimeout(() => {
+                    modelAbort.abort();
+                    reject(new ProviderTimeoutError('llm'));
+                  }, deps.config.llmTimeoutMs);
+                  timer.unref?.();
+                });
+                const clearTimer = () => {
+                  if (timer) {
+                    clearTimeout(timer);
+                  }
+                };
+                void chatPromise.then(clearTimer, clearTimer);
+                modelAbort.signal.addEventListener('abort', clearTimer, { once: true });
+                content = await Promise.race([chatPromise, timeoutPromise]);
+                clearTimer();
+                roundModel = model;
+                roundError = null;
+                break;
+              } catch (err) {
+                roundError = err;
+                if (closed || turnInterrupted || isTimeoutError(err)) {
+                  throw err;
+                }
+                voiceLogger.warn('llm_model_failover', {
+                  sessionId,
+                  turnId,
+                  tier,
+                  model,
+                  provider: 'opraiz',
+                });
+                log('warn', 'voice llm model failed, trying next', {
+                  userId: uid,
+                  model,
+                  error: (err as Error).message,
+                });
+              }
+            }
+            if (roundError) {
+              throw roundError;
+            }
+            turnModel = roundModel;
+            if (toolCalls.length === 0) {
+              finalText = content;
+              break;
+            }
+            toolMessages.push({
+              role: 'assistant',
+              content: content || '',
+              tool_calls: toolCalls,
+            });
+            for (const call of toolCalls) {
+              if (closed || turnInterrupted) {
+                return;
+              }
+              const callId = call.id || randomUUID();
+              const toolName = call.function?.name || '';
+              let args: Record<string, unknown> = {};
+              let argError: string | null = null;
+              try {
+                const parsed: unknown = call.function?.arguments
+                  ? JSON.parse(call.function.arguments)
+                  : {};
+                if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                  args = parsed as Record<string, unknown>;
+                } else {
+                  argError = 'Tool arguments must be a JSON object.';
+                }
+              } catch {
+                argError = 'Tool arguments were not valid JSON.';
+              }
+              let resultText = '';
+              if (argError || !toolName || !allowedToolNames.has(toolName)) {
+                resultText = `Tool call rejected: ${argError || 'unknown tool'}`;
+                send(ws, {
+                  type: 'tool-call',
+                  callId,
+                  toolName: toolName || 'unknown',
+                  status: 'error',
+                  error: resultText,
+                  turnId,
+                });
+              } else {
+                const approval = voiceToolApproval(toolName, args);
+                let approved = true;
+                if (approval) {
+                  send(ws, {
+                    type: 'tool-call',
+                    callId,
+                    toolName,
+                    status: 'pending-approval',
+                    approval: {
+                      category: approval.category,
+                      reason: approval.reason,
+                      ...(approval.allowedDecisions
+                        ? { allowedDecisions: approval.allowedDecisions }
+                        : {}),
+                    },
+                    turnId,
+                  });
+                  approved = await requestToolApproval(callId, toolName, args);
+                  if (!approved) {
+                    if (!closed && !turnInterrupted) {
+                      send(ws, { type: 'tool-call', callId, toolName, status: 'denied', turnId });
+                    }
+                    resultText = 'The user did not confirm this action.';
+                  }
+                }
+                if (approved) {
+                  if (closed || turnInterrupted) {
+                    return;
+                  }
+                  send(ws, { type: 'tool-call', callId, toolName, status: 'running', turnId });
+                  try {
+                    const raw = await executeToolWithCancel(
+                      toolBridge.execute({
+                        userId: uid,
+                        conversationId: ctx.conversationId,
+                        name: toolName,
+                        args,
+                        signal: abort?.signal,
+                      }),
+                      abort?.signal,
+                      TOOL_EXECUTION_TIMEOUT_MS,
+                    );
+                    resultText = capToolResult(raw, MAX_VOICE_TOOL_RESULT_CHARS);
+                    if (!closed && !turnInterrupted) {
+                      send(ws, {
+                        type: 'tool-call',
+                        callId,
+                        toolName,
+                        status: 'completed',
+                        turnId,
+                      });
+                    }
+                  } catch (err) {
+                    if (closed || turnInterrupted) {
+                      return;
+                    }
+                    resultText = `Tool failed: ${(err as Error)?.message || 'unknown error'}`;
+                    send(ws, {
+                      type: 'tool-call',
+                      callId,
+                      toolName,
+                      status: 'error',
+                      error: resultText.slice(0, 300),
+                      turnId,
+                    });
+                  }
+                }
+              }
+              toolMessages.push({ role: 'tool', tool_call_id: callId, content: resultText });
+            }
+            if (round === MAX_VOICE_TOOL_ROUNDS - 1) {
+              finalText = 'Sorry, I could not finish that request.';
+            }
+          }
+          if (finalText) {
+            send(ws, {
+              type: 'assistant-transcript',
+              text: finalText,
+              delta: true,
+              final: false,
+              turnId,
+            });
+            for (const sentence of splitter.push(finalText)) {
+              speakSentence(sentence);
+            }
+          }
+          full = finalText;
+        } else if (opts?.precomputedReply?.text?.trim()) {
           // Eager-EOT speculative stream already produced the reply; reuse it
           // instead of paying for a second LLM call.
           full = opts.precomputedReply.text;
@@ -2008,6 +2349,7 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
       abort?.abort();
       abort = null;
       turnInterrupted = true;
+      denyPendingToolApprovals();
       // Drop queued/streaming synthesis and close the aura socket so no stale
       // audio from the aborted turn can leak into the next one.
       ttsQueue?.cancel();
@@ -2110,6 +2452,7 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
       ttsQueue?.cancel();
       ttsQueue = null;
       abort?.abort();
+      denyPendingToolApprovals();
       try {
         tts?.cancel?.();
       } catch {

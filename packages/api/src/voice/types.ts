@@ -87,7 +87,23 @@ export type ClientVoiceMessage =
   | { type: 'resume'; sessionId?: string; lastSeq?: number }
   | { type: 'voice-change'; voice: string }
   | { type: 'mode'; mode: VoiceMode }
-  | { type: 'playback-drained'; turnId?: string };
+  | { type: 'playback-drained'; turnId?: string }
+  /** Explicit confirmation for a pending side-effect tool call. */
+  | { type: 'tool-confirm'; callId: string; approved: boolean };
+
+export type VoiceToolCallStatus =
+  | 'pending-approval'
+  | 'running'
+  | 'completed'
+  | 'denied'
+  | 'error'
+  | 'cancelled';
+
+export interface VoiceToolApprovalInfo {
+  category: string;
+  reason: string;
+  allowedDecisions?: string[];
+}
 
 export type VoiceErrorCode =
   | 'cap'
@@ -149,6 +165,16 @@ export type ServerVoiceMessage =
   | { type: 'voice-change'; voice: VoiceCatalogEntry; seq?: number }
   | { type: 'mode'; mode: VoiceMode; seq?: number }
   | { type: 'tts-mode'; engine: 'server' | 'client'; lang: string; seq?: number }
+  | {
+      type: 'tool-call';
+      callId: string;
+      toolName: string;
+      status: VoiceToolCallStatus;
+      approval?: VoiceToolApprovalInfo;
+      error?: string;
+      turnId?: string;
+      seq?: number;
+    }
   | { type: 'error'; code: VoiceErrorCode; message: string; turnId?: string; seq?: number }
   | { type: 'pong'; seq?: number };
 

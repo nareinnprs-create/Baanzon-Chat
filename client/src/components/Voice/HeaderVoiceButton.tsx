@@ -4,8 +4,8 @@ import { AudioLines } from 'lucide-react';
 import { Provider, createStore, useAtom } from 'jotai';
 import { TooltipAnchor, Button } from '@librechat/client';
 import type { DiyaChatTurnEvent } from '~/hooks/Chat/diyaChatBridge';
+import { createDiyaChatEventWriter, createDiyaTextStream } from '~/hooks/Chat/diyaChatBridge';
 import { voiceRealtimeOpenAtom, voiceTranscriptsAtom } from '~/components/Voice/atoms';
-import { createDiyaChatEventWriter } from '~/hooks/Chat/diyaChatBridge';
 import { inertBackground, trapTabKey } from '~/components/Voice/focus';
 import useDiyaChatTurn from '~/components/Voice/useDiyaChatTurn';
 import { VOICE_LABELS as L } from '~/components/Voice/labels';
@@ -35,11 +35,16 @@ export default function HeaderVoiceButton({ className }: { className?: string })
     storeRef.current = createStore();
   }
   const store = storeRef.current;
+  const textStreamRef = useRef<ReturnType<typeof createDiyaTextStream> | null>(null);
+  if (textStreamRef.current == null) {
+    textStreamRef.current = createDiyaTextStream();
+  }
   const writerRef = useRef<ReturnType<typeof createDiyaChatEventWriter> | null>(null);
   if (writerRef.current == null) {
     writerRef.current = createDiyaChatEventWriter({
       getTranscripts: () => store.get(voiceTranscriptsAtom),
       setTranscripts: (lines) => store.set(voiceTranscriptsAtom, lines),
+      onAssistantDelta: (delta) => textStreamRef.current?.push(delta),
     });
   }
   const onChatEvent = useCallback((event: DiyaChatTurnEvent) => {
@@ -142,6 +147,7 @@ export default function HeaderVoiceButton({ className }: { className?: string })
                   variant="overlay"
                   autoStart
                   turn={chatTurn}
+                  stream={textStreamRef.current}
                   onClose={() => setOpen(false)}
                   className="flex-1"
                 />
