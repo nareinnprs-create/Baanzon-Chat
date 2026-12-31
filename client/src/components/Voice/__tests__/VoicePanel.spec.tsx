@@ -273,8 +273,17 @@ describe('VoicePanel', () => {
     await waitFor(() =>
       expect(screen.getByTestId('voice-status')).toHaveTextContent(L.statusListening),
     );
-    // The session is still active and listening; a retry button would be a no-op.
-    expect(screen.queryByRole('button', { name: L.retry })).not.toBeInTheDocument();
+    // A failed turn can be retried without leaving the live session.
+    const retry = screen.getByRole('button', { name: L.retry });
+    const before = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/diya/turn').length;
+    fireEvent.click(retry);
+    await waitFor(
+      () =>
+        expect(
+          fetchMock.mock.calls.filter(([url]) => String(url) === '/api/diya/turn').length,
+        ).toBeGreaterThan(before),
+      { timeout: 4000 },
+    );
   });
 
   it('closes the overlay variant on Escape', () => {

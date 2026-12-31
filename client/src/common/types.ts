@@ -385,6 +385,8 @@ export type TOptions = {
   overrideModel?: string;
   /** Per-turn capability lane; the conversation's stored model remains untouched. */
   overrideLane?: t.ModelLane;
+  /** Spoken-session language hint carried on the turn request (voice bridge). */
+  language?: string;
 };
 
 export type TAskFunction = (props: TAskProps, options?: TOptions) => false | void;

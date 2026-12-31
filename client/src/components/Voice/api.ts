@@ -6,7 +6,7 @@
  */
 import { voiceFetch } from '~/components/Voice/authFetch';
 
-export type DiyaTurnErrorCode = 'unavailable' | 'denied' | 'invalid' | 'upstream';
+export type DiyaTurnErrorCode = 'unavailable' | 'denied' | 'invalid' | 'quota' | 'upstream';
 
 export class DiyaTurnError extends Error {
   code: DiyaTurnErrorCode;
@@ -30,6 +30,9 @@ function codeForStatus(status: number): DiyaTurnErrorCode {
   }
   if (status === 401 || status === 403) {
     return 'denied';
+  }
+  if (status === 429) {
+    return 'quota';
   }
   if (status >= 400 && status < 500) {
     return 'invalid';

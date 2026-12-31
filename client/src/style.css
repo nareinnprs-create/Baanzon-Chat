@@ -332,18 +332,37 @@ textarea {
     transform 200ms ease,
     box-shadow 200ms ease;
 }
-/* Mic level lifts the core (0..1 via --diya-level) while listening. */
+/* Mic level lifts the core (0..1 via --diya-level) while listening; the
+   speaking state reacts to the playback output level the same way. */
 .diya-orb--listening .diya-orb__core {
   transform: scale(calc(1 + var(--diya-level, 0) * 0.18));
+}
+.diya-orb--speaking .diya-orb__core {
+  transform: scale(calc(1 + var(--diya-level, 0) * 0.14));
 }
 .diya-orb--muted .diya-orb__core {
   background: var(--surface-secondary);
   box-shadow: inset 0 0 0 2px rgb(var(--text-secondary));
 }
+.diya-orb--offline .diya-orb__core {
+  background: var(--surface-secondary);
+  box-shadow: inset 0 0 0 2px rgb(var(--text-secondary));
+  opacity: 0.75;
+}
 .diya-orb--error .diya-orb__core,
 .diya-orb--unsupported .diya-orb__core {
   background: var(--surface-secondary);
   box-shadow: inset 0 0 0 2px rgb(var(--text-destructive));
+}
+.diya-orb--interrupted .diya-orb__ring {
+  border-color: rgb(var(--status-warning) / 0.7);
+  opacity: 0.8;
+  transform: scale(1.08);
+}
+.diya-orb--interrupted .diya-orb__core {
+  box-shadow:
+    0 0 24px rgb(var(--status-warning) / 0.45),
+    inset 0 2px 10px rgb(255 255 255 / 0.28);
 }
 .diya-orb__ring {
   width: 7.25rem;
@@ -419,7 +438,11 @@ textarea {
     opacity: 0.5;
     transform: scale(1.15);
   }
-  .diya-orb--listening .diya-orb__core {
+  .diya-orb--listening .diya-orb__core,
+  .diya-orb--speaking .diya-orb__core {
+    transform: none;
+  }
+  .diya-orb--interrupted .diya-orb__ring {
     transform: none;
   }
 }

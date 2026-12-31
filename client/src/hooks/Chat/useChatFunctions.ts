@@ -344,6 +344,7 @@ export default function useChatFunctions({
       overrideQueuedMessageOrigin,
       overrideModel,
       overrideLane,
+      language,
     } = {},
   ) => {
     text = text.trim();
@@ -611,13 +612,14 @@ export default function useChatFunctions({
     }
     const responseSender = getSender({ model: conversation?.model, ...endpointOption });
 
-    const currentMsg: TMessage = {
+    const currentMsg: TMessage & { language?: string } = {
       text,
       sender: 'User',
       clientTimestamp: new Date().toLocaleString('sv').replace(' ', 'T'),
       isCreatedByUser: true,
       parentMessageId,
       conversationId,
+      ...(language ? { language } : {}),
       /** A compaction's "user message" is the leaf itself, so an error lands under it. */
       messageId:
         (isContinued || compact) && messageId != null && messageId ? messageId : intermediateId,

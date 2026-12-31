@@ -1,5 +1,6 @@
 import { RecoilRoot } from 'recoil';
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { VOICE_LABELS as L } from '../labels';
 import VoiceRoute from '~/routes/VoiceRoute';
 
@@ -32,5 +33,23 @@ describe('VoiceRoute workspace', () => {
     expect(screen.getByRole('heading', { name: L.recentHeading })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: L.helpTitle })).toBeInTheDocument();
     expect(screen.queryByTestId('diya-orb')).not.toBeInTheDocument();
+  });
+
+  it('redirects /voice to the conversation-backed overlay entry inside the router', () => {
+    function ChatProbe() {
+      const location = useLocation();
+      return <div data-testid="chat-probe">{`${location.pathname}${location.search}`}</div>;
+    }
+    render(
+      <RecoilRoot>
+        <MemoryRouter initialEntries={['/voice']}>
+          <Routes>
+            <Route path="/voice" element={<VoiceRoute />} />
+            <Route path="/c/:conversationId" element={<ChatProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </RecoilRoot>,
+    );
+    expect(screen.getByTestId('chat-probe')).toHaveTextContent('/c/new?voice=1');
   });
 });

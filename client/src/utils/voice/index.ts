@@ -5,8 +5,16 @@
  */
 
 export { createVoiceActivityDetector } from './vad';
+export { listAudioInputs, mapMicError, onAudioDeviceChange } from './devices';
+export type { AudioInputDevice, MicErrorCode } from './devices';
 export { createWebAudioVadSampler } from './webAudioVad';
-export { getFallbackPlayer, getPlaybackContext, playBuffer, primeOutput } from './output';
+export {
+  getFallbackPlayer,
+  getPlaybackContext,
+  playBuffer,
+  primeOutput,
+  readOutputLevel,
+} from './output';
 export type { PlayingBuffer } from './output';
 export {
   createRecognizer,

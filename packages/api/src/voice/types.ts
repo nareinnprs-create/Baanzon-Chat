@@ -11,6 +11,9 @@ export type VoiceState = 'listening' | 'thinking' | 'speaking';
 export type VoiceTier = 'free' | 'lite' | 'pro' | 'enterprise';
 export type VoiceMode = 'hands-free' | 'hold-to-talk';
 
+/** Non-secret WebSocket subprotocol echoed by the server. */
+export const VOICE_PROTOCOL = 'baanzon.voice.v1';
+
 /** Mic capture format sent upstream by the browser (linear16 mono LE). */
 export const CLIENT_SAMPLE_RATE = 16000;
 /** Playback format aura streams downstream (linear16 mono LE). */
@@ -39,6 +42,8 @@ export interface VoiceConfig {
   sttModel: string;
   ttsModel: string;
   llmModel: string;
+  /** Ordered realtime LLM chain; first model is tried first. */
+  llmModelChain: string[];
   /** System prompt steering spoken replies. */
   voiceStyle: string;
   voices: VoiceCatalogEntry[];
@@ -56,6 +61,19 @@ export interface VoiceConfig {
   /** Server-only capability flag; never included in the client payload. */
   bhashiniConfigured?: boolean;
   tierMinutes: Record<VoiceTier, number>;
+  /** Provider liveness + session limits (all yaml levers). */
+  sttTimeoutMs: number;
+  llmTimeoutMs: number;
+  ttsTimeoutMs: number;
+  idleTimeoutMs: number;
+  maxSessionMs: number;
+  heartbeatMs: number;
+  pongTimeoutMs: number;
+  /** Scribe (dictation) daily budget as a multiple of the tier voice minutes. */
+  scribeTierMultiple: number;
+  /** Provider spend guardrails (USD); 0 disables the ceiling. */
+  providerSpendCeilingUsd: number;
+  anomalyThresholdUsd: number;
 }
 
 /** JSON control frames client → pod. Mic audio travels as binary frames. */
@@ -65,24 +83,74 @@ export type ClientVoiceMessage =
   | { type: 'mute'; muted: boolean }
   | { type: 'tts-done' }
   | { type: 'stop' }
-  | { type: 'ping' };
+  | { type: 'ping' }
+  | { type: 'resume'; sessionId?: string; lastSeq?: number }
+  | { type: 'voice-change'; voice: string }
+  | { type: 'mode'; mode: VoiceMode }
+  | { type: 'playback-drained'; turnId?: string };
+
+export type VoiceErrorCode =
+  | 'cap'
+  | 'auth'
+  | 'server'
+  | 'timeout'
+  | 'provider'
+  | 'expired'
+  | 'evicted'
+  | 'session'
+  | 'rate';
+
+/** Per-turn cost ledger entry (V-30). */
+export interface VoiceTurnCost {
+  userId: string;
+  sessionId: string;
+  turnId: string;
+  conversationId: string;
+  model?: string;
+  sttProvider: string;
+  sttSeconds: number;
+  llmTokens: number;
+  llmProvider: string;
+  ttsProvider: string;
+  ttsChars: number;
+  ttsSeconds: number;
+  estimatedUsd: number;
+  startedAt: number;
+  completedAt: number;
+}
 
 /** JSON control frames pod → client. Reply audio travels as binary frames. */
 export type ServerVoiceMessage =
   | {
       type: 'ready';
+      sessionId: string;
+      protocol: typeof VOICE_PROTOCOL;
+      resumed: boolean;
+      lastSeq: number;
       voices: VoiceCatalogEntry[];
       mode: VoiceMode;
       captions: boolean;
       remainingSeconds: number;
+      seq?: number;
     }
-  | { type: 'state'; state: VoiceState }
-  | { type: 'user-transcript'; text: string; final: boolean }
-  | { type: 'assistant-transcript'; text: string }
-  | { type: 'interrupted'; text: string }
-  | { type: 'tts-mode'; engine: 'server' | 'client'; lang: string }
-  | { type: 'error'; code: 'cap' | 'auth' | 'server'; message: string }
-  | { type: 'pong' };
+  | { type: 'state'; state: VoiceState; turnId?: string; seq?: number }
+  | { type: 'user-transcript'; text: string; final: boolean; turnId?: string; seq?: number }
+  | {
+      type: 'assistant-transcript';
+      text: string;
+      final?: boolean;
+      delta?: boolean;
+      turnId?: string;
+      seq?: number;
+    }
+  | { type: 'interrupted'; text: string; turnId?: string; seq?: number }
+  | { type: 'audio-clear'; turnId?: string; seq?: number }
+  | { type: 'playback-drained'; turnId?: string; seq?: number }
+  | { type: 'voice-change'; voice: VoiceCatalogEntry; seq?: number }
+  | { type: 'mode'; mode: VoiceMode; seq?: number }
+  | { type: 'tts-mode'; engine: 'server' | 'client'; lang: string; seq?: number }
+  | { type: 'error'; code: VoiceErrorCode; message: string; turnId?: string; seq?: number }
+  | { type: 'pong'; seq?: number };
 
 export interface VoiceUpgradeAuth {
   userId: string;

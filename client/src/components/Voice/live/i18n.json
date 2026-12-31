@@ -29,5 +29,11 @@
   "com_ui_voice_live_screen_failed": "Screen sharing could not be started.",
   "com_ui_voice_live_requesting_camera": "Requesting camera access...",
   "com_ui_voice_live_requesting_screen": "Waiting for screen selection...",
-  "com_ui_voice_live_transcript_badge": "Visual context: {{sources}}"
+  "com_ui_voice_live_transcript_badge": "Visual context: {{sources}}",
+  "com_ui_voice_live_pause": "Pause visual sharing",
+  "com_ui_voice_live_resume": "Resume visual sharing",
+  "com_ui_voice_live_blur": "Blur preview",
+  "com_ui_voice_live_unblur": "Show preview",
+  "com_ui_voice_live_paused": "Visual sharing is paused. Frames will not be sent until you resume.",
+  "com_ui_voice_live_consent_indicator": "Camera or screen sharing is on"
 }

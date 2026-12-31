@@ -148,7 +148,11 @@ describe('useDiyaVoice live visual attachment', () => {
     );
     await waitFor(() => {
       const userLine = result.current.transcripts.find((line) => line.role === 'user');
-      expect(userLine?.visual).toEqual({ sources: ['screen'], frames: 1 });
+      expect(userLine?.visual).toEqual({
+        sources: ['screen'],
+        frames: 1,
+        thumbnail: 'data:image/jpeg;base64,AAAA',
+      });
     });
   });
 });

@@ -47,7 +47,10 @@ export {
   voiceBargeInAtom,
   voiceErrorAtom,
   voiceMicLevelAtom,
+  voiceModeAtom,
   voiceMutedAtom,
+  voiceOutputLevelAtom,
+  voiceRealtimeOpenAtom,
   voiceStatusAtom,
   voiceTranscriptsAtom,
 } from './atoms';
@@ -62,6 +65,7 @@ export type {
 export type { VoiceLabelKey } from './labels';
 export type {
   VoiceHistoryTurn,
+  VoiceMode,
   VoiceOptions,
   VoiceTurnFn,
   VoiceStatus,

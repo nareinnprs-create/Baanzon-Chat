@@ -1,7 +1,8 @@
 import { Provider as JotaiProvider, createStore } from 'jotai';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import useDiyaVoice from '~/hooks/useDiyaVoice';
+import useDiyaVoice, { DIYA_TURN_TIMEOUT_MS } from '~/hooks/useDiyaVoice';
+import { voiceTranscriptsAtom } from '~/components/Voice/atoms';
 
 /**
  * Drives the Diya Orb state machine with fakes for the microphone, recorder,
@@ -106,7 +107,7 @@ function renderVoice(overrides: Parameters<typeof useDiyaVoice>[0] = {}) {
   );
   const turn = jest.fn(() => Promise.resolve('Hello from Diya.'));
   const view = renderHook(() => useDiyaVoice({ turn, token: 'tok', ...overrides }), { wrapper });
-  return { ...view, turn };
+  return { ...view, turn, store };
 }
 
 function mockFetch(): jest.Mock {
@@ -243,5 +244,216 @@ describe('useDiyaVoice (server audio)', () => {
       result.current.stop();
     });
     expect(result.current.status).toBe('idle');
+  });
+
+  it('surfaces a distinct device-in-use microphone error', async () => {
+    const busy = Object.assign(new Error('busy'), { name: 'NotReadableError' });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: jest.fn(() => Promise.reject(busy)) },
+      configurable: true,
+    });
+    const { result } = renderVoice();
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(result.current.status).toBe('error');
+    expect(result.current.error).toBeTruthy();
+  });
+
+  it('fails closed with an offline state when the browser is offline', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+    try {
+      const { result } = renderVoice();
+      await act(async () => {
+        await result.current.start();
+      });
+      expect(result.current.status).toBe('offline');
+      expect(result.current.error).toBeTruthy();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+    }
+  });
+
+  it('uses a 180s turn timeout and keeps a chat turn alive until it resolves', async () => {
+    expect(DIYA_TURN_TIMEOUT_MS).toBe(180000);
+    let resolveTurn: ((reply: string) => void) | undefined;
+    let capturedSignal: AbortSignal | undefined;
+    const turn = jest.fn((_text: string, _history: unknown, signal: AbortSignal) => {
+      capturedSignal = signal;
+      return new Promise<string>((resolve) => {
+        resolveTurn = resolve;
+      });
+    });
+    const { result } = renderVoice({ turn, turnTimeoutMs: 1500 });
+    await act(async () => {
+      await result.current.start();
+    });
+    mockVadState.level = 0.9;
+    await waitFor(() => expect(FakeRecorder.instances.length).toBe(1), { timeout: 2000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    mockVadState.level = 0;
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(capturedSignal?.aborted).toBe(false);
+    expect(result.current.error).toBeNull();
+
+    resolveTurn?.('A long agent answer.');
+    await waitFor(
+      () =>
+        expect(
+          result.current.transcripts.some(
+            (line) => line.role === 'assistant' && line.text === 'A long agent answer.',
+          ),
+        ).toBe(true),
+      { timeout: 4000 },
+    );
+    expect(result.current.error).toBeNull();
+    act(() => result.current.stop());
+  });
+
+  it('finalizes a streaming chat assistant line instead of appending a duplicate', async () => {
+    let resolveTurn: ((reply: string) => void) | undefined;
+    const turn = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveTurn = resolve;
+        }),
+    );
+    const { result, store } = renderVoice({ turn, turnTimeoutMs: 5000 });
+    await act(async () => {
+      await result.current.start();
+    });
+    mockVadState.level = 0.9;
+    await waitFor(() => expect(FakeRecorder.instances.length).toBe(1), { timeout: 2000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    mockVadState.level = 0;
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+
+    act(() => {
+      store.set(voiceTranscriptsAtom, [
+        { id: 'chat-user-1', role: 'user', text: 'hello diya', final: true, at: 1 },
+        {
+          id: 'chat-tool-t1',
+          role: 'assistant',
+          text: 'Tool: search (done)',
+          final: true,
+          at: 2,
+        },
+        {
+          id: 'chat-assistant-1',
+          role: 'assistant',
+          text: 'Final reply.',
+          final: false,
+          at: 3,
+        },
+      ]);
+    });
+    resolveTurn?.('Final reply.');
+    await waitFor(
+      () =>
+        expect(
+          result.current.transcripts.some(
+            (line) => line.id === 'chat-assistant-1' && line.final === true,
+          ),
+        ).toBe(true),
+      { timeout: 4000 },
+    );
+    const assistantLines = result.current.transcripts.filter(
+      (line) => line.role === 'assistant' && !line.id.startsWith('chat-tool-'),
+    );
+    expect(assistantLines).toHaveLength(1);
+    expect(assistantLines[0]).toMatchObject({
+      id: 'chat-assistant-1',
+      text: 'Final reply.',
+      final: true,
+    });
+    // Tool status lines remain visible but are excluded from conversation history.
+    expect(result.current.transcripts.some((line) => line.id === 'chat-tool-t1')).toBe(true);
+    act(() => result.current.stop());
+  });
+
+  it('does not abort a chat turn after 45s (fake timers)', async () => {
+    jest.useFakeTimers();
+    try {
+      let resolveTurn: ((reply: string) => void) | undefined;
+      let capturedSignal: AbortSignal | undefined;
+      const turn = jest.fn((_text: string, _history: unknown, signal: AbortSignal) => {
+        capturedSignal = signal;
+        return new Promise<string>((resolve) => {
+          resolveTurn = resolve;
+        });
+      });
+      const { result } = renderVoice({ turn, tickMs: 60_000 });
+      await act(async () => {
+        await result.current.start();
+      });
+      mockVadState.level = 0.9;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60_000);
+      });
+      mockVadState.level = 0;
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60_000);
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_000);
+      });
+      expect(turn).toHaveBeenCalledTimes(1);
+      expect(capturedSignal?.aborted).toBe(false);
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(60_000);
+      });
+      expect(capturedSignal?.aborted).toBe(false);
+      expect(result.current.error).toBeNull();
+
+      resolveTurn?.('Long reply.');
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_000);
+      });
+      expect(
+        result.current.transcripts.some(
+          (line) => line.role === 'assistant' && line.text === 'Long reply.',
+        ),
+      ).toBe(true);
+      act(() => result.current.stop());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('aborts a turn at the configured timeout and surfaces the timeout error', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    const turn = jest.fn((_text: string, _history: unknown, signal: AbortSignal) => {
+      capturedSignal = signal;
+      return new Promise<string>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    });
+    const { result } = renderVoice({ turn, turnTimeoutMs: 300 });
+    await act(async () => {
+      await result.current.start();
+    });
+    mockVadState.level = 0.9;
+    await waitFor(() => expect(FakeRecorder.instances.length).toBe(1), { timeout: 2000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    mockVadState.level = 0;
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await waitFor(() => expect(capturedSignal?.aborted).toBe(true), { timeout: 3000 });
+    await waitFor(() => expect(result.current.error).toBeTruthy(), { timeout: 2000 });
+    expect(result.current.status).toBe('listening');
+    act(() => result.current.stop());
   });
 });

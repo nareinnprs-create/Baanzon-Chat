@@ -1,4 +1,4 @@
-import type { VoiceCatalogEntry, VoiceConfig } from './types';
+import type { VoiceCatalogEntry, VoiceConfig, VoiceMode, VoiceTier } from './types';
 import { isBhashiniConfigured } from './providers/bhashini';
 import { VOICE_TIER_MINUTES } from './caps';
 
@@ -30,11 +30,15 @@ export const VOICE_SPEAKERS: VoiceCatalogEntry[] = [
   { id: 'hermes', label: 'Voice 6' },
 ];
 
+export const DEFAULT_LLM_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+export const DEFAULT_LLM_MODEL_CHAIN = [DEFAULT_LLM_MODEL, '@cf/meta/llama-3.1-8b-instruct-fast'];
+
 export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
   enabled: true,
   sttModel: '@cf/deepgram/flux',
   ttsModel: '@cf/deepgram/aura-1',
-  llmModel: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  llmModel: DEFAULT_LLM_MODEL,
+  llmModelChain: DEFAULT_LLM_MODEL_CHAIN,
   /** Whisper decodes every turn; 'en' opts into the flux-only fast path. */
   sttLanguage: 'auto',
   voiceStyle: VOICE_STYLE,
@@ -47,29 +51,93 @@ export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
   eotThreshold: 0.7,
   eotTimeoutMs: 2500,
   tierMinutes: VOICE_TIER_MINUTES,
+  sttTimeoutMs: 30000,
+  llmTimeoutMs: 30000,
+  ttsTimeoutMs: 30000,
+  idleTimeoutMs: 120000,
+  maxSessionMs: 30 * 60 * 1000,
+  heartbeatMs: 5000,
+  pongTimeoutMs: 60000,
+  scribeTierMultiple: 3,
+  providerSpendCeilingUsd: 50,
+  anomalyThresholdUsd: 5,
 };
 
 /** Operator overrides from the `voice:` section of baanzon.yaml. */
 export interface VoiceYamlConfig {
   enabled?: boolean;
-  defaultMode?: 'hands-free' | 'hold-to-talk';
+  sttModel?: string;
+  ttsModel?: string;
+  llmModel?: string;
+  llmModelChain?: string[];
+  defaultMode?: VoiceMode;
   captionsDefault?: boolean;
   maxContextTurns?: number;
+  maxTokens?: number;
+  temperature?: number;
+  voiceStyle?: string;
+  voices?: VoiceCatalogEntry[];
+  tierMinutes?: Partial<Record<VoiceTier, number>>;
   eotThreshold?: number;
   eotTimeoutMs?: number;
   eagerEotThreshold?: number;
   /** 'en' = flux-only fast path for English-only traffic; default decodes every turn with whisper. */
   sttLanguage?: string;
+  sttTimeoutMs?: number;
+  llmTimeoutMs?: number;
+  ttsTimeoutMs?: number;
+  idleTimeoutMs?: number;
+  maxSessionMs?: number;
+  heartbeatMs?: number;
+  pongTimeoutMs?: number;
+  scribeTierMultiple?: number;
+  providerSpendCeilingUsd?: number;
+  anomalyThresholdUsd?: number;
+}
+
+function positiveNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 export function buildVoiceConfig(
   yaml?: VoiceYamlConfig | null,
   env: NodeJS.ProcessEnv = process.env,
 ): VoiceConfig {
-  return {
+  const input = yaml ?? {};
+  let llmModelChain = DEFAULT_LLM_MODEL_CHAIN;
+  if (Array.isArray(input.llmModelChain) && input.llmModelChain.filter(Boolean).length > 0) {
+    llmModelChain = input.llmModelChain.filter(Boolean);
+  } else if (input.llmModel) {
+    llmModelChain = [
+      input.llmModel,
+      ...DEFAULT_LLM_MODEL_CHAIN.filter((m) => m !== input.llmModel),
+    ];
+  }
+  const merged: VoiceConfig = {
     ...DEFAULT_VOICE_CONFIG,
-    ...yaml,
+    ...input,
+    voices: Array.isArray(input.voices) && input.voices.length > 0 ? input.voices : VOICE_SPEAKERS,
+    tierMinutes: { ...VOICE_TIER_MINUTES, ...(input.tierMinutes ?? {}) },
+    llmModelChain,
     bhashiniConfigured: isBhashiniConfigured(env),
+  };
+  return {
+    ...merged,
+    maxTokens: positiveNumber(merged.maxTokens, DEFAULT_VOICE_CONFIG.maxTokens),
+    maxContextTurns: positiveNumber(merged.maxContextTurns, DEFAULT_VOICE_CONFIG.maxContextTurns),
+    sttTimeoutMs: positiveNumber(merged.sttTimeoutMs, DEFAULT_VOICE_CONFIG.sttTimeoutMs),
+    llmTimeoutMs: positiveNumber(merged.llmTimeoutMs, DEFAULT_VOICE_CONFIG.llmTimeoutMs),
+    ttsTimeoutMs: positiveNumber(merged.ttsTimeoutMs, DEFAULT_VOICE_CONFIG.ttsTimeoutMs),
+    idleTimeoutMs: positiveNumber(merged.idleTimeoutMs, DEFAULT_VOICE_CONFIG.idleTimeoutMs),
+    maxSessionMs: positiveNumber(merged.maxSessionMs, DEFAULT_VOICE_CONFIG.maxSessionMs),
+    heartbeatMs: positiveNumber(merged.heartbeatMs, DEFAULT_VOICE_CONFIG.heartbeatMs),
+    pongTimeoutMs: positiveNumber(merged.pongTimeoutMs, DEFAULT_VOICE_CONFIG.pongTimeoutMs),
+    scribeTierMultiple: positiveNumber(
+      merged.scribeTierMultiple,
+      DEFAULT_VOICE_CONFIG.scribeTierMultiple,
+    ),
+    providerSpendCeilingUsd: Math.max(0, Number(merged.providerSpendCeilingUsd) || 0),
+    anomalyThresholdUsd: Math.max(0, Number(merged.anomalyThresholdUsd) || 0),
   };
 }
 

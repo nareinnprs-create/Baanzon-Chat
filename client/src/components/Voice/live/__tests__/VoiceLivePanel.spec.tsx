@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { VoicePanelProps } from '../../VoicePanel';
 import type { VoiceTranscript } from '../../types';
 import { LIVE_LABELS as L } from '../labels';
+import { VOICE_LABELS } from '../../labels';
 import VoicePanel from '../../VoicePanel';
 
 jest.mock('~/hooks/AuthContext', () => ({
@@ -124,6 +125,9 @@ describe('VoicePanel live visual integration', () => {
     expect(mockVoiceState.options?.captureTurnAttachment?.()).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: L.cameraStart }));
+    // Visual consent is required before the browser camera prompt opens.
+    expect(screen.getByTestId('voice-visual-consent')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: VOICE_LABELS.consentCamera }));
 
     await waitFor(() =>
       expect(screen.getByTestId('voice-live-status')).toHaveTextContent(L.statusCamera),

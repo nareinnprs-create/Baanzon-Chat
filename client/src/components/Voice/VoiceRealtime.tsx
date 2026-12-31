@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Mic, Shield } from 'lucide-react';
 import { Button } from '@librechat/client';
-import { Provider, createStore, useAtomValue, useAtom } from 'jotai';
+import { Provider, createStore, useAtomValue, useAtom, useSetAtom } from 'jotai';
 import {
   voiceCaptionsAtom,
   voiceErrorAtom,
-  voiceMicLevelAtom,
+  voiceErrorCodeAtom,
+  voiceModeAtom,
   voiceMutedAtom,
   voiceRealtimeOpenAtom,
   voiceRemainingSecondsAtom,
@@ -22,17 +24,21 @@ import {
   VoiceTranscript,
 } from './VoiceVisuals';
 import { CAPTURE_RATE, PLAYBACK_RATE, useVoiceRealtime } from '~/hooks/useVoiceRealtime';
-import { VOICE_LABELS as L, formatVoiceLabel } from './labels';
+import { VOICE_LABELS as L, formatVoiceDuration, formatVoiceLabel } from './labels';
 import { VOICE_CONTROL_BUTTON_CLASSES } from './controlStyles';
+import { isQuotaError, isVoiceActive } from './status';
+import { announceDiyaOpen, setDiyaSessionActive } from './events';
+import { inertBackground, trapTabKey } from './focus';
+import useWakeLock from '~/hooks/useWakeLock';
 import { primeAudio } from '~/utils/voice/primeAudio';
-import { trapTabKey } from './focus';
 import { cn } from '~/utils';
 
 /**
  * Realtime voice overlay: the server cascade (streaming STT → LLM → streaming
- * TTS) behind one WebSocket. Mounted by the composer mic button; the session
- * lives only while the overlay is open. Voice ids stay generic — the server
- * delivers the catalog and consumes the chosen id without naming models.
+ * TTS) behind one WebSocket. Kept as a direct-mount surface and shared visual
+ * vocabulary; the composer/header/route entries now open the unified Diya
+ * overlay. Voice ids stay generic — the server delivers the catalog and
+ * consumes the chosen id without naming models.
  */
 
 const HINTS = {
@@ -43,12 +49,13 @@ const HINTS = {
   speaking: L.speakingHint,
   muted: L.mutedHint,
   error: L.errorHint,
+  offline: L.statusOffline,
+  unsupported: L.statusUnsupported,
+  interrupted: L.statusInterrupted,
 } as const;
 
 function remainingLabel(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return formatVoiceLabel('remaining', { time: m > 0 ? `${m}m ${s}s` : `${s}s` });
+  return formatVoiceLabel('remaining', { time: formatVoiceDuration(seconds) });
 }
 
 function SessionPanel({ onClose }: { onClose: () => void }) {
@@ -66,22 +73,43 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
   const dialogRef = useRef<HTMLDivElement>(null);
   const session = useVoiceRealtime(onClose);
   const status = useAtomValue(voiceStatusAtom);
-  const micLevel = useAtomValue(voiceMicLevelAtom);
   const muted = useAtomValue(voiceMutedAtom);
+  const mode = useAtomValue(voiceModeAtom);
   const error = useAtomValue(voiceErrorAtom);
+  const errorCode = useAtomValue(voiceErrorCodeAtom);
   const transcripts = useAtomValue(voiceTranscriptsAtom);
   const voices = useAtomValue(voiceVoicesAtom);
   const remaining = useAtomValue(voiceRemainingSecondsAtom);
   const [captions, setCaptions] = useAtom(voiceCaptionsAtom);
   const [selectedVoice, setSelectedVoice] = useAtom(voiceSelectedVoiceAtom);
+  const setRemaining = useSetAtom(voiceRemainingSecondsAtom);
+  useWakeLock(isVoiceActive(status));
+
+  useEffect(() => {
+    setDiyaSessionActive(isVoiceActive(status));
+    return () => setDiyaSessionActive(false);
+  }, [status]);
 
   const showCaptions = captions && transcripts.length > 0;
   const remainingText = remainingLabel(remaining);
 
+  const hasRemaining = remaining > 0;
+  useEffect(() => {
+    if (!isVoiceActive(status) || !hasRemaining) {
+      return undefined;
+    }
+    const id = setInterval(() => {
+      setRemaining((prev) => (prev <= 0 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [status, hasRemaining, setRemaining]);
+
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialogRef.current?.focus();
+    const restoreInert = inertBackground(dialogRef.current);
     return () => {
+      restoreInert();
       if (previous?.isConnected) {
         previous.focus();
       }
@@ -95,11 +123,46 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
         onClose();
         return;
       }
+      const target = event.target as HTMLElement | null;
+      const editable =
+        target != null &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'BUTTON' ||
+          target.isContentEditable);
+      if (event.key === ' ' && !event.repeat && !editable && isVoiceActive(status)) {
+        event.preventDefault();
+        session.toggleMuted();
+        return;
+      }
+      if ((event.key === 'p' || event.key === 'P') && !event.repeat && !editable) {
+        session.setHolding?.(true);
+      }
       trapTabKey(event, dialogRef.current);
     };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'p' || event.key === 'P') {
+        session.setHolding?.(false);
+      }
+    };
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+    document.addEventListener('keyup', handleKeyUp);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [onClose, session, status]);
+
+  const canRetry = status === 'error' || status === 'offline' || status === 'idle';
+  const retryableCode =
+    errorCode == null ||
+    errorCode === 'rate' ||
+    errorCode === 'timeout' ||
+    errorCode === 'provider' ||
+    errorCode === 'server';
+  const onOrbToggle =
+    status === 'error' || status === 'offline' || status === 'idle' ? onRetry : session.end;
 
   return (
     <div
@@ -129,20 +192,39 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
 
         <div className="flex flex-col items-center gap-3 py-2">
           <VoiceStatusPill status={status} label={HINTS[status as keyof typeof HINTS] ?? ''} />
-          <VoiceOrbStage
-            status={status}
-            micLevel={micLevel}
-            onToggle={status === 'error' ? onRetry : session.end}
-          />
+          <VoiceOrbStage status={status} onToggle={onOrbToggle} />
+          {mode === 'hold-to-talk' ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              data-testid="voice-rt-ptt"
+              aria-label={L.holdToTalk}
+              onPointerDown={() => session.setHolding?.(true)}
+              onPointerUp={() => session.setHolding?.(false)}
+              onPointerLeave={() => session.setHolding?.(false)}
+              onPointerCancel={() => session.setHolding?.(false)}
+            >
+              {L.holdToTalk}
+            </Button>
+          ) : null}
         </div>
 
         {error != null ? (
           <VoiceErrorAlert
             error={error}
             testId="voice-realtime-error"
-            onRetry={status === 'error' ? onRetry : undefined}
+            onRetry={canRetry && retryableCode && !isQuotaError(error) ? onRetry : undefined}
           />
         ) : null}
+
+        <p
+          className="flex items-center gap-1 text-xs text-text-secondary"
+          data-testid="voice-privacy"
+        >
+          <Shield className="size-3 shrink-0" aria-hidden="true" />
+          <span>{L.privacyNote}</span>
+        </p>
 
         {voices.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -211,6 +293,7 @@ export function VoiceRealtimeToggle() {
         // The AudioContexts must be born inside this gesture on mobile or
         // their output stays suspended; the session hook adopts them.
         primeAudio(CAPTURE_RATE, PLAYBACK_RATE);
+        announceDiyaOpen();
         setOpen(true);
       }}
       className={cn(
@@ -231,9 +314,10 @@ export function VoiceRealtimeOverlay() {
   if (!open) {
     return null;
   }
-  return (
+  return createPortal(
     <Provider store={createStore()}>
       <SessionPanel onClose={close} />
-    </Provider>
+    </Provider>,
+    document.body,
   );
 }

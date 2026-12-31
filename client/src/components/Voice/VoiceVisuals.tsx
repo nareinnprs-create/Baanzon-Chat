@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
+import { useAtomValue } from 'jotai';
 import { Camera, Monitor } from 'lucide-react';
 import { Alert, Button, Spinner } from '@librechat/client';
 import type { ReactNode } from 'react';
 import type { VoiceStatus, VoiceTranscript as VoiceTranscriptLine } from './types';
 import { isQuotaError, isVoiceActive, VOICE_STATUS_LABELS, voiceStatusTone } from './status';
+import { voiceMicLevelAtom, voiceOutputLevelAtom } from './atoms';
 import { LIVE_LABELS, formatLiveLabel } from './live/labels';
 import { VOICE_LABELS as L } from './labels';
 import { cn } from '~/utils';
@@ -83,7 +85,11 @@ function waveformBarHeight(status: VoiceStatus, base: number, level: number): nu
   if (status === 'listening') {
     return 12 + Math.round(base * level * 88);
   }
-  if (status === 'speaking' || status === 'thinking') {
+  if (status === 'speaking') {
+    // Output-reactive when an analyser level is present, gently pulsing otherwise.
+    return level > 0.01 ? 12 + Math.round(base * level * 88) : 20 + Math.round(base * 50);
+  }
+  if (status === 'thinking') {
     return 20 + Math.round(base * 70);
   }
   if (status === 'muted') {
@@ -141,27 +147,49 @@ export function VoiceWaveform({ status, micLevel = 0, bars = 16, className }: Vo
 
 export interface VoiceOrbStageProps {
   status: VoiceStatus;
+  /** Explicit level override; when omitted the stage subscribes to the atoms. */
   micLevel?: number;
+  interrupted?: boolean;
   onToggle?: () => void;
   disabled?: boolean;
   className?: string;
 }
 
-/** The orb and its level meter as one centered stage. */
+/**
+ * The orb and its level meter as one centered stage. It alone subscribes to
+ * the 10Hz mic/output level atoms so the rest of the panel does not re-render.
+ */
 export function VoiceOrbStage({
   status,
-  micLevel = 0,
+  micLevel,
+  interrupted,
   onToggle,
   disabled,
   className,
 }: VoiceOrbStageProps) {
+  const micAtom = useAtomValue(voiceMicLevelAtom);
+  const outputAtom = useAtomValue(voiceOutputLevelAtom);
+  let level = 0;
+  if (micLevel != null) {
+    level = micLevel;
+  } else if (status === 'speaking' || status === 'thinking') {
+    level = outputAtom;
+  } else if (status === 'listening') {
+    level = micAtom;
+  }
   return (
     <div
       data-testid="voice-orb-stage"
       className={cn('flex flex-col items-center justify-center gap-2', className)}
     >
-      <Orb status={status} micLevel={micLevel} onToggle={onToggle} disabled={disabled} />
-      <VoiceWaveform status={status} micLevel={micLevel} className="w-36" />
+      <Orb
+        status={status}
+        micLevel={level}
+        interrupted={interrupted}
+        onToggle={onToggle}
+        disabled={disabled}
+      />
+      <VoiceWaveform status={status} micLevel={level} className="w-36" />
     </div>
   );
 }
@@ -235,8 +263,16 @@ export function VoiceTranscript({
                     <span>{visualBadgeLabel(line.visual)}</span>
                   </span>
                 ) : null}
+                {line.visual?.thumbnail != null ? (
+                  <img
+                    src={line.visual.thumbnail}
+                    alt={visualBadgeLabel(line.visual)}
+                    data-testid="voice-transcript-visual-thumb"
+                    className="h-10 w-14 rounded-md border border-border-light object-cover"
+                  />
+                ) : null}
               </span>
-              <span className={cn('text-text-primary', !line.final && 'opacity-70')}>
+              <span dir="auto" className={cn('text-text-primary', !line.final && 'opacity-70')}>
                 {line.text}
                 {line.final ? null : <span aria-hidden="true">{' \u2026'}</span>}
               </span>

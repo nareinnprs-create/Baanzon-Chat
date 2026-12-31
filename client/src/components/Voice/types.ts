@@ -1,13 +1,3 @@
-/**
- * Shared vocabulary for the Diya Orb voice feature.
- *
- * The session runs entirely in the browser: Web Speech recognition captures
- * the user, each finalized utterance goes to the backend turn endpoint, and
- * the reply is spoken through `speechSynthesis`. There is no WebRTC seam
- * anymore — the only network call is {@link VoiceTurnFn}, which the hook and
- * the panels are written against.
- */
-
 import type { LiveVisualAttachment, LiveVisualSource } from './live/types';
 import type { VadOptions } from '~/utils/voice/vad';
 
@@ -23,7 +13,12 @@ export type VoiceStatus =
   | 'speaking'
   | 'muted'
   | 'error'
-  | 'unsupported';
+  | 'unsupported'
+  | 'offline'
+  | 'interrupted';
+
+/** How the server expects the user to drive the session. */
+export type VoiceMode = 'hands-free' | 'hold-to-talk';
 
 /** Who produced a transcript line. */
 export type VoiceTranscriptRole = 'user' | 'assistant';
@@ -35,8 +30,10 @@ export interface VoiceTranscript {
   text: string;
   final: boolean;
   at: number;
+  /** Set when a streamed assistant reply was cut short by barge-in. */
+  interrupted?: boolean;
   /** Camera/screen context attached when this turn was sent. */
-  visual?: { sources: LiveVisualSource[]; frames: number };
+  visual?: { sources: LiveVisualSource[]; frames: number; thumbnail?: string };
 }
 
 /** One prior turn sent to the backend so replies keep their context. */
@@ -82,12 +79,14 @@ export interface VoiceOptions {
   token?: string | null;
   /** Returns the latest live camera/screen frames to attach to a turn. */
   captureTurnAttachment?: () => VoiceTurnAttachment | null;
+  /** Preferred microphone device id from the picker. */
+  audioDeviceId?: string;
 }
 
-/* ── Realtime voice (server cascade) ────────────────────────────────────
+/* -- Realtime voice (server cascade) -------------------------------------
  * One WebSocket to `/api/voice/realtime`: JSON control frames plus raw
  * binary PCM frames (16 kHz up, 24 kHz down). The server never exposes
- * provider identities — voices arrive as generic catalog entries.
+ * provider identities - voices arrive as generic catalog entries.
  */
 
 /** A selectable server voice. Ids are generic catalog vocabulary. */
@@ -96,28 +95,62 @@ export interface VoiceCatalogEntry {
   label: string;
 }
 
-/** Server → client control frames; reply audio travels as binary frames. */
+/** Non-secret WebSocket subprotocol echoed by the server. */
+export const VOICE_PROTOCOL = 'baanzon.voice.v1';
+
+export type VoiceErrorCode =
+  | 'cap'
+  | 'auth'
+  | 'server'
+  | 'timeout'
+  | 'provider'
+  | 'expired'
+  | 'evicted'
+  | 'session'
+  | 'rate';
+
+/** Server -> client control frames (protocol v1); reply audio is binary PCM. */
 export type RealtimeServerMessage =
   | {
       type: 'ready';
+      sessionId: string;
+      protocol: string;
+      resumed: boolean;
+      lastSeq: number;
       voices: VoiceCatalogEntry[];
-      mode: 'hands-free' | 'hold-to-talk';
+      mode: VoiceMode;
       captions: boolean;
       remainingSeconds: number;
+      seq?: number;
     }
-  | { type: 'state'; state: 'listening' | 'thinking' | 'speaking' }
-  | { type: 'user-transcript'; text: string; final: boolean }
-  | { type: 'assistant-transcript'; text: string }
-  | { type: 'interrupted'; text: string }
-  | { type: 'tts-mode'; engine: 'server' | 'client'; lang: string }
-  | { type: 'error'; code: 'cap' | 'auth' | 'server'; message: string }
-  | { type: 'pong' };
+  | { type: 'state'; state: 'listening' | 'thinking' | 'speaking'; turnId?: string; seq?: number }
+  | { type: 'user-transcript'; text: string; final: boolean; turnId?: string; seq?: number }
+  | {
+      type: 'assistant-transcript';
+      text: string;
+      final?: boolean;
+      delta?: boolean;
+      turnId?: string;
+      seq?: number;
+    }
+  | { type: 'interrupted'; text: string; turnId?: string; seq?: number }
+  | { type: 'audio-clear'; turnId?: string; seq?: number }
+  | { type: 'playback-drained'; turnId?: string; seq?: number }
+  | { type: 'voice-change'; voice: VoiceCatalogEntry; seq?: number }
+  | { type: 'mode'; mode: VoiceMode; seq?: number }
+  | { type: 'tts-mode'; engine: 'server' | 'client'; lang: string; seq?: number }
+  | { type: 'error'; code: VoiceErrorCode; message: string; turnId?: string; seq?: number }
+  | { type: 'pong'; seq?: number };
 
-/** Client → server control frames; mic audio travels as binary frames. */
+/** Client -> server control frames; mic audio travels as binary frames. */
 export type RealtimeClientMessage =
-  | { type: 'start'; voice?: string }
+  | { type: 'start'; voice?: string; muted?: boolean }
   | { type: 'barge-in' }
   | { type: 'mute'; muted: boolean }
   | { type: 'tts-done' }
   | { type: 'stop' }
-  | { type: 'ping' };
+  | { type: 'ping' }
+  | { type: 'resume'; sessionId?: string; lastSeq?: number }
+  | { type: 'voice-change'; voice: string }
+  | { type: 'mode'; mode: VoiceMode }
+  | { type: 'playback-drained'; turnId?: string };

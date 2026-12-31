@@ -26,6 +26,9 @@ function contextCtor(): AudioContextCtor | null {
 let shared: AudioContext | null = null;
 let unlocked = false;
 let silentUrl: string | null = null;
+let outputAnalyser: AnalyserNode | null = null;
+let outputAnalyserCtx: AudioContext | null = null;
+let outputLevelBuf: Float32Array | null = null;
 
 /** One context for the whole page; created lazily and reused. */
 export function getPlaybackContext(): AudioContext | null {
@@ -129,6 +132,43 @@ export interface PlayingBuffer {
   stop: () => void;
 }
 
+function ensureOutputAnalyser(ctx: AudioContext): AnalyserNode | null {
+  if (outputAnalyser != null && outputAnalyserCtx === ctx) {
+    return outputAnalyser;
+  }
+  try {
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.connect(ctx.destination);
+    outputAnalyser = analyser;
+    outputAnalyserCtx = ctx;
+    outputLevelBuf = new Float32Array(analyser.fftSize);
+    return analyser;
+  } catch {
+    return null;
+  }
+}
+
+/** Latest playback RMS in 0..1, sampled from the shared output analyser. */
+export function readOutputLevel(): number {
+  const analyser = outputAnalyser;
+  const buf = outputLevelBuf;
+  if (analyser == null || buf == null) {
+    return 0;
+  }
+  try {
+    analyser.getFloatTimeDomainData(buf as Float32Array<ArrayBuffer>);
+  } catch {
+    return 0;
+  }
+  let sum = 0;
+  for (let i = 0; i < buf.length; i += 1) {
+    sum += buf[i] * buf[i];
+  }
+  const level = Math.sqrt(sum / buf.length) * 4;
+  return Math.min(1, Number.isFinite(level) ? level : 0);
+}
+
 /** Plays a decoded buffer; null when Web Audio is unavailable. */
 export function playBuffer(buffer: AudioBuffer, playbackRate = 1): PlayingBuffer | null {
   const ctx = getPlaybackContext();
@@ -144,7 +184,12 @@ export function playBuffer(buffer: AudioBuffer, playbackRate = 1): PlayingBuffer
   if (playbackRate > 0 && playbackRate !== 1) {
     source.playbackRate.value = playbackRate;
   }
-  source.connect(ctx.destination);
+  const analyser = ensureOutputAnalyser(ctx);
+  if (analyser != null) {
+    source.connect(analyser);
+  } else {
+    source.connect(ctx.destination);
+  }
   const finish = () => {
     if (settle != null) {
       const resolve = settle;

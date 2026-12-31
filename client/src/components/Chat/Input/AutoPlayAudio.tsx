@@ -4,6 +4,7 @@ import BrowserAudio from './BrowserAudio';
 import ServerAudio from './ServerAudio';
 import StreamAudio from './StreamAudio';
 import { TTSEndpoints } from '~/common';
+import { useDiyaActive } from '~/components/Voice/events';
 import store from '~/store';
 
 /**
@@ -14,8 +15,11 @@ import store from '~/store';
 function AutoPlayAudio({ index = 0 }) {
   const engineTTS = useRecoilValue<string>(store.engineTTS);
   const speechSettingsInitialized = useRecoilValue(store.speechSettingsInitialized);
+  // Diya owns the speaker during a voice session; chat autoplay must not
+  // talk over her or steal playback from the orb.
+  const diyaActive = useDiyaActive();
 
-  if (!speechSettingsInitialized) {
+  if (!speechSettingsInitialized || diyaActive) {
     return null;
   }
 

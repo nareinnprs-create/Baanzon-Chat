@@ -62,7 +62,7 @@ import {
 } from '~/components/Chat/approval/Review';
 import useChatFirstSlash, { isChatFirstSlashInput } from '~/components/ChatFirst/useChatFirstSlash';
 import { chatFirstRoleAtom, completeRoleOnboardingAtom } from '~/components/ChatFirst/state';
-import { VoiceRealtimeOverlay, VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
+import { VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
 import ChatFirstSlashResult from '~/components/ChatFirst/ChatFirstSlashResult';
 import PromptLab, { usePromptLabAction } from './PromptLab/PromptLab';
 import { printMarkdownDocument } from '~/components/ChatFirst/utils';
@@ -1194,7 +1194,6 @@ const ChatForm = memo(function ChatForm({
                       isSubmitting={isSubmitting}
                       conversationId={conversationId}
                     />
-                    {index === 0 && <VoiceRealtimeOverlay />}
                     {isWide && (
                       <TokenUsage
                         index={index}

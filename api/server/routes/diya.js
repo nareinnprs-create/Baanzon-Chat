@@ -1,9 +1,47 @@
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
-const { normalizeVoiceLang } = require('@librechat/api');
+const {
+  normalizeVoiceLang,
+  buildVoiceConfig,
+  normalizeTier,
+  voiceQuotaRemaining,
+  chargeTextTurn,
+  signVoiceContextToken,
+  buildSpokenLanguageHint,
+  resolveReplyLanguage,
+} = require('@librechat/api');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { voiceLimiter } = require('~/server/middleware/limiters');
 const { resolveModelChain } = require('~/server/services/billing/modelRouter');
+const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
+const { getVoiceRuntime, userTier } = require('~/server/services/Voice/voiceUsage');
+const { recordVoiceTokens } = require('~/server/services/Voice/turnMetering');
+
+/** Server-signed orb context token so /api/voice/tts treats this reply as orb speech. */
+function mintOrbContextToken(userId) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    return undefined;
+  }
+  try {
+    return signVoiceContextToken({ userId, purpose: 'orb', secret, ttlSeconds: 60 }).token;
+  } catch {
+    return undefined;
+  }
+}
+
+async function voiceQuotaLeft(req) {
+  const config = buildVoiceConfig(req?.config?.config?.voice ?? req?.config?.voice ?? null);
+  const tier = normalizeTier(await userTier(req.user.id));
+  return voiceQuotaRemaining({
+    usage: getVoiceRuntime().usage,
+    userId: String(req.user.id),
+    tier,
+    config,
+    enforcer,
+    billingConfig: configForRequest(req),
+  });
+}
 
 const router = express.Router();
 
@@ -30,28 +68,6 @@ const SYSTEM_PROMPT = [
   'for Bengali, and so on). Never romanize an Indian language - the reply is spoken',
   'by a native-script voice and Latin letters would be read with English sounds.',
 ].join(' ');
-
-/** Spoken language names for the hint appended to the system prompt. */
-const LANGUAGE_NAMES = {
-  en: 'English',
-  hi: 'Hindi',
-  ta: 'Tamil',
-  te: 'Telugu',
-  bn: 'Bengali',
-  gu: 'Gujarati',
-  kn: 'Kannada',
-  ml: 'Malayalam',
-  mr: 'Marathi',
-  pa: 'Punjabi',
-  or: 'Odia',
-  as: 'Assamese',
-  es: 'Spanish',
-  fr: 'French',
-  it: 'Italian',
-  pt: 'Portuguese',
-  ja: 'Japanese',
-  zh: 'Chinese',
-};
 
 /** Greeting fast-path: greetings answer instantly without the model round
  *  trip, so "hey Diya" acks in well under a second. Localized for the most
@@ -153,9 +169,34 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
   const trimmed = text.trim();
   const spokenLanguage = normalizeVoiceLang(language);
 
+  try {
+    if ((await voiceQuotaLeft(req)) <= 0) {
+      return res.status(429).json({ error: 'voice_quota_exhausted' });
+    }
+  } catch {
+    // A broken counter must not block the turn; metering still applies.
+  }
+
   // Greeting fast-path: acknowledge identity instantly, no model round trip.
   if (GREETING_RE.test(trimmed)) {
-    return res.json({ reply: GREETING_ACKS[ackLanguage(trimmed)] ?? GREETING_ACKS.en });
+    const greeting = GREETING_ACKS[ackLanguage(trimmed)] ?? GREETING_ACKS.en;
+    try {
+      await chargeTextTurn({
+        usage: getVoiceRuntime().usage,
+        userId: String(req.user.id),
+        parts: [trimmed, greeting],
+      });
+      await recordVoiceTokens(String(req.user.id), { inputText: trimmed, reply: greeting });
+    } catch (meterError) {
+      logger.warn('[diya] greeting metering failed', { error: meterError.message });
+    }
+    const voiceContextToken = mintOrbContextToken(String(req.user.id));
+    const greetingLanguage = resolveReplyLanguage(spokenLanguage, greeting);
+    return res.json({
+      reply: greeting,
+      ...(greetingLanguage ? { language: greetingLanguage } : {}),
+      ...(voiceContextToken ? { voiceContextToken } : {}),
+    });
   }
 
   const base = process.env.OPRAIZ_BASEURL;
@@ -169,13 +210,12 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
     chain.length > 0 ? chain : [process.env.VOICE_MODEL || '@cf/zai-org/glm-4.7-flash']
   ).slice(0, 3);
 
+  const languageHint = buildSpokenLanguageHint(spokenLanguage);
+  const upstreamTimeoutMs = Number(settings?.upstreamTimeoutMs) || 30000;
   const messages = [
     {
       role: 'system',
-      content:
-        spokenLanguage == null || spokenLanguage === 'en'
-          ? SYSTEM_PROMPT
-          : `${SYSTEM_PROMPT} The user is speaking ${LANGUAGE_NAMES[spokenLanguage] ?? spokenLanguage}; write the reply in that language and its own script.`,
+      content: languageHint === '' ? SYSTEM_PROMPT : `${SYSTEM_PROMPT} ${languageHint}`,
     },
     ...(history ?? []).slice(-12).map((turn) => ({ role: turn.role, content: turn.content })),
     { role: 'user', content: trimmed },
@@ -189,6 +229,7 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, max_tokens: 1200, messages }),
+        signal: AbortSignal.timeout(upstreamTimeoutMs),
       });
       if (!upstream.ok) {
         logger.warn('[diya] upstream rejected the turn', { status: upstream.status });
@@ -197,8 +238,28 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
       const data = await upstream.json();
       const reply = data?.choices?.[0]?.message?.content?.trim();
       if (reply) {
+        try {
+          await chargeTextTurn({
+            usage: getVoiceRuntime().usage,
+            userId: String(req.user.id),
+            parts: [trimmed, reply],
+          });
+          await recordVoiceTokens(String(req.user.id), {
+            inputText: trimmed,
+            reply,
+            providerTotalTokens: data?.usage?.total_tokens,
+          });
+        } catch (meterError) {
+          logger.warn('[diya] metering failed', { error: meterError.message });
+        }
         logger.debug(`[diya] turn ok ms=${Date.now() - startedAt} chars=${reply.length}`);
-        return res.json({ reply });
+        const voiceContextToken = mintOrbContextToken(String(req.user.id));
+        const replyLanguage = resolveReplyLanguage(spokenLanguage, reply);
+        return res.json({
+          reply,
+          ...(replyLanguage ? { language: replyLanguage } : {}),
+          ...(voiceContextToken ? { voiceContextToken } : {}),
+        });
       }
     } catch (err) {
       logger.error('[diya] turn failed', err);

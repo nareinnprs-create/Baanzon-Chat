@@ -1,0 +1,233 @@
+{
+  "version": 1,
+  "latency": {
+    "budgets": {
+      "sttMs": 400,
+      "eotMs": 300,
+      "llmMs": 500,
+      "ttsMs": 350,
+      "firstAudioMs": 1200,
+      "drainMs": 800,
+      "bargeInMs": 200
+    },
+    "cases": [
+      {
+        "id": "en-wifi-happy",
+        "lang": "en",
+        "network": "wifi",
+        "stages": {
+          "stt": 180,
+          "eot": 120,
+          "llm": 260,
+          "tts": 160,
+          "firstAudio": 720,
+          "drain": 300,
+          "bargeIn": 90
+        }
+      },
+      {
+        "id": "hi-mobile-4g",
+        "lang": "hi",
+        "network": "mobile-4g",
+        "stages": {
+          "stt": 220,
+          "eot": 140,
+          "llm": 280,
+          "tts": 180,
+          "firstAudio": 760,
+          "drain": 320,
+          "bargeIn": 100
+        }
+      },
+      {
+        "id": "ta-weak-3g",
+        "lang": "ta",
+        "network": "weak-3g",
+        "stages": {
+          "stt": 160,
+          "eot": 100,
+          "llm": 200,
+          "tts": 120,
+          "firstAudio": 520,
+          "drain": 250,
+          "bargeIn": 60
+        }
+      }
+    ]
+  },
+  "bargeIn": {
+    "cases": [
+      {
+        "id": "en-interrupt-mid-reply",
+        "lang": "en",
+        "network": "wifi",
+        "bargeInLatencyMs": 110,
+        "assistantChunksAfterBargeIn": 0,
+        "silenceAfterMs": 120,
+        "stateAfterBargeIn": "listening"
+      },
+      {
+        "id": "hi-interrupt-while-draining",
+        "lang": "hi",
+        "network": "mobile-4g",
+        "bargeInLatencyMs": 90,
+        "assistantChunksAfterBargeIn": 0,
+        "silenceAfterMs": 180,
+        "stateAfterBargeIn": "listening"
+      }
+    ]
+  },
+  "quota": {
+    "cases": [
+      {
+        "id": "free-under-cap",
+        "tier": "free",
+        "capMinutes": 10,
+        "usedSeconds": 120,
+        "sessionSeconds": 30,
+        "expected": {
+          "remainingSeconds": 480,
+          "denied": false,
+          "errorCode": null
+        }
+      },
+      {
+        "id": "free-exhausted",
+        "tier": "free",
+        "capMinutes": 10,
+        "usedSeconds": 600,
+        "sessionSeconds": 1,
+        "expected": {
+          "remainingSeconds": 0,
+          "denied": true,
+          "errorCode": "cap"
+        }
+      },
+      {
+        "id": "pro-overruns-cap-mid-session",
+        "tier": "pro",
+        "capMinutes": 120,
+        "usedSeconds": 7190,
+        "sessionSeconds": 30,
+        "expected": {
+          "remainingSeconds": 10,
+          "denied": true,
+          "errorCode": "cap"
+        }
+      }
+    ]
+  },
+  "providerFailure": {
+    "cases": [
+      {
+        "id": "tts-aura-fails-bhashini-fallback",
+        "stage": "tts",
+        "failedProvider": "aura",
+        "fallback": "bhashini",
+        "observed": {
+          "ok": true,
+          "fallbackUsed": true,
+          "errorCode": null
+        }
+      },
+      {
+        "id": "llm-opraiz-fails-no-fallback",
+        "stage": "llm",
+        "failedProvider": "opraiz",
+        "fallback": null,
+        "observed": {
+          "ok": false,
+          "fallbackUsed": false,
+          "errorCode": "server"
+        }
+      },
+      {
+        "id": "stt-flux-fails-whisper-fallback",
+        "stage": "stt",
+        "failedProvider": "flux",
+        "fallback": "whisper",
+        "observed": {
+          "ok": true,
+          "fallbackUsed": true,
+          "errorCode": null
+        }
+      }
+    ]
+  },
+  "multilingual": {
+    "cases": [
+      {
+        "id": "en-latin",
+        "lang": "en",
+        "script": "Latin",
+        "sttText": "Hello Diya, what is the weather today?",
+        "detectedLang": "en",
+        "ttsAvailable": true,
+        "expected": {
+          "detectedLang": "en",
+          "ttsAvailable": true
+        }
+      },
+      {
+        "id": "hi-devanagari",
+        "lang": "hi",
+        "script": "Devanagari",
+        "sttText": "नमस्ते दिया, आज मौसम कैसा है?",
+        "detectedLang": "hi",
+        "ttsAvailable": true,
+        "expected": {
+          "detectedLang": "hi",
+          "ttsAvailable": true
+        }
+      },
+      {
+        "id": "ta-tamil",
+        "lang": "ta",
+        "script": "Tamil",
+        "sttText": "வணக்கம் தியா, இன்று வானிலை எப்படி?",
+        "detectedLang": "ta",
+        "ttsAvailable": true,
+        "expected": {
+          "detectedLang": "ta",
+          "ttsAvailable": true
+        }
+      },
+      {
+        "id": "bn-bengali",
+        "lang": "bn",
+        "script": "Bengali",
+        "sttText": "নমস্কার দিয়া, আজ আবহাওয়া কেমন?",
+        "detectedLang": "bn",
+        "ttsAvailable": true,
+        "expected": {
+          "detectedLang": "bn",
+          "ttsAvailable": true
+        }
+      },
+      {
+        "id": "mr-devanagari",
+        "lang": "mr",
+        "script": "Devanagari",
+        "sttText": "नमस्कार दिया, आज हवामान कसे आहे?",
+        "detectedLang": "mr",
+        "ttsAvailable": true,
+        "expected": {
+          "detectedLang": "mr",
+          "ttsAvailable": true
+        }
+      },
+      {
+        "id": "ur-arabic-script",
+        "lang": "ur",
+        "script": "Arabic",
+        "sttText": "سلام دیا، آج موسم کیسا ہے؟",
+        "detectedLang": "ur",
+        "ttsAvailable": true,
+        "expected": {
+          "detectedLang": "ur",
+          "ttsAvailable": true
+        }
+      }
+    ]
+  }
+}

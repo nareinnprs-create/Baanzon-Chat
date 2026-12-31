@@ -13,9 +13,17 @@
  * Credentials come from the operator (`BHASHINI_USER_ID`,
  * `BHASHINI_ULCA_API_KEY`, `BHASHINI_PIPELINE_ID`); nothing here reads env.
  */
+import { linkAbortSignal, VoiceProviderError } from './liveness';
 
 const ULCA_BASE = 'https://meity-auth.ulcacontrib.org';
 const PIPELINE_PATH = '/ulca/apis/v0/model/getModelsPipeline';
+
+/** How long a resolved pipeline config is trusted before re-resolving. */
+export const BHASHINI_PIPELINE_TTL_MS = 10 * 60_000;
+/** How long a failed pipeline resolve is remembered to avoid hammering ULCA. */
+export const BHASHINI_PIPELINE_NEGATIVE_TTL_MS = 30_000;
+const PIPELINE_TIMEOUT_MS = 20_000;
+const INFERENCE_TIMEOUT_MS = 45_000;
 
 export type BhashiniTask = 'asr' | 'tts';
 
@@ -33,6 +41,7 @@ export interface BhashiniPipeline {
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+type ErrorObserver = (error: VoiceProviderError) => void;
 
 const ENV_KEYS = ['BHASHINI_USER_ID', 'BHASHINI_ULCA_API_KEY', 'BHASHINI_PIPELINE_ID'] as const;
 
@@ -91,14 +100,35 @@ export function parsePipelineResponse(payload: unknown): BhashiniPipeline | null
   return { callbackUrl, authName: authName || 'Authorization', authValue, serviceIds };
 }
 
+function providerError(
+  err: unknown,
+  link: ReturnType<typeof linkAbortSignal>,
+  timeoutMs: number,
+  label: string,
+  parent?: AbortSignal,
+): VoiceProviderError {
+  if (link.timedOut()) {
+    return new VoiceProviderError('timeout', `${label} timed out after ${timeoutMs}ms`);
+  }
+  if (parent?.aborted) {
+    return new VoiceProviderError('aborted', `${label} aborted`);
+  }
+  return new VoiceProviderError('network', (err as Error)?.message || `${label} failed`);
+}
+
 /** Resolves the inference endpoint and service ids for one language. */
 export async function resolveBhashiniPipeline(opts: {
   credentials: BhashiniCredentials;
   tasks: BhashiniTask[];
   language: string;
   fetchImpl?: FetchLike;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onError?: ErrorObserver;
 }): Promise<BhashiniPipeline | null> {
   const doFetch = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? PIPELINE_TIMEOUT_MS;
+  const link = linkAbortSignal(timeoutMs, opts.signal);
   const body = {
     pipelineTasks: opts.tasks.map((taskType) => ({
       taskType,
@@ -115,14 +145,22 @@ export async function resolveBhashiniPipeline(opts: {
         ulcaApiKey: opts.credentials.ulcaApiKey,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000),
+      signal: link.signal,
     });
     if (!response.ok) {
+      opts.onError?.(
+        new VoiceProviderError('http', `Bhashini pipeline failed: ${response.status}`, {
+          status: response.status,
+        }),
+      );
       return null;
     }
     return parsePipelineResponse(await response.json());
-  } catch {
+  } catch (err) {
+    opts.onError?.(providerError(err, link, timeoutMs, 'Bhashini pipeline', opts.signal));
     return null;
+  } finally {
+    link.cleanup();
   }
 }
 
@@ -168,12 +206,17 @@ export async function bhashiniAsr(opts: {
   sampleRate?: number;
   audioFormat?: string;
   fetchImpl?: FetchLike;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onError?: ErrorObserver;
 }): Promise<string | null> {
   const serviceId = opts.pipeline.serviceIds.asr;
   if (!serviceId) {
     return null;
   }
   const doFetch = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? INFERENCE_TIMEOUT_MS;
+  const link = linkAbortSignal(timeoutMs, opts.signal);
   try {
     const response = await doFetch(opts.pipeline.callbackUrl, {
       method: 'POST',
@@ -195,14 +238,22 @@ export async function bhashiniAsr(opts: {
         ],
         inputData: { audio: [{ audioContent: opts.audio.toString('base64') }] },
       }),
-      signal: AbortSignal.timeout(45000),
+      signal: link.signal,
     });
     if (!response.ok) {
+      opts.onError?.(
+        new VoiceProviderError('http', `Bhashini speech recognition failed: ${response.status}`, {
+          status: response.status,
+        }),
+      );
       return null;
     }
     return parseAsrResponse(await response.json());
-  } catch {
+  } catch (err) {
+    opts.onError?.(providerError(err, link, timeoutMs, 'Bhashini speech recognition', opts.signal));
     return null;
+  } finally {
+    link.cleanup();
   }
 }
 
@@ -214,12 +265,17 @@ export async function bhashiniTts(opts: {
   gender?: 'female' | 'male';
   sampleRate?: number;
   fetchImpl?: FetchLike;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onError?: ErrorObserver;
 }): Promise<Buffer | null> {
   const serviceId = opts.pipeline.serviceIds.tts;
   if (!serviceId) {
     return null;
   }
   const doFetch = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? INFERENCE_TIMEOUT_MS;
+  const link = linkAbortSignal(timeoutMs, opts.signal);
   try {
     const response = await doFetch(opts.pipeline.callbackUrl, {
       method: 'POST',
@@ -241,14 +297,22 @@ export async function bhashiniTts(opts: {
         ],
         inputData: { input: [{ source: opts.text }] },
       }),
-      signal: AbortSignal.timeout(45000),
+      signal: link.signal,
     });
     if (!response.ok) {
+      opts.onError?.(
+        new VoiceProviderError('http', `Bhashini speech synthesis failed: ${response.status}`, {
+          status: response.status,
+        }),
+      );
       return null;
     }
     return parseTtsResponse(await response.json());
-  } catch {
+  } catch (err) {
+    opts.onError?.(providerError(err, link, timeoutMs, 'Bhashini speech synthesis', opts.signal));
     return null;
+  } finally {
+    link.cleanup();
   }
 }
 
@@ -256,11 +320,23 @@ export async function bhashiniTts(opts: {
 /* Env-gated high-level adapters with per-language pipeline caching     */
 /* ------------------------------------------------------------------ */
 
-const pipelineCache = new Map<string, BhashiniPipeline>();
+interface PipelineCacheEntry {
+  pipeline: BhashiniPipeline;
+  expiresAt: number;
+}
+interface NegativeCacheEntry {
+  expiresAt: number;
+}
 
-/** Test helper: clears the process-local pipeline cache. */
+const pipelineCache = new Map<string, PipelineCacheEntry>();
+const pipelineNegativeCache = new Map<string, NegativeCacheEntry>();
+const pipelineInFlight = new Map<string, Promise<BhashiniPipeline | null>>();
+
+/** Test helper: clears the process-local pipeline cache (positive, negative and in-flight). */
 export function resetBhashiniPipelineCache(): void {
   pipelineCache.clear();
+  pipelineNegativeCache.clear();
+  pipelineInFlight.clear();
 }
 
 function cacheKey(
@@ -282,17 +358,48 @@ async function resolveCachedPipeline(opts: {
   tasks: BhashiniTask[];
   language: string;
   fetchImpl?: FetchLike;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onError?: ErrorObserver;
 }): Promise<BhashiniPipeline | null> {
   const key = cacheKey(opts.credentials, opts.tasks, opts.language);
+  const now = Date.now();
   const cached = pipelineCache.get(key);
   if (cached) {
-    return cached;
+    if (cached.expiresAt > now) {
+      return cached.pipeline;
+    }
+    pipelineCache.delete(key);
   }
-  const resolved = await resolveBhashiniPipeline(opts);
-  if (resolved) {
-    pipelineCache.set(key, resolved);
+  const negative = pipelineNegativeCache.get(key);
+  if (negative) {
+    if (negative.expiresAt > now) {
+      return null;
+    }
+    pipelineNegativeCache.delete(key);
   }
-  return resolved;
+  const inFlight = pipelineInFlight.get(key);
+  if (inFlight) {
+    return inFlight;
+  }
+  const pending = resolveBhashiniPipeline(opts)
+    .then((resolved) => {
+      const at = Date.now();
+      if (resolved) {
+        pipelineCache.set(key, { pipeline: resolved, expiresAt: at + BHASHINI_PIPELINE_TTL_MS });
+        pipelineNegativeCache.delete(key);
+      } else {
+        pipelineNegativeCache.set(key, {
+          expiresAt: at + BHASHINI_PIPELINE_NEGATIVE_TTL_MS,
+        });
+      }
+      return resolved;
+    })
+    .finally(() => {
+      pipelineInFlight.delete(key);
+    });
+  pipelineInFlight.set(key, pending);
+  return pending;
 }
 
 function normalizeLanguage(value: string): string {
@@ -302,9 +409,11 @@ function normalizeLanguage(value: string): string {
     .split(/[-_]/)[0];
 }
 
+export type BhashiniFailureCode = 'unconfigured' | 'provider_failed' | 'timeout';
+
 export type BhashiniSttResult =
   | { ok: true; text: string; language: string }
-  | { ok: false; code: 'unconfigured' | 'provider_failed'; message: string };
+  | { ok: false; code: BhashiniFailureCode; message: string };
 
 /**
  * Speech in through Bhashini ULCA. Fails closed with `unconfigured` when the
@@ -317,6 +426,8 @@ export async function transcribeWithBhashini(opts: {
   fetchImpl?: FetchLike;
   audioFormat?: string;
   sampleRate?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<BhashiniSttResult> {
   const env = opts.env ?? process.env;
   const credentials = getBhashiniCredentials(env);
@@ -339,13 +450,31 @@ export async function transcribeWithBhashini(opts: {
   if (!Buffer.isBuffer(opts.audio) || opts.audio.length === 0) {
     return { ok: false, code: 'provider_failed', message: 'Audio is empty.' };
   }
+  let timedOut = false;
+  let lastError: VoiceProviderError | null = null;
+  const observe: ErrorObserver = (error) => {
+    lastError = error;
+    if (error.code === 'timeout') {
+      timedOut = true;
+    }
+  };
   const pipeline = await resolveCachedPipeline({
     credentials,
     tasks: ['asr'],
     language,
     fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs,
+    signal: opts.signal,
+    onError: observe,
   });
   if (!pipeline || !pipeline.serviceIds.asr) {
+    if (timedOut) {
+      return {
+        ok: false,
+        code: 'timeout',
+        message: `Bhashini speech recognition timed out for language ${language}.`,
+      };
+    }
     return {
       ok: false,
       code: 'provider_failed',
@@ -359,16 +488,31 @@ export async function transcribeWithBhashini(opts: {
     sampleRate: opts.sampleRate,
     audioFormat: opts.audioFormat,
     fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs,
+    signal: opts.signal,
+    onError: observe,
   });
   if (text == null) {
-    return { ok: false, code: 'provider_failed', message: 'Bhashini speech recognition failed.' };
+    if (timedOut) {
+      return {
+        ok: false,
+        code: 'timeout',
+        message: `Bhashini speech recognition timed out for language ${language}.`,
+      };
+    }
+    const detail = lastError ? ` ${(lastError as VoiceProviderError).message}.` : '';
+    return {
+      ok: false,
+      code: 'provider_failed',
+      message: `Bhashini speech recognition failed.${detail}`,
+    };
   }
   return { ok: true, text, language };
 }
 
 export type BhashiniTtsResult =
   | { ok: true; buffer: Buffer; mime: 'audio/wav'; engine: 'bhashini' }
-  | { ok: false; code: 'unconfigured' | 'provider_failed'; message: string };
+  | { ok: false; code: BhashiniFailureCode; message: string };
 
 /**
  * Speech out through Bhashini ULCA. Fails closed with `unconfigured` when the
@@ -381,6 +525,8 @@ export async function synthesizeWithBhashini(opts: {
   fetchImpl?: FetchLike;
   gender?: 'female' | 'male';
   sampleRate?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<BhashiniTtsResult> {
   const env = opts.env ?? process.env;
   const credentials = getBhashiniCredentials(env);
@@ -403,13 +549,31 @@ export async function synthesizeWithBhashini(opts: {
   if (!opts.text || !opts.text.trim()) {
     return { ok: false, code: 'provider_failed', message: 'Text is empty.' };
   }
+  let timedOut = false;
+  let lastError: VoiceProviderError | null = null;
+  const observe: ErrorObserver = (error) => {
+    lastError = error;
+    if (error.code === 'timeout') {
+      timedOut = true;
+    }
+  };
   const pipeline = await resolveCachedPipeline({
     credentials,
     tasks: ['tts'],
     language,
     fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs,
+    signal: opts.signal,
+    onError: observe,
   });
   if (!pipeline || !pipeline.serviceIds.tts) {
+    if (timedOut) {
+      return {
+        ok: false,
+        code: 'timeout',
+        message: `Bhashini speech synthesis timed out for language ${language}.`,
+      };
+    }
     return {
       ok: false,
       code: 'provider_failed',
@@ -423,9 +587,24 @@ export async function synthesizeWithBhashini(opts: {
     gender: opts.gender,
     sampleRate: opts.sampleRate,
     fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs,
+    signal: opts.signal,
+    onError: observe,
   });
   if (!audio || audio.length === 0) {
-    return { ok: false, code: 'provider_failed', message: 'Bhashini speech synthesis failed.' };
+    if (timedOut) {
+      return {
+        ok: false,
+        code: 'timeout',
+        message: `Bhashini speech synthesis timed out for language ${language}.`,
+      };
+    }
+    const detail = lastError ? ` ${(lastError as VoiceProviderError).message}.` : '';
+    return {
+      ok: false,
+      code: 'provider_failed',
+      message: `Bhashini speech synthesis failed.${detail}`,
+    };
   }
   return { ok: true, buffer: audio, mime: 'audio/wav', engine: 'bhashini' };
 }

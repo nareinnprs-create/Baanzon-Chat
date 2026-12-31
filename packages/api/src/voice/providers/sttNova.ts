@@ -83,8 +83,56 @@ export function openNovaStt(opts: NovaSttOptions): FluxStt {
   const url = novaUrl(opts);
   const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${opts.token}` } });
   let usable = true;
+  let opened = false;
+  let closedByUs = false;
+  let reportedError = false;
+  let connectTimer: ReturnType<typeof setTimeout> | null = null;
   let pending: string[] = [];
   let emitted = '';
+
+  const clearTimer = () => {
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+  };
+  const cleanup = () => {
+    clearTimer();
+    opts.signal?.removeEventListener('abort', onAbort);
+  };
+  const fail = (message: string) => {
+    usable = false;
+    pending = [];
+    cleanup();
+    if (!reportedError) {
+      reportedError = true;
+      opts.onEvent({ kind: 'error', message });
+    }
+  };
+  const onAbort = () => {
+    fail('Nova STT aborted');
+    try {
+      ws.close();
+    } catch {
+      /* already gone */
+    }
+  };
+  if (opts.signal?.aborted) {
+    queueMicrotask(onAbort);
+  } else {
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    connectTimer = setTimeout(() => {
+      if (!opened) {
+        fail('Nova STT connection timed out');
+        try {
+          ws.close();
+        } catch {
+          /* already gone */
+        }
+      }
+    }, opts.connectTimeoutMs ?? 10_000);
+    connectTimer.unref?.();
+  }
 
   const flush = () => {
     const text = pending.join(' ').trim();
@@ -95,6 +143,10 @@ export function openNovaStt(opts: NovaSttOptions): FluxStt {
     }
   };
 
+  ws.on('open', () => {
+    opened = true;
+    clearTimer();
+  });
   ws.on('message', (data, isBinary) => {
     if (isBinary) {
       return;
@@ -119,11 +171,16 @@ export function openNovaStt(opts: NovaSttOptions): FluxStt {
     opts.onEvent({ kind: 'interim', text: event.text });
   });
   ws.on('error', (err) => {
-    usable = false;
-    opts.onEvent({ kind: 'error', message: err.message });
+    fail(err.message);
   });
   ws.on('close', () => {
     usable = false;
+    pending = [];
+    cleanup();
+    if (!opened && !closedByUs && !reportedError) {
+      reportedError = true;
+      opts.onEvent({ kind: 'error', message: 'Nova STT connection closed before open' });
+    }
   });
 
   return {
@@ -133,7 +190,9 @@ export function openNovaStt(opts: NovaSttOptions): FluxStt {
       }
     },
     close: () => {
+      closedByUs = true;
       usable = false;
+      cleanup();
       try {
         ws.send(JSON.stringify({ type: 'CloseStream' }));
       } catch {

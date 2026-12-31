@@ -295,4 +295,59 @@ describe('useLiveVisual', () => {
     });
     expect(toDataUrlSpy.mock.calls.length).toBe(capturesAfterUnmount);
   });
+
+  it('pauses capture and hides frames from turns until resumed, and toggles preview blur', async () => {
+    const track = makeTrack();
+    installMediaFakes({ camera: jest.fn().mockResolvedValue(makeStream(track)) });
+    const { result } = renderLive({ captureIntervalMs: 1000 });
+
+    await act(async () => {
+      await result.current.startCamera();
+    });
+    expect(result.current.getAttachment()).not.toBeNull();
+
+    act(() => {
+      result.current.togglePause?.();
+    });
+    expect(result.current.paused).toBe(true);
+    expect(result.current.getAttachment()).toBeNull();
+    const capturesPaused = toDataUrlSpy.mock.calls.length;
+    act(() => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(toDataUrlSpy.mock.calls.length).toBe(capturesPaused);
+
+    act(() => {
+      result.current.togglePause?.();
+      result.current.toggleBlur?.();
+    });
+    expect(result.current.paused).toBe(false);
+    expect(result.current.blurred).toBe(true);
+  });
+
+  it('auto-stops live visuals when the tab is hidden', async () => {
+    const track = makeTrack();
+    installMediaFakes({ camera: jest.fn().mockResolvedValue(makeStream(track)) });
+    const { result } = renderLive();
+
+    await act(async () => {
+      await result.current.startCamera();
+    });
+    expect(result.current.camera.status).toBe('live');
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(result.current.camera.status).toBe('off');
+  });
 });

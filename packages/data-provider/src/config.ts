@@ -1670,15 +1670,44 @@ const sttSchema = z.object({
 });
 
 const voiceConfigSchema = z.object({
-  enabled: z.boolean().optional(),
-  defaultMode: z.enum(['hands-free', 'hold-to-talk']).optional(),
-  captionsDefault: z.boolean().optional(),
-  maxContextTurns: z.number().int().min(1).max(50).optional(),
-  eotThreshold: z.number().min(0.1).max(0.95).optional(),
-  eotTimeoutMs: z.number().int().min(500).max(10000).optional(),
+  enabled: z.boolean().optional().default(true),
+  sttModel: z.string().max(120).optional().default('@cf/deepgram/flux'),
+  ttsModel: z.string().max(120).optional().default('@cf/deepgram/aura-1'),
+  llmModel: z.string().max(120).optional().default('@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
+  llmModelChain: z.array(z.string().max(120)).max(5).optional(),
+  voiceStyle: z.string().max(4000).optional(),
+  voices: z
+    .array(z.object({ id: z.string().max(64), label: z.string().max(64) }))
+    .max(20)
+    .optional(),
+  tierMinutes: z
+    .object({
+      free: z.number().min(0).max(1440).optional(),
+      lite: z.number().min(0).max(1440).optional(),
+      pro: z.number().min(0).max(1440).optional(),
+      enterprise: z.number().min(0).max(1440).optional(),
+    })
+    .optional(),
+  defaultMode: z.enum(['hands-free', 'hold-to-talk']).optional().default('hands-free'),
+  captionsDefault: z.boolean().optional().default(true),
+  maxContextTurns: z.number().int().min(1).max(50).optional().default(12),
+  maxTokens: z.number().int().min(16).max(4096).optional().default(300),
+  temperature: z.number().min(0).max(2).optional().default(0.7),
+  eotThreshold: z.number().min(0.1).max(0.95).optional().default(0.7),
+  eotTimeoutMs: z.number().int().min(500).max(10000).optional().default(2500),
   eagerEotThreshold: z.number().min(0.1).max(0.95).optional(),
   /** 'en' opts into flux-only STT for English-only traffic; default whisper-decodes every turn. */
   sttLanguage: z.string().max(20).optional(),
+  sttTimeoutMs: z.number().int().min(1000).max(120000).optional().default(30000),
+  llmTimeoutMs: z.number().int().min(1000).max(120000).optional().default(30000),
+  ttsTimeoutMs: z.number().int().min(1000).max(120000).optional().default(30000),
+  idleTimeoutMs: z.number().int().min(5000).max(3600000).optional().default(120000),
+  maxSessionMs: z.number().int().min(30000).max(14400000).optional().default(1800000),
+  heartbeatMs: z.number().int().min(1000).max(60000).optional().default(5000),
+  pongTimeoutMs: z.number().int().min(5000).max(300000).optional().default(60000),
+  scribeTierMultiple: z.number().min(1).max(10).optional().default(3),
+  providerSpendCeilingUsd: z.number().min(0).optional().default(50),
+  anomalyThresholdUsd: z.number().min(0).optional().default(5),
 });
 
 /**
@@ -2865,6 +2894,14 @@ export type BrowserAgentConfig = z.infer<typeof browserAgentConfigSchema>;
 export const diyaConfigSchema = z
   .object({
     enabled: z.boolean().optional().default(true),
+    /** Max wait for a chat-backed voice reply (client + server bridge). */
+    replyTimeoutMs: z.number().int().min(1000).max(600000).optional().default(180000),
+    /** Client utterance/turn abort in useDiyaVoice; aligned with replyTimeoutMs. */
+    clientTurnTimeoutMs: z.number().int().min(1000).max(600000).optional().default(180000),
+    /** Per-upstream-request timeout inside /api/diya/turn. */
+    upstreamTimeoutMs: z.number().int().min(1000).max(300000).optional().default(30000),
+    /** Spoken summary cap for long chat replies. */
+    maxSpokenChars: z.number().int().min(80).max(4000).optional().default(600),
   })
   .strict();
 

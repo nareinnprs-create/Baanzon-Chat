@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { VoicePanelProps } from '../VoicePanel';
 import type { VoiceTranscript } from '../types';
 import { VOICE_LABELS as L } from '../labels';
+import { LIVE_LABELS } from '../live/labels';
 import VoicePanel from '../VoicePanel';
 
 jest.mock('~/hooks/AuthContext', () => ({
@@ -33,6 +34,9 @@ const mockVoice = {
   toggle: jest.fn(),
   setMuted: jest.fn(),
   interrupt: jest.fn(),
+  canRetryTurn: false,
+  retryTurn: jest.fn(),
+  newSession: jest.fn(),
 };
 
 jest.mock('~/hooks/useDiyaVoice', () => ({
@@ -53,6 +57,9 @@ function resetVoice(overrides: Partial<typeof mockVoice> = {}) {
     toggle: jest.fn(),
     setMuted: jest.fn(),
     interrupt: jest.fn(),
+    canRetryTurn: false,
+    retryTurn: jest.fn(),
+    newSession: jest.fn(),
     ...overrides,
   });
 }
@@ -128,5 +135,56 @@ describe('VoicePanel unified states', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows top status, privacy indicator, new session, continue-in-chat and end session controls', () => {
+    resetVoice({ status: 'listening' });
+    renderPanel();
+
+    expect(screen.getByTestId('voice-privacy')).toHaveTextContent(L.privacyNote);
+    expect(screen.getByTestId('voice-new-session')).toBeInTheDocument();
+    expect(screen.getByTestId('voice-continue-chat')).toHaveAttribute('href', '/c/new');
+    fireEvent.click(screen.getByRole('button', { name: L.endSession }));
+    expect(mockVoice.stop).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('voice-new-session'));
+    expect(mockVoice.newSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles keyboard Space mute and P push-to-talk while ignoring editable targets', () => {
+    resetVoice({ status: 'listening', muted: false });
+    renderPanel();
+
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(mockVoice.setMuted).toHaveBeenCalledWith(true);
+
+    fireEvent.keyDown(document.body, { key: 'p' });
+    fireEvent.keyUp(document.body, { key: 'p' });
+    expect(mockVoice.stop).toHaveBeenCalled();
+  });
+
+  it('offers retry for a failed turn while the session is still live', () => {
+    resetVoice({
+      status: 'listening',
+      error: L.turnUnavailable,
+      canRetryTurn: true,
+    });
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: L.retry }));
+    expect(mockVoice.retryTurn).toHaveBeenCalledTimes(1);
+    expect(mockVoice.start).not.toHaveBeenCalled();
+  });
+
+  it('shows the visual consent sheet before starting camera capture', () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn(), getDisplayMedia: jest.fn() },
+    });
+    resetVoice();
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: LIVE_LABELS.cameraStart }));
+    expect(screen.getByTestId('voice-visual-consent')).toHaveTextContent(L.consentTitle);
+    Reflect.deleteProperty(navigator, 'mediaDevices');
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import type {
   LiveVisualAttachment,
@@ -46,6 +46,12 @@ export interface LiveVisualHandle {
   captureNow: () => Promise<void>;
   dismissError: () => void;
   getAttachment: () => LiveVisualAttachment | null;
+  /** Capture is paused: no new frames are sent with turns. */
+  paused?: boolean;
+  /** Preview is blurred for shoulder-surfing privacy. */
+  blurred?: boolean;
+  togglePause?: () => void;
+  toggleBlur?: () => void;
 }
 
 const OFF_STATE: LiveVisualSourceState = { status: 'off', error: null, frame: null };
@@ -96,6 +102,10 @@ export function useLiveVisual(options: UseLiveVisualOptions = {}): LiveVisualHan
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const frameCounterRef = useRef(0);
   const mountedRef = useRef(true);
+  const [paused, setPaused] = useState(false);
+  const [blurred, setBlurred] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
   const configRef = useRef({ captureIntervalMs, maxEdge, quality, maxFrames });
   configRef.current = { captureIntervalMs, maxEdge, quality, maxFrames };
 
@@ -122,7 +132,7 @@ export function useLiveVisual(options: UseLiveVisualOptions = {}): LiveVisualHan
     (source: LiveVisualSource): LiveVisualFrame | null => {
       const video = videosRef.current[source];
       const stream = streamsRef.current[source];
-      if (video == null || stream == null) {
+      if (video == null || stream == null || pausedRef.current) {
         return null;
       }
       frameCounterRef.current += 1;
@@ -146,6 +156,9 @@ export function useLiveVisual(options: UseLiveVisualOptions = {}): LiveVisualHan
       return;
     }
     timerRef.current = setInterval(() => {
+      if (pausedRef.current) {
+        return;
+      }
       for (const source of SOURCES) {
         if (streamsRef.current[source] != null) {
           captureSource(source);
@@ -310,9 +323,13 @@ export function useLiveVisual(options: UseLiveVisualOptions = {}): LiveVisualHan
     releaseSource('camera');
     releaseSource('screen');
     clearTimer();
+    setPaused(false);
     setSource('camera', OFF_STATE);
     setSource('screen', OFF_STATE);
   }, [clearTimer, releaseSource, setSource]);
+
+  const togglePause = useCallback(() => setPaused((value) => !value), []);
+  const toggleBlur = useCallback(() => setBlurred((value) => !value), []);
 
   const captureNow = useCallback(async () => {
     for (const source of SOURCES) {
@@ -331,6 +348,9 @@ export function useLiveVisual(options: UseLiveVisualOptions = {}): LiveVisualHan
   }, [setSource]);
 
   const getAttachment = useCallback((): LiveVisualAttachment | null => {
+    if (pausedRef.current) {
+      return null;
+    }
     const frames = ATTACHMENT_ORDER.map((source) => framesRef.current[source]).filter(
       (frame): frame is LiveVisualFrame => frame != null,
     );
@@ -353,6 +373,21 @@ export function useLiveVisual(options: UseLiveVisualOptions = {}): LiveVisualHan
       sources,
     };
   }, []);
+
+  // Auto-stop camera/screen when the tab is backgrounded so capture never
+  // continues unseen; the user re-enables it explicitly on return.
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return undefined;
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        stopAll();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [stopAll]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -406,6 +441,10 @@ export function useLiveVisual(options: UseLiveVisualOptions = {}): LiveVisualHan
     captureNow,
     dismissError,
     getAttachment,
+    paused,
+    blurred,
+    togglePause,
+    toggleBlur,
   };
 }
 

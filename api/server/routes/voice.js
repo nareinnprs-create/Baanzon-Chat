@@ -1,19 +1,22 @@
 /**
  * Voice Mode config endpoint + Diya audio endpoints.
  *
- * `GET  /config` - client-facing Voice Mode payload: generic voice labels,
- *                  default mode, and the user's remaining voice seconds today.
- *                  Provider and model identities never leave the server.
- * `POST /stt`    - speech in: Whisper large-v3-turbo on Workers AI (auto
- *                  language detection), base64 audio in, text out.
- * `POST /tts`    - speech out: one fixed female voice per language, served as
- *                  audio. en -> aura-1 (CF), es -> aura-2-es (CF), everything
- *                  else -> the local Kokoro/MMS sidecar. Device voices are
- *                  never involved, so browser locale/settings cannot change
- *                  what users hear.
+ * `GET  /config`        - client-facing Voice Mode payload: generic voice labels,
+ *                         default mode, and the user's remaining voice seconds.
+ *                         Provider and model identities never leave the server.
+ * `POST /session-token` - short-lived HS256 voice session token + optional
+ *                         server-signed scribe context token (V-19/V-20).
+ * `POST /stt`           - speech in: Whisper large-v3-turbo on Workers AI
+ *                         (auto language detection), base64 audio in, text out.
+ * `POST /tts`           - speech out: one fixed female voice per language,
+ *                         served as audio.
+ *
+ * Quota bypass hardening (V-20): a client-supplied `purpose` string is never
+ * trusted. Orb TTS exemption requires a signed `voiceContextToken` minted by
+ * /api/diya/turn or /api/voice/live/turn; scribe budget requires a signed
+ * scribe context token. Everything else is charged to the strictest budget.
  */
 const express = require('express');
-const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
@@ -26,12 +29,25 @@ const {
   isLikelyHallucination,
   normalizeVoiceLang,
   resolveVoiceLang,
-  VOICE_TIER_MINUTES,
+  VOICE_PROTOCOL,
   transcribeWithBhashini,
   isBhashiniConfigured,
+  verifyVoiceContextToken,
+  signVoiceSessionToken,
+  signVoiceContextToken,
+  voiceQuotaRemaining,
+  scribeQuotaRemaining,
+  ttsQuotaRemaining,
 } = require('@librechat/api');
 const { cfRun, synthesize } = require('~/server/services/Voice/ttsLadder');
 const { enforcer, configForRequest } = require('~/server/services/billing/entitlements');
+const {
+  getVoiceRuntime,
+  userTier,
+  chargeVoice,
+  chargeScribe,
+  chargeTts,
+} = require('~/server/services/Voice/voiceUsage');
 
 const router = express.Router();
 
@@ -92,149 +108,81 @@ function detectLang(text, fallback = 'en') {
   return fallback;
 }
 
-async function userTier(userId) {
-  const user = await mongoose.connection.db
-    .collection('users')
-    .findOne(
-      { _id: new mongoose.Types.ObjectId(String(userId)) },
-      { projection: { subscriptionTier: 1 } },
-    );
-  return String(user?.subscriptionTier || 'free').toLowerCase();
-}
-
-/** The same Asia/Kolkata day bucket the WebSocket gateway meters against. */
-function voiceDay() {
-  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-}
-
-function voiceCounters() {
-  return mongoose.connection.db.collection('usage_counters');
+/** Server-verified context token for the caller; null when absent/invalid. */
+function voiceContextFor(req, purpose) {
+  const verified = verifyVoiceContextToken(
+    req.body?.voiceContextToken,
+    process.env.JWT_SECRET,
+    purpose,
+  );
+  if (!verified || verified.userId !== String(req.user?.id)) {
+    return null;
+  }
+  return verified;
 }
 
 /**
- * Seconds left on the caller's tier today.
- *
- * The orb used to be unmetered: `addSeconds` existed only in the WebSocket
- * gateway, which the orb never touches, so `/config` reported a number that
- * never moved. Both audio routes charge here now.
+ * A real orb speech turn begins with /stt (charged to voice minutes). The
+ * signed orb token lets the reply's /tts calls be treated as orb speech rather
+ * than read-aloud, without trusting a client-supplied purpose string.
+ */
+function mintOrbContextToken(userId) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    return undefined;
+  }
+  try {
+    return signVoiceContextToken({ userId, purpose: 'orb', secret, ttlSeconds: 300 }).token;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Seconds left on the caller's tier today, through the shared usage store
+ * and entitlement enforcer (same keys as the realtime gateway).
  */
 async function voiceRemaining(userId, voiceConfig, req) {
   const config = voiceConfig ?? buildVoiceConfig(null);
   const tier = normalizeTier(await userTier(userId));
-  const counter = await voiceCounters().findOne({ key: `voice:${userId}:${voiceDay()}` });
-  const fallbackSeconds = Math.round((config.tierMinutes?.[tier] ?? VOICE_TIER_MINUTES[tier]) * 60);
-  const usage = await enforcer.check({
+  return voiceQuotaRemaining({
+    usage: getVoiceRuntime().usage,
     userId,
-    plan: tier,
-    resource: 'voice',
-    window: 'day',
-    config: configForRequest(req),
-    fallbackLimit: fallbackSeconds,
-    fallbackUsed: counter?.count || 0,
+    tier,
+    config,
+    enforcer,
+    billingConfig: configForRequest(req),
   });
-  return usage.allowed ? usage.remaining : 0;
-}
-
-/**
- * Dictation is speech-in only - no model call, no synthesis - so it must not
- * spend the orb's minutes. It gets its own daily budget, scaled off the same
- * per-tier minutes so a plan change moves both together.
- */
-const SCRIBE_TIER_MULTIPLE = 3;
-
-function scribeCapSeconds(tier, tierMinutes) {
-  const minutes = (tierMinutes?.[tier] ?? VOICE_TIER_MINUTES[tier] ?? 10) * SCRIBE_TIER_MULTIPLE;
-  return Math.round(minutes * 60);
 }
 
 async function scribeRemaining(userId, voiceConfig) {
   const config = voiceConfig ?? buildVoiceConfig(null);
   const tier = normalizeTier(await userTier(userId));
-  const counter = await voiceCounters().findOne({ key: `stt:${userId}:${voiceDay()}` });
-  return Math.max(0, scribeCapSeconds(tier, config.tierMinutes) - (counter?.count || 0));
-}
-
-function chargeScribe(userId, seconds) {
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    return;
-  }
-  voiceCounters()
-    .updateOne(
-      { key: `stt:${userId}:${voiceDay()}` },
-      {
-        $setOnInsert: { userId, date: voiceDay(), kind: 'stt' },
-        $inc: { count: Math.round(seconds) },
-      },
-      { upsert: true },
-    )
-    .catch((error) => logger.warn(`[voice] scribe metering write failed: ${error.message}`));
-}
-
-/** Wall-clock-ish charge; a failure must never break the reply. */
-function chargeVoice(userId, seconds) {
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    return;
-  }
-  const rounded = Math.round(seconds);
-  voiceCounters()
-    .updateOne(
-      { key: `voice:${userId}:${voiceDay()}` },
-      {
-        $setOnInsert: { userId, date: voiceDay(), kind: 'voice' },
-        $inc: { count: rounded },
-      },
-      { upsert: true },
-    )
-    .catch((error) => logger.warn(`[voice] metering write failed: ${error.message}`));
-  enforcer.record({
+  return scribeQuotaRemaining({
+    usage: getVoiceRuntime().usage,
     userId,
-    resource: 'voice',
-    value: rounded,
-    unit: 'seconds',
-    metadata: { kind: 'voice' },
+    tier,
+    config,
   });
 }
 
+async function ttsRemaining(userId) {
+  const tier = normalizeTier(await userTier(userId));
+  return ttsQuotaRemaining({ usage: getVoiceRuntime().usage, userId, tier });
+}
+
 /** Speech in is billed to one of two independent daily budgets. */
-function chargeVoiceOrScribe(userId, seconds, isScribe) {
+async function chargeVoiceOrScribe(userId, seconds, isScribe) {
   if (isScribe) {
-    chargeScribe(userId, seconds);
+    await chargeScribe(userId, seconds);
     return;
   }
-  chargeVoice(userId, seconds);
+  await chargeVoice(userId, seconds);
 }
 
 /** Rough speech duration of an opus clip (~32kbps) and of spoken text. */
 function audioSeconds(bytes) {
   return Math.min(bytes / 4000, 300);
-}
-/**
- * Read-aloud is a cheap TTS call, not a voice turn: it gets its own daily
- * character budget so reading a long reply cannot drain the orb's minutes.
- */
-const TTS_DAILY_CHARS = { free: 20000, lite: 50000, pro: 150000, enterprise: 300000 };
-
-async function ttsRemaining(userId) {
-  const tier = normalizeTier(await userTier(userId));
-  const cap = TTS_DAILY_CHARS[tier] ?? TTS_DAILY_CHARS.free;
-  const counter = await voiceCounters().findOne({ key: `tts:${userId}:${voiceDay()}` });
-  return Math.max(0, cap - (counter?.count || 0));
-}
-
-function chargeTts(userId, chars) {
-  if (!Number.isFinite(chars) || chars <= 0) {
-    return;
-  }
-  voiceCounters()
-    .updateOne(
-      { key: `tts:${userId}:${voiceDay()}` },
-      {
-        $setOnInsert: { userId, date: voiceDay(), kind: 'tts' },
-        $inc: { count: Math.round(chars) },
-      },
-      { upsert: true },
-    )
-    .catch(() => {});
 }
 
 router.get('/config', requireJwtAuth, configMiddleware, async (req, res) => {
@@ -249,10 +197,50 @@ router.get('/config', requireJwtAuth, configMiddleware, async (req, res) => {
   }
 });
 
+/**
+ * Short-lived voice session token. Clients offer `[token, 'baanzon.voice.v1']`
+ * on the realtime WebSocket; the server echoes only the public protocol.
+ * `{ purpose: 'scribe' }` also returns a signed context token for /stt.
+ */
+router.post('/session-token', requireJwtAuth, async (req, res) => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    return res.status(503).json({ error: 'voice_unavailable' });
+  }
+  try {
+    const userId = String(req.user.id);
+    const session = signVoiceSessionToken({
+      userId,
+      secret,
+      ttlSeconds: 120,
+      ...(typeof req.user.passwordVersion === 'number' ? { pv: req.user.passwordVersion } : {}),
+    });
+    const body = {
+      token: session.token,
+      expiresIn: session.expiresIn,
+      expiresAt: session.expiresAt,
+      protocol: VOICE_PROTOCOL,
+    };
+    if (req.body?.purpose === 'scribe') {
+      const context = signVoiceContextToken({
+        userId,
+        purpose: 'scribe',
+        secret,
+        ttlSeconds: 300,
+      });
+      body.contextToken = context.token;
+      body.contextExpiresIn = context.expiresIn;
+    }
+    return res.json(body);
+  } catch {
+    return res.status(503).json({ error: 'voice_unavailable' });
+  }
+});
+
 /** Speech in: base64 audio -> text (+ language when the engine reports it). */
 router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, res) => {
-  const { audio, language: requestedLanguage, purpose } = req.body ?? {};
-  const isScribe = purpose === 'scribe';
+  const { audio, language: requestedLanguage } = req.body ?? {};
+  const isScribe = Boolean(voiceContextFor(req, 'scribe'));
   if (typeof audio !== 'string' || audio.length === 0) {
     return res.status(400).json({ error: 'audio is required (base64)' });
   }
@@ -292,6 +280,7 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
         language: hint,
         audioFormat: detectAudioFormat(bytes),
         env: process.env,
+        timeoutMs: 30000,
       });
       if (bhashini.ok) {
         const text = bhashini.text.trim();
@@ -299,13 +288,18 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
           return res.status(422).json({ error: 'no speech detected' });
         }
         const language = resolveVoiceLang(bhashini.language ?? hint, text) ?? hint;
-        chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
+        await chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
+        const voiceContextToken = isScribe ? undefined : mintOrbContextToken(String(req.user.id));
         logger.debug(
           `[voice] stt ok lang=${language} engine=bhashini bytes=${bytes.length} ms=${
             Date.now() - startedAt
           }`,
         );
-        return res.json({ text, language });
+        return res.json({
+          text,
+          language,
+          ...(voiceContextToken ? { voiceContextToken } : {}),
+        });
       }
       logger.warn(`[voice] bhashini stt unavailable: ${bhashini.message}`);
     } catch (error) {
@@ -340,13 +334,18 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
       logger.warn(`[voice] stt dropped an unsupported language: ${String(reported).slice(0, 12)}`);
       return res.status(422).json({ error: 'unsupported language' });
     }
-    chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
+    await chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
+    const voiceContextToken = isScribe ? undefined : mintOrbContextToken(String(req.user.id));
     logger.debug(
       `[voice] stt ok lang=${language} reported=${reported || '?'} bytes=${bytes.length} ms=${
         Date.now() - startedAt
       }`,
     );
-    return res.json({ text, language });
+    return res.json({
+      text,
+      language,
+      ...(voiceContextToken ? { voiceContextToken } : {}),
+    });
   } catch (error) {
     logger.warn(`[voice] stt failed: ${error.message}`);
     return res.status(502).json({ error: 'transcription failed' });
@@ -359,8 +358,8 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
  * 503 `unconfigured` when Bhashini credentials are absent.
  */
 router.post('/stt/urdu', requireJwtAuth, configMiddleware, voiceLimiter, async (req, res) => {
-  const { audio, purpose } = req.body ?? {};
-  const isScribe = purpose === 'scribe';
+  const { audio } = req.body ?? {};
+  const isScribe = Boolean(voiceContextFor(req, 'scribe'));
   if (typeof audio !== 'string' || audio.length === 0) {
     return res.status(400).json({ error: 'audio is required (base64)' });
   }
@@ -399,6 +398,7 @@ router.post('/stt/urdu', requireJwtAuth, configMiddleware, voiceLimiter, async (
       language: 'ur',
       audioFormat: detectAudioFormat(bytes),
       env: process.env,
+      timeoutMs: 30000,
     });
     if (!result.ok) {
       if (result.code === 'unconfigured') {
@@ -412,11 +412,16 @@ router.post('/stt/urdu', requireJwtAuth, configMiddleware, voiceLimiter, async (
       return res.status(422).json({ error: 'no speech detected' });
     }
     const language = resolveVoiceLang('ur', text) ?? 'ur';
-    chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
+    await chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
+    const voiceContextToken = isScribe ? undefined : mintOrbContextToken(String(req.user.id));
     logger.debug(
       `[voice] urdu stt ok lang=${language} bytes=${bytes.length} ms=${Date.now() - startedAt}`,
     );
-    return res.json({ text, language });
+    return res.json({
+      text,
+      language,
+      ...(voiceContextToken ? { voiceContextToken } : {}),
+    });
   } catch (error) {
     logger.warn(`[voice] urdu stt failed: ${error.message}`);
     return res.status(502).json({ error: 'transcription failed', code: 'provider_failed' });
@@ -428,8 +433,11 @@ router.post('/tts', requireJwtAuth, ttsLimiter, async (req, res) => {
   const text = String(req.body?.text || '')
     .slice(0, 1200)
     .trim();
-  /** The orb's own replies are part of its voice turn, not read-aloud. */
-  const isOrb = req.body?.purpose === 'orb';
+  /**
+   * The orb's own replies are part of its voice turn, not read-aloud. Only a
+   * server-signed orb context token proves that; a body `purpose` is ignored.
+   */
+  const isOrb = Boolean(voiceContextFor(req, 'orb'));
   if (!text) {
     return res.status(400).json({ error: 'text is required' });
   }
@@ -453,10 +461,15 @@ router.post('/tts', requireJwtAuth, ttsLimiter, async (req, res) => {
   } catch {
     // Fail open on a counter read error; the reply still gets spoken.
   }
+  const controller = new AbortController();
+  res.on('close', () => controller.abort());
   try {
-    const audio = await synthesize(text, lang);
+    const audio = await synthesize(text, lang, process.env, {
+      signal: controller.signal,
+      timeoutMs: 30000,
+    });
     if (!isOrb) {
-      chargeTts(req.user.id, text.length);
+      await chargeTts(req.user.id, text.length);
     }
     res.setHeader('Content-Type', audio.mime);
     res.setHeader('Cache-Control', 'no-store');

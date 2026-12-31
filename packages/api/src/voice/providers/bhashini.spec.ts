@@ -1,4 +1,6 @@
 import {
+  BHASHINI_PIPELINE_NEGATIVE_TTL_MS,
+  BHASHINI_PIPELINE_TTL_MS,
   bhashiniAsr,
   bhashiniTts,
   getBhashiniCredentials,
@@ -300,5 +302,191 @@ describe('bhashiniAsr / bhashiniTts', () => {
       }),
     ).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('times out inference calls and reports a clean timeout error', async () => {
+    const fetchImpl = jest.fn(async (_url: string, init?: RequestInit) => {
+      const signal = init?.signal as AbortSignal;
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    });
+    const onError = jest.fn();
+    const wav = await bhashiniTts({
+      pipeline,
+      text: 'வணக்கம்',
+      language: 'ta',
+      fetchImpl,
+      timeoutMs: 15,
+      onError,
+    });
+    expect(wav).toBeNull();
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'timeout' }));
+  });
+
+  it('forwards a caller AbortSignal to the inference request', async () => {
+    const controller = new AbortController();
+    const fetchImpl = jest.fn(async (_url: string, init?: RequestInit) => {
+      const signal = init?.signal as AbortSignal;
+      return new Promise<Response>((_, reject) => {
+        if (signal.aborted) {
+          reject(new Error('aborted'));
+          return;
+        }
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    });
+    const onError = jest.fn();
+    controller.abort();
+    const text = await bhashiniAsr({
+      pipeline,
+      audio: Buffer.from('wav'),
+      language: 'ta',
+      fetchImpl,
+      signal: controller.signal,
+      onError,
+    });
+    expect(text).toBeNull();
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'aborted' }));
+  });
+});
+
+describe('Bhashini pipeline cache TTL and negative cache', () => {
+  const env = {
+    BHASHINI_USER_ID: 'u',
+    BHASHINI_ULCA_API_KEY: 'k',
+    BHASHINI_PIPELINE_ID: 'p1',
+  } as NodeJS.ProcessEnv;
+  const ttsPayload = {
+    pipelineResponse: [{ taskType: 'tts', audio: [{ audioContent: 'UklGRg==' }] }],
+  };
+
+  beforeEach(() => {
+    resetBhashiniPipelineCache();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('refreshes the pipeline config after the positive TTL expires', async () => {
+    let clock = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(pipelinePayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(ttsPayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(ttsPayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(pipelinePayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(ttsPayload) });
+
+    const first = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env,
+      fetchImpl,
+    });
+    expect(first.ok).toBe(true);
+    const second = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env,
+      fetchImpl,
+    });
+    expect(second.ok).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    clock += BHASHINI_PIPELINE_TTL_MS + 1;
+    const third = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env,
+      fetchImpl,
+    });
+    expect(third.ok).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+  });
+
+  it('remembers a failed pipeline briefly so ULCA is not hammered', async () => {
+    let clock = 2_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    const fetchImpl = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('ECONNRESET'))
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(pipelinePayload) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(ttsPayload) });
+
+    const failed = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env,
+      fetchImpl,
+    });
+    expect(failed).toMatchObject({ ok: false, code: 'provider_failed' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    const cachedFailure = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env,
+      fetchImpl,
+    });
+    expect(cachedFailure).toMatchObject({ ok: false, code: 'provider_failed' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    clock += BHASHINI_PIPELINE_NEGATIVE_TTL_MS + 1;
+    const recovered = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env,
+      fetchImpl,
+    });
+    expect(recovered.ok).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('deduplicates concurrent pipeline resolves for the same language', async () => {
+    let releasePipeline: (value: unknown) => void = () => {};
+    const pipelineGate = new Promise((resolve) => {
+      releasePipeline = resolve;
+    });
+    const fetchImpl = jest.fn(async (url: string): Promise<Response> => {
+      if (url.includes('/ulca/apis/v0/model/getModelsPipeline')) {
+        await pipelineGate;
+        return { ok: true, json: () => Promise.resolve(pipelinePayload) } as unknown as Response;
+      }
+      return { ok: true, json: () => Promise.resolve(ttsPayload) } as unknown as Response;
+    });
+
+    const pending = [
+      synthesizeWithBhashini({ text: 'ஒன்று', language: 'ta', env, fetchImpl }),
+      synthesizeWithBhashini({ text: 'இரண்டு', language: 'ta', env, fetchImpl }),
+    ];
+    await Promise.resolve();
+    releasePipeline(undefined);
+    const results = await Promise.all(pending);
+    expect(results.every((r) => r.ok)).toBe(true);
+    const pipelineCalls = fetchImpl.mock.calls.filter(([url]) =>
+      String(url).includes('getModelsPipeline'),
+    );
+    expect(pipelineCalls).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports timeout at the high-level adapter when the pipeline call stalls', async () => {
+    const fetchImpl = jest.fn(async (_url: string, init?: RequestInit) => {
+      const signal = init?.signal as AbortSignal;
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    });
+    const result = await synthesizeWithBhashini({
+      text: 'வணக்கம்',
+      language: 'ta',
+      env,
+      fetchImpl,
+      timeoutMs: 15,
+    });
+    expect(result).toMatchObject({ ok: false, code: 'timeout' });
   });
 });

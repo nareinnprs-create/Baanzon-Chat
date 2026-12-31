@@ -23,6 +23,8 @@ export const VOICE_STATUS_LABELS: Record<VoiceStatus, string> = {
   muted: L.statusMuted,
   error: L.statusError,
   unsupported: L.statusUnsupported,
+  offline: L.statusOffline,
+  interrupted: L.statusInterrupted,
 };
 
 /**
@@ -41,6 +43,10 @@ export function voiceStatusTone(status: VoiceStatus): string {
       return 'text-status-info';
     case 'error':
       return 'text-status-error';
+    case 'offline':
+      return 'text-status-warning';
+    case 'interrupted':
+      return 'text-status-warning';
     case 'muted':
     case 'unsupported':
     case 'idle':

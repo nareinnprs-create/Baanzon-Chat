@@ -5,6 +5,7 @@
  * multilingual accuracy beats streaming latency on a language flux cannot
  * handle, and the response carries the detected language.
  */
+import { linkAbortSignal, VoiceProviderError } from './liveness';
 
 /** Wraps raw linear16 mono PCM into a minimal WAV container (48-byte header). */
 export function encodeWav(pcm: Buffer, sampleRate = 16000): Buffer {
@@ -47,7 +48,7 @@ export function parseWhisperResponse(payload: unknown): WhisperSttResult | null 
   return { text, language };
 }
 
-export function sttWhisper(opts: {
+export async function sttWhisper(opts: {
   accountId: string;
   token: string;
   /** Raw linear16 mono PCM at `sampleRate`. */
@@ -57,21 +58,47 @@ export function sttWhisper(opts: {
   /** Pinned language hint; Whisper auto-detect mislabels short Urdu/Indic clips. */
   language?: string;
   signal?: AbortSignal;
+  /** Total request deadline (default 15s). */
+  timeoutMs?: number;
+  /** Optional observer for timeouts/upstream failures; the return stays null. */
+  onError?: (error: VoiceProviderError) => void;
 }): Promise<WhisperSttResult | null> {
   const model = opts.model || '@cf/openai/whisper-large-v3-turbo';
   const url = `https://api.cloudflare.com/client/v4/accounts/${opts.accountId}/ai/run/${model}`;
   const language = opts.language?.trim();
-  return fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${opts.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      audio: encodeWav(opts.audio, opts.sampleRate).toString('base64'),
-      ...(language && language !== 'auto' ? { language } : {}),
-    }),
-    signal: opts.signal,
-  })
-    .then(async (res) => (res.ok ? parseWhisperResponse(await res.json().catch(() => null)) : null))
-    .catch(() => null);
+  const timeoutMs = opts.timeoutMs ?? 15_000;
+  const link = linkAbortSignal(timeoutMs, opts.signal);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${opts.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        audio: encodeWav(opts.audio, opts.sampleRate).toString('base64'),
+        ...(language && language !== 'auto' ? { language } : {}),
+      }),
+      signal: link.signal,
+    });
+    if (!res.ok) {
+      opts.onError?.(
+        new VoiceProviderError('http', `Whisper STT failed: ${res.status}`, { status: res.status }),
+      );
+      return null;
+    }
+    return parseWhisperResponse(await res.json().catch(() => null));
+  } catch (err) {
+    let error: VoiceProviderError;
+    if (link.timedOut()) {
+      error = new VoiceProviderError('timeout', `Whisper STT timed out after ${timeoutMs}ms`);
+    } else if (opts.signal?.aborted) {
+      error = new VoiceProviderError('aborted', 'Whisper STT aborted');
+    } else {
+      error = new VoiceProviderError('network', (err as Error)?.message || 'Whisper STT failed');
+    }
+    opts.onError?.(error);
+    return null;
+  } finally {
+    link.cleanup();
+  }
 }
 
 /**

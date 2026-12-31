@@ -130,6 +130,32 @@ export default function useChatHelpers(index = 0, paramId?: string) {
     [queryParam, queryClient],
   );
 
+  /** Event-driven message updates for the voice bridge (SSE deltas land in
+   *  the messages query cache via setMessages). */
+  const subscribeMessages = useCallback(
+    (listener: (messages: TMessage[], conversationKey: string) => void) => {
+      return queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated') {
+          return;
+        }
+        const queryKey = event.query.queryKey;
+        if (!Array.isArray(queryKey) || queryKey[0] !== QueryKeys.messages) {
+          return;
+        }
+        const data = event.query.state.data as TMessage[] | undefined;
+        if (!Array.isArray(data)) {
+          return;
+        }
+        listener(data, typeof queryKey[1] === 'string' ? queryKey[1] : '');
+      });
+    },
+    [queryClient],
+  );
+
+  const isSubmittingRef = useRef(isSubmitting);
+  isSubmittingRef.current = isSubmitting;
+  const getIsSubmitting = useCallback(() => isSubmittingRef.current, []);
+
   /* Conversation */
   // const setActiveConvos = useSetRecoilState(store.activeConversations);
 
@@ -399,6 +425,8 @@ export default function useChatHelpers(index = 0, paramId?: string) {
       setIsSubmitting,
       getMessages,
       setMessages,
+      subscribeMessages,
+      getIsSubmitting,
       setSiblingIdx,
       latestMessageId,
       latestMessageDepth,
@@ -431,6 +459,8 @@ export default function useChatHelpers(index = 0, paramId?: string) {
       setIsSubmitting,
       getMessages,
       setMessages,
+      subscribeMessages,
+      getIsSubmitting,
       setSiblingIdx,
       latestMessageId,
       latestMessageDepth,

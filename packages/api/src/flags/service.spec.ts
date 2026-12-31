@@ -1,3 +1,4 @@
+import { FEATURE_FLAG_DEFAULTS } from 'librechat-data-provider';
 import type { FlagOverrideRow, FlagOverrideStore } from './types';
 import { createFlagService, resolveFlagMap } from './service';
 
@@ -24,28 +25,43 @@ function twoRowStore(rowsForGet?: FlagOverrideRow[]): FlagOverrideStore {
 
 describe('resolveFlagMap', () => {
   it('falls back to the ship defaults when nothing is set', () => {
-    expect(resolveFlagMap(undefined, [])).toEqual({
-      'workspace.projects': true,
-      'deepResearch.ui': true,
-      'workflow.builder': true,
-    });
+    expect(resolveFlagMap(undefined, [])).toEqual(FEATURE_FLAG_DEFAULTS);
+  });
+
+  it('preserves current voice behavior by default (WS on, WebRTC/tools off)', () => {
+    const flags = resolveFlagMap(undefined, []);
+    expect(flags['voice.realtime']).toBe(true);
+    expect(flags['voice.webrtc']).toBe(false);
+    expect(flags['voice.visual']).toBe(true);
+    expect(flags['voice.tools']).toBe(false);
+    expect(flags['voice.provider.flux']).toBe(true);
+    expect(flags['voice.provider.aura']).toBe(true);
   });
 
   it('applies config levers over the defaults', () => {
     expect(resolveFlagMap({ 'workspace.projects': false, 'workflow.builder': false }, [])).toEqual({
+      ...FEATURE_FLAG_DEFAULTS,
       'workspace.projects': false,
-      'deepResearch.ui': true,
       'workflow.builder': false,
     });
   });
 
   it('lets a global DB override outrank both the default and the config lever', () => {
     const overrides = [row({ key: 'workspace.projects', scope: 'global', value: true })];
-    expect(resolveFlagMap({ 'workspace.projects': false }, overrides)).toEqual({
-      'workspace.projects': true,
-      'deepResearch.ui': true,
-      'workflow.builder': true,
-    });
+    expect(resolveFlagMap({ 'workspace.projects': false }, overrides)).toEqual(
+      FEATURE_FLAG_DEFAULTS,
+    );
+  });
+
+  it('lets a voice kill switch override a config lever', () => {
+    const overrides = [
+      row({ key: 'voice.realtime', scope: 'global', value: false }),
+      row({ key: 'voice.webrtc', scope: 'organization', value: true }),
+    ];
+    const flags = resolveFlagMap({ 'voice.realtime': true, 'voice.webrtc': false }, overrides);
+    expect(flags['voice.realtime']).toBe(false);
+    expect(flags['voice.webrtc']).toBe(true);
+    expect(flags['voice.provider.flux']).toBe(true);
   });
 
   it('lets an organization override outrank a global one and other keys stay put', () => {
@@ -64,11 +80,9 @@ describe('resolveFlagMap', () => {
       row({ key: 'stale.removed.flag', scope: 'global', value: true }),
       row({ key: 'workspace.projects', scope: 'global', value: false }),
     ];
-    expect(Object.keys(resolveFlagMap(undefined, overrides)).sort()).toEqual([
-      'deepResearch.ui',
-      'workflow.builder',
-      'workspace.projects',
-    ]);
+    expect(Object.keys(resolveFlagMap(undefined, overrides)).sort()).toEqual(
+      Object.keys(FEATURE_FLAG_DEFAULTS).sort(),
+    );
     expect(resolveFlagMap(undefined, overrides)['workspace.projects']).toBe(false);
   });
 
@@ -90,7 +104,7 @@ describe('createFlagService', () => {
 
     expect(store.listFlagOverrides).toHaveBeenCalledWith('64b64b64b64b64b64b64b640');
     expect(flags).toEqual({
-      'workspace.projects': true,
+      ...FEATURE_FLAG_DEFAULTS,
       'deepResearch.ui': false,
       'workflow.builder': false,
     });

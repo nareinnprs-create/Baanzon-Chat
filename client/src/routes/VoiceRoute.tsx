@@ -1,21 +1,24 @@
+import { Navigate, useInRouterContext } from 'react-router-dom';
 import { Provider } from 'jotai';
-import useDiyaChatTurn from '~/components/Voice/useDiyaChatTurn';
 import { VoicePanel } from '~/components/Voice';
 
 /**
- * Route shell for Voice: renders the full voice workspace (header, orb and
- * visualizer, transcript, controls, recent/help) with mobile-safe layout.
+ * Route shell for Voice.
  *
- * The session rides the real chat pipeline (same as the header overlay), so a
- * spoken exchange on this page is recorded in the conversation instead of
- * disappearing when the page closes. The per-mount Jotai store isolates the
- * session's atoms from the rest of the app.
+ * Inside the app router, `/voice` redirects to `/c/new?voice=1` where the
+ * unified Diya overlay opens inside the live chat session, so every spoken
+ * exchange is recorded in the conversation (and "Continue in chat" lands on
+ * the thread). Outside a router (bare route mounts, tests) it renders the full
+ * workspace directly with the panel's stateless turn fallback.
  */
 export default function VoiceRoute() {
-  const chatTurn = useDiyaChatTurn();
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <Navigate to="/c/new?voice=1" replace={true} />;
+  }
   return (
     <Provider>
-      <VoicePanel variant="page" turn={chatTurn} />
+      <VoicePanel variant="page" />
     </Provider>
   );
 }

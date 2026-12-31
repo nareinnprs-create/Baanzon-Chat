@@ -1,11 +1,26 @@
 const mockTranscribeBhashini = jest.fn();
 const mockIsBhashiniConfigured = jest.fn();
 const mockSynthesize = jest.fn();
+const mockVerifyContext = jest.fn(() => null);
+const mockVoiceQuota = jest.fn(async () => 600);
+const mockScribeQuota = jest.fn(async () => 1800);
+const mockTtsQuota = jest.fn(async () => 20000);
+const mockAddUsed = jest.fn(async () => {});
+const mockSignSession = jest.fn(() => ({
+  token: 'session-token',
+  expiresIn: 120,
+  expiresAt: 123,
+}));
+const mockSignContext = jest.fn(() => ({ token: 'ctx-token', expiresIn: 300 }));
 
 jest.mock(
   '@librechat/api',
   () => ({
-    buildVoiceConfig: (yaml) => ({ ...(yaml || {}), tierMinutes: { free: 10 } }),
+    buildVoiceConfig: (yaml) => ({
+      ...(yaml || {}),
+      tierMinutes: { free: 10 },
+      scribeTierMultiple: 3,
+    }),
     voiceClientConfig: (config, remaining) => ({
       enabled: true,
       voices: [],
@@ -27,8 +42,20 @@ jest.mock(
       return reported || 'en';
     },
     VOICE_TIER_MINUTES: { free: 10 },
+    VOICE_PROTOCOL: 'baanzon.voice.v1',
     transcribeWithBhashini: (...args) => mockTranscribeBhashini(...args),
     isBhashiniConfigured: (...args) => mockIsBhashiniConfigured(...args),
+    verifyVoiceContextToken: (...args) => mockVerifyContext(...args),
+    signVoiceSessionToken: (...args) => mockSignSession(...args),
+    signVoiceContextToken: (...args) => mockSignContext(...args),
+    voiceQuotaRemaining: (...args) => mockVoiceQuota(...args),
+    scribeQuotaRemaining: (...args) => mockScribeQuota(...args),
+    ttsQuotaRemaining: (...args) => mockTtsQuota(...args),
+    ioredisClient: null,
+    createVoiceRuntime: jest.fn(() => ({
+      usage: { getUsed: jest.fn(async () => 0), addUsed: (...args) => mockAddUsed(...args) },
+      close: jest.fn(),
+    })),
   }),
   { virtual: true },
 );
@@ -96,6 +123,13 @@ describe('voice route Bhashini wiring', () => {
     mockTranscribeBhashini.mockReset();
     mockIsBhashiniConfigured.mockReset();
     mockSynthesize.mockReset();
+    mockVerifyContext.mockReset().mockReturnValue(null);
+    mockVoiceQuota.mockReset().mockResolvedValue(600);
+    mockScribeQuota.mockReset().mockResolvedValue(1800);
+    mockTtsQuota.mockReset().mockResolvedValue(20000);
+    mockAddUsed.mockReset().mockResolvedValue(undefined);
+    mockSignSession.mockClear();
+    mockSignContext.mockClear();
   });
 
   it('fails closed with 503 unconfigured on the dedicated Urdu route without Bhashini env', async () => {
@@ -119,7 +153,11 @@ describe('voice route Bhashini wiring', () => {
       .post('/api/voice/stt/urdu')
       .send({ audio: WAV_BASE64, purpose: 'scribe' });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ text: 'السلام علیکم', language: 'ur' });
+    expect(res.body).toEqual({
+      text: 'السلام علیکم',
+      language: 'ur',
+      voiceContextToken: 'ctx-token',
+    });
     expect(mockTranscribeBhashini).toHaveBeenCalledWith(
       expect.objectContaining({ language: 'ur', audioFormat: 'wav' }),
     );
@@ -146,7 +184,11 @@ describe('voice route Bhashini wiring', () => {
       .post('/api/voice/stt')
       .send({ audio: WAV_BASE64, language: 'ta' });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ text: 'வணக்கம்', language: 'ta' });
+    expect(res.body).toEqual({
+      text: 'வணக்கம்',
+      language: 'ta',
+      voiceContextToken: 'ctx-token',
+    });
     expect(mockTranscribeBhashini).toHaveBeenCalledWith(
       expect.objectContaining({ language: 'ta' }),
     );
@@ -173,5 +215,70 @@ describe('voice route Bhashini wiring', () => {
     expect(res.status).toBe(200);
     expect(res.headers['x-voice-engine']).toBe('bhashini');
     expect(res.headers['content-type']).toContain('audio/wav');
+  });
+
+  it('mints a short-lived session token and non-secret protocol', async () => {
+    const app = buildApp();
+    const res = await request(app).post('/api/voice/session-token').send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      token: 'session-token',
+      expiresIn: 120,
+      protocol: 'baanzon.voice.v1',
+    });
+    expect(res.body.contextToken).toBeUndefined();
+
+    const scribe = await request(app).post('/api/voice/session-token').send({ purpose: 'scribe' });
+    expect(scribe.body.contextToken).toBe('ctx-token');
+    expect(mockSignContext).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'scribe' }));
+  });
+
+  it('does not trust body purpose=orb without a signed orb context token', async () => {
+    mockTtsQuota.mockResolvedValue(0);
+    const app = buildApp();
+    const res = await request(app)
+      .post('/api/voice/tts')
+      .send({ text: 'Hello', lang: 'en', purpose: 'orb' });
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: 'read_aloud_limit' });
+    expect(mockSynthesize).not.toHaveBeenCalled();
+
+    mockTtsQuota.mockResolvedValue(100);
+    mockVerifyContext.mockImplementation((_token, _secret, purpose) =>
+      purpose === 'orb' ? { userId: 'u1', purpose: 'orb' } : null,
+    );
+    mockSynthesize.mockResolvedValue({
+      buffer: Buffer.from('RIFF'),
+      mime: 'audio/wav',
+      engine: 'aura',
+    });
+    const allowed = await request(app)
+      .post('/api/voice/tts')
+      .send({ text: 'Hello', lang: 'en', purpose: 'orb', voiceContextToken: 'orb-token' });
+    expect(allowed.status).toBe(200);
+    expect(mockAddUsed).not.toHaveBeenCalledWith('tts', 'u1', expect.any(Number));
+  });
+
+  it('does not trust body purpose=scribe without a signed scribe token', async () => {
+    mockIsBhashiniConfigured.mockReturnValue(true);
+    mockTranscribeBhashini.mockResolvedValue({ ok: true, text: 'السلام', language: 'ur' });
+    mockVoiceQuota.mockResolvedValue(0);
+    const app = buildApp();
+    const denied = await request(app)
+      .post('/api/voice/stt/urdu')
+      .send({ audio: WAV_BASE64, purpose: 'scribe' });
+    expect(denied.status).toBe(429);
+    expect(denied.body).toEqual({ error: 'voice_quota_exhausted' });
+
+    mockVoiceQuota.mockResolvedValue(600);
+    mockScribeQuota.mockResolvedValue(1800);
+    mockVerifyContext.mockImplementation((_token, _secret, purpose) =>
+      purpose === 'scribe' ? { userId: 'u1', purpose: 'scribe' } : null,
+    );
+    const allowed = await request(app)
+      .post('/api/voice/stt/urdu')
+      .send({ audio: WAV_BASE64, purpose: 'scribe', voiceContextToken: 'scribe-token' });
+    expect(allowed.status).toBe(200);
+    expect(mockAddUsed).toHaveBeenCalledWith('stt', 'u1', expect.any(Number));
   });
 });

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import type {
   VoiceOptions,
   VoiceStatus,
@@ -17,25 +17,38 @@ import {
   voiceErrorAtom,
   voiceMicLevelAtom,
   voiceMutedAtom,
+  voiceOutputLevelAtom,
   voiceStatusAtom,
   voiceTranscriptsAtom,
 } from '~/components/Voice/atoms';
+import { announceDiyaOpen, setDiyaSessionActive } from '~/components/Voice/events';
 import {
   createVoiceActivityDetector,
   createWebAudioVadSampler,
   isDiyaVoiceSupported,
 } from '~/utils/voice';
+import { mapMicError } from '~/utils/voice/devices';
 import {
   getFallbackPlayer,
   getPlaybackContext,
   playBuffer,
   primeOutput,
+  readOutputLevel,
 } from '~/utils/voice/output';
 import { normalizeVoiceLang, synthesizeSpeech, transcribeAudio } from '~/components/Voice/audio';
 import { chunkForSpeech as chunkTextForSpeech } from '~/components/Chat/Input/Voice/speech';
 import { VoiceQuotaError } from '~/components/Voice/audio';
 import { VOICE_LABELS } from '~/components/Voice/labels';
 import { DiyaTurnError } from '~/components/Voice/api';
+import { DIYA_CHAT_REPLY_TIMEOUT_MS } from '~/hooks/Chat/diyaChatBridge';
+
+/** Default turn timeout: aligned with `diya.clientTurnTimeoutMs` / V2 chat bridge (180s). */
+export const DIYA_TURN_TIMEOUT_MS = DIYA_CHAT_REPLY_TIMEOUT_MS;
+
+export type DiyaVoiceHookOptions = VoiceOptions & {
+  /** Optional per-session override for the turn timeout (ms). */
+  turnTimeoutMs?: number;
+};
 
 /** The session surface returned by {@link useDiyaVoice}. */
 export interface UseDiyaVoiceResult {
@@ -45,10 +58,10 @@ export interface UseDiyaVoiceResult {
   muted: boolean;
   /** `true` right after the user barges in on the assistant. */
   bargeIn: boolean;
-  /** Latest microphone amplitude in 0..1. */
-  micLevel: number;
   transcripts: VoiceTranscript[];
   error: string | null;
+  /** True while the last failed turn can be retried without leaving the call. */
+  canRetryTurn: boolean;
   start: () => Promise<void>;
   stop: () => void;
   /** Starts when idle, stops while active. */
@@ -56,6 +69,10 @@ export interface UseDiyaVoiceResult {
   setMuted: (muted: boolean) => void;
   /** Cancels the current turn or speech immediately. */
   interrupt: () => void;
+  /** Re-runs the last failed turn while the session is still live. */
+  retryTurn: () => void;
+  /** Clears the transcript and starts a fresh session. */
+  newSession: () => void;
 }
 
 const DEFAULT_TICK_MS = 100;
@@ -70,8 +87,8 @@ const ACTIVE_STATUSES: readonly VoiceStatus[] = [
 const HISTORY_TURNS = 12;
 /** Guard against one endless recording (e.g. a stuck VAD). */
 const MAX_UTTERANCE_MS = 45000;
-/** A turn that never answers must not leave the orb thinking forever. */
-const TURN_TIMEOUT_MS = 45000;
+/** Legacy local constant retained for tests; the turn timeout is DIYA_TURN_TIMEOUT_MS. */
+const TURN_TIMEOUT_MS = DIYA_TURN_TIMEOUT_MS;
 /** Recordings shorter than this are noise, not speech. */
 const MIN_UTTERANCE_MS = 250;
 /** Rejects clicks and single-sample spikes before a recording starts. */
@@ -86,7 +103,29 @@ function isActive(status: VoiceStatus): boolean {
 }
 
 /** How microphone capture ended; `unavailable` degrades without VAD, the rest decide the session. */
-type CaptureOutcome = 'unavailable' | 'ok' | 'denied' | 'failed';
+type CaptureOutcome =
+  | 'unavailable'
+  | 'ok'
+  | 'denied'
+  | 'inUse'
+  | 'overconstrained'
+  | 'notFound'
+  | 'failed';
+
+function captureErrorLabel(outcome: CaptureOutcome): string {
+  switch (outcome) {
+    case 'denied':
+      return VOICE_LABELS.micPermissionDenied;
+    case 'inUse':
+      return VOICE_LABELS.micInUse;
+    case 'overconstrained':
+      return VOICE_LABELS.micOverconstrained;
+    case 'notFound':
+      return VOICE_LABELS.micUnavailable;
+    default:
+      return VOICE_LABELS.micUnavailable;
+  }
+}
 
 function turnErrorLabel(caught: unknown): string {
   if (caught instanceof DiyaTurnError) {
@@ -97,6 +136,8 @@ function turnErrorLabel(caught: unknown): string {
         return VOICE_LABELS.turnDenied;
       case 'invalid':
         return VOICE_LABELS.turnInvalid;
+      case 'quota':
+        return VOICE_LABELS.quotaReached;
       default:
         return VOICE_LABELS.turnUpstream;
     }
@@ -131,7 +172,7 @@ function pickRecorderMime(): string | undefined {
  * there is no restart dead-zone after a reply; the same VAD cancels playback
  * on barge-in and immediately records the interruption.
  */
-export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
+export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceResult {
   const {
     turn: injectedTurn,
     language: pinnedLanguage,
@@ -141,19 +182,28 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     onTranscript,
     token,
     captureTurnAttachment,
+    audioDeviceId,
+    turnTimeoutMs,
   } = options;
 
   const status = useAtomValue(voiceStatusAtom);
   const muted = useAtomValue(voiceMutedAtom);
   const bargeIn = useAtomValue(voiceBargeInAtom);
-  const micLevel = useAtomValue(voiceMicLevelAtom);
   const transcripts = useAtomValue(voiceTranscriptsAtom);
   const error = useAtomValue(voiceErrorAtom);
+
+  const jotaiStore = useStore();
+  const turnTimeoutRef = useRef(turnTimeoutMs ?? TURN_TIMEOUT_MS);
+  turnTimeoutRef.current =
+    typeof turnTimeoutMs === 'number' && Number.isFinite(turnTimeoutMs) && turnTimeoutMs > 0
+      ? turnTimeoutMs
+      : TURN_TIMEOUT_MS;
 
   const setStatus = useSetAtom(voiceStatusAtom);
   const setMutedAtom = useSetAtom(voiceMutedAtom);
   const setBargeIn = useSetAtom(voiceBargeInAtom);
   const setMicLevel = useSetAtom(voiceMicLevelAtom);
+  const setOutputLevel = useSetAtom(voiceOutputLevelAtom);
   const setError = useSetAtom(voiceErrorAtom);
   const upsertTranscript = useSetAtom(upsertVoiceTranscriptAtom);
   const appendTranscript = useSetAtom(appendVoiceTranscriptAtom);
@@ -169,6 +219,15 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
   const utteranceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const turnControllerRef = useRef<AbortController | null>(null);
+  const lastFailedTurnRef = useRef<{
+    text: string;
+    attachment?: VoiceTurnAttachment | null;
+  } | null>(null);
+  const [canRetryTurn, setCanRetryTurn] = useState(false);
+  const trackEndedRef = useRef<(() => void) | null>(null);
+  const deviceIdRef = useRef(audioDeviceId);
+  deviceIdRef.current = audioDeviceId;
+  const prevDeviceIdRef = useRef(audioDeviceId);
 
   const speakingRef = useRef(false);
   /** Incremented on every cancel so a stale sentence loop stops. */
@@ -194,6 +253,8 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
   const vadRef = useRef(vad);
   const tickMsRef = useRef(tickMs);
   const tokenRef = useRef(token);
+  /** Server-signed orb context from the latest /stt turn, passed to /tts. */
+  const orbContextTokenRef = useRef<string | null>(null);
   const transcriptsRef = useRef<VoiceTranscript[]>(transcripts);
   const startRef = useRef<() => Promise<void>>(async () => undefined);
   /** Language detected by the last transcription; used when the reply text is Latin. */
@@ -245,11 +306,12 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
   const finishSpeaking = useCallback(() => {
     speakingRef.current = false;
     releasePlaybackRef.current = null;
+    setOutputLevel(0);
     if (!stoppedRef.current && !mutedRef.current) {
       setBargeIn(false);
       setStatus('listening');
     }
-  }, [setBargeIn, setStatus]);
+  }, [setBargeIn, setOutputLevel, setStatus]);
 
   /** Stops audio playback and aborts any in-flight turn. */
   const cancelPlayback = useCallback(() => {
@@ -257,6 +319,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     turnControllerRef.current = null;
     speakingRef.current = false;
     bargeStreakRef.current = 0;
+    setOutputLevel(0);
     // Bumping the token stops a sentence loop that is between chunks, so the
     // rest of the reply cannot play over the user who just interrupted.
     speakTokenRef.current += 1;
@@ -277,7 +340,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     // Web Audio path: stop the source and settle its promise.
     playingRef.current?.stop();
     playingRef.current = null;
-  }, []);
+  }, [setOutputLevel]);
 
   const teardownCapture = useCallback(() => {
     clearTimer();
@@ -295,10 +358,25 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     samplerRef.current?.dispose();
     samplerRef.current = null;
     detectorRef.current = null;
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    const stream = streamRef.current;
     streamRef.current = null;
+    const ended = trackEndedRef.current;
+    trackEndedRef.current = null;
+    if (stream != null && ended != null) {
+      stream.getTracks().forEach((track) => {
+        try {
+          if (typeof track.removeEventListener === 'function') {
+            track.removeEventListener('ended', ended);
+          }
+        } catch {
+          /* already released */
+        }
+      });
+    }
+    stream?.getTracks().forEach((track) => track.stop());
     setMicLevel(0);
-  }, [clearTimer, clearUtteranceTimer, setMicLevel]);
+    setOutputLevel(0);
+  }, [clearTimer, clearUtteranceTimer, setMicLevel, setOutputLevel]);
 
   const teardown = useCallback(() => {
     stoppedRef.current = true;
@@ -316,6 +394,17 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     teardownCapture();
   }, [cancelPlayback, teardownCapture]);
 
+  const clearStreamingAssistant = useCallback(() => {
+    const current = jotaiStore.get(voiceTranscriptsAtom);
+    const next = current.filter(
+      (line) =>
+        !(line.role === 'assistant' && !line.final && line.id.startsWith('chat-assistant-')),
+    );
+    if (next.length !== current.length) {
+      jotaiStore.set(voiceTranscriptsAtom, next);
+    }
+  }, [jotaiStore]);
+
   const handleTurn = useCallback(
     async (text: string, attachment?: VoiceTurnAttachment | null) => {
       const turnFn = turnRef.current;
@@ -326,7 +415,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
       const timeout = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, TURN_TIMEOUT_MS);
+      }, turnTimeoutRef.current);
       // Mic off while Diya thinks and speaks; the VAD stays on for barge-in.
       stopRecordingRef.current();
       if (!mutedRef.current) {
@@ -337,7 +426,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
           ? await turnFn(
               text,
               transcriptsRef.current
-                .filter((line) => line.final)
+                .filter((line) => line.final && !line.id.startsWith('chat-tool-'))
                 .slice(-HISTORY_TURNS)
                 .map((line) => ({ role: line.role, content: line.text })),
               controller.signal,
@@ -348,6 +437,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         clearTimeout(timeout);
         if (controller.signal.aborted || stoppedRef.current) {
           if (timedOut) {
+            clearStreamingAssistant();
             setError(VOICE_LABELS.turnTimeout);
             if (!mutedRef.current) {
               setStatus('listening');
@@ -356,21 +446,44 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
           return;
         }
         turnControllerRef.current = null;
-        const transcript: VoiceTranscript = {
-          id: `assistant-${Date.now()}`,
-          role: 'assistant',
-          text: reply,
-          final: true,
-          at: Date.now(),
-        };
-        appendTranscript(transcript);
+        const current = jotaiStore.get(voiceTranscriptsAtom);
+        const streaming = [...current]
+          .reverse()
+          .find(
+            (line) =>
+              line.role === 'assistant' &&
+              line.id.startsWith('chat-assistant-') &&
+              line.text === reply,
+          );
+        let transcript: VoiceTranscript;
+        if (streaming != null) {
+          transcript = streaming.final
+            ? streaming
+            : { ...streaming, text: reply, final: true, at: Date.now() };
+          const withoutStreaming = current.filter((line) => line.id !== streaming.id);
+          jotaiStore.set(voiceTranscriptsAtom, [...withoutStreaming, transcript]);
+        } else {
+          transcript = {
+            id: `assistant-${Date.now()}`,
+            role: 'assistant',
+            text: reply,
+            final: true,
+            at: Date.now(),
+          };
+          appendTranscript(transcript);
+        }
         onTranscriptRef.current?.(transcript);
+        lastFailedTurnRef.current = null;
+        setCanRetryTurn(false);
         setError(null);
         speakRef.current(reply);
       } catch (caught) {
         clearTimeout(timeout);
         if (controller.signal.aborted || stoppedRef.current) {
+          clearStreamingAssistant();
           if (timedOut && !stoppedRef.current) {
+            lastFailedTurnRef.current = { text, attachment };
+            setCanRetryTurn(true);
             setError(VOICE_LABELS.turnTimeout);
             if (!mutedRef.current) {
               setStatus('listening');
@@ -379,14 +492,24 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
           return;
         }
         turnControllerRef.current = null;
-        // A failed turn is not fatal: surface it and give the floor back.
+        clearStreamingAssistant();
+        if (caught instanceof DiyaTurnError && caught.code === 'quota') {
+          // Daily minutes exhausted (429): end the session cleanly.
+          teardown();
+          setError(VOICE_LABELS.quotaReached);
+          setStatus('error');
+          return;
+        }
+        // A failed turn is not fatal: surface it, allow retry and give the floor back.
+        lastFailedTurnRef.current = { text, attachment };
+        setCanRetryTurn(true);
         setError(turnErrorLabel(caught));
         if (!mutedRef.current) {
           setStatus('listening');
         }
       }
     },
-    [appendTranscript, setError, setStatus],
+    [appendTranscript, clearStreamingAssistant, jotaiStore, setError, setStatus, teardown],
   );
 
   /** Sends one recorded utterance to the server for transcription, then the turn. */
@@ -399,7 +522,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         return;
       }
       try {
-        const { text, language } = await transcribeAudio(
+        const { text, language, voiceContextToken } = await transcribeAudio(
           blob,
           tokenRef.current,
           pinnedLanguageRef.current || undefined,
@@ -407,6 +530,9 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         );
         if (!text || stoppedRef.current) {
           return;
+        }
+        if (voiceContextToken) {
+          orbContextTokenRef.current = voiceContextToken;
         }
         if (pinnedLanguageRef.current) {
           // A pinned language is the user's answer to Whisper's confusion;
@@ -423,7 +549,11 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         const attachment = captureAttachmentRef.current?.() ?? null;
         const visual =
           attachment != null && attachment.frames.length > 0
-            ? { sources: attachment.sources, frames: attachment.frames.length }
+            ? {
+                sources: attachment.sources,
+                frames: attachment.frames.length,
+                thumbnail: attachment.frames[0]?.image,
+              }
             : undefined;
         const transcript: VoiceTranscript = {
           id: `u-${Date.now()}`,
@@ -438,15 +568,18 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         void handleTurn(text, attachment);
       } catch (caught) {
         if (!stoppedRef.current) {
-          setError(
-            caught instanceof VoiceQuotaError
-              ? VOICE_LABELS.quotaReached
-              : VOICE_LABELS.errorDescription,
-          );
+          if (caught instanceof VoiceQuotaError) {
+            // Quota is terminal for today: release the mic and end cleanly.
+            teardown();
+            setError(VOICE_LABELS.quotaReached);
+            setStatus('error');
+          } else {
+            setError(VOICE_LABELS.errorDescription);
+          }
         }
       }
     },
-    [handleTurn, setError, upsertTranscript],
+    [handleTurn, setError, setStatus, teardown, upsertTranscript],
   );
 
   /** Starts a fresh recording segment (no-op while one is running). */
@@ -541,7 +674,13 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
         }
         let blob: Blob;
         try {
-          blob = await synthesizeSpeech(piece, lang, tokenRef.current, 'orb');
+          blob = await synthesizeSpeech(
+            piece,
+            lang,
+            tokenRef.current,
+            'orb',
+            orbContextTokenRef.current,
+          );
         } catch (caught) {
           // A dead provider must not be retried sentence by sentence, and it
           // must not look like success: surface it instead of staying silent.
@@ -623,12 +762,18 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
           break;
         }
       }
+      if (quotaHit) {
+        teardown();
+        setError(VOICE_LABELS.quotaReached);
+        setStatus('error');
+        return;
+      }
       if (failed) {
-        setError(quotaHit ? VOICE_LABELS.quotaReached : VOICE_LABELS.speakFailed);
+        setError(VOICE_LABELS.speakFailed);
       }
       finishSpeaking();
     },
-    [finishSpeaking, primePlayer, setError, setStatus],
+    [finishSpeaking, primePlayer, setError, setStatus, teardown],
   );
 
   const speakRef = useRef(speak);
@@ -641,20 +786,47 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     }
     let stream: MediaStream;
     try {
+      const deviceId = deviceIdRef.current;
       // Echo cancellation keeps Diya's own voice out of the VAD, so only the
       // user's speech counts as barge-in.
       stream = await mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+        },
         video: false,
       });
     } catch (caught) {
       streamRef.current = null;
-      const denied =
-        caught instanceof Error &&
-        (caught.name === 'NotAllowedError' || caught.name === 'SecurityError');
-      return denied ? 'denied' : 'failed';
+      return mapMicError(caught);
+    }
+    if (stoppedRef.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      return 'ok';
     }
     streamRef.current = stream;
+    // Track-ended: device unplugged or OS revoked the mic. End cleanly instead
+    // of sitting on a dead stream.
+    const handleTrackEnded = () => {
+      if (stoppedRef.current || streamRef.current !== stream) {
+        return;
+      }
+      teardownCapture();
+      setBargeIn(false);
+      setError(VOICE_LABELS.micDisconnected);
+      setStatus('error');
+    };
+    trackEndedRef.current = handleTrackEnded;
+    stream.getTracks().forEach((track) => {
+      try {
+        if (typeof track.addEventListener === 'function') {
+          track.addEventListener('ended', handleTrackEnded);
+        }
+      } catch {
+        /* older track implementations */
+      }
+    });
     const handle = createWebAudioVadSampler(stream);
     if (handle == null) {
       // No analyser means no way to know when the user speaks, so the session
@@ -678,6 +850,7 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
       }
       const level = sampler.sample();
       setMicLevel(level);
+      setOutputLevel(speakingRef.current ? readOutputLevel() : 0);
       const transition = detector.push(level);
 
       // While Diya holds the floor, only sustained loud input interrupts. A
@@ -704,7 +877,15 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
       }
     }, tickMsRef.current);
     return 'ok';
-  }, [cancelPlayback, setBargeIn, setMicLevel, setStatus]);
+  }, [
+    cancelPlayback,
+    setBargeIn,
+    setError,
+    setMicLevel,
+    setOutputLevel,
+    setStatus,
+    teardownCapture,
+  ]);
 
   const start = useCallback(async () => {
     if (!supportRef.current) {
@@ -714,10 +895,19 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     if (isActive(statusRef.current)) {
       return;
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setError(VOICE_LABELS.offlineError);
+      setStatus('offline');
+      return;
+    }
 
+    // Any voice entry claims the mic from dictation before capture begins.
+    announceDiyaOpen();
     setStatus('connecting');
     setError(null);
     setBargeIn(false);
+    lastFailedTurnRef.current = null;
+    setCanRetryTurn(false);
     stoppedRef.current = false;
     bargeStreakRef.current = 0;
     // Must happen inside the tap, before the first await, or mobile browsers
@@ -725,11 +915,12 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     primePlayer();
 
     const capture = await startCapture();
-    if (capture === 'denied' || capture === 'failed') {
+    if (stoppedRef.current) {
+      return;
+    }
+    if (capture !== 'ok' && capture !== 'unavailable') {
       teardownCapture();
-      setError(
-        capture === 'denied' ? VOICE_LABELS.micPermissionDenied : VOICE_LABELS.micUnavailable,
-      );
+      setError(captureErrorLabel(capture));
       setStatus('error');
       return;
     }
@@ -781,6 +972,33 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     startRecordingRef.current();
   }, [cancelPlayback, setBargeIn, setStatus]);
 
+  const retryTurn = useCallback(() => {
+    const failed = lastFailedTurnRef.current;
+    if (failed == null || !isActive(statusRef.current)) {
+      return;
+    }
+    lastFailedTurnRef.current = null;
+    setCanRetryTurn(false);
+    setError(null);
+    void handleTurn(failed.text, failed.attachment ?? null);
+  }, [handleTurn, setError]);
+
+  const newSession = useCallback(() => {
+    teardown();
+    setBargeIn(false);
+    setError(null);
+    lastFailedTurnRef.current = null;
+    setCanRetryTurn(false);
+    reset();
+    void startRef.current();
+  }, [reset, setBargeIn, setError, teardown]);
+
+  // Keep the page-level flag in sync so chat autoplay yields while Diya talks.
+  useEffect(() => {
+    setDiyaSessionActive(isActive(status));
+    return () => setDiyaSessionActive(false);
+  }, [status]);
+
   useEffect(() => {
     if (!supported) {
       setStatus('unsupported');
@@ -809,6 +1027,63 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [setBargeIn, setStatus, teardown]);
 
+  // Offline / online: fail closed when the network drops mid-session and
+  // surface an explicit offline state instead of hanging in "thinking".
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const handleOffline = () => {
+      if (statusRef.current === 'unsupported') {
+        return;
+      }
+      if (isActive(statusRef.current)) {
+        teardown();
+        setBargeIn(false);
+      }
+      setError(VOICE_LABELS.offlineError);
+      setStatus('offline');
+    };
+    const handleOnline = () => {
+      if (statusRef.current === 'offline') {
+        setError(null);
+        setStatus('idle');
+      }
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [setBargeIn, setError, setStatus, teardown]);
+
+  // Page teardown (reload / PWA close) must release the mic and audio.
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const handleUnload = () => teardown();
+    window.addEventListener('beforeunload', handleUnload);
+    window.addEventListener('pagehide', handleUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleUnload);
+      window.removeEventListener('pagehide', handleUnload);
+    };
+  }, [teardown]);
+
+  // Changing the microphone while live restarts capture on the new device.
+  useEffect(() => {
+    if (prevDeviceIdRef.current === audioDeviceId) {
+      return;
+    }
+    prevDeviceIdRef.current = audioDeviceId;
+    if (isActive(statusRef.current)) {
+      stop();
+      void start();
+    }
+  }, [audioDeviceId, start, stop]);
+
   useEffect(() => {
     return () => {
       teardown();
@@ -821,14 +1096,16 @@ export function useDiyaVoice(options: VoiceOptions = {}): UseDiyaVoiceResult {
     supported,
     muted,
     bargeIn,
-    micLevel,
     transcripts,
     error,
+    canRetryTurn,
     start,
     stop,
     toggle,
     setMuted: applyMute,
     interrupt,
+    retryTurn,
+    newSession,
   };
 }
 

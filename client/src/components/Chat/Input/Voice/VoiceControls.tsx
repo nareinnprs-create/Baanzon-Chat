@@ -6,7 +6,7 @@ import type { RefObject } from 'react';
 import type { TranslationKeys } from '~/hooks';
 import { VOICE_CONTROL_BUTTON_CLASSES } from '~/components/Voice/controlStyles';
 import { applyTranscript, type InsertionSlot } from './speech';
-import { DIYA_OPEN_EVENT } from '~/components/Voice/events';
+import { DIYA_OPEN_EVENT, useDiyaActive } from '~/components/Voice/events';
 import useScribeRecording from './useScribeRecording';
 import { useAuthToken } from '~/hooks/AuthContext';
 import { useChatFormContext } from '~/Providers';
@@ -140,8 +140,12 @@ function VoiceMic({
   });
   const recording = state === 'recording';
   const busy = state === 'transcribing';
+  const diyaActive = useDiyaActive();
 
   const toggle = useCallback(() => {
+    if (diyaActive) {
+      return;
+    }
     if (recording) {
       toggleScribe();
       return;
@@ -149,7 +153,7 @@ function VoiceMic({
     // A new take starts a new insertion slot at the current caret.
     slotRef.current = null;
     toggleScribe();
-  }, [recording, toggleScribe]);
+  }, [diyaActive, recording, toggleScribe]);
 
   // Sending the message ends dictation: the take is dropped, not appended to
   // the next message.
@@ -200,7 +204,7 @@ function VoiceMic({
       label={label}
       testId="voice-mic-button"
       onClick={toggle}
-      disabled={busy}
+      disabled={busy || diyaActive}
       pressed={recording}
       busy={busy}
       ring={recording}

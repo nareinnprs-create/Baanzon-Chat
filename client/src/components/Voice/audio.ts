@@ -93,6 +93,8 @@ function blobToBase64(blob: Blob): Promise<string> {
 export interface TranscriptionResult {
   text: string;
   language: string | null;
+  /** Short-lived signed orb context token for the reply's /tts calls. */
+  voiceContextToken?: string;
 }
 
 /**
@@ -160,6 +162,9 @@ export async function transcribeAudio(
   return {
     text: typeof data?.text === 'string' ? data.text : '',
     language: typeof data?.language === 'string' ? data.language : null,
+    ...(typeof data?.voiceContextToken === 'string' && data.voiceContextToken
+      ? { voiceContextToken: data.voiceContextToken }
+      : {}),
   };
 }
 
@@ -169,11 +174,17 @@ export async function synthesizeSpeech(
   lang: string,
   token?: string | null,
   purpose: 'orb' | 'read_aloud' = 'read_aloud',
+  voiceContextToken?: string | null,
 ): Promise<Blob> {
   const response = await voiceFetch('/api/voice/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
-    body: JSON.stringify({ text, lang, purpose }),
+    body: JSON.stringify({
+      text,
+      lang,
+      purpose,
+      ...(voiceContextToken ? { voiceContextToken } : {}),
+    }),
   });
   if (response.status === 429) {
     const body = (await response.json().catch(() => ({}))) as { error?: unknown };

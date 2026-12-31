@@ -4,8 +4,12 @@ import {
   AlertCircle,
   Camera,
   CameraOff,
+  Eye,
+  EyeOff,
   Monitor,
   MonitorOff,
+  Pause,
+  Play,
   RefreshCw,
   Square,
 } from 'lucide-react';
@@ -120,6 +124,46 @@ export default function LiveVisualControls({ live, className }: LiveVisualContro
           <span>{L.snapshot}</span>
         </Button>
 
+        {anyLive && live.togglePause ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11 gap-2"
+            aria-pressed={live.paused === true}
+            aria-label={live.paused ? L.resume : L.pause}
+            onClick={live.togglePause}
+            data-testid="voice-live-pause-toggle"
+          >
+            {live.paused ? (
+              <Play className="size-4" aria-hidden="true" />
+            ) : (
+              <Pause className="size-4" aria-hidden="true" />
+            )}
+            <span>{live.paused ? L.resume : L.pause}</span>
+          </Button>
+        ) : null}
+
+        {anyLive && live.toggleBlur ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11 gap-2"
+            aria-pressed={live.blurred === true}
+            aria-label={live.blurred ? L.unblur : L.blur}
+            onClick={live.toggleBlur}
+            data-testid="voice-live-blur-toggle"
+          >
+            {live.blurred ? (
+              <Eye className="size-4" aria-hidden="true" />
+            ) : (
+              <EyeOff className="size-4" aria-hidden="true" />
+            )}
+            <span>{live.blurred ? L.unblur : L.blur}</span>
+          </Button>
+        ) : null}
+
         {anyLive ? (
           <Button
             type="button"
@@ -192,6 +236,16 @@ export default function LiveVisualControls({ live, className }: LiveVisualContro
         </p>
       ) : null}
 
+      {anyLive && live.paused === true ? (
+        <p
+          role="status"
+          data-testid="voice-live-paused"
+          className="text-xs font-medium text-text-primary"
+        >
+          {L.paused}
+        </p>
+      ) : null}
+
       {anyLive || requesting ? (
         <p data-testid="voice-live-privacy" className="text-xs text-text-secondary">
           {L.privacy}
@@ -206,7 +260,10 @@ export default function LiveVisualControls({ live, className }: LiveVisualContro
           <img
             src={preview.dataUrl}
             alt={preview.source === 'screen' ? L.previewScreen : L.previewCamera}
-            className="h-16 w-24 rounded-md border border-border-light object-cover"
+            className={cn(
+              'h-16 w-24 rounded-md border border-border-light object-cover transition-[filter] duration-150 motion-reduce:transition-none',
+              live.blurred === true && 'blur-md',
+            )}
           />
           <figcaption
             data-testid="voice-live-preview-source"

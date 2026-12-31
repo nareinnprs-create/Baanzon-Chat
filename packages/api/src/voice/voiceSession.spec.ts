@@ -158,8 +158,8 @@ describe('voice session', () => {
     await gateway.handleConnection(client.ws, { token: 'jwt', cid: undefined });
 
     expect(client.json()).toEqual([
-      expect.objectContaining({ type: 'ready' }),
-      { type: 'state', state: 'listening' },
+      expect.objectContaining({ type: 'ready', protocol: 'baanzon.voice.v1' }),
+      expect.objectContaining({ type: 'state', state: 'listening' }),
     ]);
 
     client.emitMessage(JSON.stringify({ type: 'start' }));

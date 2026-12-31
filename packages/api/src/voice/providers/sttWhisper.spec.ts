@@ -71,4 +71,84 @@ describe('sttWhisper helpers', () => {
   ])('detectLanguage(%j) -> %s', (text, expected) => {
     expect(detectLanguage(text)).toBe(expected);
   });
+
+  it('reports a clean timeout and returns null when Whisper hangs', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(async (_url, init) => {
+      const signal = (init as RequestInit).signal as AbortSignal;
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    }) as unknown as typeof fetch;
+    try {
+      const onError = jest.fn();
+      const result = await sttWhisper({
+        accountId: 'acct',
+        token: 'token',
+        audio: Buffer.alloc(320, 1),
+        timeoutMs: 15,
+        onError,
+      });
+      expect(result).toBeNull();
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'timeout' }));
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('reports caller abort, http and network errors cleanly', async () => {
+    const originalFetch = global.fetch;
+    try {
+      global.fetch = jest.fn(async (_url, init) => {
+        const signal = (init as RequestInit).signal as AbortSignal;
+        if (signal.aborted) {
+          throw new Error('aborted');
+        }
+        return new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      }) as unknown as typeof fetch;
+      const controller = new AbortController();
+      controller.abort();
+      const onAborted = jest.fn();
+      await expect(
+        sttWhisper({
+          accountId: 'acct',
+          token: 'token',
+          audio: Buffer.alloc(10),
+          signal: controller.signal,
+          onError: onAborted,
+        }),
+      ).resolves.toBeNull();
+      expect(onAborted).toHaveBeenCalledWith(expect.objectContaining({ code: 'aborted' }));
+
+      global.fetch = jest.fn(async () => ({ ok: false, status: 429 })) as unknown as typeof fetch;
+      const onHttp = jest.fn();
+      await expect(
+        sttWhisper({
+          accountId: 'acct',
+          token: 'token',
+          audio: Buffer.alloc(10),
+          onError: onHttp,
+        }),
+      ).resolves.toBeNull();
+      expect(onHttp).toHaveBeenCalledWith(expect.objectContaining({ code: 'http', status: 429 }));
+
+      global.fetch = jest.fn(async () => {
+        throw new Error('ECONNRESET');
+      }) as unknown as typeof fetch;
+      const onNetwork = jest.fn();
+      await expect(
+        sttWhisper({
+          accountId: 'acct',
+          token: 'token',
+          audio: Buffer.alloc(10),
+          onError: onNetwork,
+        }),
+      ).resolves.toBeNull();
+      expect(onNetwork).toHaveBeenCalledWith(expect.objectContaining({ code: 'network' }));
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });

@@ -94,10 +94,11 @@ describe('flux parser', () => {
       kind: 'end-of-turn',
       text: 'hello',
     });
-    expect(parseFluxMessage('{"event":"TurnResumed"}')).toBeNull();
+    expect(parseFluxMessage('{"event":"TurnResumed"}')).toEqual({ kind: 'turn-resumed' });
+    expect(parseFluxMessage('{"event":"StartOfTurn"}')).toEqual({ kind: 'start-of-turn' });
     expect(parseFluxMessage('not json')).toBeNull();
     expect(parseFluxMessage('{"event":"EagerEndOfTurn","transcript":"x"}')).toEqual({
-      kind: 'interim',
+      kind: 'eager-end-of-turn',
       text: 'x',
     });
   });

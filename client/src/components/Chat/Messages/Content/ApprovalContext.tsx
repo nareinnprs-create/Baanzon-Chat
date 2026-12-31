@@ -439,6 +439,7 @@ export function useResumeSubmit() {
   const activeGenerationCreatedAt = useRecoilValue(
     store.activeGenerationCreatedAtByConvoId(conversation?.conversationId ?? Constants.NEW_CONVO),
   );
+  const isTemporary = useRecoilValue(store.isTemporary);
 
   const buildResumeFields = useCallback((): ResumeAgentFields | null => {
     const conversationId = conversation?.conversationId;
@@ -461,18 +462,20 @@ export function useResumeSubmit() {
       // the resumed run rebuilds the same graph and matches the server fingerprint.
       promptPrefix: conversation?.promptPrefix,
       ephemeralAgent: getEphemeralAgent(conversationId),
+      // Keep temporary chats temporary across a HITL resume.
+      ...(isTemporary ? { isTemporary: true } : {}),
     };
-  }, [conversation, getEphemeralAgent, activeGenerationCreatedAt]);
+  }, [conversation, getEphemeralAgent, activeGenerationCreatedAt, isTemporary]);
 
   const submitToolApproval = useCallback(
-    (actionId: string) => {
+    (actionId: string): boolean => {
       const fields = buildResumeFields();
       const decisions = getDecisions(actionId);
       if (!fields || decisions.length === 0 || !isReady(actionId)) {
-        return;
+        return false;
       }
       if (!beginToolSubmission(actionId)) {
-        return;
+        return false;
       }
       setStatus(actionId, 'submitting');
       approvalMutation.mutate(
@@ -495,6 +498,7 @@ export function useResumeSubmit() {
           },
         },
       );
+      return true;
     },
     [
       approvalMutation,
@@ -513,15 +517,15 @@ export function useResumeSubmit() {
       actionId: string,
       resolution: string | Record<string, string>,
       opts?: { onSuccess?: () => void },
-    ) => {
+    ): boolean => {
       const fields = buildResumeFields();
       const isBatch = typeof resolution !== 'string';
       const hasAnswer = isBatch ? Object.keys(resolution).length > 0 : resolution.length > 0;
       if (!fields || !hasAnswer) {
-        return;
+        return false;
       }
       if (submittingAskActionIdsRef.current.has(actionId)) {
-        return;
+        return false;
       }
       submittingAskActionIdsRef.current.add(actionId);
       setAskStatus(actionId, 'submitting');
@@ -573,6 +577,7 @@ export function useResumeSubmit() {
           },
         },
       );
+      return true;
     },
     [askMutation, buildResumeFields, setAskStatus, chatContext],
   );

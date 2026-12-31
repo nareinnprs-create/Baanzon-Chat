@@ -39,6 +39,12 @@ const KEYS = {
   requestingCamera: 'com_ui_voice_live_requesting_camera',
   requestingScreen: 'com_ui_voice_live_requesting_screen',
   transcriptBadge: 'com_ui_voice_live_transcript_badge',
+  pause: 'com_ui_voice_live_pause',
+  resume: 'com_ui_voice_live_resume',
+  blur: 'com_ui_voice_live_blur',
+  unblur: 'com_ui_voice_live_unblur',
+  paused: 'com_ui_voice_live_paused',
+  consentIndicator: 'com_ui_voice_live_consent_indicator',
 } as const satisfies Record<string, keyof typeof strings>;
 
 export type LiveLabelKey = keyof typeof KEYS;

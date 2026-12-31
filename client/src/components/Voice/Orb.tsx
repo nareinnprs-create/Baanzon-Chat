@@ -6,8 +6,10 @@ import { cn } from '~/utils';
 export interface OrbProps {
   status: VoiceStatus;
   disabled?: boolean;
-  /** Latest microphone amplitude in 0..1, pulsing the core while listening. */
+  /** Latest amplitude in 0..1: mic while listening, output while speaking. */
   micLevel?: number;
+  /** Visual barge-in / interruption state layered over the live status. */
+  interrupted?: boolean;
   onToggle?: () => void;
   className?: string;
 }
@@ -31,20 +33,34 @@ function isActive(status: VoiceStatus): boolean {
  * expressed with the shared Tailwind primitives), and the live status is
  * exposed through an accessible label and `aria-pressed`.
  */
-export default function Orb({ status, disabled, micLevel = 0, onToggle, className }: OrbProps) {
+export default function Orb({
+  status,
+  disabled,
+  micLevel = 0,
+  interrupted = false,
+  onToggle,
+  className,
+}: OrbProps) {
   const active = isActive(status);
   const level = Math.round(Math.min(Math.max(micLevel, 0), 1) * 100);
 
   return (
     <button
       type="button"
-      className={cn('diya-orb', `diya-orb--${status}`, active && 'diya-orb--active', className)}
+      className={cn(
+        'diya-orb',
+        `diya-orb--${status}`,
+        active && 'diya-orb--active',
+        interrupted && 'diya-orb--interrupted',
+        className,
+      )}
       aria-label={active ? L.stop : L.start}
       aria-pressed={active}
       disabled={disabled || status === 'unsupported'}
       onClick={() => onToggle?.()}
       style={{ '--diya-level': level / 100 } as CSSProperties}
       data-testid="diya-orb"
+      data-status={status}
     >
       <span className="diya-orb__halo" aria-hidden="true" />
       <span className="diya-orb__ring" aria-hidden="true" />

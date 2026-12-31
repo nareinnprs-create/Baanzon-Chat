@@ -42,6 +42,7 @@ const {
   resolveAgentTurnExecutionPlan,
   logAgentMemorySnapshot,
   buildUserPersonalizationInstructions,
+  buildSpokenLanguageHint,
 } = require('@librechat/api');
 const { disposeClient } = require('~/server/cleanup');
 const {
@@ -1948,6 +1949,21 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
       ].filter(Boolean);
       for (const agent of personalizationAgents) {
         agent.additional_instructions = [agent.additional_instructions, personalizationInstructions]
+          .filter(Boolean)
+          .join('\n\n');
+      }
+    }
+    const voiceLanguageHint =
+      typeof buildSpokenLanguageHint === 'function'
+        ? buildSpokenLanguageHint(req.body?.language)
+        : '';
+    if (voiceLanguageHint) {
+      const voiceAgents = [
+        client?.options?.agent,
+        ...(client?.agentConfigs?.values?.() ?? []),
+      ].filter(Boolean);
+      for (const agent of voiceAgents) {
+        agent.additional_instructions = [agent.additional_instructions, voiceLanguageHint]
           .filter(Boolean)
           .join('\n\n');
       }
