@@ -6,7 +6,7 @@ Approval: "I approve all. make sure to track everything with timestamp, progress
 
 ## Outcome
 
-**In-repo implementation is code-complete for V-01..V-31 and V-35..V-37** (frontend, chat bridge, realtime gateway/security/metering, providers, visual context, flags/metrics/eval harness/docs), with tests and verification evidence below.
+**Released and live on the pod** (active slot `:3090`, gate `:3080`, `31d23e404`). **In-repo implementation is code-complete for V-01..V-31 and V-35..V-37** (frontend, chat bridge, realtime gateway/security/metering, providers, visual context, flags/metrics/eval harness/docs), with tests and verification evidence below.
 
 **External items remain `blocked_external` and were not faked:** V-32 WebRTC SFU/TURN, V-33 commercial provider bake-off/DPAs, V-34 optional speech-to-speech lane, and O-01..O-10 (SFU choice, provider accounts/DPAs, billing model, legal/DPDP/GDPR, security review, brand sign-off, app-store/background audio, SRE monitoring/soak, provider budget).
 
@@ -44,8 +44,11 @@ Honest scope notes:
 | Data-provider voice config (`specs/voice-config.spec.ts`) | 2 tests passed |
 | Offline voice eval harness | `17/17` fixtures passed; `10/10` node tests passed |
 | TypeScript | `client` exit 0; `packages/api` exit 0; `packages/data-provider` exit 0 |
-| Packages/client build | Pending local build / CI run (see CI section after push) |
-| Live pod | Pending deploy and live verification after push |
+| CI build / typecheck / lint / static checks / integration / E2E | **Success** on `31d23e404` (Build, Typecheck, Lint, Static checks, Integration, E2E all green; Security is the only failing workflow, see below) |
+| CI Validate / Tests | **Success** on `31d23e404` (full validation matrix + all 7 Jest suites green; previous failure was the single `FeatureFlagsManagement` test, fixed in `3e8d94c9b`) |
+| Deploy | **Success** on `31d23e404`; live pod flipped to blue slot `:3090`, gate `:3080` healthy |
+| Live pod verification | `/readyz` 200 `{server,mongodb,meilisearch,redis,llm: ok}`; `/livez` 200; active port `3090`; `baanzon-api` RUNNING; `POST /api/voice/session-token` 401 (mounted, auth-gated); `/api/voice/config` 401; security headers (`strict-transport-security`, `x-frame-options`, `x-content-type-options`, `referrer-policy`) present |
+| Security workflow | **Failure** on upstream `npm audit` advisories (`ws` GHSA-25qv-j4h4-x525/GHSA-8862-65x6-997w/GHSA-rx28-c24h-x234/GHSA-w7p6-25gg-jppr, `js-yaml` GHSA-2xrw-5p2q-h55j; 3 critical / 23 high / 49 moderate / 16 low). No dependency or lockfile changes were made in this work; tracked as the existing dependency-remediation external item. |
 
 ## Timeline
 
@@ -60,6 +63,11 @@ Honest scope notes:
 - 2026-12-31 19:20 - V3 follow-up: metrics/flags wiring, Aura cancel + ordered TTS queue, playback-drained, server barge-in/pre-roll, eager EOT speculative/rollback, close() hardening; 179 voice tests passed.
 - 2026-12-31 19:25 - Coordinator: orb context token `/stt` -> `/tts`, timeout default alignment, test/doc fixes.
 - 2026-12-31 19:55 - Final verification and release packaging in progress.
+- 2026-12-31 20:32 - Committed `bc1c415fc` and pushed to `b1`; CI + Deploy started.
+- 2026-12-31 20:40 - Fixed import sorting (`e2098dc2f`) after Lint/Static checks flagged 21 files; fixed `FeatureFlagsManagement` test/flag defaults (`3e8d94c9b`) after Validate failed on new voice flag rows; lazy-loaded visual-chat memory imports.
+- 2026-12-31 21:20 - Diagnosed deploy hang: with Redis running on the pod, `@librechat/api` keeps a Redis handle open, so `node -e require(...)` and `run-migrations.js` never exited. Fixed both probes to `process.exit` explicitly (`e92b8bea6`, `31d23e404`); terminated stale staging attempts; canceled queued deploy of the broken tarball.
+- 2026-12-31 22:00 - Deploy of `31d23e404` completed: blue slot `:3090` active, green stopped, gate `:3080` healthy; live checks passed. CI Build/Typecheck/Lint/Static/Integration/E2E/Deploy success; Security fails on upstream npm advisories; Validate/Tests still running.
+- 2026-12-31 23:25 - CI on `31d23e404`: Tests and Validate (full validation matrix) completed **success**. All code/quality/deploy workflows are green; only Security fails on pre-existing/upstream `npm audit` advisories (no dependency/lockfile changes in this work).
 
 ## External / operator blockers (not completable in code)
 
