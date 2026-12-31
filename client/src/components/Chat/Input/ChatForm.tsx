@@ -62,8 +62,8 @@ import {
 } from '~/components/Chat/approval/Review';
 import useChatFirstSlash, { isChatFirstSlashInput } from '~/components/ChatFirst/useChatFirstSlash';
 import { chatFirstRoleAtom, completeRoleOnboardingAtom } from '~/components/ChatFirst/state';
-import { VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
 import ChatFirstSlashResult from '~/components/ChatFirst/ChatFirstSlashResult';
+import { VoiceRealtimeToggle } from '~/components/Voice/VoiceRealtime';
 import PromptLab, { usePromptLabAction } from './PromptLab/PromptLab';
 import { printMarkdownDocument } from '~/components/ChatFirst/utils';
 import RoleOnboarding from '~/components/ChatFirst/RoleOnboarding';

@@ -1,5 +1,5 @@
-import { Navigate, useInRouterContext } from 'react-router-dom';
 import { Provider } from 'jotai';
+import { Navigate, useInRouterContext } from 'react-router-dom';
 import { VoicePanel } from '~/components/Voice';
 
 /**

@@ -1,10 +1,10 @@
 import { memo } from 'react';
 import { useRecoilValue } from 'recoil';
+import { useDiyaActive } from '~/components/Voice/events';
 import BrowserAudio from './BrowserAudio';
 import ServerAudio from './ServerAudio';
 import StreamAudio from './StreamAudio';
 import { TTSEndpoints } from '~/common';
-import { useDiyaActive } from '~/components/Voice/events';
 import store from '~/store';
 
 /**

@@ -21,13 +21,6 @@ import {
   voiceStatusAtom,
   voiceTranscriptsAtom,
 } from '~/components/Voice/atoms';
-import { announceDiyaOpen, setDiyaSessionActive } from '~/components/Voice/events';
-import {
-  createVoiceActivityDetector,
-  createWebAudioVadSampler,
-  isDiyaVoiceSupported,
-} from '~/utils/voice';
-import { mapMicError } from '~/utils/voice/devices';
 import {
   getFallbackPlayer,
   getPlaybackContext,
@@ -35,12 +28,19 @@ import {
   primeOutput,
   readOutputLevel,
 } from '~/utils/voice/output';
+import {
+  createVoiceActivityDetector,
+  createWebAudioVadSampler,
+  isDiyaVoiceSupported,
+} from '~/utils/voice';
 import { normalizeVoiceLang, synthesizeSpeech, transcribeAudio } from '~/components/Voice/audio';
 import { chunkForSpeech as chunkTextForSpeech } from '~/components/Chat/Input/Voice/speech';
+import { announceDiyaOpen, setDiyaSessionActive } from '~/components/Voice/events';
+import { DIYA_CHAT_REPLY_TIMEOUT_MS } from '~/hooks/Chat/diyaChatBridge';
 import { VoiceQuotaError } from '~/components/Voice/audio';
 import { VOICE_LABELS } from '~/components/Voice/labels';
 import { DiyaTurnError } from '~/components/Voice/api';
-import { DIYA_CHAT_REPLY_TIMEOUT_MS } from '~/hooks/Chat/diyaChatBridge';
+import { mapMicError } from '~/utils/voice/devices';
 
 /** Default turn timeout: aligned with `diya.clientTurnTimeoutMs` / V2 chat bridge (180s). */
 export const DIYA_TURN_TIMEOUT_MS = DIYA_CHAT_REPLY_TIMEOUT_MS;

@@ -25,12 +25,12 @@ import {
 } from './VoiceVisuals';
 import { CAPTURE_RATE, PLAYBACK_RATE, useVoiceRealtime } from '~/hooks/useVoiceRealtime';
 import { VOICE_LABELS as L, formatVoiceDuration, formatVoiceLabel } from './labels';
+import { announceDiyaOpen, setDiyaSessionActive } from './events';
 import { VOICE_CONTROL_BUTTON_CLASSES } from './controlStyles';
 import { isQuotaError, isVoiceActive } from './status';
-import { announceDiyaOpen, setDiyaSessionActive } from './events';
 import { inertBackground, trapTabKey } from './focus';
-import useWakeLock from '~/hooks/useWakeLock';
 import { primeAudio } from '~/utils/voice/primeAudio';
+import useWakeLock from '~/hooks/useWakeLock';
 import { cn } from '~/utils';
 
 /**

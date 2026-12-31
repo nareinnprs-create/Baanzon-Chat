@@ -1,10 +1,10 @@
-import { Provider as JotaiProvider, createStore } from 'jotai';
 import { render, screen } from '@testing-library/react';
+import { Provider as JotaiProvider, createStore } from 'jotai';
 import type { ReactNode } from 'react';
-import Orb from '../Orb';
-import { VoiceOrbStage, VoiceTranscript } from '../VoiceVisuals';
 import { voiceMicLevelAtom, voiceOutputLevelAtom } from '../atoms';
+import { VoiceOrbStage, VoiceTranscript } from '../VoiceVisuals';
 import { formatVoiceDuration } from '../labels';
+import Orb from '../Orb';
 
 function renderWithAtoms(node: ReactNode, mic = 0, output = 0) {
   const store = createStore();

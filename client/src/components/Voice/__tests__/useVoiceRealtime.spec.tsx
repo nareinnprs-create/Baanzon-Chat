@@ -1,7 +1,6 @@
 import { Provider as JotaiProvider, createStore } from 'jotai';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import useVoiceRealtime from '~/hooks/useVoiceRealtime';
 import {
   voiceBargeInAtom,
   voiceErrorAtom,
@@ -12,8 +11,9 @@ import {
   voiceTranscriptsAtom,
   voiceVoicesAtom,
 } from '../atoms';
-import { VOICE_PROTOCOL } from '../types';
+import useVoiceRealtime from '~/hooks/useVoiceRealtime';
 import { ChatContext } from '~/Providers/ChatContext';
+import { VOICE_PROTOCOL } from '../types';
 
 const mockToken = { value: 'tok-123' as string | null };
 

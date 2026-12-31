@@ -11,8 +11,8 @@
  */
 import { logger } from '@librechat/data-schemas';
 import { isMemoryAgentEnabled } from '@librechat/data-schemas';
-import { getRequestMemories } from '../agents/memory';
 import { buildUserPersonalizationInstructions } from '../personalization/prompt';
+import { getRequestMemories } from '../agents/memory';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

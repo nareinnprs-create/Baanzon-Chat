@@ -1,5 +1,6 @@
 import { ContentTypes } from 'librechat-data-provider';
 import type { Agents, TMessage } from 'librechat-data-provider';
+import type { VoiceTranscript } from '~/components/Voice/types';
 import {
   buildPendingActionPrompt,
   buildSpokenLanguageHint,
@@ -12,7 +13,6 @@ import {
   resolveVoiceFeatureHandoff,
   selectFinalReply,
 } from '../diyaChatBridge';
-import type { VoiceTranscript } from '~/components/Voice/types';
 
 const baseMessage = (overrides: Partial<TMessage>): TMessage =>
   ({

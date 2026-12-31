@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
-import { CircleSlash2, Mic, Shield, Waves, X } from 'lucide-react';
 import { Constants } from 'librechat-data-provider';
+import { CircleSlash2, Mic, Shield, Waves, X } from 'lucide-react';
 import { Button, EmptyState, TooltipAnchor } from '@librechat/client';
 import type {
   VoiceHistoryTurn,
@@ -10,6 +10,7 @@ import type {
   VoiceTranscriptRole,
   VoiceTurnAttachment,
 } from './types';
+import type { AudioInputDevice } from '~/utils/voice/devices';
 import type { LiveVisualSource } from './live/types';
 import {
   VoiceActionBar,
@@ -19,22 +20,21 @@ import {
   VoiceTranscript,
 } from './VoiceVisuals';
 import { VOICE_LANGUAGES, readVoiceLanguage, writeVoiceLanguage } from './languages';
-import WorkspaceShell from '~/components/Workspace/WorkspaceShell';
 import { VOICE_LABELS as L, formatVoiceDuration, formatVoiceLabel } from './labels';
+import { listAudioInputs, onAudioDeviceChange } from '~/utils/voice/devices';
+import WorkspaceShell from '~/components/Workspace/WorkspaceShell';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import LiveVisualControls from './live/LiveVisualControls';
+import { requestVisualTurnDetailed } from './live/api';
+import { ChatContext } from '~/Providers/ChatContext';
 import { useAuthToken } from '~/hooks/AuthContext';
 import useLiveVisual from './live/useLiveVisual';
 import useDiyaVoice from '~/hooks/useDiyaVoice';
 import useWakeLock from '~/hooks/useWakeLock';
-import { requestVisualTurnDetailed } from './live/api';
 import { isVoiceActive } from './status';
 import { voiceFetch } from './authFetch';
-import { requestDiyaTurn } from './api';
 import { voiceErrorAtom } from './atoms';
-import { ChatContext } from '~/Providers/ChatContext';
-import { listAudioInputs, onAudioDeviceChange } from '~/utils/voice/devices';
-import type { AudioInputDevice } from '~/utils/voice/devices';
+import { requestDiyaTurn } from './api';
 import { cn } from '~/utils';
 
 export interface VoicePanelProps extends VoiceOptions {

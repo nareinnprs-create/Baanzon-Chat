@@ -1,3 +1,4 @@
+import type { VoiceLogEntry } from './metrics';
 import {
   VOICE_REDACTED,
   VOICE_TURN_STAGES,
@@ -5,7 +6,6 @@ import {
   createVoiceMetrics,
   redactVoiceFields,
 } from './metrics';
-import type { VoiceLogEntry } from './metrics';
 
 function labelsKey(labels: Record<string, string | number | boolean>): string {
   return JSON.stringify(

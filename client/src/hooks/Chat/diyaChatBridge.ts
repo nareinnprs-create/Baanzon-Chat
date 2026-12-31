@@ -8,8 +8,8 @@
 import { ContentTypes, routeChatFirstIntent } from 'librechat-data-provider';
 import type { Agents, TMessage } from 'librechat-data-provider';
 import type { VoiceTranscript } from '~/components/Voice/types';
-import { normalizeVoiceLang } from '~/components/Voice/audio';
 import { VOICE_LANGUAGES } from '~/components/Voice/languages';
+import { normalizeVoiceLang } from '~/components/Voice/audio';
 
 /** Client wait for a chat reply. Mirrors `diya.replyTimeoutMs` in baanzon.yaml. */
 export const DIYA_CHAT_REPLY_TIMEOUT_MS = 180_000;

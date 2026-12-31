@@ -1,3 +1,4 @@
+import type { VisualChatDb } from './visualChat';
 import {
   buildVisualContextInstructions,
   loadVisualConversationHistory,
@@ -6,7 +7,6 @@ import {
   visualChatRateLimitKey,
 } from './visualChat';
 import { buildSpokenLanguageHint, resolveReplyLanguage } from './visualContext';
-import type { VisualChatDb } from './visualChat';
 
 const USER_ID = 'user-1';
 const CONVO_ID = '11111111-1111-4111-8111-111111111111';

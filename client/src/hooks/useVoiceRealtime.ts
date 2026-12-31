@@ -22,13 +22,13 @@ import {
   voiceStatusAtom,
   voiceVoicesAtom,
 } from '~/components/Voice/atoms';
-import { VOICE_PROTOCOL } from '~/components/Voice/types';
 import { createVoiceActivityDetector } from '~/utils/voice/vad';
 import { adoptPrimedContexts } from '~/utils/voice/primeAudio';
 import { VOICE_LABELS as L } from '~/components/Voice/labels';
+import { VOICE_PROTOCOL } from '~/components/Voice/types';
+import { ChatContext } from '~/Providers/ChatContext';
 import { mapMicError } from '~/utils/voice/devices';
 import { useAuthToken } from '~/hooks/AuthContext';
-import { ChatContext } from '~/Providers/ChatContext';
 
 /**
  * Realtime voice session over one WebSocket to `/api/voice/realtime`
