@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/extend-expect';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import FeatureFlagsManagement from './FeatureFlagsManagement';
 import { AuthContext } from '~/hooks/AuthContext';
 
@@ -77,7 +77,11 @@ describe('FeatureFlagsManagement', () => {
       expect.anything(),
     );
 
-    const enableButton = screen.getByRole('button', { name: 'Enable' });
+    const deepResearchRow = screen.getByText('deepResearch.ui').closest('tr');
+    expect(deepResearchRow).not.toBeNull();
+    const enableButton = within(deepResearchRow as HTMLElement).getByRole('button', {
+      name: 'Enable',
+    });
     fireEvent.click(enableButton);
     expect(mockSetFlag).toHaveBeenLastCalledWith(
       {

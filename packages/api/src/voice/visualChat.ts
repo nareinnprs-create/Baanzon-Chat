@@ -9,10 +9,7 @@
  * Storage is injected by the API route so this package stays free of
  * data-schemas imports.
  */
-import { logger } from '@librechat/data-schemas';
-import { isMemoryAgentEnabled } from '@librechat/data-schemas';
-import { buildUserPersonalizationInstructions } from '../personalization/prompt';
-import { getRequestMemories } from '../agents/memory';
+import { logger, isMemoryAgentEnabled } from '@librechat/data-schemas';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -243,6 +240,9 @@ export async function buildVisualContextInstructions(params: {
 }): Promise<string> {
   const sections: string[] = [];
   try {
+    // Lazy-load chat memory/personalization modules: importing them at package
+    // load pulls in the agent runtime and keeps short-lived CLIs alive.
+    const { buildUserPersonalizationInstructions } = await import('../personalization/prompt');
     const personalization = buildUserPersonalizationInstructions(
       (params.req as { user?: Parameters<typeof buildUserPersonalizationInstructions>[0] }).user,
     );
@@ -259,6 +259,7 @@ export async function buildVisualContextInstructions(params: {
   );
   if (memoryEnabled && typeof params.db.getFormattedMemories === 'function') {
     try {
+      const { getRequestMemories } = await import('../agents/memory');
       const requestLike = {
         resolvedConversation: { isTemporary: params.isTemporary },
         body: { isTemporary: params.isTemporary },

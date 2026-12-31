@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Flag, RefreshCw } from 'lucide-react';
 import { Button, useToastContext } from '@librechat/client';
-import { FEATURE_FLAG_KEYS } from 'librechat-data-provider';
+import { FEATURE_FLAG_DEFAULTS, FEATURE_FLAG_KEYS } from 'librechat-data-provider';
 import type { TFeatureFlagKey } from 'librechat-data-provider';
 import type { AdminColumn } from '~/components/Admin';
 import type { TranslationKeys } from '~/hooks';
@@ -55,7 +55,13 @@ export default function FeatureFlagsManagement() {
   const flags = flagsQuery.data?.flags;
 
   const rows: FlagRow[] = useMemo(
-    () => (flags == null ? [] : FEATURE_FLAG_KEYS.map((key) => ({ key, value: flags[key] }))),
+    () =>
+      flags == null
+        ? []
+        : FEATURE_FLAG_KEYS.map((key) => ({
+            key,
+            value: flags[key] ?? FEATURE_FLAG_DEFAULTS[key],
+          })),
     [flags],
   );
 
