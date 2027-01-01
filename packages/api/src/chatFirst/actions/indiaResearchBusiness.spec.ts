@@ -559,8 +559,9 @@ describe('createIndiaResearchBusinessActionHandlers', () => {
         },
         ctx,
       );
+      const year = new Date().getFullYear();
       const gst = await handlers.business_actions(
-        { action: 'gst_report', from: '2026-01-01', to: '2026-12-31' },
+        { action: 'gst_report', from: `${year}-01-01`, to: `${year}-12-31` },
         ctx,
       );
       expect(gst.ok).toBe(true);
@@ -568,7 +569,7 @@ describe('createIndiaResearchBusinessActionHandlers', () => {
       expect(String(gst.data?.content)).toContain('"B2C"');
 
       const accounting = await handlers.business_actions(
-        { action: 'accounting_report', from: '2026-01-01', to: '2026-12-31' },
+        { action: 'accounting_report', from: `${year}-01-01`, to: `${year}-12-31` },
         ctx,
       );
       expect(accounting.ok).toBe(true);
