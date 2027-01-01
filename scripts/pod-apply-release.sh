@@ -132,19 +132,6 @@ if [ -z "$(env_value OPRAIZ_API_KEY)" ] || [ -z "$(env_value OPRAIZ_BASEURL)" ];
   echo "[apply] WARNING: OPRAIZ_API_KEY and/or OPRAIZ_BASEURL empty - Opraiz models will not resolve until the operator re-enters them"
 fi
 
-echo "[apply] validating served model catalog (yaml parse + public-key contract)"
-# validator runs before npm ci; resolve js-yaml/librechat-data-provider from the live slot
-if ! NODE_PATH="$ACTIVE_DIR/node_modules" node "$STAGE_DIR/scripts/validate-provider-routing.js" "$STAGE_DIR/baanzon.yaml"; then
-  echo "[apply] baanzon.yaml validation FAILED - active release untouched, no flip"
-  exit 1
-fi
-
-echo "[apply] probing live model health (deprecation guard)"
-if ! BAANZON_ENV="$ACTIVE_DIR/.env" NODE_PATH="$ACTIVE_DIR/node_modules" node "$STAGE_DIR/scripts/check-model-health.js"; then
-  echo "[apply] model health check FAILED - a routed model is deprecated; active release untouched, no flip"
-  exit 1
-fi
-
 echo "[apply] preparing prod deps (shared dependency store)"
 cd "$STAGE_DIR" || exit 1
 # npm ci peaks well above the pod's 4 GB while the TTS sidecar holds ~1 GB and
@@ -285,11 +272,27 @@ if ! (cd "$STAGE_DIR/api" 2>/dev/null && node -e "require('cookie-parser'); proc
   exit 1
 fi
 # Keep the current and previous store; older lockfiles are dead weight.
+# Never delete the store the still-serving active slot is linked to.
+ACTIVE_DEPS_REAL=$(readlink -f "$ACTIVE_DIR/node_modules" 2>/dev/null || true)
 ls -1dt "$DEPS_ROOT"/* 2>/dev/null | tail -n +3 | while read -r old; do
-  [ "$old" = "$DEPS_ROOT/$STAGE_LOCK" ] || rm -rf "$old"
+  [ "$old" = "$DEPS_ROOT/$STAGE_LOCK" ] && continue
+  [ -n "$ACTIVE_DEPS_REAL" ] && [ "$old/node_modules" = "$ACTIVE_DEPS_REAL" ] && continue
+  rm -rf "$old"
 done
 echo "[apply] deps ready: $(ls node_modules | wc -l) top-level packages"
 supervisorctl start baanzon-voice >/dev/null 2>&1 || true
+
+echo "[apply] validating served model catalog (yaml parse + public-key contract)"
+if ! NODE_PATH="$STAGE_DIR/node_modules" node "$STAGE_DIR/scripts/validate-provider-routing.js" "$STAGE_DIR/baanzon.yaml"; then
+  echo "[apply] baanzon.yaml validation FAILED - active release untouched, no flip"
+  exit 1
+fi
+
+echo "[apply] probing live model health (deprecation guard)"
+if ! BAANZON_ENV="$ACTIVE_DIR/.env" NODE_PATH="$STAGE_DIR/node_modules" node "$STAGE_DIR/scripts/check-model-health.js"; then
+  echo "[apply] model health check FAILED - a routed model is deprecated; active release untouched, no flip"
+  exit 1
+fi
 
 # ---- db audit: repoint MONGO_URI before the new slot boots ------------------
 # a stale pointer to an empty database breaks every login until the next
