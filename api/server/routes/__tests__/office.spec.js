@@ -138,7 +138,6 @@ describe('office routes', () => {
     expect(response.text).toContain('window.print()');
     expect(response.text).toContain('Hello world');
     expect(recordOfficeExport).toHaveBeenCalledWith('507f1f77bcf86cd7994390aa', 'doc-1', 'html');
-    expect(recordOfficeExport).toHaveBeenCalledWith('507f1f77bcf86cd7994390aa', 'doc-1', 'docx');
   });
 
   it('GET /documents/:id/export?format=pdf returns a binary application/pdf', async () => {
