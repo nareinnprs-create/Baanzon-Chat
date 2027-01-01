@@ -14,7 +14,7 @@ const {
   createSsoHandlers,
   resolveResidencyDeployment,
 } = require('@librechat/api');
-const { SystemCapabilities, logger } = require('@librechat/data-schemas');
+const { SystemCapabilities, logger, buildIndexWithRetry } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const { requireJwtAuth, requireAdminMfa, configMiddleware } = require('~/server/middleware');
 const { resetIpAllowlistCache } = require('~/server/middleware/ipAllowlist');
@@ -207,12 +207,20 @@ if (process.env.NODE_ENV !== 'test') {
   const dbRef = mongoose.connection?.db;
   if (dbRef) {
     Promise.allSettled([
-      dbRef
-        .collection('retention_schedules')
-        .createIndex({ key: 1 }, { unique: true, name: 'retention_schedule_key_unique' }),
-      dbRef
-        .collection('enterprise_sso_settings')
-        .createIndex({ key: 1 }, { unique: true, name: 'enterprise_sso_settings_key_unique' }),
+      buildIndexWithRetry(
+        () =>
+          dbRef
+            .collection('retention_schedules')
+            .createIndex({ key: 1 }, { unique: true, name: 'retention_schedule_key_unique' }),
+        'retention_schedule_key_unique',
+      ),
+      buildIndexWithRetry(
+        () =>
+          dbRef
+            .collection('enterprise_sso_settings')
+            .createIndex({ key: 1 }, { unique: true, name: 'enterprise_sso_settings_key_unique' }),
+        'enterprise_sso_settings_key_unique',
+      ),
     ]).catch(() => undefined);
   }
 }

@@ -6,7 +6,7 @@
  * scheduler is required. `.unref()` keeps them from holding the process open.
  */
 const mongoose = require('mongoose');
-const { logger } = require('@librechat/data-schemas');
+const { logger, buildIndexWithRetry } = require('@librechat/data-schemas');
 const { startLeaderTimer } = require('~/server/services/leader');
 const student = require('./student');
 const { startAccountingSyncWorker } = require('./accountingSyncWorker');
@@ -237,15 +237,23 @@ async function ensureBillingIndexes() {
   indexesEnsured = true;
   const db = mongoose.connection.db;
   await Promise.allSettled([
-    db
-      .collection('indiarecords')
-      .createIndex(
-        { kind: 1, 'data.status': 1, 'data.nextRenewalAt': 1 },
-        { name: 'india_subscription_renewal_scan' },
-      ),
-    db
-      .collection('billingpayments')
-      .createIndex({ userId: 1, createdAt: -1 }, { name: 'billing_payment_user_created' }),
+    buildIndexWithRetry(
+      () =>
+        db
+          .collection('indiarecords')
+          .createIndex(
+            { kind: 1, 'data.status': 1, 'data.nextRenewalAt': 1 },
+            { name: 'india_subscription_renewal_scan' },
+          ),
+      'india_subscription_renewal_scan',
+    ),
+    buildIndexWithRetry(
+      () =>
+        db
+          .collection('billingpayments')
+          .createIndex({ userId: 1, createdAt: -1 }, { name: 'billing_payment_user_created' }),
+      'billing_payment_user_created',
+    ),
   ]);
 }
 
