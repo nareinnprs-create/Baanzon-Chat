@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
-/** Cadences the dialog builds from structured pickers (hour, minute, weekday). */
-export const scheduleStructuredFrequencies = ['hourly', 'daily', 'weekdays', 'weekly'] as const;
+/** Cadences the dialog builds from structured pickers (hour, minute, weekday, date). */
+export const scheduleStructuredFrequencies = [
+  'hourly',
+  'daily',
+  'weekdays',
+  'weekly',
+  'monthly',
+  'once',
+] as const;
 export type ScheduleStructuredFrequency = (typeof scheduleStructuredFrequencies)[number];
 
 export const scheduleFrequencies = [...scheduleStructuredFrequencies, 'cron'] as const;
@@ -21,7 +28,8 @@ export type ScheduleDisabledReason =
   | 'permission_revoked'
   | 'insufficient_balance'
   | 'project_deleted'
-  | 'project_required';
+  | 'project_required'
+  | 'completed';
 
 export type ScheduleRunStatus =
   | 'started'
@@ -32,8 +40,10 @@ export type ScheduleRunStatus =
   | 'skipped_overlap'
   | 'skipped_balance';
 
+export const recurringStructuredFrequencies = ['hourly', 'daily', 'weekdays', 'weekly'] as const;
+
 export const structuredCadenceSchema = z.object({
-  frequency: z.enum(scheduleStructuredFrequencies),
+  frequency: z.enum(recurringStructuredFrequencies),
   hour: z.number().int().min(0).max(23),
   minute: z.number().int().min(0).max(59),
   daysOfWeek: z
@@ -44,6 +54,40 @@ export const structuredCadenceSchema = z.object({
     .optional(),
 });
 export type TStructuredCadence = z.infer<typeof structuredCadenceSchema>;
+
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isRealCalendarDate(value: string): boolean {
+  if (!CALENDAR_DATE.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+/** One-time run: a local calendar date + time in the schedule's timezone. */
+export const onceCadenceSchema = z.object({
+  frequency: z.literal('once'),
+  date: z
+    .string()
+    .trim()
+    .refine(isRealCalendarDate, 'date must be a valid YYYY-MM-DD calendar date'),
+  hour: z.number().int().min(0).max(23),
+  minute: z.number().int().min(0).max(59),
+});
+export type TOnceCadence = z.infer<typeof onceCadenceSchema>;
+
+/** Monthly run on a fixed day of the month (months lacking that day are skipped). */
+export const monthlyCadenceSchema = z.object({
+  frequency: z.literal('monthly'),
+  dayOfMonth: z.number().int().min(1).max(31),
+  hour: z.number().int().min(0).max(23),
+  minute: z.number().int().min(0).max(59),
+});
+export type TMonthlyCadence = z.infer<typeof monthlyCadenceSchema>;
 
 /**
  * A raw cron expression carries its own hour and minute, so it cannot share the
@@ -59,6 +103,8 @@ export type TCronCadence = z.infer<typeof cronCadenceSchema>;
 
 export const scheduleCadenceSchema = z.discriminatedUnion('frequency', [
   structuredCadenceSchema,
+  onceCadenceSchema,
+  monthlyCadenceSchema,
   cronCadenceSchema,
 ]);
 export type TScheduleCadence = z.infer<typeof scheduleCadenceSchema>;

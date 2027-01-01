@@ -48,7 +48,7 @@ const scheduleSchema: Schema<IScheduleDocument> = new Schema(
     cadence: {
       frequency: {
         type: String,
-        enum: ['hourly', 'daily', 'weekdays', 'weekly', 'cron'],
+        enum: ['hourly', 'daily', 'weekdays', 'weekly', 'monthly', 'once', 'cron'],
         required: true,
       },
       /**
@@ -70,6 +70,25 @@ const scheduleSchema: Schema<IScheduleDocument> = new Schema(
         required: isStructuredCadence,
       },
       daysOfWeek: { type: [Number], default: undefined },
+      /** One-time cadence: local calendar date YYYY-MM-DD in the schedule timezone. */
+      date: {
+        type: String,
+        default: undefined,
+        match: /^\d{4}-\d{2}-\d{2}$/,
+        required: function (this: CadenceValidatorDocument) {
+          return this.cadence?.frequency === 'once';
+        },
+      },
+      /** Monthly cadence: fixed day of month (1-31). */
+      dayOfMonth: {
+        type: Number,
+        min: 1,
+        max: 31,
+        default: undefined,
+        required: function (this: CadenceValidatorDocument) {
+          return this.cadence?.frequency === 'monthly';
+        },
+      },
       /** The mirror of the rule above: a cron row IS its expression, so persisting
        *  one without it arms a schedule the engine cannot compile a next run from. */
       expression: {

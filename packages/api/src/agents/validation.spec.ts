@@ -41,6 +41,39 @@ describe('agent Git identity validation', () => {
   });
 });
 
+describe('agent tool approval validation', () => {
+  it('accepts per-agent rule overrides and rejects invalid modes', () => {
+    const parsed = agentUpdateSchema.parse({
+      toolApproval: {
+        mode: 'default',
+        allow: ['read_*'],
+        deny: ['mcp:shell:*'],
+        ask: ['write_*'],
+        reason: 'Confirm {tool}',
+      },
+    });
+    expect(parsed.toolApproval).toEqual({
+      mode: 'default',
+      allow: ['read_*'],
+      deny: ['mcp:shell:*'],
+      ask: ['write_*'],
+      reason: 'Confirm {tool}',
+    });
+    expect(agentUpdateSchema.safeParse({ toolApproval: { mode: 'invalid' } }).success).toBe(false);
+  });
+
+  it('strips server-owned enabled and hooks fields from per-agent overrides', () => {
+    const parsed = agentUpdateSchema.parse({
+      toolApproval: {
+        enabled: true,
+        hooks: [{ module: 'approval-hooks' }],
+        mode: 'bypass',
+      },
+    });
+    expect(parsed.toolApproval).toEqual({ mode: 'bypass' });
+  });
+});
+
 describe('agentSubagentsSchema', () => {
   const graph = {
     type: 'research_team',

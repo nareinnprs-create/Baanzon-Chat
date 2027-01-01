@@ -95,6 +95,131 @@ export function createMemoryOAuthTokenStore(now: () => number = () => Date.now()
   };
 }
 
+/** Minimal ioredis surface used by the shared OAuth token store. */
+export interface OAuthRedisClient {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, ...args: unknown[]): Promise<unknown>;
+  del(key: string): Promise<number>;
+  eval(script: string, numKeys: number, ...args: unknown[]): Promise<unknown>;
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+}
+
+const CONSUME_SCRIPT =
+  "local value = redis.call('GET', KEYS[1]); if not value then return nil end; redis.call('DEL', KEYS[1]); return value";
+
+function parseRecord<T>(raw: string | null): T | null {
+  if (raw == null) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Shared Redis-backed OAuth token/code store so authorization codes and tokens
+ * work across replicas when `USE_REDIS` is enabled. Codes and refresh tokens are
+ * consumed atomically (GET+DEL Lua) to stay single-use under concurrency. Any
+ * Redis error falls back to the in-memory store rather than failing the flow.
+ */
+export function createRedisOAuthTokenStore(
+  client: OAuthRedisClient | null | undefined,
+  options: { prefix?: string; now?: () => number } = {},
+): OAuthTokenStore {
+  const now = options.now ?? (() => Date.now());
+  const memory = createMemoryOAuthTokenStore(now);
+  if (!client) {
+    return memory;
+  }
+  const redis = client;
+  const prefix = options.prefix ?? 'publicApi:oauth:';
+  const codeKey = (code: string) => `${prefix}code:${code}`;
+  const refreshKey = (hash: string) => `${prefix}refresh:${hash}`;
+  const accessKey = (hash: string) => `${prefix}access:${hash}`;
+
+  async function saveJson(key: string, record: unknown, ttlMs: number): Promise<void> {
+    const ttl = Math.max(1, Math.floor(ttlMs));
+    await redis.set(key, JSON.stringify(record), 'PX', ttl);
+  }
+
+  async function consumeJson<T>(key: string): Promise<T | null> {
+    const raw = await redis.eval(CONSUME_SCRIPT, 1, key);
+    if (raw == null) {
+      return null;
+    }
+    return parseRecord<T>(typeof raw === 'string' ? raw : String(raw));
+  }
+
+  async function getJson<T>(key: string): Promise<T | null> {
+    return parseRecord<T>(await redis.get(key));
+  }
+
+  return {
+    async saveCode(code, record, ttlMs) {
+      try {
+        await saveJson(codeKey(code), record, ttlMs);
+      } catch (error) {
+        logger.warn('[publicApi] OAuth Redis saveCode failed, using memory fallback:', error);
+        await memory.saveCode(code, record, ttlMs);
+      }
+    },
+    async consumeCode(code) {
+      try {
+        const record = await consumeJson<OAuthAuthorizationCode>(codeKey(code));
+        return record && record.expiresAt > now() ? record : null;
+      } catch (error) {
+        logger.warn('[publicApi] OAuth Redis consumeCode failed, using memory fallback:', error);
+        return memory.consumeCode(code);
+      }
+    },
+    async saveRefreshToken(hash, record, ttlMs) {
+      try {
+        await saveJson(refreshKey(hash), record, ttlMs);
+      } catch (error) {
+        logger.warn(
+          '[publicApi] OAuth Redis saveRefreshToken failed, using memory fallback:',
+          error,
+        );
+        await memory.saveRefreshToken(hash, record, ttlMs);
+      }
+    },
+    async consumeRefreshToken(hash) {
+      try {
+        const record = await consumeJson<OAuthRefreshRecord>(refreshKey(hash));
+        return record && record.expiresAt > now() ? record : null;
+      } catch (error) {
+        logger.warn(
+          '[publicApi] OAuth Redis consumeRefreshToken failed, using memory fallback:',
+          error,
+        );
+        return memory.consumeRefreshToken(hash);
+      }
+    },
+    async saveAccessToken(hash, record, ttlMs) {
+      try {
+        await saveJson(accessKey(hash), record, ttlMs);
+      } catch (error) {
+        logger.warn(
+          '[publicApi] OAuth Redis saveAccessToken failed, using memory fallback:',
+          error,
+        );
+        await memory.saveAccessToken(hash, record, ttlMs);
+      }
+    },
+    async getAccessToken(hash) {
+      try {
+        const record = await getJson<OAuthAccessRecord>(accessKey(hash));
+        return record && record.expiresAt > now() ? record : null;
+      } catch (error) {
+        logger.warn('[publicApi] OAuth Redis getAccessToken failed, using memory fallback:', error);
+        return memory.getAccessToken(hash);
+      }
+    },
+  };
+}
+
 export interface OAuthServerDeps {
   /**
    * Looks up a registered client. When `clientSecret` is provided the caller

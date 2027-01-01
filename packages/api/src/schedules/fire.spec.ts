@@ -270,6 +270,20 @@ describe('fireSchedule', () => {
     expect([...runs.values()][0].status).toBe('started');
   });
 
+  it('fires a one-time schedule once and disables it as completed', async () => {
+    const { methods, calls } = makeMethods();
+    mockFetch(async () => okResponse());
+    const schedule = makeSchedule({
+      cadence: { frequency: 'once', date: '2026-03-01', hour: 8, minute: 0 },
+    });
+    const scheduledFor = dueAt();
+    const result = await fireSchedule(makeDeps(methods), schedule, LIMITS, scheduledFor);
+    expect(result.fired).toBe(true);
+    expect(calls.advance).toBe(1);
+    expect(calls.disable).toEqual(['completed']);
+    expect(methods.advanceSchedule).toHaveBeenCalledWith('sched-1', null, scheduledFor, 'ct-1');
+  });
+
   it('refuses to fire a cadence the engine cannot read at all', async () => {
     // A cron cadence reaches the fire path with a stored timezone croner cannot use,
     // so the next run is uncomputable: disable without dispatching.

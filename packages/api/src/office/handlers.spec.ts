@@ -463,7 +463,7 @@ describe('office handlers', () => {
   });
 
   describe('print-ready HTML / PDF export', () => {
-    it('returns printable HTML for a doc with instructions and does not record a binary export', async () => {
+    it('returns printable HTML for a doc with instructions and records the printable format', async () => {
       const { handlers, repo } = createHandlers();
       await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
 
@@ -556,6 +556,7 @@ describe('office handlers', () => {
       expect(sheetPdf.headers['content-type']).toBe('application/pdf');
       expect((sheetPdf.buffer as Buffer).toString('latin1')).toContain('Cost');
       expect(repo.recordOfficeExport).toHaveBeenCalledWith('user-1', 'doc-1', 'pdf');
+      expect(repo.recordOfficeExport).not.toHaveBeenCalledWith('user-1', 'doc-1', 'docx');
     });
 
     it('returns 413 when a PDF export exceeds the page limit', async () => {

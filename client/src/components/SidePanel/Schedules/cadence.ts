@@ -51,7 +51,7 @@ export const describeCadence = (
     // user typed themselves is worse than the expression they already understand.
     return localize('com_ui_schedule_runs_cron', { expression: cadence.expression });
   }
-  const { frequency, hour, minute, daysOfWeek } = cadence;
+  const { frequency, hour, minute } = cadence;
   if (frequency === 'hourly') {
     return localize('com_ui_schedule_runs_hourly', {
       minute: String(minute).padStart(2, '0'),
@@ -59,12 +59,22 @@ export const describeCadence = (
   }
 
   const time = formatScheduleTime(hour, minute, locale, hour12);
+  if (frequency === 'once') {
+    return localize('com_ui_schedule_runs_once', { date: cadence.date, time });
+  }
+  if (frequency === 'monthly') {
+    return localize('com_ui_schedule_runs_monthly', {
+      day: cadence.dayOfMonth,
+      time,
+    });
+  }
   if (frequency === 'weekdays') {
     return localize('com_ui_schedule_runs_weekdays', { time });
   }
   if (frequency === 'weekly') {
-    // A weekly cadence with no daysOfWeek is valid — the server fires it on the
-    // default weekly day — so render it as weekly (not daily) using that same day.
+    // A weekly cadence with no daysOfWeek is valid - the server fires it on the
+    // default weekly day - so render it as weekly (not daily) using that same day.
+    const daysOfWeek = cadence.daysOfWeek;
     const effectiveDays =
       daysOfWeek != null && daysOfWeek.length > 0 ? daysOfWeek : [WEEKLY_DEFAULT_DAY];
     // Reads in the user's own week order (e.g. "Fri, Sat, Sun" when the week starts

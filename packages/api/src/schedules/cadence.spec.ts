@@ -293,6 +293,63 @@ describe('isValidTimezone', () => {
   });
 });
 
+describe('once and monthly cadences', () => {
+  it('compiles monthly to a day-of-month cron and once to a pinned-year croner form', () => {
+    expect(cadenceToCron({ frequency: 'monthly', dayOfMonth: 15, hour: 9, minute: 30 })).toBe(
+      '30 9 15 * *',
+    );
+    expect(cadenceToCron({ frequency: 'once', date: '2027-03-15', hour: 9, minute: 30 })).toBe(
+      '0 30 9 15 3 * 2027',
+    );
+  });
+
+  it('computes a one-time next run once and none after it passes', () => {
+    const cadence: TScheduleCadence = {
+      frequency: 'once',
+      date: '2027-03-15',
+      hour: 9,
+      minute: 30,
+    };
+    const next = computeNextRunAt({
+      cadence,
+      timezone: NEW_YORK,
+      scheduleId: 'once-1',
+      after: new Date('2027-03-01T00:00:00Z'),
+    });
+    expect(next).not.toBeNull();
+    expect(wallClock(next as Date, NEW_YORK)).toBe('Mon 2027-03-15 09:30');
+    expect(
+      computeNextRunAt({
+        cadence,
+        timezone: NEW_YORK,
+        scheduleId: 'once-1',
+        after: new Date('2027-03-16T00:00:00Z'),
+      }),
+    ).toBeNull();
+  });
+
+  it('computes monthly runs on the selected day of month', () => {
+    const next = computeNextRunAt({
+      cadence: { frequency: 'monthly', dayOfMonth: 15, hour: 9, minute: 0 },
+      timezone: NEW_YORK,
+      scheduleId: 'monthly-1',
+      after: new Date('2027-03-01T00:00:00Z'),
+      disableJitter: true,
+    });
+    expect(next).not.toBeNull();
+    expect(wallClock(next as Date, NEW_YORK)).toBe('Mon 2027-03-15 09:00');
+  });
+
+  it('reports monthly interval as 28 days minus DST and one-time as unbounded', () => {
+    expect(
+      cadenceIntervalMinutes({ frequency: 'monthly', dayOfMonth: 1, hour: 9, minute: 0 }),
+    ).toBe(28 * 24 * 60 - 120);
+    expect(
+      cadenceIntervalMinutes({ frequency: 'once', date: '2027-03-15', hour: 9, minute: 0 }),
+    ).toBe(Number.MAX_SAFE_INTEGER);
+  });
+});
+
 describe('cadenceIntervalMinutes', () => {
   it('returns the minimum minutes between occurrences per frequency', () => {
     expect(cadenceIntervalMinutes(cadence({ frequency: 'hourly' }))).toBe(60);

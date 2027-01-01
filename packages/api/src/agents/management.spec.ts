@@ -206,6 +206,17 @@ describe('Agent Management contract', () => {
       expect(response).not.toHaveProperty('is_promoted');
     });
 
+    it('projects per-agent tool approval overrides', () => {
+      const toolApproval = {
+        mode: 'default' as const,
+        ask: ['mcp:github:*'],
+        reason: 'Confirm {tool}',
+      };
+      const response = projectAgentManagementResponse({ ...persistedAgent, toolApproval });
+      expect(response.toolApproval).toEqual(toolApproval);
+      expect(agentManagementResponseSchema.parse(response).toolApproval).toEqual(toolApproval);
+    });
+
     it('omits legacy string avatars that are not part of the management contract', () => {
       const response = projectAgentManagementResponse({
         ...persistedAgent,

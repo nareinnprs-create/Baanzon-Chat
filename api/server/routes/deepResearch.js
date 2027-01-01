@@ -44,18 +44,10 @@ const pageReader = createDeepResearchPageReader({
 });
 
 /**
- * Saved-run store over the generic user-scoped record model (kind
- * `deep_research_run`). Loaded lazily so the route module does not require a
- * database connection at import time.
- *
- * Dedicated run model note: a first-class `DeepResearchRun` collection/index
- * would live in packages/data-schemas (owned outside this workstream). The
- * generic user-scoped record keeps the same fields (`plan`, `report`,
- * `stepCursor`, status) and owner scoping, so switching to a dedicated model
- * later is a store swap only; handlers/types do not change.
+ * Saved-run store over the dedicated `DeepResearchRun` collection
+ * (`deep_research_runs`, owned by packages/data-schemas). Loaded lazily so the
+ * route module does not require a database connection at import time.
  */
-const RUN_KIND = 'deep_research_run';
-
 function runDb() {
   try {
     return require('~/models');
@@ -64,74 +56,83 @@ function runDb() {
   }
 }
 
+function toIsoString(value) {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  return value;
+}
+
 function toRunRecord(record) {
-  const data = record?.data && typeof record.data === 'object' ? record.data : {};
   return {
-    id: String(record.id),
-    ...data,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
+    id: String(record._id ?? record.id),
+    topic: String(record.topic ?? ''),
+    status: String(record.status ?? 'saved'),
+    ...(typeof record.templateId === 'string' ? { templateId: record.templateId } : {}),
+    ...(record.scope !== undefined ? { scope: record.scope } : {}),
+    ...(record.plan !== undefined ? { plan: record.plan } : {}),
+    ...(record.report !== undefined ? { report: record.report } : {}),
+    ...(record.stepCursor !== undefined ? { stepCursor: record.stepCursor } : {}),
+    createdAt: toIsoString(record.createdAt),
+    updatedAt: toIsoString(record.updatedAt),
   };
 }
 
 const runStore = {
   async save(userId, run) {
     const db = runDb();
-    if (typeof db.createIndiaRecord !== 'function') {
+    if (typeof db.createDeepResearchRun !== 'function') {
       throw new Error('Run history storage is not configured');
     }
-    const record = await db.createIndiaRecord(userId, RUN_KIND, {
-      ...run,
-      createdAt: new Date().toISOString(),
-    });
+    const record = await db.createDeepResearchRun({ user: userId, ...run });
     return toRunRecord(record);
   },
   async list(userId, limit = 20) {
     const db = runDb();
-    if (typeof db.listIndiaRecords !== 'function') {
+    if (typeof db.listDeepResearchRuns !== 'function') {
       return [];
     }
-    const records = await db.listIndiaRecords(userId, RUN_KIND, { limit, sort: 'desc' });
+    const records = await db.listDeepResearchRuns(userId, limit);
     return (Array.isArray(records) ? records : []).map((record) => {
-      const data = record?.data && typeof record.data === 'object' ? record.data : {};
+      const run = toRunRecord(record);
       return {
-        id: String(record.id),
-        topic: String(data.topic ?? ''),
-        status: String(data.status ?? 'saved'),
-        ...(typeof data.templateId === 'string' ? { templateId: data.templateId } : {}),
-        createdAt: record.createdAt,
-        updatedAt: record.updatedAt,
-        sectionCount: Array.isArray(data.report?.sections)
-          ? data.report.sections.length
-          : Array.isArray(data.plan?.steps)
-            ? data.plan.steps.length
+        id: run.id,
+        topic: run.topic,
+        status: run.status,
+        ...(run.templateId != null ? { templateId: run.templateId } : {}),
+        createdAt: run.createdAt,
+        updatedAt: run.updatedAt,
+        sectionCount: Array.isArray(run.report?.sections)
+          ? run.report.sections.length
+          : Array.isArray(run.plan?.steps)
+            ? run.plan.steps.length
             : 0,
-        citationCount: Array.isArray(data.report?.citations) ? data.report.citations.length : 0,
+        citationCount: Array.isArray(run.report?.citations) ? run.report.citations.length : 0,
       };
     });
   },
   async get(userId, id) {
     const db = runDb();
-    if (typeof db.getIndiaRecord !== 'function') {
+    if (typeof db.getDeepResearchRun !== 'function') {
       return null;
     }
-    const record = await db.getIndiaRecord(userId, RUN_KIND, id);
+    const record = await db.getDeepResearchRun(userId, id);
     return record ? toRunRecord(record) : null;
   },
   async update(userId, id, patch) {
     const db = runDb();
-    if (typeof db.updateIndiaRecord !== 'function') {
+    if (typeof db.updateDeepResearchRun !== 'function') {
       return null;
     }
-    const record = await db.updateIndiaRecord(userId, RUN_KIND, id, patch);
+    const record = await db.updateDeepResearchRun(userId, id, patch);
     return record ? toRunRecord(record) : null;
   },
   async remove(userId, id) {
     const db = runDb();
-    if (typeof db.deleteIndiaRecord !== 'function') {
+    if (typeof db.deleteDeepResearchRun !== 'function') {
       return false;
     }
-    return Boolean(await db.deleteIndiaRecord(userId, RUN_KIND, id));
+    return Boolean(await db.deleteDeepResearchRun(userId, id));
   },
 };
 

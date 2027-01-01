@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { OpenAPIV3 } from 'openapi-types';
 import type { AssistantsEndpoint, AgentProvider, MemoryScope, SkillsScope } from 'src/schemas';
 import type { StatefulCodeEnvironment } from '../stateful-code';
+import type { TAgentToolApprovalPolicy } from '../config';
 import type { Agents, GraphEdge } from './agents';
 import type { ContentTypes } from './runs';
 import type { TFile } from './files';
@@ -388,6 +389,8 @@ export type Agent = {
   owner_contact?: AgentOwnerContact;
   /** Per-tool configuration options (deferred loading, allowed callers, etc.) */
   tool_options?: AgentToolOptions;
+  /** Per-agent tool-approval overrides (mode/allow/deny/ask/reason; endpoint owns enabled) */
+  toolApproval?: TAgentToolApprovalPolicy;
   /** Attached action registrations, each `${encodedDomain}${actionDelimiter}${action_id}` */
   actions?: string[];
   /** Optional allowlist of skill ObjectIds. Only applies when `skills_enabled`. */
@@ -432,6 +435,7 @@ export type AgentCreateParams = {
   | 'category'
   | 'support_contact'
   | 'tool_options'
+  | 'toolApproval'
   | 'skills'
   | 'skills_enabled'
   | 'skill_authoring_enabled'
@@ -466,6 +470,7 @@ export type AgentUpdateParams = {
   | 'category'
   | 'support_contact'
   | 'tool_options'
+  | 'toolApproval'
   | 'skills'
   | 'skills_enabled'
   | 'skill_authoring_enabled'

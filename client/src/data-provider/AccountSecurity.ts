@@ -1,3 +1,12 @@
+import { getTokenHeader } from 'librechat-data-provider';
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from '@simplewebauthn/browser';
+import type { TUser } from 'librechat-data-provider';
+
 export type UserSession = {
   id: string;
   createdAt?: string;
@@ -24,7 +33,12 @@ export type UserDevice = {
 };
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { credentials: 'include', ...init });
+  const headers = new Headers(init?.headers);
+  const authorization = getTokenHeader();
+  if (authorization && !headers.has('Authorization')) {
+    headers.set('Authorization', authorization);
+  }
+  const response = await fetch(url, { credentials: 'include', ...init, headers });
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     try {
@@ -95,4 +109,44 @@ export async function getPasskeyStatus(): Promise<PasskeyStatus> {
     requiredDependency: data?.requiredDependency,
     browserDependency: data?.browserDependency,
   };
+}
+
+export async function getPasskeyRegistrationOptions(): Promise<PublicKeyCredentialCreationOptionsJSON> {
+  return requestJson<PublicKeyCredentialCreationOptionsJSON>(
+    '/api/auth/passkeys/register/options',
+    { method: 'POST' },
+  );
+}
+
+export async function verifyPasskeyRegistration(
+  credential: RegistrationResponseJSON,
+): Promise<{ verified: boolean; credentialId?: string }> {
+  return requestJson<{ verified: boolean; credentialId?: string }>(
+    '/api/auth/passkeys/register/verify',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential }),
+    },
+  );
+}
+
+export async function getPasskeyLoginOptions(
+  email?: string,
+): Promise<PublicKeyCredentialRequestOptionsJSON> {
+  return requestJson<PublicKeyCredentialRequestOptionsJSON>('/api/auth/passkeys/login/options', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(email ? { email } : {}),
+  });
+}
+
+export async function verifyPasskeyLogin(
+  credential: AuthenticationResponseJSON,
+): Promise<{ token?: string; user?: TUser }> {
+  return requestJson<{ token?: string; user?: TUser }>('/api/auth/passkeys/login/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ credential }),
+  });
 }

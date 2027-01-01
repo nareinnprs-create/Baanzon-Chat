@@ -19,8 +19,8 @@ export const OFFICE_DOCUMENT_TITLE_MAX_LENGTH = 200;
 export const OFFICE_COMMENT_TEXT_MAX_LENGTH = 2000;
 
 const DOCUMENT_KINDS: readonly OfficeDocumentKind[] = ['doc', 'slides', 'sheet'];
-const EXPORT_FORMATS: readonly OfficeExportFormat[] = ['docx', 'pptx', 'xlsx'];
-const KIND_BY_EXPORT_FORMAT: Record<OfficeExportFormat, OfficeDocumentKind> = {
+const EXPORT_FORMATS: readonly OfficeExportFormat[] = ['docx', 'pptx', 'xlsx', 'html', 'pdf'];
+const KIND_BY_EXPORT_FORMAT: Partial<Record<OfficeExportFormat, OfficeDocumentKind>> = {
   docx: 'doc',
   pptx: 'slides',
   xlsx: 'sheet',
@@ -324,9 +324,14 @@ export function createOfficeDocumentMethods(
     ) {
       return null;
     }
+    const expectedKind = KIND_BY_EXPORT_FORMAT[format];
     return await OfficeDocument()
       .findOneAndUpdate(
-        { _id: documentId, user: userId, kind: KIND_BY_EXPORT_FORMAT[format] },
+        {
+          _id: documentId,
+          user: userId,
+          ...(expectedKind != null && { kind: expectedKind }),
+        },
         {
           $set: { lastExportedAt: new Date(), lastExportFormat: format },
           $inc: { exportCount: 1 },

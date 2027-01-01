@@ -92,6 +92,7 @@ export * from './feedback';
 export * from './flagOverride';
 export * from './planEntitlement';
 export * from './evalRun';
+export * from './deepResearchRun';
 /* Admin */
 export * from './admin';
 /* Web */

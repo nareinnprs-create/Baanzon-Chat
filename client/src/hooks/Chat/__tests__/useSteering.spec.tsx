@@ -71,6 +71,7 @@ jest.mock('@librechat/client', () => ({
 const agentsConversation = {
   conversationId: CONVO_ID,
   endpoint: EModelEndpoint.agents,
+  agent_id: 'agent_123',
 } as TConversation;
 
 type HookParams = Partial<Parameters<typeof useSteering>[0]>;
@@ -244,7 +245,10 @@ describe('useSteering', () => {
   });
 
   describe('server-owned Agent queued turns', () => {
-    function setupServerQueue(initializer = withActiveGeneration()) {
+    function setupServerQueue(
+      initializer = withActiveGeneration(),
+      conversation: TConversation = agentsConversation,
+    ) {
       const sendNow = jest.fn();
       const wrapper = ({ children }: { children: React.ReactNode }) => (
         <RecoilRoot initializeState={initializer}>{children}</RecoilRoot>
@@ -254,7 +258,7 @@ describe('useSteering', () => {
           steering: useSteering({
             index: 0,
             conversationId: CONVO_ID,
-            conversation: agentsConversation,
+            conversation,
             isSubmitting: true,
             answerModeActive: false,
             sendNow,
@@ -277,6 +281,42 @@ describe('useSteering', () => {
           content: [],
         } as unknown as TMessage,
       ];
+    });
+
+    it('keeps queued turns local for ephemeral agents and disables server queue polling', async () => {
+      const { result } = setupServerQueue(withActiveGeneration(), {
+        ...agentsConversation,
+        agent_id: 'openAI__gpt-4o___GPT-4o',
+      });
+
+      await act(async () => {
+        expect(result.current.steering.queueFromComposer('ephemeral queue')).toBe(true);
+        await Promise.resolve();
+      });
+
+      expect(mockEnqueueQueuedTurn).not.toHaveBeenCalled();
+      expect(mockUseAgentQueuedTurns.mock.calls.at(-1)?.[1]).toBe(false);
+      expect(result.current.queue).toEqual([expect.objectContaining({ text: 'ephemeral queue' })]);
+      expect(result.current.queue[0].server).toBeUndefined();
+      // Steering still works for ephemeral agents; only durable queued turns are gated.
+      expect(result.current.steering.canSteer).toBe(true);
+    });
+
+    it('keeps queued turns local when the conversation has no persisted agent id', async () => {
+      const { agent_id: _agentId, ...conversationWithoutAgent } = agentsConversation;
+      const { result } = setupServerQueue(
+        withActiveGeneration(),
+        conversationWithoutAgent as TConversation,
+      );
+
+      await act(async () => {
+        expect(result.current.steering.queueFromComposer('no agent queue')).toBe(true);
+        await Promise.resolve();
+      });
+
+      expect(mockEnqueueQueuedTurn).not.toHaveBeenCalled();
+      expect(mockUseAgentQueuedTurns.mock.calls.at(-1)?.[1]).toBe(false);
+      expect(result.current.queue).toEqual([expect.objectContaining({ text: 'no agent queue' })]);
     });
 
     it('keeps startup turns local until the server generation epoch exists', async () => {

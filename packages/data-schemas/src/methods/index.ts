@@ -220,6 +220,7 @@ import {
   EVAL_RUN_LIST_MAX_LIMIT,
   type EvalRunMethods,
 } from './evalRun';
+import { createDeepResearchRunMethods, type DeepResearchRunMethods } from './deepResearchRun';
 import { createUsageRecordMethods, type UsageRecordMethods } from './usageRecord';
 import { createFeedbackMethods, type FeedbackMethods } from './feedback';
 /* Tier 3 — Complex (heavier injection) */
@@ -696,6 +697,7 @@ export function createMethods(
     ...createFlagOverrideMethods(mongoose),
     ...createPlanEntitlementMethods(mongoose),
     ...createEvalRunMethods(mongoose),
+    ...createDeepResearchRunMethods(mongoose),
     ...createFeedbackMethods(mongoose),
     /* Tier 3 */
     ...txMethods,
@@ -801,6 +803,7 @@ export type {
   FlagOverrideMethods,
   PlanEntitlementMethods,
   EvalRunMethods,
+  DeepResearchRunMethods,
   FeedbackMethods,
   TxMethods,
   TransactionMethods,

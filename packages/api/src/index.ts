@@ -194,4 +194,10 @@ export { createIndiaCoreHandlers } from './india/core';
 export * from './india/commerce';
 export * from './india/student';
 export * from './india/research';
-export { createBusinessHandlers, createOcrAdapter } from './india/business';
+export {
+  createBusinessHandlers,
+  createOcrAdapter,
+  drainAccountingSyncJobs,
+  ACCOUNTING_SYNC_JOB_KIND,
+  ACCOUNTING_SYNC_DLQ_KIND,
+} from './india/business';

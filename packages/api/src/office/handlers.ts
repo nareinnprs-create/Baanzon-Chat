@@ -295,18 +295,11 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
       const documentId = record.id ?? documentIdFrom(req);
       const recordExport = async (format: string) => {
         try {
-          // The data layer currently accepts only binary formats; try the
-          // printable format first so it is recorded accurately once supported,
-          // then fall back to the document's native format so exportCount and
-          // lastExportedAt still track HTML/PDF exports.
-          const recorded = await deps.recordOfficeExport(
+          await deps.recordOfficeExport(
             userId,
             documentId,
             format as Parameters<typeof deps.recordOfficeExport>[2],
           );
-          if (recorded == null && format !== expectedFormat) {
-            await deps.recordOfficeExport(userId, documentId, expectedFormat);
-          }
         } catch (error) {
           logger.warn('[office] Failed to record export metadata:', error);
         }

@@ -1173,6 +1173,70 @@ describe('updateSchedule re-enable attachment revalidation', () => {
   });
 });
 
+describe('once and monthly schedule validation', () => {
+  it('creates a monthly schedule and a future one-time schedule', async () => {
+    let inserted: Partial<ISchedule> | undefined;
+    const deps = makeCreateDeps({ isUserDeleting: jest.fn(async () => false) });
+    (deps.methods.createScheduleWithSlot as jest.Mock).mockImplementation(async (data) => {
+      inserted = data;
+      return data;
+    });
+    (deps.methods.getScheduleById as jest.Mock).mockImplementation(async () => inserted);
+    (deps.methods.armSchedule as jest.Mock).mockResolvedValue(true);
+    const monthly = makeRes();
+    await createSchedulesHandlers(deps).createSchedule(
+      {
+        body: {
+          ...CREATE_BODY,
+          clientRequestId: 'monthly-1',
+          cadence: { frequency: 'monthly', dayOfMonth: 15, hour: 9, minute: 0 },
+        },
+        user: { id: 'user-1', tenantId: 't1', role: 'USER' },
+      } as unknown as ServerRequest,
+      monthly.res,
+    );
+    expect(monthly.captured.status).toBe(201);
+    expect(deps.methods.createScheduleWithSlot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cadence: { frequency: 'monthly', dayOfMonth: 15, hour: 9, minute: 0 },
+      }),
+      expect.anything(),
+    );
+
+    const once = makeRes();
+    await createSchedulesHandlers(deps).createSchedule(
+      {
+        body: {
+          ...CREATE_BODY,
+          clientRequestId: 'once-1',
+          cadence: { frequency: 'once', date: '2099-01-01', hour: 9, minute: 0 },
+        },
+        user: { id: 'user-1', tenantId: 't1', role: 'USER' },
+      } as unknown as ServerRequest,
+      once.res,
+    );
+    expect(once.captured.status).toBe(201);
+  });
+
+  it('rejects a one-time schedule in the past', async () => {
+    const deps = makeCreateDeps({ isUserDeleting: jest.fn(async () => false) });
+    const { res, captured } = makeRes();
+    await createSchedulesHandlers(deps).createSchedule(
+      {
+        body: {
+          ...CREATE_BODY,
+          clientRequestId: 'once-past',
+          cadence: { frequency: 'once', date: '2000-01-01', hour: 9, minute: 0 },
+        },
+        user: { id: 'user-1', tenantId: 't1', role: 'USER' },
+      } as unknown as ServerRequest,
+      res,
+    );
+    expect(captured.status).toBe(400);
+    expect(deps.methods.createScheduleWithSlot).not.toHaveBeenCalled();
+  });
+});
+
 describe('late-create compensation with a live manual run', () => {
   it('treats a draining rollback as compensated (the teardown owns it)', async () => {
     const deps = makeCreateDeps();

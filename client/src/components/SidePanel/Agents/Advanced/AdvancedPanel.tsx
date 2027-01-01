@@ -3,6 +3,7 @@ import { useFormContext } from 'react-hook-form';
 import { ChevronLeft, Check, Copy } from 'lucide-react';
 import { Button, TooltipAnchor, labelVariants, useToastContext } from '@librechat/client';
 import type { AgentForm } from '~/common';
+import ToolApprovalSettings from './ToolApprovalSettings';
 import { useAgentPanelContext } from '~/Providers';
 import OrchestrationHub from './OrchestrationHub';
 import MaxAgentSteps from './MaxAgentSteps';
@@ -53,6 +54,7 @@ export default function AdvancedPanel() {
         <section className="flex flex-col gap-3">
           <span className={groupHeadingClass}>{localize('com_ui_essentials')}</span>
           <MaxAgentSteps />
+          <ToolApprovalSettings />
         </section>
 
         <OrchestrationHub currentAgentId={currentAgentId} />

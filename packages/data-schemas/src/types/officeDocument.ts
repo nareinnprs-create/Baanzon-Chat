@@ -3,8 +3,11 @@ import type { Document, Types } from 'mongoose';
 /** The three editable office document families. */
 export type OfficeDocumentKind = 'doc' | 'slides' | 'sheet';
 
-/** The binary formats the office exporters can produce. */
-export type OfficeExportFormat = 'docx' | 'pptx' | 'xlsx';
+/** Binary formats the office exporters can produce. */
+export type OfficeNativeExportFormat = 'docx' | 'pptx' | 'xlsx';
+
+/** Every format an office document can be exported to (binary + printable). */
+export type OfficeExportFormat = OfficeNativeExportFormat | 'html' | 'pdf';
 
 /**
  * A user-owned office document (docs, slides or sheets). The kind-specific

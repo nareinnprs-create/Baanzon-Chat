@@ -28,7 +28,13 @@ export const DOC_BLOCK_TYPES: readonly DocBlockType[] = [
 
 export const SLIDE_LAYOUTS: readonly SlideLayout[] = ['title', 'bullets', 'section', 'image'];
 
-export const OFFICE_EXPORT_FORMATS: readonly OfficeExportFormat[] = ['docx', 'pptx', 'xlsx'];
+export const OFFICE_EXPORT_FORMATS: readonly OfficeExportFormat[] = [
+  'docx',
+  'pptx',
+  'xlsx',
+  'html',
+  'pdf',
+];
 
 export const OFFICE_KINDS: readonly OfficeDocumentKind[] = ['doc', 'slides', 'sheet'];
 

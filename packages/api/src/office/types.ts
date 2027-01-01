@@ -2,7 +2,8 @@ import type { Response } from 'express';
 import type { ServerRequest } from '~/types';
 
 export type OfficeDocumentKind = 'doc' | 'slides' | 'sheet';
-export type OfficeExportFormat = 'docx' | 'pptx' | 'xlsx';
+export type OfficeNativeExportFormat = 'docx' | 'pptx' | 'xlsx';
+export type OfficeExportFormat = OfficeNativeExportFormat | 'html' | 'pdf';
 
 /* ------------------------------------------------------------------ Docs */
 
@@ -228,13 +229,13 @@ export interface OfficeHandlers {
   assist: (req: ServerRequest, res: Response) => Promise<Response>;
 }
 
-export const OFFICE_MIME_TYPES: Record<OfficeExportFormat, string> = {
+export const OFFICE_MIME_TYPES: Record<OfficeNativeExportFormat, string> = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
-export const OFFICE_EXPORT_FORMAT_BY_KIND: Record<OfficeDocumentKind, OfficeExportFormat> = {
+export const OFFICE_EXPORT_FORMAT_BY_KIND: Record<OfficeDocumentKind, OfficeNativeExportFormat> = {
   doc: 'docx',
   slides: 'pptx',
   sheet: 'xlsx',

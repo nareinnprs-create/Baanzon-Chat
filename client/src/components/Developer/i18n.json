@@ -28,7 +28,6 @@
   "com_ui_developer_logs_status": "Status",
   "com_ui_developer_logs_latency": "Latency",
   "com_ui_developer_logs_request_id": "Request ID",
-  "com_ui_developer_logs_unavailable": "The request-log endpoint returned usage summaries instead of structured request logs. Structured logs need path, status, latencyMs and requestId fields.",
   "com_ui_developer_playground_heading": "API playground",
   "com_ui_developer_playground_description": "Send a test chat completion with one of your API keys. The key stays in this browser tab and is not saved.",
   "com_ui_developer_playground_key": "API key",

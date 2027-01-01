@@ -1,0 +1,12 @@
+{
+  "com_ui_organization_invite_title": "Organization invitation",
+  "com_ui_organization_invite_description": "Review and accept an invitation to join an organization.",
+  "com_ui_organization_invite_accept": "Accept invitation",
+  "com_ui_organization_invite_accepting": "Accepting...",
+  "com_ui_organization_invite_accepted": "Invitation accepted. You are now a member of this organization.",
+  "com_ui_organization_invite_role": "Role",
+  "com_ui_organization_invite_error": "Could not accept the invitation.",
+  "com_ui_organization_invite_missing": "This invitation link is missing an organization id.",
+  "com_ui_organization_invite_id": "Organization ID",
+  "com_ui_organization_invite_go_home": "Go to chat"
+}

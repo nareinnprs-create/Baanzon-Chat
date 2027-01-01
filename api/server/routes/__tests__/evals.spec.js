@@ -3,12 +3,34 @@ const mockCreateEvalHandlers = jest.fn();
 const mockCreateEvalService = jest.fn();
 const mockLoadAgentTools = jest.fn();
 const mockCleanupMCPRequestContextForReq = jest.fn();
+const mockCreateRun = jest.fn();
+const mockFindAccessibleResources = jest.fn(async () => ['skill-1']);
+const mockGetSkillById = jest.fn();
+const mockResolveAgentScopedSkillIds = jest.fn(({ accessibleSkillIds }) => accessibleSkillIds);
+const mockResolveSkillActive = jest.fn(() => true);
+const mockLoadSkillStates = jest.fn(async () => ({
+  skillStates: {},
+  defaultActiveOnShare: true,
+}));
 
 jest.mock('@librechat/api', () => ({
   createEvalInvokers: (...args) => mockCreateEvalInvokers(...args),
   createEvalHandlers: (...args) => mockCreateEvalHandlers(...args),
   createEvalService: (...args) => mockCreateEvalService(...args),
+  createRun: (...args) => mockCreateRun(...args),
   getRequestMemories: jest.fn(async () => ({ withKeys: 'Prefers Marathi.' })),
+  resolveAgentScopedSkillIds: (...args) => mockResolveAgentScopedSkillIds(...args),
+  loadSkillStates: (...args) => mockLoadSkillStates(...args),
+  resolveSkillActive: (...args) => mockResolveSkillActive(...args),
+}));
+
+jest.mock('~/server/services/PermissionService', () => ({
+  findAccessibleResources: (...args) => mockFindAccessibleResources(...args),
+}));
+
+jest.mock('~/server/services/Endpoints/agents/skillDeps', () => ({
+  getSkillDbMethods: () => ({ getSkillById: (...args) => mockGetSkillById(...args) }),
+  withDeploymentSkillIds: (ids) => ids,
 }));
 
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {
@@ -37,6 +59,7 @@ jest.mock('~/models', () => ({
   getUserKey: jest.fn(),
   getUserKeyValues: jest.fn(),
   getAgent: jest.fn(),
+  getUserById: jest.fn(async () => ({ skillStates: {} })),
   getWorkflow: jest.fn(),
   getWorkflowRun: jest.fn(),
   getFormattedMemories: jest.fn(),
@@ -199,5 +222,100 @@ describe('evals route wiring', () => {
         signal: AbortSignal.timeout(5000),
       }),
     ).resolves.toBe('Prefers Marathi.');
+  });
+
+  it('wires skills, HITL, background and graph capability hooks', async () => {
+    mockCreateEvalInvokers.mockReturnValue({});
+    await request(app())
+      .post('/runs')
+      .send({ agentId: 'agent-1', datasetName: 'Default', dataset: { cases: [] } });
+    const deps = mockCreateEvalInvokers.mock.calls[0][0];
+    expect(typeof deps.loadAgentSkills).toBe('function');
+    expect(typeof deps.resolveHitl).toBe('function');
+    expect(typeof deps.runBackgroundTask).toBe('function');
+    expect(typeof deps.runAgentGraph).toBe('function');
+
+    mockGetSkillById.mockResolvedValue({
+      _id: 'skill-1',
+      name: 'code-review',
+      body: 'Check edge cases.',
+      author: 'user-1',
+    });
+    const req = { user: { id: 'user-1', role: 'USER' }, body: {} };
+    await expect(
+      deps.loadAgentSkills({
+        req,
+        agentId: 'agent-1',
+        agent: { id: 'agent-1', skills: ['skill-1'], skills_enabled: true },
+        signal: AbortSignal.timeout(5000),
+      }),
+    ).resolves.toEqual([{ name: 'code-review', instructions: 'Check edge cases.' }]);
+
+    await expect(
+      deps.resolveHitl({
+        req,
+        agentId: 'agent-1',
+        toolName: 'ask_user_question',
+        args: { question: 'Which?', questions: [{ options: [{ label: 'Option A' }] }] },
+        signal: AbortSignal.timeout(5000),
+      }),
+    ).resolves.toEqual({ approved: true, answer: 'Option A' });
+
+    const backgroundTool = { name: 'slow_tool', invoke: jest.fn().mockResolvedValue('done') };
+    mockLoadAgentTools.mockResolvedValue({ tools: [backgroundTool] });
+    await expect(
+      deps.runBackgroundTask({
+        req,
+        agentId: 'agent-1',
+        agent: { id: 'agent-1', provider: 'openAI', model: 'gpt-4o', tools: ['slow_tool'] },
+        toolName: 'slow_tool',
+        args: { run_in_background: true, value: 1 },
+        signal: AbortSignal.timeout(5000),
+      }),
+    ).resolves.toBe('done');
+    expect(backgroundTool.invoke).toHaveBeenCalledWith(
+      { value: 1 },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    const helperAgent = {
+      id: 'helper',
+      provider: 'openAI',
+      model: 'gpt-4o',
+      instructions: 'Help',
+    };
+    const primaryAgent = {
+      id: 'agent-1',
+      provider: 'openAI',
+      model: 'gpt-4o',
+      instructions: 'Lead',
+      subagents: { enabled: true, agent_ids: ['helper'] },
+    };
+    const db = require('~/models');
+    db.getAgent.mockImplementation(async ({ id }) => (id === 'helper' ? helperAgent : null));
+    mockCreateRun.mockResolvedValue({
+      processStream: jest.fn().mockResolvedValue(undefined),
+      getRunMessages: () => [{ content: 'graph answer' }],
+    });
+    await expect(
+      deps.runAgentGraph({
+        req,
+        agentId: 'agent-1',
+        agent: primaryAgent,
+        input: 'delegate',
+        signal: AbortSignal.timeout(5000),
+      }),
+    ).resolves.toEqual({ output: 'graph answer' });
+    expect(mockCreateRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agents: [
+          expect.objectContaining({
+            id: 'agent-1',
+            subagentAgentConfigs: [expect.objectContaining({ id: 'helper' })],
+          }),
+        ],
+        streaming: false,
+      }),
+    );
   });
 });

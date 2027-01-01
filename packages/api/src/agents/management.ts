@@ -281,6 +281,7 @@ export function projectAgentManagementResponse(
     conversation_starters: source.conversation_starters,
     tool_resources: source.tool_resources,
     tool_options: source.tool_options,
+    toolApproval: source.toolApproval,
     subagents: source.subagents,
     support_contact: source.support_contact,
     category: source.category,

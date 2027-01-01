@@ -36,6 +36,7 @@ export interface EvalAgentRecord {
   tool_resources?: Record<string, unknown> | null;
   skills?: unknown[] | null;
   skills_enabled?: boolean | null;
+  skills_scope?: string | null;
   memory?: boolean | null;
   memory_scope?: string | null;
   subagents?: unknown;
@@ -527,7 +528,11 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
               (isRecord(skill) && typeof skill.name === 'string' && skill.name.trim() !== ''),
           )
         : [];
-      const hasConfiguredSkills = configuredSkills.length > 0 && agent.skills_enabled !== false;
+      const hasConfiguredSkills =
+        agent.skills_enabled !== false &&
+        (configuredSkills.length > 0 ||
+          agent.skills_enabled === true ||
+          agent.skills_scope === 'all');
       const wantsMemory = agent.memory === true;
       const hasSubagents = hasConfiguredSubagents(agent);
       const wantsBackground = agent.run_in_background === true;
@@ -735,11 +740,14 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
                 ...(includeTrace && trace.length > 0 ? { steps: trace } : {}),
               };
             }
-            const virtualTool = (name: string) =>
-              (/^ask_user/i.test(name) &&
+            const isBackgroundCall = (call: NormalizedEvalToolCall) =>
+              /background/i.test(call.name) ||
+              (isRecord(call.args) && call.args.run_in_background === true);
+            const virtualTool = (call: NormalizedEvalToolCall) =>
+              (/^ask_user/i.test(call.name) &&
                 (Boolean(deps.resolveHitl) || agent.ask_user_question === true)) ||
-              (/background/i.test(name) && Boolean(deps.runBackgroundTask));
-            if (!loaded && !toolCalls.every((call) => virtualTool(call.name))) {
+              (isBackgroundCall(call) && Boolean(deps.runBackgroundTask));
+            if (!loaded && !toolCalls.every((call) => virtualTool(call))) {
               throw new Error(
                 `agent model requested tool "${toolCalls[0].name}" but no tools are available`,
               );
@@ -767,7 +775,7 @@ export function createEvalInvokers(deps: EvalInvokerDeps): EvalTargetInvokers {
             for (const call of toolCalls) {
               const toolStarted = now();
               const isHitlTool = /^ask_user/i.test(call.name);
-              const isBackgroundTool = /background/i.test(call.name);
+              const isBackgroundTool = isBackgroundCall(call);
               const resolveHitl = deps.resolveHitl;
               const runBackgroundTask = deps.runBackgroundTask;
               if (isHitlTool && !resolveHitl && agent.ask_user_question === true) {

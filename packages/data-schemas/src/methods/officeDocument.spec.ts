@@ -281,7 +281,15 @@ describe('officeDocument methods', () => {
     const again = await methods.recordOfficeExport(userId, id, 'docx');
     expect(again?.exportCount).toBe(2);
     expect(await methods.recordOfficeExport(otherUserId, id, 'docx')).toBeNull();
-    expect(await methods.recordOfficeExport(userId, id, 'pptx' as unknown as 'docx')).toBeNull();
+    expect(await methods.recordOfficeExport(userId, id, 'pptx')).toBeNull();
+
+    const html = await methods.recordOfficeExport(userId, id, 'html');
+    expect(html?.lastExportFormat).toBe('html');
+    expect(html?.exportCount).toBe(3);
+
+    const pdf = await methods.recordOfficeExport(userId, id, 'pdf');
+    expect(pdf?.lastExportFormat).toBe('pdf');
+    expect(pdf?.exportCount).toBe(4);
 
     expect(await methods.deleteOfficeDocument(otherUserId, id)).toBe(false);
     expect(await methods.deleteOfficeDocument(userId, id)).toBe(true);

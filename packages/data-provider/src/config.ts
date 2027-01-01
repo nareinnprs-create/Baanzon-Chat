@@ -1007,15 +1007,19 @@ export const toolApprovalHookConfigSchema = z.object({
 
 export type TToolApprovalHookConfig = z.infer<typeof toolApprovalHookConfigSchema>;
 
+const toolApprovalPolicyRuleFields = {
+  mode: toolApprovalModeSchema.optional(),
+  allow: z.array(z.string()).optional(),
+  deny: z.array(z.string()).optional(),
+  ask: z.array(z.string()).optional(),
+  /** Optional reason template surfaced in the prompt; `{tool}` is interpolated. */
+  reason: z.string().optional(),
+};
+
 export const toolApprovalPolicySchema = z
   .object({
     enabled: z.boolean().optional(),
-    mode: toolApprovalModeSchema.optional(),
-    allow: z.array(z.string()).optional(),
-    deny: z.array(z.string()).optional(),
-    ask: z.array(z.string()).optional(),
-    /** Optional reason template surfaced in the prompt; `{tool}` is interpolated. */
-    reason: z.string().optional(),
+    ...toolApprovalPolicyRuleFields,
     /**
      * Programmatic policy hooks loaded from modules at startup. They layer on top of the
      * static lists above for dynamic, context-aware decisions the lists can't express
@@ -1031,6 +1035,14 @@ export const toolApprovalPolicySchema = z
   .optional();
 
 export type TToolApprovalPolicy = z.infer<typeof toolApprovalPolicySchema>;
+
+/**
+ * Per-agent tool-approval overrides. Endpoint config owns `enabled` and `hooks`;
+ * agents may only refine mode/allow/deny/ask/reason (see resolveToolApprovalPolicy).
+ */
+export const agentToolApprovalPolicySchema = z.object(toolApprovalPolicyRuleFields).optional();
+
+export type TAgentToolApprovalPolicy = z.infer<typeof agentToolApprovalPolicySchema>;
 
 /**
  * Durable checkpointer backing human-in-the-loop resume.
@@ -1696,6 +1708,8 @@ const voiceConfigSchema = z.object({
   eotThreshold: z.number().min(0.1).max(0.95).optional().default(0.7),
   eotTimeoutMs: z.number().int().min(500).max(10000).optional().default(2500),
   eagerEotThreshold: z.number().min(0.1).max(0.95).optional(),
+  /** Server-side start-of-turn barge-in while Diya speaks (default true). */
+  serverBargeIn: z.boolean().optional().default(true),
   /** 'en' opts into flux-only STT for English-only traffic; default whisper-decodes every turn. */
   sttLanguage: z.string().max(20).optional(),
   sttTimeoutMs: z.number().int().min(1000).max(120000).optional().default(30000),
@@ -1709,6 +1723,9 @@ const voiceConfigSchema = z.object({
   providerSpendCeilingUsd: z.number().min(0).optional().default(50),
   anomalyThresholdUsd: z.number().min(0).optional().default(5),
 });
+
+/** Validated `voice:` section shape (operator yaml levers). */
+export type TVoiceConfig = z.infer<typeof voiceConfigSchema>;
 
 /**
  * The speech providers a schema actually configures. `allowedAddresses` is transport

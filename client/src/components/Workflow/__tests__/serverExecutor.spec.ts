@@ -1,6 +1,6 @@
 jest.mock('librechat-data-provider', () => ({
   apiBaseUrl: () => '',
-  request: { get: jest.fn(), post: jest.fn() },
+  request: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() },
 }));
 
 import { request } from 'librechat-data-provider';
@@ -9,6 +9,7 @@ import { createServerExecutor } from '../serverExecutor';
 
 const mockGet = request.get as jest.Mock;
 const mockPost = request.post as jest.Mock;
+const mockPatch = request.patch as jest.Mock;
 
 function workflow(): WorkflowStartInput {
   return {
@@ -50,7 +51,9 @@ describe('createServerExecutor', () => {
       },
       { run: { runId: 'run-1', status: 'succeeded', steps: { a: { status: 'succeeded' } } } },
     ];
-    mockGet.mockImplementation(async () => responses.shift());
+    mockGet.mockImplementation(async (url: string) =>
+      url === '/api/workflows' ? { workflows: [] } : responses.shift(),
+    );
 
     const callbacks = {
       onStepSucceeded: jest.fn(),
@@ -105,7 +108,9 @@ describe('createServerExecutor', () => {
       { run: { runId: 'run-1', status: 'running', steps: {} } },
       { run: { runId: 'run-1', status: 'succeeded', steps: {} } },
     ];
-    mockGet.mockImplementation(async () => responses.shift());
+    mockGet.mockImplementation(async (url: string) =>
+      url === '/api/workflows' ? { workflows: [] } : responses.shift(),
+    );
 
     const callbacks = {
       onApprovalRequested: jest.fn(),
@@ -129,9 +134,11 @@ describe('createServerExecutor', () => {
     expect(callbacks.onRunCompleted).toHaveBeenCalled();
 
     // Reject path on a fresh run.
-    mockGet.mockImplementation(async () => ({
-      run: { runId: 'run-2', status: 'paused', nextStepId: 'gate', steps: {} },
-    }));
+    mockGet.mockImplementation(async (url: string) =>
+      url === '/api/workflows'
+        ? { workflows: [] }
+        : { run: { runId: 'run-2', status: 'paused', nextStepId: 'gate', steps: {} } },
+    );
     const rejectCallbacks = {
       onApprovalRequested: jest.fn(),
       onApprovalResolved: jest.fn(),
@@ -145,6 +152,36 @@ describe('createServerExecutor', () => {
     });
     expect(rejectCallbacks.onApprovalResolved).toHaveBeenCalledWith(false);
     rejectHandle.cancel?.();
+    handle.cancel?.();
+  });
+
+  it('updates an existing workflow via PATCH instead of creating a duplicate', async () => {
+    mockGet.mockImplementation(async (url: string) => {
+      if (url === '/api/workflows') {
+        return { workflows: [{ _id: 'wf-existing', slug: 'flow-1' }] };
+      }
+      return { run: { runId: 'run-1', status: 'succeeded', steps: {} } };
+    });
+    mockPatch.mockResolvedValue({ workflow: { _id: 'wf-existing' } });
+    mockPost.mockImplementation(async (url: string) => {
+      if (url.endsWith('/runs')) {
+        return { runId: 'run-1' };
+      }
+      return {};
+    });
+    const callbacks = { onRunCompleted: jest.fn(), onRunFailed: jest.fn() };
+
+    const handle = createServerExecutor(5).startRun(workflow(), callbacks);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(mockPatch).toHaveBeenCalledWith('/api/workflows/wf-existing', {
+      name: 'Flow',
+      slug: 'flow-1',
+      definition: workflow().definition,
+      enabled: true,
+    });
+    expect(mockPost).not.toHaveBeenCalledWith('/api/workflows', expect.anything());
+    expect(mockPost).toHaveBeenCalledWith('/api/workflows/wf-existing/runs', {});
     handle.cancel?.();
   });
 });

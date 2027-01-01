@@ -23,6 +23,30 @@ describe('describeCadence', () => {
       describeCadence({ frequency: 'hourly', hour: 0, minute: 5 }, localize, 'en-US'),
     ).toContain('"minute":"05"');
   });
+
+  it('describes monthly and one-time cadences', () => {
+    expect(
+      describeCadence(
+        { frequency: 'monthly', dayOfMonth: 15, hour: 9, minute: 0 },
+        localize,
+        'en-US',
+      ),
+    ).toContain('com_ui_schedule_runs_monthly');
+    expect(
+      describeCadence(
+        { frequency: 'once', date: '2027-03-15', hour: 9, minute: 0 },
+        localize,
+        'en-US',
+      ),
+    ).toContain('com_ui_schedule_runs_once');
+    expect(
+      describeCadence(
+        { frequency: 'once', date: '2027-03-15', hour: 9, minute: 0 },
+        localize,
+        'en-US',
+      ),
+    ).toContain('"date":"2027-03-15"');
+  });
 });
 
 describe('formatRunInstant', () => {

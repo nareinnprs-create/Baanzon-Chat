@@ -5,6 +5,7 @@ import {
   isValidCronExpression,
   nextRunInstants,
 } from './cadence';
+import { scheduleCadenceSchema } from './types/schedules';
 
 /**
  * The cadence helpers are shared by the schedule dialog (preview + validation)
@@ -39,6 +40,52 @@ describe('cadenceToCron', () => {
   it('passes a cron expression through untouched', () => {
     const cadence = { frequency: 'cron', expression: '*/15 * * * *' } as TScheduleCadence;
     expect(cadenceToCron(cadence)).toBe('*/15 * * * *');
+  });
+
+  it('maps monthly and one-time cadences to croner expressions', () => {
+    expect(cadenceToCron({ frequency: 'monthly', dayOfMonth: 15, hour: 9, minute: 30 })).toBe(
+      '30 9 15 * *',
+    );
+    expect(cadenceToCron({ frequency: 'once', date: '2027-03-15', hour: 9, minute: 30 })).toBe(
+      '0 30 9 15 3 * 2027',
+    );
+  });
+});
+
+describe('scheduleCadenceSchema', () => {
+  it('accepts once and monthly cadences and rejects malformed dates', () => {
+    expect(
+      scheduleCadenceSchema.safeParse({
+        frequency: 'once',
+        date: '2027-03-15',
+        hour: 9,
+        minute: 30,
+      }).success,
+    ).toBe(true);
+    expect(
+      scheduleCadenceSchema.safeParse({
+        frequency: 'monthly',
+        dayOfMonth: 31,
+        hour: 9,
+        minute: 30,
+      }).success,
+    ).toBe(true);
+    expect(
+      scheduleCadenceSchema.safeParse({
+        frequency: 'once',
+        date: '2027-02-30',
+        hour: 9,
+        minute: 30,
+      }).success,
+    ).toBe(false);
+    expect(
+      scheduleCadenceSchema.safeParse({
+        frequency: 'monthly',
+        dayOfMonth: 32,
+        hour: 9,
+        minute: 30,
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -87,5 +134,14 @@ describe('cadenceIntervalMinutes', () => {
     expect(cadenceIntervalMinutes(at({ frequency: 'weekly', daysOfWeek: [1] }), 'UTC')).toBe(
       7 * 24 * 60 - 120,
     );
+  });
+
+  it('reports monthly as 28 days minus DST and never floors a one-time run', () => {
+    expect(
+      cadenceIntervalMinutes({ frequency: 'monthly', dayOfMonth: 1, hour: 9, minute: 0 }, 'UTC'),
+    ).toBe(28 * 24 * 60 - 120);
+    expect(
+      cadenceIntervalMinutes({ frequency: 'once', date: '2099-01-01', hour: 9, minute: 0 }, 'UTC'),
+    ).toBe(Number.MAX_SAFE_INTEGER);
   });
 });

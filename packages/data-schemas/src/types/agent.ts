@@ -7,6 +7,7 @@ import type {
   AgentToolResources,
   AgentSubagentsConfig,
   AgentGitIdentity,
+  TAgentToolApprovalPolicy,
 } from 'librechat-data-provider';
 
 export interface ISupportContact {
@@ -57,6 +58,8 @@ export interface IAgent extends Omit<Document, 'model'> {
   mcpServerNames?: string[];
   /** Per-tool configuration (defer_loading, allowed_callers, run_in_background, describe_intent) */
   tool_options?: AgentToolOptions;
+  /** Per-agent tool-approval overrides (mode/allow/deny/ask/reason). */
+  toolApproval?: TAgentToolApprovalPolicy;
   /** Subagent spawning configuration — isolated-context child agents. */
   subagents?: AgentSubagentsConfig;
   /** Memory partition: 'agent' isolates memories per (user, agent); default shared pool */

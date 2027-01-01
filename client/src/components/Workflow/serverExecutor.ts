@@ -28,6 +28,62 @@ interface WorkflowRecord {
   workflow?: { _id?: string; id?: string };
 }
 
+interface WorkflowListItem {
+  _id?: string;
+  id?: string;
+  slug?: string;
+}
+
+/**
+ * Resolves the persisted workflow id for a draft slug, then updates it in place
+ * (PATCH) when it already exists or creates it (POST) on first save. Editing an
+ * existing workflow never attempts a duplicate create, and a PATCH failure on a
+ * concurrently deleted row falls back to create.
+ */
+async function persistWorkflow(workflow: WorkflowStartInput): Promise<string | undefined> {
+  const payload = {
+    name: workflow.name ?? workflow.id,
+    slug: workflow.id,
+    definition: workflow.definition,
+    enabled: true,
+  };
+  let existingId: string | undefined;
+  try {
+    const list = (await request.get(`${base()}`)) as { workflows?: WorkflowListItem[] };
+    const match = list.workflows?.find(
+      (w) => w.slug === workflow.id || w._id === workflow.id || w.id === workflow.id,
+    );
+    existingId = match?._id ?? match?.id;
+  } catch {
+    existingId = undefined;
+  }
+  if (existingId != null) {
+    try {
+      const updated = (await request.patch(
+        `${base()}/${encodeURIComponent(existingId)}`,
+        payload,
+      )) as WorkflowRecord;
+      const id = updated.workflow?._id ?? updated.workflow?.id ?? existingId;
+      if (id != null) {
+        return id;
+      }
+    } catch {
+      // Row may have been deleted between list and patch; fall through to create.
+    }
+  }
+  try {
+    const created = (await request.post(`${base()}`, payload)) as WorkflowRecord;
+    return created.workflow?._id ?? created.workflow?.id;
+  } catch {
+    // Creation is keyed by slug; a repeated name collides, so fall back to listing.
+    const list = (await request.get(`${base()}`)) as { workflows?: WorkflowListItem[] };
+    const match = list.workflows?.find(
+      (w) => w.slug === workflow.id || w._id === workflow.id || w.id === workflow.id,
+    );
+    return match?._id ?? match?.id ?? list.workflows?.[0]?._id;
+  }
+}
+
 interface RunRecord {
   run: {
     runId: string;
@@ -90,24 +146,7 @@ export function createServerExecutor(pollIntervalMs = 1000): WorkflowExecutor {
 
       void (async () => {
         try {
-          // Persist the definition. Creation is keyed by slug; a repeated name
-          // collides, so fall back to listing and matching by slug.
-          let workflowId: string | undefined;
-          try {
-            const created = (await request.post(`${base()}`, {
-              name: workflow.name ?? workflow.id,
-              slug: workflow.id,
-              definition: workflow.definition,
-              enabled: true,
-            })) as WorkflowRecord;
-            workflowId = created.workflow?._id ?? created.workflow?.id;
-          } catch {
-            const list = (await request.get(`${base()}`)) as {
-              workflows: Array<{ _id?: string; id?: string; slug?: string }>;
-            };
-            workflowId =
-              list.workflows?.find((w) => w.slug === workflow.id)?._id ?? list.workflows?.[0]?._id;
-          }
+          const workflowId = await persistWorkflow(workflow);
           if (workflowId == null) {
             throw new Error('Could not resolve the workflow id on the server');
           }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@librechat/client';
-import { Play, Save, Square, Pause, Workflow } from 'lucide-react';
+import { Play, Save, Square, Pause, Trash2, Workflow } from 'lucide-react';
 import { Provider as JotaiProvider, createStore, useAtomValue } from 'jotai';
 import type { WorkflowDraft, WorkflowRunState as WorkflowRunLifecycle } from './types';
 import type { WorkflowRunPanelHandle } from './WorkflowRunPanel';
@@ -36,9 +36,11 @@ export interface WorkflowViewProps {
   initialWorkflow?: WorkflowDraft;
   /** Called with the validated document when the user saves. */
   onSave?: (workflow: WorkflowDraft) => void;
+  /** Called after the persisted workflow is deleted through the management API. */
+  onDeleted?: (workflowId: string) => void;
   /** Optional management API; when supplied, renders inbox, history and triggers panels. */
   managementApi?: WorkflowManagementApi;
-  /** Persisted workflow id used to scope the triggers panel. */
+  /** Persisted workflow id used to scope the triggers panel and PATCH/DELETE saves. */
   workflowId?: string;
   className?: string;
 }
@@ -46,6 +48,7 @@ export interface WorkflowViewProps {
 interface WorkflowViewContentProps {
   executor: WorkflowExecutor;
   onSave?: (workflow: WorkflowDraft) => void;
+  onDeleted?: (workflowId: string) => void;
   managementApi?: WorkflowManagementApi;
   workflowId?: string;
   className?: string;
@@ -76,6 +79,7 @@ function draftStatusLabel(nameValid: boolean, stepCount: number, ready: boolean)
 function WorkflowViewContent({
   executor,
   onSave,
+  onDeleted,
   managementApi,
   workflowId,
   className,
@@ -85,9 +89,11 @@ function WorkflowViewContent({
   const ready = useAtomValue(workflowReadyAtom);
   const activeRun = useAtomValue(workflowActiveRunAtom);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     setSaved(false);
+    setSaveError(null);
   }, [draft]);
 
   const isRunning = activeRun?.state === 'running' || activeRun?.state === 'queued';
@@ -100,12 +106,63 @@ function WorkflowViewContent({
       : draftStatusLabel(nameValid, draft.definition.steps.length, ready);
   const title = draft.name.trim() || L.untitledWorkflow;
 
+  const resolveWorkflowId = async (): Promise<string | null> => {
+    if (workflowId != null && workflowId.trim() !== '') {
+      return workflowId.trim();
+    }
+    if (managementApi?.findWorkflowIdBySlug != null) {
+      return managementApi.findWorkflowIdBySlug(draft.id);
+    }
+    return null;
+  };
+
   const handleSave = () => {
     if (!ready) {
       return;
     }
+    const persisted = toWorkflowDraft(draft);
+    if (managementApi != null) {
+      void resolveWorkflowId()
+        .then((resolvedId) => {
+          if (resolvedId == null) {
+            setSaved(true);
+            onSave?.(persisted);
+            return;
+          }
+          return managementApi
+            .updateWorkflow(resolvedId, {
+              name: persisted.name,
+              description: persisted.description,
+              definition: persisted.definition as unknown as Record<string, unknown>,
+            })
+            .then(() => {
+              setSaveError(null);
+              setSaved(true);
+              onSave?.(persisted);
+            });
+        })
+        .catch(() => {
+          setSaved(false);
+          setSaveError(L.saveError);
+        });
+      return;
+    }
     setSaved(true);
-    onSave?.(toWorkflowDraft(draft));
+    onSave?.(persisted);
+  };
+
+  const handleDelete = () => {
+    if (managementApi == null) {
+      return;
+    }
+    void resolveWorkflowId()
+      .then((resolvedId) => {
+        if (resolvedId == null) {
+          return;
+        }
+        return managementApi.deleteWorkflow(resolvedId).then(() => onDeleted?.(resolvedId));
+      })
+      .catch(() => setSaveError(L.deleteError));
   };
 
   return (
@@ -121,6 +178,17 @@ function WorkflowViewContent({
             <span role="status" className="text-sm text-text-secondary">
               {L.savedMessage}
             </span>
+          ) : null}
+          {saveError != null ? (
+            <span role="alert" className="text-sm text-text-destructive">
+              {saveError}
+            </span>
+          ) : null}
+          {managementApi != null ? (
+            <Button type="button" size="sm" variant="outline" onClick={handleDelete}>
+              <Trash2 className="size-4" aria-hidden="true" />
+              {L.deleteWorkflow}
+            </Button>
           ) : null}
           <Button type="button" size="sm" variant="outline" disabled={!ready} onClick={handleSave}>
             <Save className="size-4" aria-hidden="true" />
@@ -199,6 +267,7 @@ export default function WorkflowView({
   executor,
   initialWorkflow,
   onSave,
+  onDeleted,
   managementApi,
   workflowId,
   className,
@@ -216,6 +285,7 @@ export default function WorkflowView({
       <WorkflowViewContent
         executor={executor}
         onSave={onSave}
+        onDeleted={onDeleted}
         managementApi={managementApi}
         workflowId={workflowId}
         className={className}

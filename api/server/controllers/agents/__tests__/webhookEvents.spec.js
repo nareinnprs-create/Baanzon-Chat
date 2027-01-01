@@ -8,11 +8,12 @@ jest.mock('~/server/routes/publicApi', () => ({
   emitWebhookEvent: (...args) => mockEmitWebhookEvent(...args),
 }));
 
-const { emitAgentRunCompleted } = require('../webhookEvents');
+const { emitAgentRunCompleted, setWebhookEmitter } = require('../webhookEvents');
 
 describe('agent webhook events', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setWebhookEmitter(mockEmitWebhookEvent);
   });
 
   it('emits agent.run.completed with run, agent and status context', () => {

@@ -68,13 +68,13 @@ export interface OfficeWorkspaceProps {
   className?: string;
 }
 
-const EXPORT_FORMAT_BY_KIND: Record<OfficeDocumentKind, OfficeExportFormat> = {
+const EXPORT_FORMAT_BY_KIND: Record<OfficeDocumentKind, 'docx' | 'pptx' | 'xlsx'> = {
   doc: 'docx',
   slides: 'pptx',
   sheet: 'xlsx',
 };
 
-const EXPORT_LABEL_BY_FORMAT: Record<OfficeExportFormat, keyof typeof L> = {
+const EXPORT_LABEL_BY_FORMAT: Record<'docx' | 'pptx' | 'xlsx', keyof typeof L> = {
   docx: 'exportDocx',
   pptx: 'exportPptx',
   xlsx: 'exportXlsx',

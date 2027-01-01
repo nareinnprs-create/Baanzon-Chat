@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { OpenIDIcon, useToastContext } from '@librechat/client';
 import { ErrorTypes, registerPage } from 'librechat-data-provider';
+import { Button, OpenIDIcon, Spinner, useToastContext } from '@librechat/client';
 import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
 import type { TLoginLayoutContext } from '~/common';
 import type { TranslationKeys } from '~/hooks';
+import { getPasskeyStatus } from '~/data-provider/AccountSecurity';
 import { getLoginError, persistRedirectToSession } from '~/utils';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import SocialButton from '~/components/Auth/SocialButton';
+import { isPasskeySupported } from '~/utils/passkeys';
 import { useAuthContext } from '~/hooks/AuthContext';
 import SocialLoginRender from './SocialLoginRender';
 import { useLocalize } from '~/hooks';
@@ -26,7 +28,7 @@ const oauthErrorKeys: Record<string, TranslationKeys> = {
 function Login() {
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const { error, setError, login } = useAuthContext();
+  const { error, setError, login, loginWithPasskey } = useAuthContext();
   const { startupConfig } = useOutletContext<TLoginLayoutContext>();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -34,6 +36,43 @@ function Login() {
   const disableAutoRedirect = searchParams.get('redirect') === 'false';
 
   const [isAutoRedirectDisabled, setIsAutoRedirectDisabled] = useState(disableAutoRedirect);
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isPasskeySupported()) {
+      return;
+    }
+    let cancelled = false;
+    getPasskeyStatus()
+      .then((status) => {
+        if (!cancelled) {
+          setPasskeyAvailable(status.available === true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPasskeyAvailable(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handlePasskeyLogin = async () => {
+    if (!loginWithPasskey || passkeyBusy) {
+      return;
+    }
+    setPasskeyBusy(true);
+    try {
+      await loginWithPasskey();
+    } catch {
+      // AuthContext sets the error state; Login renders it via ErrorMessage.
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
 
   useEffect(() => {
     const redirectTo = searchParams.get('redirect_to');
@@ -126,6 +165,20 @@ function Login() {
           error={error}
           setError={setError}
         />
+      )}
+      {passkeyAvailable && (
+        <div className="mt-4">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-12 w-full rounded-2xl"
+            data-testid="passkey-login-button"
+            disabled={passkeyBusy}
+            onClick={() => void handlePasskeyLogin()}
+          >
+            {passkeyBusy ? <Spinner /> : localize('com_auth_passkey_login' as TranslationKeys)}
+          </Button>
+        </div>
       )}
       <SocialLoginRender startupConfig={startupConfig} />
       {startupConfig?.registrationEnabled === true && (

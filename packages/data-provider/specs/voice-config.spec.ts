@@ -1,3 +1,4 @@
+import type { TVoiceConfig } from '../src/config';
 import { configSchema } from '../src/config';
 
 describe('voice config schema (V-28)', () => {
@@ -59,7 +60,26 @@ describe('voice config schema (V-28)', () => {
         heartbeatMs: 5000,
         pongTimeoutMs: 60000,
         scribeTierMultiple: 3,
+        serverBargeIn: true,
       });
     }
+  });
+
+  it('defaults serverBargeIn to true and accepts a false operator override', () => {
+    const defaults = configSchema.shape.voice.safeParse({});
+    expect(defaults.success).toBe(true);
+    if (defaults.success) {
+      expect(defaults.data.serverBargeIn).toBe(true);
+    }
+
+    const disabled = configSchema.shape.voice.safeParse({ serverBargeIn: false });
+    expect(disabled.success).toBe(true);
+    if (disabled.success) {
+      const config: TVoiceConfig = disabled.data;
+      expect(config.serverBargeIn).toBe(false);
+    }
+
+    const invalid = configSchema.shape.voice.safeParse({ serverBargeIn: 'no' });
+    expect(invalid.success).toBe(false);
   });
 });

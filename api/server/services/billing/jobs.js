@@ -9,6 +9,7 @@ const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const { startLeaderTimer } = require('~/server/services/leader');
 const student = require('./student');
+const { startAccountingSyncWorker } = require('./accountingSyncWorker');
 
 const DODO_BASE = process.env.DODO_BASE_URL || 'https://live.dodopayments.com';
 const EXPIRE_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -250,6 +251,7 @@ async function ensureBillingIndexes() {
 
 let started = false;
 let timers = [];
+let assignmentTimer = null;
 
 function startBillingJobs({ isLeader, runOnStart = false } = {}) {
   if (started) return;
@@ -319,12 +321,17 @@ function startBillingJobs({ isLeader, runOnStart = false } = {}) {
       runOnStart,
     }),
   ];
+  const accountingTimer = startAccountingSyncWorker({ isLeader, runOnStart });
+  if (accountingTimer) {
+    timers.push(accountingTimer);
+  }
   /** Other slots write assignments; converge this process within a minute. */
-  const assignmentTimer = setInterval(() => {
-    void require('./modelRouter').loadModelAssignments();
+  const modelRouter = require('./modelRouter');
+  assignmentTimer = setInterval(() => {
+    void modelRouter.loadModelAssignments?.();
   }, ASSIGNMENT_REFRESH_MS);
   assignmentTimer.unref();
-  void require('./modelRouter').loadModelAssignments();
+  void modelRouter.loadModelAssignments();
 }
 
 function stopBillingJobs() {
@@ -332,6 +339,10 @@ function stopBillingJobs() {
     timer.stop();
   }
   timers = [];
+  if (assignmentTimer != null) {
+    clearInterval(assignmentTimer);
+    assignmentTimer = null;
+  }
   started = false;
 }
 

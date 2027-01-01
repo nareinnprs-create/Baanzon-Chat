@@ -19,6 +19,7 @@ import { createSkillSyncStatusModel } from './skillSyncStatus';
 import { createConversationTagModel } from './conversationTag';
 import { createCodeEnvironmentModel } from './codeEnvironment';
 import { createPlanEntitlementModel } from './planEntitlement';
+import { createDeepResearchRunModel } from './deepResearchRun';
 import { createToolPermissionModel } from './toolPermission';
 import { createBillingPaymentModel } from './billingPayment';
 import { createOfficeDocumentModel } from './officeDocument';
@@ -164,6 +165,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   FlagOverride: ReturnType<typeof createFlagOverrideModel>;
   PlanEntitlement: ReturnType<typeof createPlanEntitlementModel>;
   EvalRun: ReturnType<typeof createEvalRunModel>;
+  DeepResearchRun: ReturnType<typeof createDeepResearchRunModel>;
   Feedback: ReturnType<typeof createFeedbackModel>;
   BillingPayment: ReturnType<typeof createBillingPaymentModel>;
   BillingWebhookEvent: ReturnType<typeof createBillingWebhookEventModel>;
@@ -254,6 +256,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     FlagOverride: createFlagOverrideModel(mongoose),
     PlanEntitlement: createPlanEntitlementModel(mongoose),
     EvalRun: createEvalRunModel(mongoose),
+    DeepResearchRun: createDeepResearchRunModel(mongoose),
     Feedback: createFeedbackModel(mongoose),
     BillingPayment: createBillingPaymentModel(mongoose),
     BillingWebhookEvent: createBillingWebhookEventModel(mongoose),

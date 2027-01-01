@@ -5,6 +5,7 @@ import { Alert, Button, Label, Spinner, Switch, useToastContext } from '@librech
 import type { TranslationKeys } from '~/hooks';
 import {
   getLoginAlertPreference,
+  getPasskeyRegistrationOptions,
   getPasskeyStatus,
   listUserDevices,
   listUserSessions,
@@ -12,10 +13,12 @@ import {
   revokeUserDevice,
   revokeUserSession,
   setLoginAlertPreference,
+  verifyPasskeyRegistration,
   type PasskeyStatus,
   type UserDevice,
   type UserSession,
 } from '~/data-provider/AccountSecurity';
+import { createPasskey, isPasskeyCancelled, isPasskeySupported } from '~/utils/passkeys';
 import { useLocalize } from '~/hooks';
 
 function formatTimestamp(value: string | undefined, unknownLabel: string): string {
@@ -29,11 +32,9 @@ function formatTimestamp(value: string | undefined, unknownLabel: string): strin
 /**
  * Account security surface: active sessions and registered devices can be
  * reviewed and revoked here. Login alerts persist on the server; passkey
- * registration stays disabled until both the server and the client build ship
- * WebAuthn support.
+ * registration runs WebAuthn in the browser and verifies the attestation on
+ * the server.
  */
-// shortcut: enable passkey registration when @simplewebauthn/browser is added to client dependencies
-const PASSKEY_BROWSER_PACKAGE_AVAILABLE = false;
 export default function SecurityDevices() {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -45,6 +46,8 @@ export default function SecurityDevices() {
   const [loginAlerts, setLoginAlerts] = useState(true);
   const [loginAlertsBusy, setLoginAlertsBusy] = useState(false);
   const [passkeyStatus, setPasskeyStatus] = useState<PasskeyStatus | null>(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeySupported] = useState(() => isPasskeySupported());
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -167,6 +170,47 @@ export default function SecurityDevices() {
       });
     } finally {
       setLoginAlertsBusy(false);
+    }
+  };
+
+  const handleRegisterPasskey = async () => {
+    if (passkeyBusy) {
+      return;
+    }
+    if (!passkeySupported) {
+      showToast({
+        message: localize('com_ui_security_passkeys_unsupported_browser' as TranslationKeys),
+        status: 'error',
+      });
+      return;
+    }
+    setPasskeyBusy(true);
+    try {
+      const options = await getPasskeyRegistrationOptions();
+      const attestation = await createPasskey(options);
+      const result = await verifyPasskeyRegistration(attestation);
+      if (!result?.verified) {
+        throw new Error('Passkey registration was not verified');
+      }
+      showToast({
+        message: localize('com_ui_security_passkeys_register_success' as TranslationKeys),
+        status: 'success',
+      });
+      try {
+        setPasskeyStatus(await getPasskeyStatus());
+      } catch {
+        // Status refresh is best-effort; registration already succeeded.
+      }
+    } catch (error) {
+      if (isPasskeyCancelled(error)) {
+        return;
+      }
+      showToast({
+        message: localize('com_ui_security_passkeys_register_error' as TranslationKeys),
+        status: 'error',
+      });
+    } finally {
+      setPasskeyBusy(false);
     }
   };
 
@@ -366,12 +410,12 @@ export default function SecurityDevices() {
             {localize('com_ui_security_passkeys_unavailable' as TranslationKeys)}
           </p>
         )}
-        {passkeyStatus?.available === true && !PASSKEY_BROWSER_PACKAGE_AVAILABLE && (
+        {passkeyStatus?.available === true && !passkeySupported && (
           <p
             className="mt-2 text-xs text-text-secondary"
-            data-testid="security-passkeys-browser-missing"
+            data-testid="security-passkeys-unsupported-browser"
           >
-            {localize('com_ui_security_passkeys_browser_missing' as TranslationKeys)}
+            {localize('com_ui_security_passkeys_unsupported_browser' as TranslationKeys)}
           </p>
         )}
         <Button
@@ -379,9 +423,15 @@ export default function SecurityDevices() {
           variant="outline"
           size="sm"
           className="mt-2"
-          disabled={passkeyStatus?.available !== true || !PASSKEY_BROWSER_PACKAGE_AVAILABLE}
+          data-testid="security-passkeys-register"
+          disabled={passkeyStatus?.available !== true || !passkeySupported || passkeyBusy}
+          onClick={() => void handleRegisterPasskey()}
         >
-          {localize('com_ui_security_passkeys_button' as TranslationKeys)}
+          {passkeyBusy ? (
+            <Spinner className="size-4" aria-hidden="true" />
+          ) : (
+            localize('com_ui_security_passkeys_button' as TranslationKeys)
+          )}
         </Button>
       </section>
     </div>

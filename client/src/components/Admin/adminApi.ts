@@ -358,25 +358,30 @@ export interface IndiaRefundResult {
   balance?: number;
 }
 
-const indiaBilling = () => '/api/india/payments';
+const indiaBilling = (path: string, userId?: string) =>
+  `/api/india/payments${path}${userId ? `?userId=${encodeURIComponent(userId)}` : ''}`;
 
 export function listIndiaPlans(): Promise<{ plans: IndiaBillingPlan[] }> {
-  return adminRequest(`${indiaBilling()}/plans`);
+  return adminRequest(indiaBilling('/plans'));
 }
 
-export function listIndiaTransactions(): Promise<{ transactions: IndiaBillingTransaction[] }> {
-  return adminRequest(`${indiaBilling()}/transactions`);
+export function listIndiaTransactions(
+  userId?: string,
+): Promise<{ transactions: IndiaBillingTransaction[] }> {
+  return adminRequest(indiaBilling('/transactions', userId));
 }
 
-export function listIndiaSubscriptions(): Promise<{ subscriptions: IndiaBillingSubscription[] }> {
-  return adminRequest(`${indiaBilling()}/subscriptions`);
+export function listIndiaSubscriptions(
+  userId?: string,
+): Promise<{ subscriptions: IndiaBillingSubscription[] }> {
+  return adminRequest(indiaBilling('/subscriptions', userId));
 }
 
 export function enrollIndiaSubscription(
   planId: string,
   userId?: string,
 ): Promise<{ subscription: IndiaBillingSubscription }> {
-  return adminRequest(`${indiaBilling()}/subscriptions`, {
+  return adminRequest(indiaBilling('/subscriptions'), {
     method: 'POST',
     body: JSON.stringify({ planId, ...(userId ? { userId } : {}) }),
   });
@@ -385,7 +390,7 @@ export function enrollIndiaSubscription(
 export function cancelIndiaSubscription(
   id: string,
 ): Promise<{ subscription: IndiaBillingSubscription }> {
-  return adminRequest(`${indiaBilling()}/subscriptions/${encodeURIComponent(id)}/cancel`, {
+  return adminRequest(indiaBilling(`/subscriptions/${encodeURIComponent(id)}/cancel`), {
     method: 'POST',
     body: JSON.stringify({}),
   });
@@ -395,7 +400,7 @@ export function runIndiaRenewals(
   maxAttempts?: number,
   userId?: string,
 ): Promise<IndiaRenewalRunResult> {
-  return adminRequest(`${indiaBilling()}/renewals/run`, {
+  return adminRequest(indiaBilling('/renewals/run'), {
     method: 'POST',
     body: JSON.stringify({
       ...(maxAttempts != null ? { maxAttempts } : {}),
@@ -409,7 +414,7 @@ export function refundIndiaPayment(
   reason?: string,
   userId?: string,
 ): Promise<IndiaRefundResult> {
-  return adminRequest(`${indiaBilling()}/refunds`, {
+  return adminRequest(indiaBilling('/refunds'), {
     method: 'POST',
     body: JSON.stringify({
       paymentId,
@@ -424,7 +429,7 @@ export function reverseIndiaGrant(
   reason?: string,
   userId?: string,
 ): Promise<unknown> {
-  return adminRequest(`${indiaBilling()}/grants/${encodeURIComponent(grantId)}/reverse`, {
+  return adminRequest(indiaBilling(`/grants/${encodeURIComponent(grantId)}/reverse`), {
     method: 'POST',
     body: JSON.stringify({
       ...(reason ? { reason } : {}),
@@ -433,6 +438,208 @@ export function reverseIndiaGrant(
   });
 }
 
-export function listIndiaInvoices(): Promise<{ invoices: IndiaBillingInvoice[] }> {
-  return adminRequest(`${indiaBilling()}/subscriptions/invoices`);
+export function listIndiaInvoices(userId?: string): Promise<{ invoices: IndiaBillingInvoice[] }> {
+  return adminRequest(indiaBilling('/subscriptions/invoices', userId));
+}
+
+/* Admin telemetry */
+
+export interface AdminTelemetryEvent {
+  id: string;
+  occurredAt: string;
+  userId: string;
+  module: string;
+  action: string;
+  outcome: string;
+  model?: string;
+  lane?: string;
+  tier?: string;
+  latencyMs?: number;
+  tokensIn?: number;
+  tokensOut?: number;
+  costUnits?: number;
+  errorCode?: string;
+  contentSealed: true;
+}
+
+export interface AdminTelemetryFilters {
+  limit?: number;
+  offset?: number;
+  userId?: string;
+  module?: string;
+  outcome?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface AdminTelemetryListResponse {
+  events: AdminTelemetryEvent[];
+  hasMore: boolean;
+  limit: number;
+  offset: number;
+}
+
+function telemetryQuery(filters: AdminTelemetryFilters): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value === undefined || value === null || value === '') continue;
+    query.set(key, String(value));
+  }
+  const suffix = query.toString();
+  return suffix ? `?${suffix}` : '';
+}
+
+export function listAdminTelemetry(
+  filters: AdminTelemetryFilters = {},
+): Promise<AdminTelemetryListResponse> {
+  return adminRequest(`/api/admin/telemetry${telemetryQuery(filters)}`);
+}
+
+export function revealAdminTelemetry(
+  id: string,
+): Promise<{ id: string; summary: AdminTelemetryEvent; content: unknown }> {
+  return adminRequest(`/api/admin/telemetry/${encodeURIComponent(id)}/reveal`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function runAdminTelemetryRetention(): Promise<Record<string, unknown>> {
+  return adminRequest('/api/admin/telemetry/retention/run', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+/* Admin skill sync */
+
+export interface AdminSkillSyncCredential {
+  provider: 'github';
+  credentialKey: string;
+  credentialPresent: boolean;
+  tokenFingerprint?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AdminSkillSyncSource {
+  provider: 'github';
+  sourceId: string;
+  tenantId?: string;
+  status: 'idle' | 'running' | 'succeeded' | 'partial' | 'failed' | 'skipped';
+  credentialKey?: string;
+  credentialPresent: boolean;
+  owner?: string;
+  repo?: string;
+  ref?: string;
+  paths?: string[];
+  startedAt?: string;
+  finishedAt?: string;
+  lastSuccessAt?: string;
+  lastFailureAt?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  syncedSkillCount: number;
+  syncedFileCount: number;
+  deletedSkillCount: number;
+  deletedFileCount: number;
+  skippedSkillCount: number;
+  skippedFileCount: number;
+  updatedAt?: string;
+  createdAt?: string;
+}
+
+export interface AdminSkillSyncStatus {
+  enabled: boolean;
+  intervalMinutes: number;
+  runOnStartup: boolean;
+  sources: AdminSkillSyncSource[];
+  credentials: AdminSkillSyncCredential[];
+  fineGrainedTokenRecommendation?: string;
+}
+
+export interface AdminSkillSyncRunResult {
+  status: 'started' | 'skipped' | 'completed' | 'failed';
+  message?: string;
+  sources?: AdminSkillSyncSource[];
+}
+
+export function getAdminSkillSyncStatus(): Promise<AdminSkillSyncStatus> {
+  return adminRequest('/api/admin/skills/sync/status');
+}
+
+export function runAdminSkillSync(): Promise<AdminSkillSyncRunResult> {
+  return adminRequest('/api/admin/skills/sync/run', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function setAdminSkillSyncCredential(
+  credentialKey: string,
+  token: string,
+): Promise<AdminSkillSyncCredential> {
+  return adminRequest(`/api/admin/skills/sync/credentials/${encodeURIComponent(credentialKey)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ token }),
+  });
+}
+
+export function deleteAdminSkillSyncCredential(
+  credentialKey: string,
+): Promise<{ credentialKey: string; deleted: boolean }> {
+  return adminRequest(`/api/admin/skills/sync/credentials/${encodeURIComponent(credentialKey)}`, {
+    method: 'DELETE',
+  });
+}
+
+/* Admin code environments */
+
+export interface AdminCodeEnvironment {
+  resourceId: string;
+  id: string;
+  name: string;
+  type: 'managed' | 'attached';
+  canEdit?: boolean;
+  canDelete?: boolean;
+}
+
+export interface AdminCodeEnvironmentsResponse {
+  environments: AdminCodeEnvironment[];
+  controlPlanes?: Array<{ id: string; name: string }>;
+}
+
+export interface AdminCodeEnvironmentPairing {
+  environmentId: string;
+  workerId: string;
+  code: string;
+  expiresAt: string;
+}
+
+export interface AdminCodeEnvironmentRevocation {
+  environmentId: string;
+  workerId: string;
+  revoked: true;
+}
+
+export function listAdminCodeEnvironments(): Promise<AdminCodeEnvironmentsResponse> {
+  return adminRequest('/api/code-environments');
+}
+
+export function createAdminCodeEnvironmentPairing(
+  environmentId: string,
+): Promise<AdminCodeEnvironmentPairing> {
+  return adminRequest(
+    `/api/admin/code-environments/${encodeURIComponent(environmentId)}/pairings`,
+    { method: 'POST', body: JSON.stringify({}) },
+  );
+}
+
+export function revokeAdminCodeEnvironmentWorker(
+  environmentId: string,
+): Promise<AdminCodeEnvironmentRevocation> {
+  return adminRequest(`/api/admin/code-environments/${encodeURIComponent(environmentId)}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
 }

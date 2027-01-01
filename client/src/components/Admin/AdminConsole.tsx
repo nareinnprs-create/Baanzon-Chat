@@ -2,7 +2,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Alert, Button, Input, Label, Spinner, useToastContext } from '@librechat/client';
-import { Building2, FolderKanban, KeyRound, ShieldCheck, Users, UsersRound } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  Building2,
+  FolderKanban,
+  KeyRound,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  Users,
+  UsersRound,
+} from 'lucide-react';
 import type {
   AdminGroup,
   AdminMember,
@@ -46,10 +57,30 @@ import {
   listWorkspaces,
 } from '~/data-provider/Admin/Console';
 import { AdminEmptyState, AdminLayout, AdminToolbar, localizeKey, useIsAdmin } from './index';
+import CodeEnvironmentsPanel from './CodeEnvironmentsPanel';
+import AdminLangfusePanel from './AdminLangfusePanel';
 import { useGetStartupConfig } from '~/data-provider';
+import TelemetryPanel from './TelemetryPanel';
+import SkillsPanel from './SkillsPanel';
 import { useLocalize } from '~/hooks';
 
-type ConsoleTab = 'groups' | 'roles' | 'workspaces' | 'organizations' | 'sso';
+type ConsoleTab =
+  | 'groups'
+  | 'roles'
+  | 'workspaces'
+  | 'organizations'
+  | 'sso'
+  | 'telemetry'
+  | 'skills'
+  | 'langfuse'
+  | 'code-environments';
+
+const OPS_TABS: ReadonlyArray<ConsoleTab> = [
+  'telemetry',
+  'skills',
+  'langfuse',
+  'code-environments',
+];
 
 const CAPABILITY_OPTIONS = [
   'access:admin',
@@ -86,6 +117,10 @@ const TABS: ReadonlyArray<{ id: ConsoleTab; labelKey: string; icon: typeof Users
   { id: 'workspaces', labelKey: 'com_ui_admin_console_tab_workspaces', icon: FolderKanban },
   { id: 'organizations', labelKey: 'com_ui_admin_console_tab_organizations', icon: Building2 },
   { id: 'sso', labelKey: 'com_ui_admin_console_tab_sso', icon: ShieldCheck },
+  { id: 'telemetry', labelKey: 'com_ui_admin_console_tab_telemetry', icon: Activity },
+  { id: 'skills', labelKey: 'com_ui_admin_console_tab_skills', icon: Sparkles },
+  { id: 'langfuse', labelKey: 'com_ui_admin_console_tab_langfuse', icon: BarChart3 },
+  { id: 'code-environments', labelKey: 'com_ui_admin_console_tab_code_env', icon: Terminal },
 ];
 
 function memberLabel(member: AdminMember): string {
@@ -666,20 +701,22 @@ export default function AdminConsole() {
         icon={UsersRound}
         headingLevel={2}
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              if (tab === 'groups') void loadGroups();
-              else if (tab === 'roles') void loadRoles();
-              else if (tab === 'organizations') void loadOrganizations();
-              else if (tab === 'workspaces') void loadWorkspaces(selectedOrgId);
-              else if (tab === 'sso') void loadSso();
-            }}
-          >
-            {localize('com_ui_admin_console_refresh')}
-          </Button>
+          OPS_TABS.includes(tab) ? undefined : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (tab === 'groups') void loadGroups();
+                else if (tab === 'roles') void loadRoles();
+                else if (tab === 'organizations') void loadOrganizations();
+                else if (tab === 'workspaces') void loadWorkspaces(selectedOrgId);
+                else if (tab === 'sso') void loadSso();
+              }}
+            >
+              {localize('com_ui_admin_console_refresh')}
+            </Button>
+          )
         }
       >
         <div
@@ -715,7 +752,15 @@ export default function AdminConsole() {
           role="tabpanel"
           aria-label={activeTab ? localize(activeTab.labelKey as TranslationKeys) : undefined}
         >
-          {tab === 'sso' ? (
+          {tab === 'telemetry' ? (
+            <TelemetryPanel />
+          ) : tab === 'skills' ? (
+            <SkillsPanel />
+          ) : tab === 'langfuse' ? (
+            <AdminLangfusePanel />
+          ) : tab === 'code-environments' ? (
+            <CodeEnvironmentsPanel />
+          ) : tab === 'sso' ? (
             <section
               className="rounded-xl border border-border-light bg-surface-primary p-4"
               data-testid="admin-console-sso"

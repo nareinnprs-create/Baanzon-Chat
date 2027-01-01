@@ -20,6 +20,7 @@ const {
   createOAuthClientHandlers,
   createOAuthServer,
   createMemoryOAuthTokenStore,
+  createRedisOAuthTokenStore,
   createFileHandlers,
   createCaptureRequest,
   createCaptureResponse,
@@ -69,15 +70,18 @@ const recordUsage = async (input) => {
  * OAuth 2.0 authorization-code + PKCE server for public API clients. Requires
  * `db.verifyOAuthClient(clientId, clientSecret?)` (registered clients with
  * redirect URIs); until that data-schemas method exists the endpoints fail
- * closed (invalid_client). Token store is process-local; swap for Redis when
- * running multiple replicas.
+ * closed (invalid_client). Codes/tokens use Redis when `USE_REDIS` is enabled
+ * (shared across replicas) with an in-memory fallback otherwise.
  */
 const oauthServer = createOAuthServer({
   verifyClient: async (clientId, clientSecret) =>
     typeof db.verifyOAuthClient === 'function'
       ? db.verifyOAuthClient(clientId, clientSecret)
       : null,
-  store: createMemoryOAuthTokenStore(),
+  store:
+    cacheConfig?.USE_REDIS && ioredisClient
+      ? createRedisOAuthTokenStore(ioredisClient)
+      : createMemoryOAuthTokenStore(),
 });
 
 const publicApiAuth = createPublicApiAuth(

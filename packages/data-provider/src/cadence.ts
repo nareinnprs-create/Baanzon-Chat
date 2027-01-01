@@ -51,6 +51,15 @@ export function cadenceToCron(cadence: TScheduleCadence): string {
   if (cadence.frequency === 'cron') {
     return cadence.expression;
   }
+  if (cadence.frequency === 'once') {
+    // Seven-field croner form (second minute hour day month weekday year) pins the
+    // exact local date/time in the schedule's timezone so the next run is unique.
+    const [year, month, day] = cadence.date.split('-').map(Number);
+    return `0 ${cadence.minute} ${cadence.hour} ${day} ${month} * ${year}`;
+  }
+  if (cadence.frequency === 'monthly') {
+    return `${cadence.minute} ${cadence.hour} ${cadence.dayOfMonth} * *`;
+  }
   const { frequency, hour, minute } = cadence;
   if (frequency === 'hourly') {
     return `${minute} * * * *`;
@@ -323,6 +332,15 @@ function cronIntervalMinutes(expression: string, timezone?: string): number {
 export function cadenceIntervalMinutes(cadence: TScheduleCadence, timezone?: string): number {
   if (isCronCadence(cadence)) {
     return cronIntervalMinutes(cadence.expression, timezone);
+  }
+  if (cadence.frequency === 'once') {
+    // A one-time run has no recurrence gap; never reject it against a recurrence floor.
+    return Number.MAX_SAFE_INTEGER;
+  }
+  if (cadence.frequency === 'monthly') {
+    // Shortest possible gap between monthly occurrences is February (28 days),
+    // minus the worst-case DST compression.
+    return 28 * 24 * 60 - DST_COMPRESSION_MINUTES;
   }
   if (cadence.frequency === 'hourly') {
     return 60;

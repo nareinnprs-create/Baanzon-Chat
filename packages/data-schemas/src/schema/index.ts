@@ -81,6 +81,7 @@ export { default as billingWebhookEventSchema } from './billingWebhookEvent';
 export { default as flagOverrideSchema } from './flagOverride';
 export { default as planEntitlementSchema } from './planEntitlement';
 export { default as evalRunSchema } from './evalRun';
+export { default as deepResearchRunSchema } from './deepResearchRun';
 export { default as scimTokenSchema } from './scimToken';
 export { default as retentionPolicySchema } from './retentionPolicy';
 export { default as domainVerificationSchema } from './domainVerification';

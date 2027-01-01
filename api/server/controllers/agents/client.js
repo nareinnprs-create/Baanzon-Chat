@@ -740,6 +740,9 @@ class AgentClient extends BaseClient {
           ),
         ),
         tool_options: JSON.parse(JSON.stringify(agent.tool_options ?? {})),
+        ...(agent.toolApproval != null
+          ? { toolApproval: JSON.parse(JSON.stringify(agent.toolApproval)) }
+          : {}),
         execution: JSON.parse(
           JSON.stringify({
             endpoint: agent.endpoint,

@@ -35,6 +35,8 @@ import {
   useLogoutUserMutation,
   useRefreshTokenMutation,
 } from '~/data-provider';
+import { getPasskeyAssertion, isPasskeyCancelled, isPasskeySupported } from '~/utils/passkeys';
+import { getPasskeyLoginOptions, verifyPasskeyLogin } from '~/data-provider/AccountSecurity';
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
 import useTimeout from './useTimeout';
 import store from '~/store';
@@ -206,6 +208,38 @@ const AuthContextProvider = ({
     loginUser.mutate(data);
   };
 
+  const loginWithPasskey = useCallback(
+    async (email?: string) => {
+      if (!isPasskeySupported()) {
+        const message = 'Passkeys are not supported in this browser';
+        doSetError(message);
+        throw new Error(message);
+      }
+      try {
+        const options = await getPasskeyLoginOptions(email);
+        const assertion = await getPasskeyAssertion(options);
+        const data = await verifyPasskeyLogin(assertion);
+        if (!data?.token) {
+          throw new Error('Passkey sign-in did not return a session');
+        }
+        setError(undefined);
+        setUserContext({
+          token: data.token,
+          isAuthenticated: true,
+          user: data.user,
+          redirect: '/c/new',
+        });
+      } catch (error) {
+        if (isPasskeyCancelled(error)) {
+          return;
+        }
+        doSetError(error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    },
+    [doSetError, setError, setUserContext],
+  );
+
   const silentRefresh = useCallback(() => {
     if (authConfig?.test === true) {
       return;
@@ -324,6 +358,7 @@ const AuthContextProvider = ({
       token,
       error,
       login,
+      loginWithPasskey,
       logout,
       setError,
       roles: {
@@ -349,6 +384,7 @@ const AuthContextProvider = ({
       isCustomRole,
       userRoleName,
       customRole,
+      loginWithPasskey,
     ],
   );
 

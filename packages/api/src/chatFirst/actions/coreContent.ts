@@ -1187,6 +1187,54 @@ export function createCoreContentActionHandlers(deps: {
     const n = Number(value);
     return Number.isInteger(n) && n >= 0 && n <= 6 ? n : fallback;
   };
+  const parseDayOfMonth = (value: unknown): number | null => {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 1 && n <= 31 ? n : null;
+  };
+  const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+  const parseOnceDate = (value: unknown): string | null => {
+    const raw = str(value);
+    if (!CALENDAR_DATE.test(raw)) {
+      return null;
+    }
+    const [year, month, day] = raw.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return raw;
+  };
+  /** Projects an ISO instant into date/hour/minute in the schedule timezone. */
+  const localPartsInTimezone = (
+    instant: Date,
+    timezone: string,
+  ): { date: string; hour: number; minute: number } | null => {
+    try {
+      const parts: Record<string, string> = {};
+      for (const part of new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).formatToParts(instant)) {
+        parts[part.type] = part.value;
+      }
+      return {
+        date: `${parts.year}-${parts.month}-${parts.day}`,
+        hour: Number(parts.hour),
+        minute: Number(parts.minute),
+      };
+    } catch {
+      return null;
+    }
+  };
 
   const buildCadence = (input: Record<string, unknown>): { cadence?: any; error?: string } => {
     const raw =
@@ -1200,6 +1248,24 @@ export function createCoreContentActionHandlers(deps: {
           return { error: 'cron expression is required.' };
         }
         return { cadence: { frequency: 'cron', expression } };
+      }
+      if (frequency === 'once') {
+        const date = parseOnceDate(raw.date ?? input.date);
+        if (!date) {
+          return { error: 'date is required for a one-time schedule (YYYY-MM-DD).' };
+        }
+        const hour = parseHour(raw.hour ?? input.hour, 9);
+        const minute = parseMinute(raw.minute ?? input.minute, 0);
+        return { cadence: { frequency: 'once', date, hour, minute } };
+      }
+      if (frequency === 'monthly') {
+        const dayOfMonth = parseDayOfMonth(raw.dayOfMonth ?? input.dayOfMonth);
+        if (dayOfMonth == null) {
+          return { error: 'dayOfMonth must be an integer between 1 and 31.' };
+        }
+        const hour = parseHour(raw.hour ?? input.hour, 9);
+        const minute = parseMinute(raw.minute ?? input.minute, 0);
+        return { cadence: { frequency: 'monthly', dayOfMonth, hour, minute } };
       }
       if (['hourly', 'daily', 'weekdays', 'weekly'].includes(frequency)) {
         const hour = parseHour(raw.hour ?? input.hour, frequency === 'hourly' ? 0 : 9);
@@ -1224,22 +1290,31 @@ export function createCoreContentActionHandlers(deps: {
     const schedule = str(input.schedule);
     if (schedule) {
       const lower = schedule.toLowerCase();
-      if (['hourly', 'daily', 'weekdays', 'weekly'].includes(lower)) {
+      if (['hourly', 'daily', 'weekdays', 'weekly', 'monthly', 'once'].includes(lower)) {
         return buildCadence({ ...input, schedule: undefined, cadence: { frequency: lower } });
       }
       if (schedule.includes(' ')) {
         return { cadence: { frequency: 'cron', expression: schedule } };
       }
       return {
-        error: `Unsupported schedule "${schedule}". Use a cron expression or hourly/daily/weekdays/weekly.`,
+        error: `Unsupported schedule "${schedule}". Use a cron expression or hourly/daily/weekdays/weekly/monthly/once.`,
       };
     }
 
     if (input.runAt !== undefined) {
-      return {
-        error:
-          'One-time runAt schedules are not supported yet; provide a recurring schedule or cron expression.',
-      };
+      const instant = new Date(str(input.runAt));
+      if (Number.isNaN(instant.getTime())) {
+        return { error: 'runAt must be a valid ISO date.' };
+      }
+      const timezone = str(input.timezone) || 'UTC';
+      if (!isValidTimezone(timezone)) {
+        return { error: 'Invalid IANA timezone.' };
+      }
+      const local = localPartsInTimezone(instant, timezone);
+      if (!local) {
+        return { error: 'runAt must be a valid ISO date.' };
+      }
+      return { cadence: { frequency: 'once', ...local } };
     }
 
     return { cadence: { frequency: 'daily', hour: 9, minute: 0 } };

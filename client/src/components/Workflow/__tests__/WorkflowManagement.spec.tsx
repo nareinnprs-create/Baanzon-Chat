@@ -7,6 +7,8 @@ import WorkflowRunsHistory from '../WorkflowRunsHistory';
 
 function createFakeApi(overrides: Partial<WorkflowManagementApi> = {}): WorkflowManagementApi {
   return {
+    updateWorkflow: jest.fn(async () => undefined),
+    deleteWorkflow: jest.fn(async () => undefined),
     listPendingApprovals: jest.fn(async () => []),
     listRuns: jest.fn(async () => []),
     listTriggers: jest.fn(async () => []),

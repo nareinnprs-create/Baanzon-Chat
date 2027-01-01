@@ -82,11 +82,12 @@ export default function IndiaBillingPanel() {
     setError(null);
     setUnavailable(false);
     try {
+      const target = targetUserId.trim() || undefined;
       const [plansData, subsData, invoicesData, txnData] = await Promise.all([
         listIndiaPlans(),
-        listIndiaSubscriptions(),
-        listIndiaInvoices(),
-        listIndiaTransactions(),
+        listIndiaSubscriptions(target),
+        listIndiaInvoices(target),
+        listIndiaTransactions(target),
       ]);
       setPlans(plansData.plans ?? []);
       setSubscriptions(subsData.subscriptions ?? []);
@@ -101,7 +102,7 @@ export default function IndiaBillingPanel() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [targetUserId]);
 
   useEffect(() => {
     if (isAdmin) void load();
@@ -235,6 +236,7 @@ export default function IndiaBillingPanel() {
             id="admin-india-billing-target-user"
             value={targetUserId}
             onChange={(event) => setTargetUserId(event.target.value)}
+            onBlur={() => void load()}
             placeholder={localizeKey(
               localize,
               'com_ui_admin_billing_india_target_user_placeholder',

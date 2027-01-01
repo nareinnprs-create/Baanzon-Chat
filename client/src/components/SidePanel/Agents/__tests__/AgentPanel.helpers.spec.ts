@@ -222,6 +222,20 @@ describe('composeAgentUpdatePayload', () => {
     expect(payload.skill_authoring_enabled).toBe(true);
   });
 
+  it('persists per-agent tool approval overrides and preserves the default when unset', () => {
+    const form = createForm();
+    const defaultPayload = composeAgentUpdatePayload(form, 'agent_123').payload;
+    expect(defaultPayload.toolApproval).toBeUndefined();
+
+    form.toolApproval = {
+      mode: 'default',
+      ask: ['mcp:github:*'],
+      reason: 'Confirm {tool}',
+    };
+    const { payload } = composeAgentUpdatePayload(form, 'agent_123');
+    expect(payload.toolApproval).toEqual(form.toolApproval);
+  });
+
   it('prunes dropped model parameters during submission', () => {
     const form = createForm();
     form.provider = EModelEndpoint.openAI;

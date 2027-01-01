@@ -20,22 +20,41 @@ jest.mock('~/server/services/billing/modelRouter', () => ({
 const mockRecords = new Map();
 let mockSeq = 0;
 jest.mock('~/models', () => ({
-  createIndiaRecord: jest.fn(async (userId, kind, data) => {
+  createDeepResearchRun: jest.fn(async (input) => {
     mockSeq += 1;
     const record = {
-      id: `run-${mockSeq}`,
-      user: userId,
-      kind,
-      data,
-      createdAt: '2026-12-27T00:00:00.000Z',
-      updatedAt: '2026-12-27T00:00:00.000Z',
+      _id: `run-${mockSeq}`,
+      ...input,
+      createdAt: new Date('2026-12-27T00:00:00.000Z'),
+      updatedAt: new Date('2026-12-27T00:00:00.000Z'),
     };
-    mockRecords.set(record.id, record);
+    mockRecords.set(record._id, record);
     return record;
   }),
-  listIndiaRecords: jest.fn(async (_userId, _kind) => [...mockRecords.values()].reverse()),
-  getIndiaRecord: jest.fn(async (_userId, _kind, id) => mockRecords.get(id) ?? null),
-  deleteIndiaRecord: jest.fn(async (_userId, _kind, id) => mockRecords.delete(id)),
+  listDeepResearchRuns: jest.fn(async (userId) =>
+    [...mockRecords.values()].filter((record) => record.user === userId).reverse(),
+  ),
+  getDeepResearchRun: jest.fn(async (userId, id) => {
+    const record = mockRecords.get(id);
+    return record && record.user === userId ? record : null;
+  }),
+  updateDeepResearchRun: jest.fn(async (userId, id, patch) => {
+    const record = mockRecords.get(id);
+    if (!record || record.user !== userId) {
+      return null;
+    }
+    const updated = {
+      ...record,
+      ...patch,
+      updatedAt: new Date('2026-12-28T00:00:00.000Z'),
+    };
+    mockRecords.set(id, updated);
+    return updated;
+  }),
+  deleteDeepResearchRun: jest.fn(async (userId, id) => {
+    const record = mockRecords.get(id);
+    return Boolean(record && record.user === userId && mockRecords.delete(id));
+  }),
 }));
 
 const deepResearchRouter = require('../deepResearch');
@@ -114,6 +133,35 @@ describe('deep research saved-run routes', () => {
       .get('/api/deep-research/runs/run-1')
       .set('Authorization', 'Bearer test-token');
     expect(missing.status).toBe(404);
+  });
+
+  it('persists plan progress updates through the dedicated run store', async () => {
+    const saved = await request(buildApp())
+      .post('/api/deep-research/runs')
+      .set('Authorization', 'Bearer test-token')
+      .send({ topic: 'Fusion', status: 'plan_ready' });
+    const runId = saved.body.run.id;
+
+    const patched = await request(buildApp())
+      .patch(`/api/deep-research/runs/${runId}`)
+      .set('Authorization', 'Bearer test-token')
+      .send({
+        status: 'completed',
+        stepCursor: { activeStepId: null, completedStepIds: ['step-1'] },
+      });
+    expect(patched.status).toBe(200);
+    expect(patched.body.run).toMatchObject({
+      id: runId,
+      topic: 'Fusion',
+      status: 'completed',
+      stepCursor: { activeStepId: null, completedStepIds: ['step-1'] },
+    });
+
+    const detail = await request(buildApp())
+      .get(`/api/deep-research/runs/${runId}`)
+      .set('Authorization', 'Bearer test-token');
+    expect(detail.body.run.status).toBe('completed');
+    expect(detail.body.run.stepCursor.completedStepIds).toEqual(['step-1']);
   });
 
   it('validates run payloads and requires authentication', async () => {

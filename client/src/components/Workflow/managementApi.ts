@@ -68,7 +68,17 @@ export interface WorkflowTriggerMutationResult {
   webhookPath?: string;
 }
 
+export interface WorkflowUpdateInput {
+  name?: string;
+  description?: string;
+  definition?: Record<string, unknown>;
+  enabled?: boolean;
+}
+
 export interface WorkflowManagementApi {
+  findWorkflowIdBySlug?(slug: string): Promise<string | null>;
+  updateWorkflow(workflowId: string, patch: WorkflowUpdateInput): Promise<void>;
+  deleteWorkflow(workflowId: string): Promise<void>;
   listPendingApprovals(): Promise<PendingWorkflowApproval[]>;
   listRuns(options?: { status?: string; limit?: number }): Promise<PersistedWorkflowRun[]>;
   listTriggers(workflowId?: string): Promise<WorkflowTriggerSummary[]>;
@@ -96,6 +106,22 @@ export function triggerIdOf(trigger: WorkflowTriggerSummary): string {
 
 export function createWorkflowManagementApi(): WorkflowManagementApi {
   return {
+    async findWorkflowIdBySlug(slug) {
+      const { request, base } = await transport();
+      const response = (await request.get(base)) as {
+        workflows?: Array<{ _id?: string; id?: string; slug?: string }>;
+      };
+      const match = (response.workflows ?? []).find((workflow) => workflow.slug === slug);
+      return match?._id ?? match?.id ?? null;
+    },
+    async updateWorkflow(workflowId, patch) {
+      const { request, base } = await transport();
+      await request.patch(`${base}/${encodeURIComponent(workflowId)}`, patch);
+    },
+    async deleteWorkflow(workflowId) {
+      const { request, base } = await transport();
+      await request.delete(`${base}/${encodeURIComponent(workflowId)}`);
+    },
     async listPendingApprovals() {
       const { request, base } = await transport();
       const response = (await request.get(`${base}/approvals/inbox`)) as {

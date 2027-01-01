@@ -149,6 +149,11 @@ const agentSchema: Schema<IAgent> = new Schema<IAgent>(
       type: Schema.Types.Mixed,
       default: undefined,
     },
+    /** Per-agent tool-approval overrides (endpoint config owns enabled/hooks). */
+    toolApproval: {
+      type: Schema.Types.Mixed,
+      default: undefined,
+    },
     /** Subagent spawning configuration — isolated-context child agents. */
     subagents: {
       type: Schema.Types.Mixed,

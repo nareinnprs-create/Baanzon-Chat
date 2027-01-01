@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import type { WorkflowManagementApi } from '../managementApi';
 import type { WorkflowDraft, WorkflowStep } from '../types';
 import type { WorkflowExecutor } from '../api';
 import { WORKFLOW_LABELS as L, formatLabel } from '../labels';
@@ -514,5 +515,44 @@ describe('WorkflowView', () => {
     expect(screen.getByTestId('step-duration-a')).toHaveTextContent('20 ms');
     expect(screen.getByText('Error: boom')).toBeInTheDocument();
     expect(screen.getByText('boom')).toBeInTheDocument();
+  });
+
+  it('persists edits through the management API and deletes the workflow', async () => {
+    const managementApi: WorkflowManagementApi = {
+      updateWorkflow: jest.fn(async () => undefined),
+      deleteWorkflow: jest.fn(async () => undefined),
+      listPendingApprovals: jest.fn(async () => []),
+      listRuns: jest.fn(async () => []),
+      listTriggers: jest.fn(async () => []),
+      createTrigger: jest.fn(),
+      updateTrigger: jest.fn(),
+      deleteTrigger: jest.fn(async () => undefined),
+      approveRun: jest.fn(async () => undefined),
+      rejectRun: jest.fn(async () => undefined),
+    };
+    const onDeleted = jest.fn();
+    render(
+      <WorkflowView
+        executor={createInMemoryExecutor()}
+        initialWorkflow={documentWithSteps()}
+        managementApi={managementApi}
+        workflowId="wf-1"
+        onDeleted={onDeleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: L.saveWorkflow }));
+    await waitFor(() =>
+      expect(managementApi.updateWorkflow).toHaveBeenCalledWith('wf-1', {
+        name: 'Flow',
+        description: '',
+        definition: documentWithSteps().definition,
+      }),
+    );
+    expect(screen.getByText(L.savedMessage)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: L.deleteWorkflow }));
+    await waitFor(() => expect(managementApi.deleteWorkflow).toHaveBeenCalledWith('wf-1'));
+    expect(onDeleted).toHaveBeenCalledWith('wf-1');
   });
 });

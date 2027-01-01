@@ -114,6 +114,29 @@ const DEFERRED_ERASE_RETRY_LIMIT = 5;
  * state, so a PATCH (or a policy auto-disable flipping `enabled`) landing between the
  * first attempt and its retry cannot make a genuine replay read as key reuse.
  */
+function canonicalCadence(cadence: TScheduleCadence): Record<string, unknown> {
+  if (isCronCadence(cadence)) {
+    return { frequency: 'cron', expression: cadence.expression };
+  }
+  if (cadence.frequency === 'once') {
+    return { frequency: 'once', date: cadence.date, hour: cadence.hour, minute: cadence.minute };
+  }
+  if (cadence.frequency === 'monthly') {
+    return {
+      frequency: 'monthly',
+      dayOfMonth: cadence.dayOfMonth,
+      hour: cadence.hour,
+      minute: cadence.minute,
+    };
+  }
+  return {
+    frequency: cadence.frequency,
+    hour: cadence.hour,
+    minute: cadence.minute,
+    daysOfWeek: cadence.daysOfWeek ?? null,
+  };
+}
+
 export function computeCreateDigest(payload: TCreateSchedule): string {
   const canonical = JSON.stringify({
     name: payload.name,
@@ -127,14 +150,7 @@ export function computeCreateDigest(payload: TCreateSchedule): string {
     // with it the digest, for every schedule already out there: a create that
     // committed before a deploy and lost its response would then retry against a
     // digest that no longer matches and be refused as key reuse.
-    cadence: isCronCadence(payload.cadence)
-      ? { frequency: 'cron' as const, expression: payload.cadence.expression }
-      : {
-          frequency: payload.cadence.frequency,
-          hour: payload.cadence.hour,
-          minute: payload.cadence.minute,
-          daysOfWeek: payload.cadence.daysOfWeek ?? null,
-        },
+    cadence: canonicalCadence(payload.cadence),
     file_ids: payload.file_ids ?? null,
     // `!== undefined`, NOT `!= null`: an OMITTED field still digests byte-identically
     // to a payload from before project scope existed, so an in-flight create retried
@@ -172,8 +188,29 @@ function sameCadenceShape(
   if (isCronCadence(payload)) {
     return isCronCadence(existing) && existing.expression === payload.expression;
   }
+  if (isCronCadence(existing) || existing.frequency !== payload.frequency) {
+    return false;
+  }
+  if (payload.frequency === 'once') {
+    return (
+      existing.frequency === 'once' &&
+      existing.date === payload.date &&
+      existing.hour === payload.hour &&
+      existing.minute === payload.minute
+    );
+  }
+  if (payload.frequency === 'monthly') {
+    return (
+      existing.frequency === 'monthly' &&
+      existing.dayOfMonth === payload.dayOfMonth &&
+      existing.hour === payload.hour &&
+      existing.minute === payload.minute
+    );
+  }
+  if (existing.frequency === 'once' || existing.frequency === 'monthly') {
+    return false;
+  }
   return (
-    !isCronCadence(existing) &&
     existing.hour === payload.hour &&
     existing.minute === payload.minute &&
     sameList(existing.daysOfWeek, payload.daysOfWeek)
@@ -404,6 +441,31 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     ) {
       res.status(400).json({ error: 'Invalid cron expression' });
       return false;
+    }
+    if (payload.cadence != null && !isCronCadence(payload.cadence)) {
+      if (payload.cadence.frequency === 'once') {
+        const next = computeNextRunAt({
+          cadence: payload.cadence,
+          timezone: timezone ?? 'UTC',
+          scheduleId: 'validation',
+          disableJitter: true,
+        });
+        if (next == null) {
+          res.status(400).json({ error: 'One-time schedule must be in the future' });
+          return false;
+        }
+      }
+      if (
+        payload.cadence.frequency === 'monthly' &&
+        computeNextRunAt({
+          cadence: payload.cadence,
+          timezone: timezone ?? 'UTC',
+          scheduleId: 'validation',
+        }) == null
+      ) {
+        res.status(400).json({ error: 'Invalid monthly schedule' });
+        return false;
+      }
     }
 
     if (payload.agent_id != null && !(await deps.canViewAgent(payload.agent_id, req))) {

@@ -33,6 +33,9 @@ const mockGetOrganizationAccessMap = jest.fn();
 const mockInviteOrganizationMember = jest.fn();
 const mockGetSsoConfig = jest.fn();
 const mockSetSsoRoleMapping = jest.fn();
+const mockListAdminTelemetry = jest.fn();
+const mockGetAdminSkillSyncStatus = jest.fn();
+const mockListAdminCodeEnvironments = jest.fn();
 
 jest.mock('../adminApi', () => ({
   listRoleGrants: (...args: unknown[]) => mockListRoleGrants(...args),
@@ -51,6 +54,14 @@ jest.mock('../adminApi', () => ({
   inviteOrganizationMember: (...args: unknown[]) => mockInviteOrganizationMember(...args),
   getSsoConfig: (...args: unknown[]) => mockGetSsoConfig(...args),
   setSsoRoleMapping: (...args: unknown[]) => mockSetSsoRoleMapping(...args),
+  listAdminTelemetry: (...args: unknown[]) => mockListAdminTelemetry(...args),
+  getAdminSkillSyncStatus: (...args: unknown[]) => mockGetAdminSkillSyncStatus(...args),
+  listAdminCodeEnvironments: (...args: unknown[]) => mockListAdminCodeEnvironments(...args),
+}));
+
+jest.mock('~/components/Nav/SettingsTabs/Integrations/LangfuseConnection', () => ({
+  __esModule: true,
+  default: () => <div data-testid="langfuse-connection-stub" />,
 }));
 
 jest.mock('~/data-provider/Admin/Console', () => ({
@@ -213,6 +224,20 @@ describe('AdminConsole', () => {
       defaultRole: 'USER',
       mappings: { admin: 'ADMIN' },
     });
+    mockListAdminTelemetry.mockReset().mockResolvedValue({
+      events: [],
+      hasMore: false,
+      limit: 25,
+      offset: 0,
+    });
+    mockGetAdminSkillSyncStatus.mockReset().mockResolvedValue({
+      enabled: false,
+      intervalMinutes: 60,
+      runOnStartup: false,
+      sources: [],
+      credentials: [],
+    });
+    mockListAdminCodeEnvironments.mockReset().mockResolvedValue({ environments: [] });
     mockShowToast.mockReset();
   });
 
@@ -306,6 +331,33 @@ describe('AdminConsole', () => {
     expect(
       screen.getByRole('link', { name: 'com_ui_admin_console_sso_open_enterprise' }),
     ).toHaveAttribute('href', '/admin/enterprise');
+  });
+
+  it('switches to telemetry, skills, langfuse and code environment tabs', async () => {
+    renderConsole();
+    fireEvent.click(screen.getByTestId('admin-console-tab-telemetry'));
+    expect(
+      await screen.findByRole('heading', { name: 'com_ui_admin_telemetry_title' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockListAdminTelemetry).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByTestId('admin-console-tab-skills'));
+    expect(
+      await screen.findByRole('heading', { name: 'com_ui_admin_skills_title' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockGetAdminSkillSyncStatus).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByTestId('admin-console-tab-langfuse'));
+    expect(
+      await screen.findByRole('heading', { name: 'com_ui_langfuse_title' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('langfuse-connection-stub')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('admin-console-tab-code-environments'));
+    expect(
+      await screen.findByRole('heading', { name: 'com_ui_admin_code_env_title' }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(mockListAdminCodeEnvironments).toHaveBeenCalled());
   });
 
   it('reads, assigns and revokes role capability grants and edits roles', async () => {

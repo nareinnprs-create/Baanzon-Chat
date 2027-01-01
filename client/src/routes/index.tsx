@@ -149,6 +149,10 @@ const loadImageEditorRoute = () =>
   import('./ImageEditorRoute').then((m) => ({ Component: m.default }));
 const loadEnterpriseRoute = () =>
   import('~/components/Enterprise').then((m) => ({ Component: m.EnterpriseRoute }));
+const loadOrganizationInviteRoute = () =>
+  import('~/components/Organizations/OrganizationInviteAccept').then((m) => ({
+    Component: m.default,
+  }));
 const loadTodayRoute = () => import('./TodayRoute').then((m) => ({ Component: m.default }));
 const loadDocumentAIRoute = () =>
   import('./DocumentAIRoute').then((m) => ({ Component: m.default }));
@@ -576,6 +580,14 @@ export const router = createBrowserRouter(
             {
               path: 'image-editor',
               lazy: loadImageEditorRoute,
+            },
+            {
+              path: 'organizations/:organizationId',
+              lazy: loadOrganizationInviteRoute,
+            },
+            {
+              path: 'organizations/:organizationId/accept',
+              lazy: loadOrganizationInviteRoute,
             },
             {
               path: 'admin/enterprise',

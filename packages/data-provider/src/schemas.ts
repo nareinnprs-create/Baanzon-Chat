@@ -377,6 +377,15 @@ export const defaultAgentFormValues = {
   model_parameters: {},
   tools: [],
   tool_options: {},
+  toolApproval: undefined as
+    | {
+        mode?: 'default' | 'dontAsk' | 'bypass';
+        allow?: string[];
+        deny?: string[];
+        ask?: string[];
+        reason?: string;
+      }
+    | undefined,
   provider: {},
   edges: [],
   artifacts: '',

@@ -5069,7 +5069,10 @@ export class RedisJobStore implements IJobStoreV2 {
     groupName: string,
     startFrom: '0' | '$' = '0',
   ): Promise<void> {
-    const key = KEYS.chunks(streamId);
+    // ioredis applies keyPrefix to XREADGROUP/XACK but not XGROUP; pass the
+    // prefixed key explicitly so the group lands on the stream we read from.
+    const prefix = (this.redis.options as { keyPrefix?: string } | undefined)?.keyPrefix ?? '';
+    const key = `${prefix}${KEYS.chunks(streamId)}`;
     try {
       await this.redis.xgroup('CREATE', key, groupName, startFrom, 'MKSTREAM');
       logger.debug(`[RedisJobStore] Created consumer group ${groupName} for ${streamId}`);
@@ -5181,7 +5184,8 @@ export class RedisJobStore implements IJobStoreV2 {
    * @param groupName - Consumer group name to delete
    */
   async deleteConsumerGroup(streamId: string, groupName: string): Promise<void> {
-    const key = KEYS.chunks(streamId);
+    const prefix = (this.redis.options as { keyPrefix?: string } | undefined)?.keyPrefix ?? '';
+    const key = `${prefix}${KEYS.chunks(streamId)}`;
     try {
       await this.redis.xgroup('DESTROY', key, groupName);
       logger.debug(`[RedisJobStore] Deleted consumer group ${groupName} for ${streamId}`);

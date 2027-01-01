@@ -10,6 +10,16 @@ const mockRevokeDevice = jest.fn();
 const mockGetLoginAlerts = jest.fn();
 const mockSetLoginAlerts = jest.fn();
 const mockGetPasskeyStatus = jest.fn();
+const mockGetPasskeyRegistrationOptions = jest.fn();
+const mockVerifyPasskeyRegistration = jest.fn();
+const mockIsPasskeySupported = jest.fn();
+const mockCreatePasskey = jest.fn();
+const mockIsPasskeyCancelled = jest.fn(
+  (error: unknown) =>
+    error != null &&
+    typeof error === 'object' &&
+    ['NotAllowedError', 'AbortError'].includes(String((error as { name?: string }).name)),
+);
 const mockShowToast = jest.fn();
 const mockLocalize = (key: string) => key;
 
@@ -22,6 +32,14 @@ jest.mock('~/data-provider/AccountSecurity', () => ({
   getLoginAlertPreference: () => mockGetLoginAlerts(),
   setLoginAlertPreference: (value: boolean) => mockSetLoginAlerts(value),
   getPasskeyStatus: () => mockGetPasskeyStatus(),
+  getPasskeyRegistrationOptions: () => mockGetPasskeyRegistrationOptions(),
+  verifyPasskeyRegistration: (credential: unknown) => mockVerifyPasskeyRegistration(credential),
+}));
+
+jest.mock('~/utils/passkeys', () => ({
+  isPasskeySupported: () => mockIsPasskeySupported(),
+  createPasskey: (options: unknown) => mockCreatePasskey(options),
+  isPasskeyCancelled: (error: unknown) => mockIsPasskeyCancelled(error),
 }));
 
 jest.mock('~/hooks', () => ({
@@ -65,6 +83,14 @@ describe('SecurityDevices', () => {
       reason: 'webauthn_dependency_missing',
       requiredDependency: '@simplewebauthn/server',
     });
+    mockGetPasskeyRegistrationOptions.mockReset().mockResolvedValue({ challenge: 'reg-challenge' });
+    mockVerifyPasskeyRegistration.mockReset().mockResolvedValue({
+      verified: true,
+      credentialId: 'cred-1',
+    });
+    mockIsPasskeySupported.mockReset().mockReturnValue(true);
+    mockCreatePasskey.mockReset().mockResolvedValue({ id: 'cred-1' });
+    mockIsPasskeyCancelled.mockClear();
     mockShowToast.mockReset();
   });
 
@@ -78,18 +104,82 @@ describe('SecurityDevices', () => {
     expect(screen.getByRole('button', { name: 'com_ui_security_passkeys_button' })).toBeDisabled();
   });
 
-  it('keeps passkey registration disabled with a clear message when the server is configured but the browser package is missing', async () => {
+  it('shows an honest unsupported-browser state when WebAuthn is unavailable', async () => {
     mockGetPasskeyStatus.mockResolvedValueOnce({
       available: true,
       enabled: true,
       browserDependency: '@simplewebauthn/browser',
     });
+    mockIsPasskeySupported.mockReturnValue(false);
     render(<SecurityDevices />);
-    expect(await screen.findByTestId('security-passkeys-browser-missing')).toHaveTextContent(
-      'com_ui_security_passkeys_browser_missing',
+    expect(await screen.findByTestId('security-passkeys-unsupported-browser')).toHaveTextContent(
+      'com_ui_security_passkeys_unsupported_browser',
     );
     expect(screen.queryByTestId('security-passkeys-unavailable')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'com_ui_security_passkeys_button' })).toBeDisabled();
+  });
+
+  it('registers a passkey through WebAuthn and refreshes the status', async () => {
+    mockGetPasskeyStatus.mockResolvedValue({ available: true, enabled: true });
+    const options = { challenge: 'reg-challenge' };
+    const attestation = { id: 'cred-1', response: {} };
+    mockGetPasskeyRegistrationOptions.mockResolvedValue(options);
+    mockCreatePasskey.mockResolvedValue(attestation);
+    render(<SecurityDevices />);
+    await screen.findByTestId('security-session-sess-1');
+    const button = await screen.findByTestId('security-passkeys-register');
+    await waitFor(() => expect(button).not.toBeDisabled());
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(mockGetPasskeyRegistrationOptions).toHaveBeenCalledTimes(1));
+    expect(mockCreatePasskey).toHaveBeenCalledWith(options);
+    await waitFor(() => expect(mockVerifyPasskeyRegistration).toHaveBeenCalledWith(attestation));
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({
+        message: 'com_ui_security_passkeys_register_success',
+        status: 'success',
+      }),
+    );
+    await waitFor(() => expect(mockGetPasskeyStatus).toHaveBeenCalledTimes(2));
+    expect(mockShowToast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'com_ui_security_passkeys_register_error' }),
+    );
+  });
+
+  it('shows an error toast when passkey registration or verification fails', async () => {
+    mockGetPasskeyStatus.mockResolvedValue({ available: true, enabled: true });
+    mockVerifyPasskeyRegistration.mockRejectedValueOnce(new Error('verification failed'));
+    render(<SecurityDevices />);
+    await screen.findByTestId('security-session-sess-1');
+    const button = await screen.findByTestId('security-passkeys-register');
+    await waitFor(() => expect(button).not.toBeDisabled());
+
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({
+        message: 'com_ui_security_passkeys_register_error',
+        status: 'error',
+      }),
+    );
+    expect(button).not.toBeDisabled();
+  });
+
+  it('does not show an error toast when the user cancels the WebAuthn prompt', async () => {
+    mockGetPasskeyStatus.mockResolvedValue({ available: true, enabled: true });
+    mockCreatePasskey.mockRejectedValueOnce(
+      Object.assign(new Error('cancelled'), { name: 'NotAllowedError' }),
+    );
+    render(<SecurityDevices />);
+    await screen.findByTestId('security-session-sess-1');
+    const button = await screen.findByTestId('security-passkeys-register');
+    await waitFor(() => expect(button).not.toBeDisabled());
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(mockCreatePasskey).toHaveBeenCalledTimes(1));
+    expect(mockShowToast).not.toHaveBeenCalled();
   });
 
   it('revokes a single session and removes it from the list', async () => {

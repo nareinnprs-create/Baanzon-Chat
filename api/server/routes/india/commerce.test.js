@@ -649,4 +649,102 @@ describe('india commerce route wiring', () => {
       }),
     );
   });
+
+  it('keeps billing list endpoints caller-scoped unless an admin targets a validated userId', async () => {
+    const target = '507f1f77bcf86cd799439012';
+    const originalGetUserById = db.getUserById;
+    db.getUserById = jest.fn(async (id) => (id === target ? { _id: target } : null));
+    mockApi.listIndiaPaymentTransactions.mockResolvedValue({ transactions: [] });
+    mockApi.getIndiaPaymentCredits.mockResolvedValue({ balance: 0 });
+    mockApi.listReferrals.mockResolvedValue({ referrals: [] });
+    mockApi.listIndiaPlanSubscriptions.mockResolvedValue({ subscriptions: [] });
+    mockApi.listIndiaPlanSeats.mockResolvedValue({ seats: [] });
+    mockApi.listIndiaPlanInvoices.mockResolvedValue({ invoices: [] });
+    const userApp = buildApp();
+    const adminNoMfa = buildApp({
+      id: 'admin',
+      capabilities: ['access:admin'],
+      twoFactorEnabled: false,
+    });
+    const adminApp = buildApp({
+      id: 'admin',
+      capabilities: ['access:admin'],
+      twoFactorEnabled: true,
+    });
+
+    let res = await request(userApp).get(`/api/india/payments/transactions?userId=${target}`);
+    expect(res.status).toBe(403);
+    expect(mockApi.listIndiaPaymentTransactions).not.toHaveBeenCalled();
+
+    res = await request(adminNoMfa).get(`/api/india/payments/subscriptions?userId=${target}`);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('mfa_required');
+
+    res = await request(adminApp).get('/api/india/payments/transactions?userId=not-an-id');
+    expect(res.status).toBe(400);
+
+    res = await request(adminApp).get(
+      '/api/india/payments/transactions?userId=507f1f77bcf86cd799439099',
+    );
+    expect(res.status).toBe(404);
+    expect(mockApi.listIndiaPaymentTransactions).not.toHaveBeenCalled();
+
+    res = await request(adminApp).get(`/api/india/payments/transactions?userId=${target}`);
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPaymentTransactions).toHaveBeenLastCalledWith({
+      db,
+      userId: target,
+    });
+
+    res = await request(adminApp).get(`/api/india/payments/credits?userId=${target}`);
+    expect(res.status).toBe(200);
+    expect(mockApi.getIndiaPaymentCredits).toHaveBeenLastCalledWith({ db, userId: target });
+
+    res = await request(adminApp).get(`/api/india/payments/referrals?userId=${target}`);
+    expect(res.status).toBe(200);
+    expect(mockApi.listReferrals).toHaveBeenLastCalledWith({
+      db,
+      userId: target,
+      env: process.env,
+    });
+
+    res = await request(adminApp).get(`/api/india/payments/subscriptions?userId=${target}`);
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPlanSubscriptions).toHaveBeenLastCalledWith({
+      db,
+      userId: target,
+    });
+
+    res = await request(adminApp).get(
+      `/api/india/payments/subscriptions/seats?userId=${target}&planId=group-seat-pack`,
+    );
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPlanSeats).toHaveBeenLastCalledWith({
+      db,
+      userId: target,
+      planId: 'group-seat-pack',
+      includeReleased: false,
+    });
+
+    res = await request(adminApp).get(
+      `/api/india/payments/subscriptions/invoices?userId=${target}`,
+    );
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPlanInvoices).toHaveBeenLastCalledWith({ db, userId: target });
+
+    // Without ?userId the endpoint remains the caller's own data (no admin needed).
+    res = await request(userApp).get('/api/india/payments/transactions');
+    expect(res.status).toBe(200);
+    expect(mockApi.listIndiaPaymentTransactions).toHaveBeenLastCalledWith({
+      db,
+      userId: 'u1',
+    });
+    expect(db.getUserById).toHaveBeenCalledWith(target, '_id');
+
+    if (originalGetUserById === undefined) {
+      delete db.getUserById;
+    } else {
+      db.getUserById = originalGetUserById;
+    }
+  });
 });

@@ -1156,12 +1156,9 @@ describe('chat-first action branch coverage — unknown actions and validation',
         ],
         [
           { action: 'create', prompt: 'x', schedule: 'bogus' },
-          'Unsupported schedule "bogus". Use a cron expression or hourly/daily/weekdays/weekly.',
+          'Unsupported schedule "bogus". Use a cron expression or hourly/daily/weekdays/weekly/monthly/once.',
         ],
-        [
-          { action: 'create', prompt: 'x', runAt: '2027-01-01T00:00:00Z' },
-          'One-time runAt schedules are not supported yet; provide a recurring schedule or cron expression.',
-        ],
+        [{ action: 'create', prompt: 'x', runAt: 'not-a-date' }, 'runAt must be a valid ISO date.'],
         [{ action: 'create', prompt: 'x', timezone: 'Bad/Zone' }, 'Invalid IANA timezone.'],
         [{ action: 'create', prompt: 'x', cron: 'not a cron' }, 'Invalid cron expression.'],
       ];
@@ -1175,6 +1172,22 @@ describe('chat-first action branch coverage — unknown actions and validation',
       await expect(
         handlers.schedules_actions(
           { action: 'create', prompt: 'x', cadence: { frequency: 'hourly', hour: 99, minute: 99 } },
+          ctx,
+        ),
+      ).resolves.toMatchObject({ ok: true });
+      await expect(
+        handlers.schedules_actions(
+          {
+            action: 'create',
+            prompt: 'x',
+            cadence: { frequency: 'monthly', dayOfMonth: 15, hour: 9, minute: 0 },
+          },
+          ctx,
+        ),
+      ).resolves.toMatchObject({ ok: true });
+      await expect(
+        handlers.schedules_actions(
+          { action: 'create', prompt: 'x', runAt: '2099-01-01T09:00:00Z', timezone: 'UTC' },
           ctx,
         ),
       ).resolves.toMatchObject({ ok: true });

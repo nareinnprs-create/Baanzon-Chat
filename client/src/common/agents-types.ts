@@ -42,6 +42,8 @@ export type AgentForm = {
   tools?: string[];
   /** Per-tool configuration options (deferred loading, allowed callers, etc.) */
   tool_options?: AgentToolOptions;
+  /** Per-agent tool-approval overrides. */
+  toolApproval?: Agent['toolApproval'];
   skills?: string[];
   skills_enabled?: boolean;
   skill_authoring_enabled?: boolean;

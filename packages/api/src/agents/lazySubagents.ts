@@ -15,6 +15,7 @@ type VersionedAgent = Pick<
   | 'tools'
   | 'tool_kwargs'
   | 'tool_options'
+  | 'toolApproval'
   | 'tool_resources'
   | 'skills'
   | 'skills_enabled'
@@ -88,6 +89,7 @@ export function selectLazySubagentConfig(agent: VersionedAgent): Omit<VersionedA
     tools,
     tool_kwargs,
     tool_options,
+    toolApproval,
     tool_resources,
     skills,
     skills_enabled,
@@ -121,6 +123,7 @@ export function selectLazySubagentConfig(agent: VersionedAgent): Omit<VersionedA
     tools,
     tool_kwargs,
     tool_options,
+    toolApproval,
     tool_resources,
     skills,
     skills_enabled,

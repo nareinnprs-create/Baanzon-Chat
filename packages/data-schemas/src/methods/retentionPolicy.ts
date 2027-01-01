@@ -464,6 +464,21 @@ export function createRetentionPolicyMethods(
             indiaRecordsCount = result.deletedCount ?? 0;
           }
         }
+        const DeepResearchRun = mongoose.models.DeepResearchRun as
+          | Model<Record<string, unknown>>
+          | undefined;
+        if (DeepResearchRun) {
+          const filter: FilterQuery<Record<string, unknown>> = {
+            ...ownerFilter('user'),
+            updatedAt: { $lt: indiaRecordCutoff },
+          };
+          if (dryRun) {
+            indiaRecordsCount += await DeepResearchRun.countDocuments(filter);
+          } else {
+            const result = await DeepResearchRun.deleteMany(filter);
+            indiaRecordsCount += result.deletedCount ?? 0;
+          }
+        }
       }
 
       // Search index cleanup: only on live runs, through the API-supplied hook.

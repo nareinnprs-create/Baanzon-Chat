@@ -1,5 +1,16 @@
 export { createBusinessHandlers, BUSINESS_KINDS } from './handlers';
 export {
+  ACCOUNTING_SYNC_DLQ_KIND,
+  ACCOUNTING_SYNC_JOB_KIND,
+  INVOICE_KIND,
+  drainAccountingSyncJobs,
+} from './accountingWorker';
+export type {
+  AccountingJobCollection,
+  AccountingSyncDrainOptions,
+  AccountingSyncDrainSummary,
+} from './accountingWorker';
+export {
   generateWhatsAppCopilot,
   type CopilotIntent,
   type CopilotSafety,

@@ -1,4 +1,8 @@
-import { createServerExecutor, WorkflowView } from '~/components/Workflow';
+import {
+  createServerExecutor,
+  createWorkflowManagementApi,
+  WorkflowView,
+} from '~/components/Workflow';
 
 /**
  * Route shell for the Workflow Builder. `createServerExecutor` persists the
@@ -7,7 +11,8 @@ import { createServerExecutor, WorkflowView } from '~/components/Workflow';
  * per-mount Jotai store, so no extra provider is needed here.
  */
 const executor = createServerExecutor();
+const managementApi = createWorkflowManagementApi();
 
 export default function WorkflowRoute() {
-  return <WorkflowView executor={executor} />;
+  return <WorkflowView executor={executor} managementApi={managementApi} />;
 }

@@ -67,7 +67,12 @@ export function computeNextRunAt(params: ComputeNextRunParams): Date | null {
       paused: true,
     });
     const base = params.after ?? new Date();
-    const jitter = params.disableJitter === true ? 0 : scheduleJitterMs(params.scheduleId);
+    // A one-time run fires at its chosen wall-clock time; jitter would move the
+    // single occurrence the user explicitly picked.
+    const jitter =
+      params.disableJitter === true || params.cadence.frequency === 'once'
+        ? 0
+        : scheduleJitterMs(params.scheduleId);
     // The jittered instant is `cronOccurrence + jitter`. To return the first one
     // strictly after `base`, find the first cron occurrence after `base - jitter`
     // (occurrence O > base - jitter ⇒ O + jitter > base). Querying from `base`

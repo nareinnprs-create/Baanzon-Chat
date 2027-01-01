@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { ToastProvider } from '@librechat/client';
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { TSchedule } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import ScheduleDialog from '../ScheduleDialog';
@@ -726,6 +726,95 @@ describe('ScheduleDialog', () => {
 
       expect(mockMutate).toHaveBeenCalledTimes(1);
       expect(mockMutate.mock.calls[0][0]).not.toHaveProperty('chatProjectId');
+    });
+  });
+
+  describe('monthly and one-time cadences', () => {
+    it('offers monthly and once in the frequency picker', () => {
+      renderDialog();
+      const group = screen.getByRole('radiogroup', { name: 'com_ui_schedule_frequency' });
+      expect(
+        within(group).getByRole('radio', { name: 'com_ui_schedule_monthly' }),
+      ).toBeInTheDocument();
+      expect(
+        within(group).getByRole('radio', { name: 'com_ui_schedule_once' }),
+      ).toBeInTheDocument();
+    });
+
+    it('submits a monthly cadence with the selected day of month', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await fillRequiredFields(user);
+      await user.click(screen.getByRole('radio', { name: 'com_ui_schedule_monthly' }));
+      const day = screen.getByTestId('schedule-day-of-month-input');
+      fireEvent.change(day, { target: { value: '15' } });
+
+      await user.click(screen.getByRole('button', { name: 'com_ui_create' }));
+
+      await waitFor(() => expect(mockMutate).toHaveBeenCalled());
+      expect(mockMutate.mock.calls[0][0].cadence).toEqual({
+        frequency: 'monthly',
+        dayOfMonth: 15,
+        hour: 9,
+        minute: 0,
+      });
+    });
+
+    it('submits a one-time cadence with the chosen date', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await fillRequiredFields(user);
+      await user.click(screen.getByRole('radio', { name: 'com_ui_schedule_once' }));
+      const date = screen.getByTestId('schedule-date-input');
+      fireEvent.change(date, { target: { value: '2099-01-01' } });
+
+      await user.click(screen.getByRole('button', { name: 'com_ui_create' }));
+
+      await waitFor(() => expect(mockMutate).toHaveBeenCalled());
+      expect(mockMutate.mock.calls[0][0].cadence).toEqual({
+        frequency: 'once',
+        date: '2099-01-01',
+        hour: 9,
+        minute: 0,
+      });
+    });
+
+    it('loads a stored monthly schedule and keeps its day when saving', async () => {
+      const user = userEvent.setup();
+      renderDialog(
+        storedSchedule({
+          cadence: { frequency: 'monthly', dayOfMonth: 20, hour: 8, minute: 0 },
+        }),
+      );
+      expect(screen.getByTestId('schedule-day-of-month-input')).toHaveValue(20);
+      expect(screen.getByTestId('schedule-summary')).toHaveTextContent(
+        'com_ui_schedule_runs_monthly',
+      );
+
+      fireEvent.change(screen.getByTestId('schedule-day-of-month-input'), {
+        target: { value: '21' },
+      });
+      await user.click(screen.getByRole('button', { name: 'com_ui_save' }));
+      await waitFor(() => expect(mockMutate).toHaveBeenCalled());
+      expect(mockMutate.mock.calls[0][0].payload.cadence).toEqual({
+        frequency: 'monthly',
+        dayOfMonth: 21,
+        hour: 8,
+        minute: 0,
+      });
+    });
+
+    it('blocks a one-time date in the past', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await fillRequiredFields(user);
+      await user.click(screen.getByRole('radio', { name: 'com_ui_schedule_once' }));
+      fireEvent.change(screen.getByTestId('schedule-date-input'), {
+        target: { value: '2000-01-01' },
+      });
+
+      expect(screen.getByText('com_ui_schedule_date_invalid')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'com_ui_create' })).toBeDisabled();
     });
   });
 });

@@ -335,7 +335,7 @@ export const ragLegacyTenantBackfillMigration: Migration = {
       throw new Error('022-rag-legacy-tenant-backfill: an injected connection is required');
     }
     const chunks = db.collection('rag_chunks');
-    const updateMany = chunks.updateMany;
+    const updateMany = chunks.updateMany?.bind(chunks);
     if (typeof updateMany !== 'function') {
       throw new Error('022-rag-legacy-tenant-backfill: collection.updateMany is required');
     }

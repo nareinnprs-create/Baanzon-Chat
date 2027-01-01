@@ -72,6 +72,10 @@ type ScheduleFormValues = {
   hour: number;
   minute: number;
   daysOfWeek: number[];
+  /** Only read when `frequency` is `once`; local calendar date YYYY-MM-DD. */
+  date: string;
+  /** Only read when `frequency` is `monthly`. */
+  dayOfMonth: number;
   /** Only read when `frequency` is `cron`; held across a switch away and back so a
    *  user who tries a preset does not lose the expression they typed. */
   expression: string;
@@ -83,7 +87,18 @@ const FREQUENCY_LABELS: Record<ScheduleFrequency, TranslationKeys> = {
   daily: 'com_ui_schedule_daily',
   weekdays: 'com_ui_schedule_weekdays',
   weekly: 'com_ui_schedule_weekly',
+  monthly: 'com_ui_schedule_monthly',
+  once: 'com_ui_schedule_once',
   cron: 'com_ui_schedule_cron',
+};
+
+/** Local calendar date one day ahead, as YYYY-MM-DD, for a new one-time schedule. */
+const defaultOnceDate = (): string => {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 };
 
 /** Every weekday at 09:00: a recognisable starting point to edit rather than an
@@ -113,6 +128,8 @@ const getDefaultValues = (schedule?: TSchedule): ScheduleFormValues => {
       hour: 9,
       minute: 0,
       daysOfWeek: DEFAULT_WEEKLY_DAYS,
+      date: defaultOnceDate(),
+      dayOfMonth: 1,
       expression: DEFAULT_CRON,
       timezone: localTimezone,
     };
@@ -137,7 +154,33 @@ const getDefaultValues = (schedule?: TSchedule): ScheduleFormValues => {
       hour: 9,
       minute: 0,
       daysOfWeek: DEFAULT_WEEKLY_DAYS,
+      date: defaultOnceDate(),
+      dayOfMonth: 1,
       expression: cadence.expression,
+    };
+  }
+  if (cadence.frequency === 'once') {
+    return {
+      ...identity,
+      frequency: 'once',
+      hour: cadence.hour,
+      minute: cadence.minute,
+      daysOfWeek: DEFAULT_WEEKLY_DAYS,
+      date: cadence.date,
+      dayOfMonth: 1,
+      expression: DEFAULT_CRON,
+    };
+  }
+  if (cadence.frequency === 'monthly') {
+    return {
+      ...identity,
+      frequency: 'monthly',
+      hour: cadence.hour,
+      minute: cadence.minute,
+      daysOfWeek: DEFAULT_WEEKLY_DAYS,
+      date: defaultOnceDate(),
+      dayOfMonth: cadence.dayOfMonth,
+      expression: DEFAULT_CRON,
     };
   }
   return {
@@ -148,18 +191,36 @@ const getDefaultValues = (schedule?: TSchedule): ScheduleFormValues => {
     daysOfWeek: cadence.daysOfWeek?.length
       ? [...cadence.daysOfWeek].sort((a, b) => a - b)
       : DEFAULT_WEEKLY_DAYS,
+    date: defaultOnceDate(),
+    dayOfMonth: 1,
     expression: DEFAULT_CRON,
   };
 };
 
 type CadenceFormValues = Pick<
   ScheduleFormValues,
-  'frequency' | 'hour' | 'minute' | 'daysOfWeek' | 'expression'
+  'frequency' | 'hour' | 'minute' | 'daysOfWeek' | 'date' | 'dayOfMonth' | 'expression'
 >;
 
 const buildCadence = (values: CadenceFormValues): TScheduleCadence => {
   if (values.frequency === 'cron') {
     return { frequency: 'cron', expression: values.expression.trim() };
+  }
+  if (values.frequency === 'once') {
+    return {
+      frequency: 'once',
+      date: values.date,
+      hour: values.hour,
+      minute: values.minute,
+    };
+  }
+  if (values.frequency === 'monthly') {
+    return {
+      frequency: 'monthly',
+      dayOfMonth: values.dayOfMonth,
+      hour: values.hour,
+      minute: values.minute,
+    };
   }
   if (values.frequency === 'hourly') {
     return { frequency: 'hourly', hour: 0, minute: values.minute };
@@ -209,6 +270,8 @@ export default function ScheduleDialog({
   const hour = watch('hour');
   const minute = watch('minute');
   const daysOfWeek = watch('daysOfWeek');
+  const date = watch('date');
+  const dayOfMonth = watch('dayOfMonth');
   const expression = watch('expression');
   const timezone = watch('timezone');
   /** Not named `hour12`: that is already the form's own 12-hour clock VALUE (1-12).
@@ -353,6 +416,8 @@ export default function ScheduleDialog({
     dirtyFields.hour === true ||
     dirtyFields.minute === true ||
     dirtyFields.daysOfWeek != null ||
+    dirtyFields.date === true ||
+    dirtyFields.dayOfMonth === true ||
     dirtyFields.expression === true;
   /** Whether this submit changes the schedule's TIMING. The zone alone re-times
    *  every occurrence (the server recomputes the next run and re-measures the
@@ -442,15 +507,18 @@ export default function ScheduleDialog({
   /** Read by the summary, the preview and the interval floor, each of which walks
    *  croner. Memoized so a name or prompt keystroke does not re-derive all three. */
   const previewCadence = useMemo(
-    () => buildCadence({ frequency, hour, minute, daysOfWeek, expression }),
+    () => buildCadence({ frequency, hour, minute, daysOfWeek, date, dayOfMonth, expression }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `daysKey` IS `daysOfWeek`
-    [frequency, hour, minute, daysKey, expression],
+    [frequency, hour, minute, daysKey, date, dayOfMonth, expression],
   );
 
   /** Weekly with nothing selected is expressible in the form but not on the wire (the
    *  payload schema requires at least one day), so it blocks submit rather than
    *  silently saving as Monday. */
-  const daysAreValid = frequency !== 'weekly' || daysOfWeek.length > 0;
+  const daysAreValid =
+    (frequency !== 'weekly' || daysOfWeek.length > 0) &&
+    (frequency !== 'monthly' ||
+      (Number.isInteger(dayOfMonth) && dayOfMonth >= 1 && dayOfMonth <= 31));
 
   /** Validated in the schedule's own timezone, the same argument the server passes, so
    *  a zone-sensitive expression cannot pass here and be refused there. */
@@ -461,12 +529,23 @@ export default function ScheduleDialog({
     [frequency, expression, timezone],
   );
 
+  /** A one-time cadence must point at a real future instant in the chosen zone. */
+  const onceIsValid = useMemo(
+    () =>
+      frequency !== 'once' ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(date) && nextRunInstants(previewCadence, timezone, 1).length > 0),
+    [frequency, date, previewCadence, timezone],
+  );
+
   const previewRuns = useMemo(
     () =>
-      frequency === 'cron' && cronIsValid && daysAreValid
+      (frequency === 'cron' || frequency === 'monthly' || frequency === 'once') &&
+      cronIsValid &&
+      daysAreValid &&
+      onceIsValid
         ? nextRunInstants(previewCadence, timezone, PREVIEW_RUN_COUNT)
         : [],
-    [frequency, cronIsValid, daysAreValid, previewCadence, timezone],
+    [frequency, cronIsValid, daysAreValid, onceIsValid, previewCadence, timezone],
   );
 
   /** The floor binds exactly where the API binds it: to a cadence that will actually
@@ -495,7 +574,12 @@ export default function ScheduleDialog({
 
   const resolveCadenceError = (): string | null => {
     if (!daysAreValid) {
-      return localize('com_ui_schedule_days_required');
+      return frequency === 'monthly'
+        ? localize('com_ui_schedule_day_of_month')
+        : localize('com_ui_schedule_days_required');
+    }
+    if (!onceIsValid) {
+      return localize('com_ui_schedule_date_invalid');
     }
     if (belowFloor && minIntervalMinutes != null) {
       return localize('com_ui_schedule_min_interval', { minutes: minIntervalMinutes });
@@ -503,7 +587,7 @@ export default function ScheduleDialog({
     return null;
   };
   const cadenceError = resolveCadenceError();
-  const canSubmit = cronIsValid && daysAreValid && !belowFloor && !isLoading;
+  const canSubmit = cronIsValid && daysAreValid && onceIsValid && !belowFloor && !isLoading;
 
   /** The offset disambiguates two similar names, which matters now that the zone is
    *  something the user picks rather than the browser's own. Memoized because it
@@ -761,8 +845,8 @@ export default function ScheduleDialog({
                     value={field.value}
                     onChange={(value) => field.onChange(value as ScheduleFrequency)}
                     fullWidth
-                    // Five segments no longer fit one row in a phone-width dialog, and
-                    // a translated label can push even a desktop one over.
+                    // Seven segments no longer fit one row; wrap keeps the radio group
+                    // usable in narrow dialogs and with longer translations.
                     wrap
                     aria-labelledby="schedule-frequency-label"
                   />
@@ -810,10 +894,52 @@ export default function ScheduleDialog({
               <div
                 className={cn(
                   'grid gap-4',
-                  // Three cells in weekly (day, time, zone) share one row at md.
-                  frequency === 'weekly' ? 'md:grid-cols-3' : 'md:grid-cols-2',
+                  // Three cells in weekly/monthly/once (day or date, time, zone) share one row at md.
+                  frequency === 'weekly' || frequency === 'monthly' || frequency === 'once'
+                    ? 'md:grid-cols-3'
+                    : 'md:grid-cols-2',
                 )}
               >
+                {frequency === 'once' && (
+                  <div className="space-y-2">
+                    <Label
+                      htmlFor="schedule-date"
+                      className="text-sm font-medium text-text-primary"
+                    >
+                      {localize('com_ui_schedule_date')}
+                    </Label>
+                    <Input
+                      id="schedule-date"
+                      type="date"
+                      className="w-full"
+                      aria-invalid={!onceIsValid}
+                      aria-describedby={!onceIsValid ? 'schedule-cadence-message' : undefined}
+                      data-testid="schedule-date-input"
+                      {...register('date')}
+                    />
+                  </div>
+                )}
+                {frequency === 'monthly' && (
+                  <div className="space-y-2">
+                    <Label
+                      htmlFor="schedule-day-of-month"
+                      className="text-sm font-medium text-text-primary"
+                    >
+                      {localize('com_ui_schedule_day_of_month')}
+                    </Label>
+                    <Input
+                      id="schedule-day-of-month"
+                      type="number"
+                      min={1}
+                      max={31}
+                      className="w-full"
+                      aria-invalid={!daysAreValid}
+                      aria-describedby={!daysAreValid ? 'schedule-cadence-message' : undefined}
+                      data-testid="schedule-day-of-month-input"
+                      {...register('dayOfMonth', { valueAsNumber: true })}
+                    />
+                  </div>
+                )}
                 {frequency === 'weekly' && (
                   <fieldset className="space-y-2">
                     <legend>

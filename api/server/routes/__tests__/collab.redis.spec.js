@@ -23,6 +23,8 @@ const handlerNames = [
   'inviteMember',
   'removeMember',
   'getRoom',
+  'updateRoom',
+  'deleteRoom',
 ];
 
 jest.mock('@librechat/api', () => ({

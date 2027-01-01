@@ -1,5 +1,5 @@
 export type OfficeDocumentKind = 'doc' | 'slides' | 'sheet';
-export type OfficeExportFormat = 'docx' | 'pptx' | 'xlsx';
+export type OfficeExportFormat = 'docx' | 'pptx' | 'xlsx' | 'html' | 'pdf';
 export type OfficeAssistAction = 'generate' | 'rewrite';
 
 export type DocBlockType = 'heading' | 'paragraph' | 'list' | 'code' | 'table' | 'image' | 'link';

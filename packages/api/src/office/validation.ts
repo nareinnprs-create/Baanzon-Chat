@@ -43,7 +43,7 @@ export const DOC_BLOCK_TYPES = [
 ] as const;
 export const SLIDE_LAYOUTS = ['title', 'bullets', 'section', 'image'] as const;
 export const OFFICE_DOCUMENT_KINDS = ['doc', 'slides', 'sheet'] as const;
-export const OFFICE_EXPORT_FORMATS = ['docx', 'pptx', 'xlsx'] as const;
+export const OFFICE_EXPORT_FORMATS = ['docx', 'pptx', 'xlsx', 'html', 'pdf'] as const;
 
 export function defaultTitleForKind(kind: OfficeDocumentKind): string {
   if (kind === 'slides') {

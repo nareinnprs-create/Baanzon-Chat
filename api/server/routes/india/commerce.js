@@ -124,6 +124,23 @@ async function resolveAdminTargetUserId(req) {
   return target;
 }
 
+/**
+ * List endpoints stay caller-scoped unless an admin explicitly passes
+ * `?userId=`/`?targetUserId=`. Targeting another user requires the same
+ * admin capability + MFA gate as the other admin billing routes; the handler
+ * then validates the target id/user before scoping the read to that user.
+ */
+const requireAdminForTargetQuery = (req, res, next) => {
+  const raw = req.query?.userId ?? req.query?.targetUserId;
+  if (raw === undefined || raw === null || raw === '') {
+    return next();
+  }
+  return requireAdminAccess(req, res, (err) => {
+    if (err) return next(err);
+    return requireAdminMfa(req, res, next);
+  });
+};
+
 async function nextPlanInvoiceNumber({ prefix }) {
   const counter = await mongoose.connection.db
     .collection('india_counters')
@@ -172,17 +189,24 @@ router.post(
 
 router.get(
   '/payments/transactions',
-  route(async (req) => listIndiaPaymentTransactions({ db, userId: req.user.id })),
+  requireAdminForTargetQuery,
+  route(async (req) =>
+    listIndiaPaymentTransactions({ db, userId: await resolveAdminTargetUserId(req) }),
+  ),
 );
 
 router.get(
   '/payments/credits',
-  route(async (req) => getIndiaPaymentCredits({ db, userId: req.user.id })),
+  requireAdminForTargetQuery,
+  route(async (req) => getIndiaPaymentCredits({ db, userId: await resolveAdminTargetUserId(req) })),
 );
 
 router.get(
   '/payments/referrals',
-  route(async (req) => listReferrals({ db, userId: req.user.id, env: env() })),
+  requireAdminForTargetQuery,
+  route(async (req) =>
+    listReferrals({ db, userId: await resolveAdminTargetUserId(req), env: env() }),
+  ),
 );
 
 router.post(
@@ -195,7 +219,10 @@ router.post(
 /* Recurring renewal, dunning and refund reversal lifecycle */
 router.get(
   '/payments/subscriptions',
-  route(async (req) => listIndiaPlanSubscriptions({ db, userId: req.user.id })),
+  requireAdminForTargetQuery,
+  route(async (req) =>
+    listIndiaPlanSubscriptions({ db, userId: await resolveAdminTargetUserId(req) }),
+  ),
 );
 
 router.post(
@@ -272,10 +299,11 @@ router.post(
 /* Group/college/SME plan seats, proration and plan-level GST invoices */
 router.get(
   '/payments/subscriptions/seats',
+  requireAdminForTargetQuery,
   route(async (req) =>
     listIndiaPlanSeats({
       db,
-      userId: req.user.id,
+      userId: await resolveAdminTargetUserId(req),
       planId: typeof req.query.planId === 'string' ? req.query.planId : undefined,
       includeReleased: req.query.includeReleased === 'true',
     }),
@@ -323,7 +351,8 @@ router.post(
 
 router.get(
   '/payments/subscriptions/invoices',
-  route(async (req) => listIndiaPlanInvoices({ db, userId: req.user.id })),
+  requireAdminForTargetQuery,
+  route(async (req) => listIndiaPlanInvoices({ db, userId: await resolveAdminTargetUserId(req) })),
 );
 
 router.post(

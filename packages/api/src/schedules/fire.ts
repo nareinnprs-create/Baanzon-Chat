@@ -139,12 +139,15 @@ export async function fireSchedule(
   // occurrence index) — see LEASE_SKEW_MARGIN_MS in data-schemas for the takeover
   // margin that protects the only cross-worker clock comparison.
   const now = options?.dbNow ?? new Date();
-  const nextRunAt = computeNextRunAt({
-    cadence: schedule.cadence,
-    timezone: schedule.timezone,
-    scheduleId: schedule.id,
-    after: new Date(Math.max(now.getTime(), scheduledFor.getTime())),
-  });
+  const isOnce = schedule.cadence.frequency === 'once';
+  const nextRunAt = isOnce
+    ? null
+    : computeNextRunAt({
+        cadence: schedule.cadence,
+        timezone: schedule.timezone,
+        scheduleId: schedule.id,
+        after: new Date(Math.max(now.getTime(), scheduledFor.getTime())),
+      });
   // Every worker-side schedule write is fenced on the claim token so a stale
   // worker (lease expired + re-claimed, or the schedule edited/re-enabled/deleted
   // — all of which rotate the token) cannot clobber the newer authoritative state.
@@ -208,6 +211,10 @@ export async function fireSchedule(
     );
     if (!advanced) {
       await releaseSupersededLease();
+    } else if (isOnce) {
+      // A one-time schedule consumes its only occurrence; disable it so it stops
+      // occupying the owner's slot and never looks like an invalid schedule.
+      await methods.disableSchedule(schedule.id, 'completed', claimToken);
     }
     return advanced;
   };
@@ -232,7 +239,7 @@ export async function fireSchedule(
     return { fired: false, skipped: 'superseded' as const };
   };
 
-  if (nextRunAt == null) {
+  if (nextRunAt == null && !isOnce) {
     await methods.disableSchedule(schedule.id, 'invalid_schedule', claimToken);
     await advance();
     return { fired: false, error: 'No next occurrence computable' };

@@ -238,6 +238,83 @@ describe('createEvalInvokers - traces and capabilities', () => {
     );
   });
 
+  it('routes run_in_background tool arguments through the injected background hook', async () => {
+    const db = makeDb({ provider: 'openAI', model: 'gpt-4o', tools: ['slow_tool'] });
+    const execute = jest.fn();
+    const loadAgentTools = jest.fn().mockResolvedValue({
+      tools: [{ name: 'slow_tool' }],
+      execute,
+    });
+    const invoke = jest
+      .fn()
+      .mockResolvedValueOnce({
+        content: '',
+        tool_calls: [
+          {
+            id: 'bg-arg-1',
+            name: 'slow_tool',
+            args: { run_in_background: true, value: 1 },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ content: 'done' });
+    const runBackgroundTask = jest.fn().mockResolvedValue('background result');
+    const invokers = createEvalInvokers(
+      makeDeps({
+        db,
+        buildModel: jest.fn().mockResolvedValue({ run: { invoke } }),
+        loadAgentTools,
+        runBackgroundTask,
+      }),
+    );
+    const result = await invokers.invokeAgent({
+      agentId: 'agent-1',
+      input: 'run it',
+      includeTrace: true,
+    });
+    expect(result.output).toBe('done');
+    expect(runBackgroundTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'agent-1',
+        toolName: 'slow_tool',
+        args: { run_in_background: true, value: 1 },
+      }),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(result.steps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'background',
+          name: 'slow_tool',
+          result: 'background result',
+        }),
+      ]),
+    );
+  });
+
+  it('loads the full accessible skill catalog when skills are enabled without an allowlist', async () => {
+    const db = makeDb({
+      provider: 'openAI',
+      model: 'gpt-4o',
+      skills_enabled: true,
+    });
+    const invoke = jest.fn().mockResolvedValue({ content: 'done' });
+    const loadAgentSkills = jest
+      .fn()
+      .mockResolvedValue([{ name: 'always', instructions: 'Use it.' }]);
+    const invokers = createEvalInvokers(
+      makeDeps({
+        db,
+        buildModel: jest.fn().mockResolvedValue({ run: { invoke } }),
+        loadAgentSkills,
+      }),
+    );
+    await expect(invokers.invokeAgent({ agentId: 'agent-1', input: 'hi' })).resolves.toEqual({
+      output: 'done',
+    });
+    expect(loadAgentSkills).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-1' }));
+  });
+
   it('routes subagent-capable agents through the graph transport and fails when unwired', async () => {
     const subagentAgent = {
       provider: 'openAI',

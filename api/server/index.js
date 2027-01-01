@@ -739,6 +739,10 @@ const startServer = async () => {
   });
 
   setupGracefulShutdown(server);
+  if (process.env.NODE_ENV === 'test') {
+    // Supertest drives `app` directly; don't let the listen handle keep Jest workers alive.
+    server.unref();
+  }
 };
 
 /**

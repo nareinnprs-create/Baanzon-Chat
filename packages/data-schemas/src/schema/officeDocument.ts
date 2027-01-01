@@ -2,7 +2,7 @@ import { Schema } from 'mongoose';
 import type { IOfficeDocumentDocument } from '~/types/officeDocument';
 
 export const OFFICE_DOCUMENT_KINDS = ['doc', 'slides', 'sheet'] as const;
-export const OFFICE_EXPORT_FORMATS = ['docx', 'pptx', 'xlsx'] as const;
+export const OFFICE_EXPORT_FORMATS = ['docx', 'pptx', 'xlsx', 'html', 'pdf'] as const;
 
 const officeCommentSchema = new Schema(
   {

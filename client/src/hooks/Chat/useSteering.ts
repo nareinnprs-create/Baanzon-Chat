@@ -7,6 +7,7 @@ import {
   ContentTypes,
   isAgentsEndpoint,
   isAssistantsEndpoint,
+  isEphemeralAgentId,
 } from 'librechat-data-provider';
 import type {
   TAgentQueuedTurnFileRef,
@@ -428,7 +429,12 @@ export default function useSteering({
   const steerable = !isAssistantsEndpoint(endpoint);
   const hasRealConvoId =
     conversationId != null && conversationId !== '' && conversationId !== Constants.NEW_CONVO;
-  const serverQueueEnabled = isAgentsEndpoint(endpoint) && hasRealConvoId;
+  /** Durable server queued turns require a persisted agent conversation; the
+   *  server rejects ephemeral/no-agent conversations with 501, so keep those
+   *  turns in the local queue instead of posting a doomed request. */
+  const hasPersistedAgent =
+    typeof conversation?.agent_id === 'string' && !isEphemeralAgentId(conversation.agent_id);
+  const serverQueueEnabled = isAgentsEndpoint(endpoint) && hasRealConvoId && hasPersistedAgent;
   /** v1 gates the during-run UI to the primary composer, like the HITL popover. */
   const enabled = steerable && index === 0;
   const queueKey = hasRealConvoId ? conversationId : Constants.NEW_CONVO;
