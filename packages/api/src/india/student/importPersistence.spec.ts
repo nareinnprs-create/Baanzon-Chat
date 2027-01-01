@@ -1,5 +1,6 @@
 import {
   INDIA_STUDENT_IMPORT_KINDS,
+  listStudentAttendance,
   listStudentImportHistory,
   listStudentTimetable,
   persistStudentImport,
@@ -227,7 +228,6 @@ describe('student import persistence (E1)', () => {
 
   it('dedupes repeated imports and exposes attendance rows', async () => {
     const { store, rows } = makeStore();
-    const { listStudentAttendance } = require('./importPersistence');
     const parsed = parseStudentImport({
       kind: 'attendance',
       content: 'Course Code,Attended,Total\nCS101,34,40\nCS102,10,20\n',

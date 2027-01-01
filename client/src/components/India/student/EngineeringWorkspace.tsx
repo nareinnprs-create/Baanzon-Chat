@@ -342,7 +342,10 @@ function SolverPanel() {
             value={subject}
             onChange={setSubject}
             options={[
-              { value: 'auto', label: l('com_ui_india_student_engineering_subject_auto', 'Auto-detect') },
+              {
+                value: 'auto',
+                label: l('com_ui_india_student_engineering_subject_auto', 'Auto-detect'),
+              },
               {
                 value: 'mathematics',
                 label: l('com_ui_india_student_engineering_subject_mathematics', 'Mathematics'),
@@ -537,7 +540,10 @@ function PracticePanel() {
               value={track}
               onChange={setTrack}
               options={[
-                { value: 'dsa', label: l('com_ui_india_student_engineering_track_dsa', 'DSA / Coding') },
+                {
+                  value: 'dsa',
+                  label: l('com_ui_india_student_engineering_track_dsa', 'DSA / Coding'),
+                },
                 { value: 'sql', label: l('com_ui_india_student_engineering_track_sql', 'SQL') },
                 { value: 'dbms', label: l('com_ui_india_student_engineering_track_dbms', 'DBMS') },
                 { value: 'gate', label: l('com_ui_india_student_engineering_track_gate', 'GATE') },
@@ -555,12 +561,18 @@ function PracticePanel() {
               value={difficulty}
               onChange={setDifficulty}
               options={[
-                { value: 'easy', label: l('com_ui_india_student_engineering_difficulty_easy', 'Easy') },
+                {
+                  value: 'easy',
+                  label: l('com_ui_india_student_engineering_difficulty_easy', 'Easy'),
+                },
                 {
                   value: 'medium',
                   label: l('com_ui_india_student_engineering_difficulty_medium', 'Medium'),
                 },
-                { value: 'hard', label: l('com_ui_india_student_engineering_difficulty_hard', 'Hard') },
+                {
+                  value: 'hard',
+                  label: l('com_ui_india_student_engineering_difficulty_hard', 'Hard'),
+                },
               ]}
             />
             <ErrorAlert message={error} />
@@ -576,10 +588,7 @@ function PracticePanel() {
         >
           {loading && problems.length === 0 ? (
             <p className="text-sm text-text-secondary">
-              {l(
-                'com_ui_india_student_engineering_loading_practice',
-                'Loading practice problems…',
-              )}
+              {l('com_ui_india_student_engineering_loading_practice', 'Loading practice problems…')}
             </p>
           ) : problems.length === 0 ? (
             <p className="text-sm text-text-secondary">
@@ -596,7 +605,10 @@ function PracticePanel() {
                     <div className="text-sm font-medium text-text-primary">
                       {str(
                         problem.title ?? problem.topic ?? problem.name,
-                        l('com_ui_india_student_engineering_problem_fallback', `Problem ${index + 1}`),
+                        l(
+                          'com_ui_india_student_engineering_problem_fallback',
+                          `Problem ${index + 1}`,
+                        ),
                       )}
                     </div>
                     <div className="text-xs text-text-secondary">

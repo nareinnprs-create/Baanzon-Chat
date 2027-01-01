@@ -299,10 +299,7 @@ function LiteraturePanel() {
         {exportOutput ? (
           <div className="mt-4 space-y-1 border-t border-border-light pt-3">
             <h3 className="text-xs font-semibold uppercase text-text-secondary">
-              {l(
-                'com_ui_india_research_exported_format',
-                `Exported ${exportOutput.format}`,
-              )}
+              {l('com_ui_india_research_exported_format', `Exported ${exportOutput.format}`)}
             </h3>
             <pre className="max-h-48 overflow-auto rounded-lg bg-surface-secondary p-3 text-xs text-text-primary">
               {exportOutput.content}
@@ -709,10 +706,7 @@ function ThesisPanel() {
             </p>
           ) : chapters.length === 0 ? (
             <p className="text-sm text-text-secondary">
-              {l(
-                'com_ui_india_research_no_chapters',
-                'No chapters yet. Add your first chapter.',
-              )}
+              {l('com_ui_india_research_no_chapters', 'No chapters yet. Add your first chapter.')}
             </p>
           ) : (
             <ul className="space-y-2">
@@ -796,7 +790,10 @@ function ThesisPanel() {
                 value={form.status}
                 onChange={(v) => setForm((prev) => ({ ...prev, status: v }))}
                 options={[
-                  { value: 'draft', label: l('com_ui_india_research_chapter_status_draft', 'Draft') },
+                  {
+                    value: 'draft',
+                    label: l('com_ui_india_research_chapter_status_draft', 'Draft'),
+                  },
                   {
                     value: 'in_progress',
                     label: l('com_ui_india_research_chapter_status_in_progress', 'In progress'),

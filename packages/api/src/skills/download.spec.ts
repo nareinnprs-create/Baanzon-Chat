@@ -59,14 +59,17 @@ describe('skill file download fallback', () => {
 
   it('redirects to a signed URL when storage lacks a stream but has getDownloadURL', async () => {
     const app = buildApp({
-      getSkillFileByPath: jest.fn(async () => ({
-        relativePath: 'assets/logo.png',
-        filename: 'logo.png',
-        mimeType: 'image/png',
-        bytes: 100,
-        source: 's3',
-        isBinary: true,
-      }) as never),
+      getSkillFileByPath: jest.fn(
+        async () =>
+          ({
+            relativePath: 'assets/logo.png',
+            filename: 'logo.png',
+            mimeType: 'image/png',
+            bytes: 100,
+            source: 's3',
+            isBinary: true,
+          }) as never,
+      ),
       getStrategyFunctions: jest.fn(() => ({
         getDownloadURL: jest.fn(async () => 'https://signed.example/logo.png'),
       })),

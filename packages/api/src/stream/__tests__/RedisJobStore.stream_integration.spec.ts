@@ -2239,11 +2239,12 @@ describe('RedisJobStore Integration Tests', () => {
         data: { type: 'text', text: 'Part 2' },
       });
 
-      // Wait for Redis to sync
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      // Client reads first batch
-      const firstRead = await store.readChunksFromGroup(streamId, groupName, 'consumer-1');
+      // Wait for Redis to sync; poll briefly because CI scheduling can delay XADD visibility.
+      let firstRead = await store.readChunksFromGroup(streamId, groupName, 'consumer-1');
+      for (let attempt = 0; attempt < 20 && firstRead.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        firstRead = await store.readChunksFromGroup(streamId, groupName, 'consumer-1');
+      }
       expect(firstRead.length).toBe(2);
 
       // ACK the chunks
@@ -2263,11 +2264,12 @@ describe('RedisJobStore Integration Tests', () => {
         data: { type: 'text', text: 'Part 4' },
       });
 
-      // Wait for Redis to sync
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      // Client reconnects - should only get new chunks
-      const secondRead = await store.readChunksFromGroup(streamId, groupName, 'consumer-1');
+      // Client reconnects - poll briefly for the newly appended chunks.
+      let secondRead = await store.readChunksFromGroup(streamId, groupName, 'consumer-1');
+      for (let attempt = 0; attempt < 20 && secondRead.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        secondRead = await store.readChunksFromGroup(streamId, groupName, 'consumer-1');
+      }
       expect(secondRead.length).toBe(2);
 
       await store.deleteConsumerGroup(streamId, groupName);

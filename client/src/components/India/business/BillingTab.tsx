@@ -164,7 +164,10 @@ export default function BillingTab() {
     const amount = num(paymentAmount, 0);
     if (amount <= 0) {
       setPaymentError(
-        l('com_ui_india_business_payment_amount_positive', 'Enter a payment amount greater than zero.'),
+        l(
+          'com_ui_india_business_payment_amount_positive',
+          'Enter a payment amount greater than zero.',
+        ),
       );
       return;
     }
@@ -274,7 +277,9 @@ export default function BillingTab() {
                     <th className="py-2 pr-3">
                       {l('com_ui_india_business_status_header', 'Status')}
                     </th>
-                    <th className="py-2 pr-3">{l('com_ui_india_business_total_header', 'Total')}</th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_business_total_header', 'Total')}
+                    </th>
                     <th className="py-2 pr-3">
                       {l('com_ui_india_business_balance_header', 'Balance')}
                     </th>
@@ -462,7 +467,9 @@ export default function BillingTab() {
                       {l('com_ui_india_business_gst_percent_label', 'GST %')}
                     </th>
                     <th className="py-2 pr-3">{l('com_ui_india_business_gst_header', 'GST')}</th>
-                    <th className="py-2 pr-3">{l('com_ui_india_business_total_header', 'Total')}</th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_business_total_header', 'Total')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -511,9 +518,8 @@ export default function BillingTab() {
                   <ul className="space-y-1 text-xs text-text-secondary">
                     {payments.map((payment, index) => (
                       <li key={str(payment.id, `pay-${index}`)}>
-                        {formatInr(payment.amount)}{' '}
-                        {l('com_ui_india_business_payment_via', 'via')} {str(payment.method)} ·{' '}
-                        {str(payment.date)}
+                        {formatInr(payment.amount)} {l('com_ui_india_business_payment_via', 'via')}{' '}
+                        {str(payment.method)} · {str(payment.date)}
                         {payment.reference ? ` · ${str(payment.reference)}` : ''}
                       </li>
                     ))}

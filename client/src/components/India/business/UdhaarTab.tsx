@@ -78,7 +78,9 @@ export default function UdhaarTab() {
   const handleCustomer = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!customerName.trim()) {
-      setCustomerError(l('com_ui_india_business_customer_name_required', 'Customer name is required.'));
+      setCustomerError(
+        l('com_ui_india_business_customer_name_required', 'Customer name is required.'),
+      );
       return;
     }
     setSavingCustomer(true);
@@ -109,7 +111,9 @@ export default function UdhaarTab() {
       return;
     }
     if (num(entryAmount, 0) <= 0) {
-      setEntryError(l('com_ui_india_business_amount_positive', 'Enter an amount greater than zero.'));
+      setEntryError(
+        l('com_ui_india_business_amount_positive', 'Enter an amount greater than zero.'),
+      );
       return;
     }
     setSavingEntry(true);
@@ -160,7 +164,10 @@ export default function UdhaarTab() {
           label={l('com_ui_india_business_total_outstanding', 'Total outstanding')}
           value={formatInr(data?.totalOutstanding)}
         />
-        <Stat label={l('com_ui_india_business_aging_0_30', '0-30 days')} value={formatInr(aging['0-30'])} />
+        <Stat
+          label={l('com_ui_india_business_aging_0_30', '0-30 days')}
+          value={formatInr(aging['0-30'])}
+        />
         <Stat
           label={l('com_ui_india_business_aging_31_60', '31-60 days')}
           value={formatInr(aging['31-60'])}
@@ -169,7 +176,10 @@ export default function UdhaarTab() {
           label={l('com_ui_india_business_aging_61_90', '61-90 days')}
           value={formatInr(aging['61-90'])}
         />
-        <Stat label={l('com_ui_india_business_aging_90_plus', '90+ days')} value={formatInr(aging['90+'])} />
+        <Stat
+          label={l('com_ui_india_business_aging_90_plus', '90+ days')}
+          value={formatInr(aging['90+'])}
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -209,7 +219,10 @@ export default function UdhaarTab() {
                 value={entryType}
                 onChange={setEntryType}
                 options={[
-                  { value: 'credit', label: l('com_ui_india_business_credit_udhaar', 'Credit (udhaar)') },
+                  {
+                    value: 'credit',
+                    label: l('com_ui_india_business_credit_udhaar', 'Credit (udhaar)'),
+                  },
                   {
                     value: 'payment',
                     label: l('com_ui_india_business_payment_received', 'Payment received'),
@@ -311,13 +324,17 @@ export default function UdhaarTab() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-sm font-medium text-text-primary">
-                        {str(ledger.customerName, l('com_ui_india_business_customer_label', 'Customer'))}
+                        {str(
+                          ledger.customerName,
+                          l('com_ui_india_business_customer_label', 'Customer'),
+                        )}
                         {ledger.phone ? ` · ${str(ledger.phone)}` : ''}
                       </div>
                       <div className="text-xs text-text-secondary">
                         {l('com_ui_india_business_credit_label', 'Credit')}{' '}
                         {formatInr(ledger.totalCredit)} ·{' '}
-                        {l('com_ui_india_business_paid_label', 'Paid')} {formatInr(ledger.totalPaid)}
+                        {l('com_ui_india_business_paid_label', 'Paid')}{' '}
+                        {formatInr(ledger.totalPaid)}
                         {ledger.oldestDueDate
                           ? ` · ${l('com_ui_india_business_oldest_due_label', 'Oldest due')} ${str(ledger.oldestDueDate)}`
                           : ''}
@@ -370,7 +387,9 @@ export default function UdhaarTab() {
       </Card>
 
       {reminder && reminder.upi ? (
-        <Card title={l('com_ui_india_business_reminder_payment_details', 'Reminder payment details')}>
+        <Card
+          title={l('com_ui_india_business_reminder_payment_details', 'Reminder payment details')}
+        >
           <DataView data={reminder.upi} />
         </Card>
       ) : null}

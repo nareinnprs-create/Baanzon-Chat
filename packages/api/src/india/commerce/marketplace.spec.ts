@@ -20,7 +20,9 @@ import {
   requestIndiaExpertPayout,
   rescheduleIndiaExpertBooking,
   resolveMarketplaceConfig,
+  retryIndiaExpertPayout,
   settleIndiaExpertBookingPayment,
+  transitionIndiaExpertBookingAsOwner,
   updateIndiaExpertBookingStatus,
   updateIndiaExpertPayoutStatus,
 } from './marketplace';
@@ -1239,7 +1241,6 @@ describe('marketplace payment status + payout ledger (D15)', () => {
 describe('marketplace owner transitions and payout retry', () => {
   it('lets the owner cancel or complete only, never confirm or set payment', async () => {
     const { store } = makeStore();
-    const { transitionIndiaExpertBookingAsOwner } = require('./marketplace');
     const booked = await bookIndiaExpert({
       db: store,
       userId: 'u1',
@@ -1292,7 +1293,6 @@ describe('marketplace owner transitions and payout retry', () => {
 
   it('retries only failed payouts back to pending', async () => {
     const { store } = makeStore();
-    const { retryIndiaExpertPayout } = require('./marketplace');
     const booked = await bookIndiaExpert({
       db: store,
       userId: 'u1',

@@ -1,13 +1,10 @@
 const { logger } = require('@librechat/data-schemas');
 
-function getWebhookEmitter() {
-  try {
-    const publicApi = require('~/server/routes/publicApi');
-    return typeof publicApi.emitWebhookEvent === 'function' ? publicApi.emitWebhookEvent : null;
-  } catch (error) {
-    logger.warn('[agents] Webhook emitter unavailable:', error?.message);
-    return null;
-  }
+/** Registered by the public API route at boot to avoid a controller<->route cycle. */
+let webhookEmitter = null;
+
+function setWebhookEmitter(emitter) {
+  webhookEmitter = typeof emitter === 'function' ? emitter : null;
 }
 
 /** Best-effort `agent.run.completed` delivery; never blocks or fails the run. */
@@ -15,7 +12,7 @@ function emitAgentRunCompleted({ userId, tenantId, runId, agentId, status = 'com
   if (!userId) {
     return;
   }
-  const emit = getWebhookEmitter();
+  const emit = webhookEmitter;
   if (!emit) {
     return;
   }
@@ -36,4 +33,4 @@ function emitAgentRunCompleted({ userId, tenantId, runId, agentId, status = 'com
   });
 }
 
-module.exports = { emitAgentRunCompleted };
+module.exports = { emitAgentRunCompleted, setWebhookEmitter };

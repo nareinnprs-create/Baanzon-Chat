@@ -332,10 +332,7 @@ export default function PlacementTab() {
               />
             </div>
             <TextAreaField
-              label={l(
-                'com_ui_india_student_placement_skills_label',
-                'Skills (comma separated)',
-              )}
+              label={l('com_ui_india_student_placement_skills_label', 'Skills (comma separated)')}
               value={resumeForm.skills}
               onChange={(v) => setResumeForm((prev) => ({ ...prev, skills: v }))}
               rows={2}
@@ -429,10 +426,7 @@ export default function PlacementTab() {
             <Button type="submit" disabled={generatingInterview}>
               {generatingInterview
                 ? l('com_ui_india_student_placement_preparing', 'Preparing…')
-                : l(
-                    'com_ui_india_student_placement_generate_interview',
-                    'Generate mock interview',
-                  )}
+                : l('com_ui_india_student_placement_generate_interview', 'Generate mock interview')}
             </Button>
           </form>
           {interviewResult ? (

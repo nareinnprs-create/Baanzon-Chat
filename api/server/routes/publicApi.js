@@ -159,6 +159,7 @@ const webhookHandlers = createWebhookHandlers({
 });
 
 const emitWebhookEvent = (event) => webhookDispatcher.emit(event);
+require('~/server/controllers/agents/webhookEvents').setWebhookEmitter(emitWebhookEvent);
 
 const batchStore = {
   createBatch: db.createBatch,

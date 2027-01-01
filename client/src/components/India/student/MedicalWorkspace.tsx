@@ -370,7 +370,9 @@ function CasesPanel() {
           </Card>
 
           {showForm ? (
-            <Card title={l('com_ui_india_student_medical_create_case_title', 'Create clinical case')}>
+            <Card
+              title={l('com_ui_india_student_medical_create_case_title', 'Create clinical case')}
+            >
               <form className="grid gap-3 sm:grid-cols-2" onSubmit={handleCreate} noValidate>
                 <TextField
                   label={l('com_ui_india_student_medical_case_title_label', 'Case title')}
@@ -530,9 +532,7 @@ function ReferencePanel() {
           ? data.disclaimers.map((item) => str(item)).join(' ')
           : disclaimer}
       </Notice>
-      <Card
-        title={l('com_ui_india_student_medical_references_title', 'Guidelines and references')}
-      >
+      <Card title={l('com_ui_india_student_medical_references_title', 'Guidelines and references')}>
         <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={handleSearch}>
           <div className="min-w-48 flex-1">
             <TextField
@@ -545,9 +545,7 @@ function ReferencePanel() {
               )}
             />
           </div>
-          <Button type="submit">
-            {l('com_ui_india_student_medical_search_button', 'Search')}
-          </Button>
+          <Button type="submit">{l('com_ui_india_student_medical_search_button', 'Search')}</Button>
         </form>
         <ErrorAlert message={error} />
         {loading ? (

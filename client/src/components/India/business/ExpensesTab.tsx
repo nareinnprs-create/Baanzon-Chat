@@ -61,7 +61,10 @@ export default function ExpensesTab() {
     event.preventDefault();
     if (!vendor.trim() || num(amount, 0) <= 0) {
       setFormError(
-        l('com_ui_india_business_vendor_amount_required', 'Vendor and a positive amount are required.'),
+        l(
+          'com_ui_india_business_vendor_amount_required',
+          'Vendor and a positive amount are required.',
+        ),
       );
       return;
     }
@@ -94,7 +97,9 @@ export default function ExpensesTab() {
   const handleFromBill = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!billText.trim()) {
-      setBillError(l('com_ui_india_business_paste_bill_first', 'Paste bill or invoice text first.'));
+      setBillError(
+        l('com_ui_india_business_paste_bill_first', 'Paste bill or invoice text first.'),
+      );
       return;
     }
     setExtracting(true);
@@ -117,7 +122,10 @@ export default function ExpensesTab() {
       <ErrorAlert message={error} />
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <Stat label={l('com_ui_india_business_income', 'Income')} value={formatInr(cashflow.income)} />
+        <Stat
+          label={l('com_ui_india_business_income', 'Income')}
+          value={formatInr(cashflow.income)}
+        />
         <Stat
           label={l('com_ui_india_business_expenses', 'Expenses')}
           value={formatInr(cashflow.expenses)}
@@ -186,7 +194,10 @@ export default function ExpensesTab() {
                     value: 'cheque',
                     label: l('com_ui_india_business_payment_method_cheque', 'Cheque'),
                   },
-                  { value: 'other', label: l('com_ui_india_business_payment_method_other', 'Other') },
+                  {
+                    value: 'other',
+                    label: l('com_ui_india_business_payment_method_other', 'Other'),
+                  },
                 ]}
               />
               <TextField
@@ -271,7 +282,9 @@ export default function ExpensesTab() {
                   </th>
                   <th className="py-2 pr-3">{l('com_ui_india_business_gst_header', 'GST')}</th>
                   <th className="py-2 pr-3">{l('com_ui_india_business_mode_header', 'Mode')}</th>
-                  <th className="py-2 pr-3">{l('com_ui_india_business_source_header', 'Source')}</th>
+                  <th className="py-2 pr-3">
+                    {l('com_ui_india_business_source_header', 'Source')}
+                  </th>
                 </tr>
               </thead>
               <tbody>

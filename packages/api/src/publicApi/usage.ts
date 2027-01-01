@@ -1,7 +1,7 @@
 import { logger } from '@librechat/data-schemas';
 import type { Request, Response } from 'express';
 import type { PublicApiRequest } from './auth';
-import { applyRecordCursor, decodeRequestCursor, encodeRequestCursor } from './requestLogs';
+import { applyRecordCursor, decodeRequestCursor, encodeRequestCursor } from './pagination';
 import { sendOpenAIError } from './errors';
 
 export interface PublicApiUsageRecordRow {
