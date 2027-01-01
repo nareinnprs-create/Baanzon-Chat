@@ -71,6 +71,19 @@ function createRunStore(initial: DeepResearchRunRecord[] = []) {
       })),
     ),
     get: jest.fn(async (_userId, id) => rows.get(id) ?? null),
+    update: jest.fn(async (_userId, id, patch) => {
+      const existing = rows.get(id);
+      if (!existing) {
+        return null;
+      }
+      const updated: DeepResearchRunRecord = {
+        ...existing,
+        ...patch,
+        updatedAt: '2026-12-27T01:00:00.000Z',
+      };
+      rows.set(id, updated);
+      return updated;
+    }),
     remove: jest.fn(async (_userId, id) => rows.delete(id)),
   };
   return { store, rows };
@@ -164,6 +177,98 @@ describe('deep research saved runs', () => {
       'user-1',
       expect.objectContaining({ topic: 'Fusion', status: 'completed', report: REPORT }),
     );
+  });
+
+  it('persists plan progress and step cursor and resumes an existing run on report build', async () => {
+    const { store } = createRunStore();
+    const handlers = createDeepResearchHandlers({ runner: mockRunner as never, runStore: store });
+
+    const saveRes = mockResponse();
+    await handlers.saveRun(
+      serverRequest({
+        body: {
+          topic: 'Fusion',
+          status: 'plan_ready',
+          plan: {
+            topic: 'Fusion',
+            steps: [
+              {
+                id: 'step-1',
+                title: 'Demand',
+                query: 'fusion demand',
+                status: 'pending',
+                progress: 0,
+              },
+              {
+                id: 'step-2',
+                title: 'Supply',
+                query: 'fusion supply',
+                status: 'pending',
+                progress: 0,
+              },
+            ],
+          },
+        },
+      }),
+      saveRes as never,
+    );
+    expect(saveRes.statusCode).toBe(201);
+
+    const patchRes = mockResponse();
+    await handlers.updateRun(
+      serverRequest({
+        params: { runId: 'run-1' },
+        body: {
+          status: 'paused',
+          plan: {
+            topic: 'Fusion',
+            steps: [
+              {
+                id: 'step-1',
+                title: 'Demand',
+                query: 'fusion demand',
+                status: 'completed',
+                progress: 1,
+              },
+              {
+                id: 'step-2',
+                title: 'Supply',
+                query: 'fusion supply',
+                status: 'paused',
+                progress: 0,
+              },
+            ],
+          },
+          stepCursor: { activeStepId: 'step-2', completedStepIds: ['step-1'] },
+        },
+      }),
+      patchRes as never,
+    );
+    expect(patchRes.statusCode).toBe(200);
+    expect((patchRes.body as { run: DeepResearchRunRecord }).run).toMatchObject({
+      status: 'paused',
+      stepCursor: expect.objectContaining({ activeStepId: 'step-2', completedStepIds: ['step-1'] }),
+    });
+
+    const reportRes = mockResponse();
+    await handlers.buildReport(
+      serverRequest({
+        body: {
+          runId: 'run-1',
+          plan: {
+            topic: 'Fusion',
+            steps: [
+              { id: 'step-1', title: 'Demand', query: 'fusion demand', status: 'completed' },
+              { id: 'step-2', title: 'Supply', query: 'fusion supply', status: 'completed' },
+            ],
+          },
+        },
+      }),
+      reportRes as never,
+    );
+    expect(reportRes.statusCode).toBe(200);
+    expect(store.save).toHaveBeenCalledTimes(1);
+    expect((await store.get('user-1', 'run-1'))?.status).toBe('completed');
   });
 
   it('answers 503 when no run store is configured and 400 on invalid payloads', async () => {

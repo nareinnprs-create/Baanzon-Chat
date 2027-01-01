@@ -7,9 +7,11 @@ const {
   resolveChatFirstToolId,
 } = require('librechat-data-provider');
 const {
+  cacheConfig,
+  ioredisClient,
   capToolResult,
   createApprovalToken,
-  createChatFirstRateLimiter,
+  createRedisChatFirstRateLimiter,
   planChatFirstExecution,
   recordChatFirstAudit,
   verifyApprovalToken,
@@ -20,9 +22,10 @@ const db = require('~/models');
 
 const router = express.Router();
 
-const executeLimiter = createChatFirstRateLimiter({
+const executeLimiter = createRedisChatFirstRateLimiter({
   limit: Math.max(Number(process.env.CHAT_FIRST_EXECUTE_RATE_LIMIT) || 30, 1),
   windowMs: 60_000,
+  redis: cacheConfig?.USE_REDIS ? ioredisClient : null,
 });
 
 function auditDeps() {
@@ -117,7 +120,7 @@ router.post('/execute', requireJwtAuth, async (req, res) => {
   const conversationId =
     typeof body.conversationId === 'string' ? body.conversationId.slice(0, 120) : undefined;
 
-  const decision = executeLimiter.check(userId);
+  const decision = await executeLimiter.checkAsync(userId);
   if (!decision.allowed) {
     const retryAfterSeconds = Math.max(1, Math.ceil(decision.retryAfterMs / 1000));
     res.setHeader('Retry-After', String(retryAfterSeconds));

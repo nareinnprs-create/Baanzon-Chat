@@ -236,6 +236,13 @@ export function createDevicesHandlers(deps: DeviceDataSource): DevicesHandlers {
       if (!updated) {
         return res.status(404).json({ error: 'Device not found' });
       }
+      if (typeof deps.revokeSessionsForDevice === 'function') {
+        try {
+          await deps.revokeSessionsForDevice(updated, actor);
+        } catch (error) {
+          logger.error('[devices] Error revoking device sessions', error);
+        }
+      }
       return res.status(200).json(serializeDevice(updated));
     } catch (error) {
       logger.error('[devices] Error revoking device', error);

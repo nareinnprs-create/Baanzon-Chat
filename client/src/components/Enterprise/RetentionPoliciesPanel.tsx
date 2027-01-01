@@ -25,12 +25,23 @@ import {
 } from '../Admin';
 import { useLocalize } from '~/hooks';
 
+type RetentionPolicyRow = EnterpriseRetentionPolicy & {
+  cadenceDays?: number | null;
+  lastRunAt?: string | null;
+  nextRunAt?: string | null;
+};
+
+type RetentionPolicyPayloadWithSchedule = RetentionPolicyPayload & {
+  cadenceDays?: number | null;
+};
+
 interface PolicyFormState {
   scope: 'workspace' | 'user';
   targetId: string;
   conversationDays: string;
   uploadDays: string;
   auditDays: string;
+  cadenceDays: string;
   enabled: boolean;
 }
 
@@ -40,8 +51,15 @@ const emptyForm: PolicyFormState = {
   conversationDays: '',
   uploadDays: '',
   auditDays: '',
+  cadenceDays: '',
   enabled: true,
 };
+
+function formatScheduleTime(value?: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
 
 function toDays(value: string): number | null {
   const trimmed = value.trim();
@@ -71,10 +89,10 @@ export default function RetentionPoliciesPanel() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<PolicyFormState>(emptyForm);
-  const [deleteTarget, setDeleteTarget] = useState<EnterpriseRetentionPolicy | null>(null);
-  const [runTarget, setRunTarget] = useState<EnterpriseRetentionPolicy | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RetentionPolicyRow | null>(null);
+  const [runTarget, setRunTarget] = useState<RetentionPolicyRow | null>(null);
 
-  const policies = data?.policies ?? [];
+  const policies = (data?.policies ?? []) as RetentionPolicyRow[];
 
   const openCreate = () => {
     setEditingId(null);
@@ -82,7 +100,7 @@ export default function RetentionPoliciesPanel() {
     setFormOpen(true);
   };
 
-  const openEdit = (policy: EnterpriseRetentionPolicy) => {
+  const openEdit = (policy: RetentionPolicyRow) => {
     setEditingId(policy.id);
     setForm({
       scope: policy.scope,
@@ -90,13 +108,14 @@ export default function RetentionPoliciesPanel() {
       conversationDays: policy.conversationDays != null ? String(policy.conversationDays) : '',
       uploadDays: policy.uploadDays != null ? String(policy.uploadDays) : '',
       auditDays: policy.auditDays != null ? String(policy.auditDays) : '',
+      cadenceDays: policy.cadenceDays != null ? String(policy.cadenceDays) : '',
       enabled: policy.enabled,
     });
     setFormOpen(true);
   };
 
   const handleSave = () => {
-    const payload: RetentionPolicyPayload = {
+    const payload: RetentionPolicyPayloadWithSchedule = {
       scope: form.scope,
       targetId: form.targetId.trim(),
       conversationDays: toDays(form.conversationDays),
@@ -104,6 +123,11 @@ export default function RetentionPoliciesPanel() {
       auditDays: toDays(form.auditDays),
       enabled: form.enabled,
     };
+    if (form.cadenceDays.trim() !== '') {
+      payload.cadenceDays = toDays(form.cadenceDays);
+    } else if (editingId != null) {
+      payload.cadenceDays = null;
+    }
     if (!payload.targetId) return;
     if (editingId) {
       updatePolicy.mutate(
@@ -168,7 +192,7 @@ export default function RetentionPoliciesPanel() {
     });
   };
 
-  const executeRun = (policy: EnterpriseRetentionPolicy, dryRun: boolean) => {
+  const executeRun = (policy: RetentionPolicyRow, dryRun: boolean) => {
     runPolicy.mutate(
       { id: policy.id, dryRun },
       {
@@ -181,6 +205,9 @@ export default function RetentionPoliciesPanel() {
             message: localize(key as TranslationKeys, summary),
             status: 'success',
           });
+          if (!dryRun) {
+            void refetch?.();
+          }
         },
         onError: (err) => {
           showToast({
@@ -193,7 +220,7 @@ export default function RetentionPoliciesPanel() {
     );
   };
 
-  const columns: AdminColumn<EnterpriseRetentionPolicy>[] = [
+  const columns: AdminColumn<RetentionPolicyRow>[] = [
     {
       id: 'target',
       header: localizeKey(localize, 'com_ui_enterprise_target'),
@@ -241,6 +268,40 @@ export default function RetentionPoliciesPanel() {
           {policy.auditDays != null
             ? String(policy.auditDays)
             : localizeKey(localize, 'com_ui_enterprise_never')}
+        </span>
+      ),
+      hideOnMobile: true,
+    },
+    {
+      id: 'cadenceDays',
+      header: localizeKey(localize, 'com_ui_enterprise_retention_cadence_days'),
+      cell: (policy) => (
+        <span className="text-text-secondary">
+          {policy.cadenceDays != null
+            ? String(policy.cadenceDays)
+            : localizeKey(localize, 'com_ui_enterprise_never')}
+        </span>
+      ),
+      hideOnMobile: true,
+    },
+    {
+      id: 'lastRunAt',
+      header: localizeKey(localize, 'com_ui_enterprise_retention_last_run'),
+      cell: (policy) => (
+        <span className="text-xs text-text-secondary">
+          {formatScheduleTime(policy.lastRunAt) ??
+            localizeKey(localize, 'com_ui_enterprise_retention_never_run')}
+        </span>
+      ),
+      hideOnMobile: true,
+    },
+    {
+      id: 'nextRunAt',
+      header: localizeKey(localize, 'com_ui_enterprise_retention_next_run'),
+      cell: (policy) => (
+        <span className="text-xs text-text-secondary">
+          {formatScheduleTime(policy.nextRunAt) ??
+            localizeKey(localize, 'com_ui_enterprise_retention_never_run')}
         </span>
       ),
       hideOnMobile: true,
@@ -440,6 +501,26 @@ export default function RetentionPoliciesPanel() {
                   value={form.auditDays}
                   onChange={(event) =>
                     setForm((prev) => ({ ...prev, auditDays: event.target.value }))
+                  }
+                  className="h-9"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="enterprise-retention-cadence">
+                  {localizeKey(localize, 'com_ui_enterprise_retention_cadence_days')}
+                </Label>
+                <Input
+                  id="enterprise-retention-cadence"
+                  type="number"
+                  min={1}
+                  max={3650}
+                  placeholder={localizeKey(
+                    localize,
+                    'com_ui_enterprise_retention_cadence_placeholder',
+                  )}
+                  value={form.cadenceDays}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, cadenceDays: event.target.value }))
                   }
                   className="h-9"
                 />

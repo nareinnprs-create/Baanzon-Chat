@@ -331,7 +331,7 @@ export interface IndiaPayment {
   currency: 'INR';
   credits: number;
   purpose: string;
-  status: 'pending' | 'paid' | 'refunded';
+  status: 'pending' | 'paid' | 'partially_refunded' | 'refunded';
   provider: string;
   mode: string;
   tr: string;
@@ -343,6 +343,8 @@ export interface IndiaPayment {
   paidAt: string | null;
   refundedAt?: string | null;
   refundReason?: string | null;
+  refundedAmountInr?: number;
+  refundedCredits?: number;
 }
 
 export function listIndiaPaymentPlans(): { plans: IndiaPaymentPlan[] } {
@@ -1505,6 +1507,7 @@ export async function generateIndiaPlanInvoice(params: {
   db: IndiaStore;
   userId: string;
   planId: unknown;
+  planName?: string | null;
   amountInr?: number | null;
   referenceId?: string | null;
   subscriptionId?: string | null;
@@ -1513,12 +1516,25 @@ export async function generateIndiaPlanInvoice(params: {
   buyerState?: string;
   sellerGstin?: string;
   buyerGstin?: string;
+  nextInvoiceNumber?: (params: { planId: string; now: Date; prefix: string }) => Promise<string>;
   now?: Date;
 }): Promise<{ ok: true; created: boolean; invoice: IndiaPlanInvoice }> {
   const { db, userId } = params;
   const now = params.now ?? new Date();
   const planId = requireString(params.planId, 'planId', { maxLength: 80 });
-  const plan = findPlan(planId);
+  const knownPlan = INDIA_PAYMENT_PLANS.find((item) => item.id === planId);
+  const customPlanName =
+    typeof params.planName === 'string' && params.planName.trim()
+      ? params.planName.trim().slice(0, 120)
+      : null;
+  if (!knownPlan && !customPlanName) {
+    throw new CommerceError(404, `Unknown planId: ${planId}`);
+  }
+  const plan = knownPlan ?? {
+    id: planId,
+    name: customPlanName as string,
+    priceInr: 0,
+  };
   const referenceId =
     typeof params.referenceId === 'string' && params.referenceId.trim()
       ? params.referenceId.trim().slice(0, 120)
@@ -1544,6 +1560,9 @@ export async function generateIndiaPlanInvoice(params: {
     params.amountInr > 0
       ? roundInr(params.amountInr)
       : plan.priceInr;
+  if (!(amountInr > 0)) {
+    throw new CommerceError(400, 'amountInr must be greater than 0');
+  }
   const gstRate =
     typeof params.gstRate === 'number' && Number.isFinite(params.gstRate) && params.gstRate >= 0
       ? params.gstRate
@@ -1560,14 +1579,19 @@ export async function generateIndiaPlanInvoice(params: {
   const igst = interState ? totalGstInr : 0;
   const period = indiaMonthPeriod(now);
   const prefix = `BZP-${period}-`;
-  let maxSeq = 0;
-  for (const record of existingRecords) {
-    const number = String(record.data?.invoiceNumber ?? '');
-    if (!number.startsWith(prefix)) continue;
-    const seq = Number.parseInt(number.slice(prefix.length), 10);
-    if (Number.isFinite(seq)) maxSeq = Math.max(maxSeq, seq);
+  let invoiceNumber = '';
+  if (params.nextInvoiceNumber) {
+    invoiceNumber = await params.nextInvoiceNumber({ planId: plan.id, now, prefix });
+  } else {
+    let maxSeq = 0;
+    for (const record of existingRecords) {
+      const number = String(record.data?.invoiceNumber ?? '');
+      if (!number.startsWith(prefix)) continue;
+      const seq = Number.parseInt(number.slice(prefix.length), 10);
+      if (Number.isFinite(seq)) maxSeq = Math.max(maxSeq, seq);
+    }
+    invoiceNumber = `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
   }
-  const invoiceNumber = `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
   const invoiceData = {
     invoiceNumber,
     date: indiaDateOnly(now),

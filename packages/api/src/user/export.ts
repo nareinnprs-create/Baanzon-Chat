@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
+import { recordQueueJob, recordQueueSweep, setQueueBacklog } from '../app/metrics';
 
 export type UserExportStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'expired';
 
@@ -125,6 +126,117 @@ export function createFileUserExportStorage(dir: string): UserExportStorage {
         if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
           throw error;
         }
+      }
+    },
+  };
+}
+
+function assertSafeExportFileName(fileName: string): string {
+  const base = path.basename(String(fileName));
+  if (!base || base !== fileName || base.includes('..')) {
+    throw new Error('Invalid user export file name');
+  }
+  return base;
+}
+
+export interface S3UserExportClient {
+  send(command: unknown): Promise<unknown>;
+}
+
+export interface S3UserExportSdk {
+  S3Client: new (config: Record<string, unknown>) => S3UserExportClient;
+  PutObjectCommand: new (input: Record<string, unknown>) => unknown;
+  GetObjectCommand: new (input: Record<string, unknown>) => unknown;
+  DeleteObjectCommand: new (input: Record<string, unknown>) => unknown;
+}
+
+export interface S3UserExportStorageOptions {
+  bucket: string;
+  prefix?: string;
+  region?: string;
+  endpoint?: string;
+  forcePathStyle?: boolean;
+  client?: S3UserExportClient;
+  /** Injected SDK module for tests; defaults to @aws-sdk/client-s3. */
+  sdk?: S3UserExportSdk;
+}
+
+function loadS3Sdk(): S3UserExportSdk {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('@aws-sdk/client-s3') as S3UserExportSdk;
+}
+
+async function readS3Body(body: unknown): Promise<string> {
+  if (body == null) return '';
+  if (typeof body === 'string') return body;
+  if (body instanceof Uint8Array) return Buffer.from(body).toString('utf8');
+  const transformable = body as { transformToString?: () => Promise<string> };
+  if (typeof transformable.transformToString === 'function') {
+    return transformable.transformToString();
+  }
+  if (typeof (body as AsyncIterable<unknown>)[Symbol.asyncIterator] === 'function') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of body as AsyncIterable<Uint8Array | string>) {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }
+  return String(body);
+}
+
+/**
+ * Object-storage adapter for account exports (S3/R2 via @aws-sdk/client-s3).
+ * Keys are confined to `<prefix>/<basename>`; names come from
+ * buildUserExportFileName and are re-validated here.
+ */
+export function createS3UserExportStorage(options: S3UserExportStorageOptions): UserExportStorage {
+  const bucket = String(options.bucket ?? '').trim();
+  if (!bucket) {
+    throw new Error('S3 user export storage requires a bucket');
+  }
+  const sdk = options.sdk ?? loadS3Sdk();
+  const client =
+    options.client ??
+    new sdk.S3Client({
+      region: options.region ?? process.env.AWS_REGION ?? 'us-east-1',
+      ...(options.endpoint ? { endpoint: options.endpoint } : {}),
+      ...(options.forcePathStyle ? { forcePathStyle: true } : {}),
+    });
+  const prefix = String(options.prefix ?? 'user-exports').replace(/^\/+|\/+$/g, '');
+  const keyFor = (fileName: string): string => {
+    const base = assertSafeExportFileName(fileName);
+    return prefix ? `${prefix}/${base}` : base;
+  };
+
+  return {
+    async write(fileName, content) {
+      await client.send(
+        new sdk.PutObjectCommand({
+          Bucket: bucket,
+          Key: keyFor(fileName),
+          Body: content,
+          ContentType: 'application/json; charset=utf-8',
+        }),
+      );
+      return { fileName, sizeBytes: Buffer.byteLength(content) };
+    },
+    async read(fileName) {
+      const response = (await client.send(
+        new sdk.GetObjectCommand({ Bucket: bucket, Key: keyFor(fileName) }),
+      )) as { Body?: unknown } | undefined;
+      return await readS3Body(response?.Body);
+    },
+    async remove(fileName) {
+      try {
+        await client.send(new sdk.DeleteObjectCommand({ Bucket: bucket, Key: keyFor(fileName) }));
+      } catch (error) {
+        const status = (error as { $metadata?: { httpStatusCode?: number } })?.$metadata
+          ?.httpStatusCode;
+        const name = (error as { name?: string })?.name;
+        if (name === 'NoSuchKey' || name === 'NotFound' || status === 404) {
+          return;
+        }
+        throw error;
       }
     },
   };
@@ -318,6 +430,8 @@ export interface UserExportQueue {
   sweepExpired(): Promise<{ expired: number; removed: number }>;
   startSweeper(intervalMs?: number): { stop(): void };
   drain(): Promise<void>;
+  /** Requeues pending jobs and resets interrupted processing jobs after a restart. */
+  resumePending(): Promise<number>;
 }
 
 export function createUserExportQueue(options: UserExportQueueOptions): UserExportQueue {
@@ -382,6 +496,7 @@ export function createUserExportQueue(options: UserExportQueueOptions): UserExpo
       if (!updated) {
         await storage.remove(written.fileName);
       }
+      recordQueueJob('user_export', 'completed');
     } catch (error) {
       if (fileName) {
         try {
@@ -400,6 +515,19 @@ export function createUserExportQueue(options: UserExportQueueOptions): UserExpo
         error: errorMessage(error),
         updatedAt: failedAt,
       });
+      recordQueueJob('user_export', 'failed');
+    }
+  }
+
+  async function refreshBacklog(): Promise<void> {
+    if (typeof store.listByStatus !== 'function') return;
+    try {
+      for (const state of ['pending', 'processing'] as const) {
+        const rows = await store.listByStatus(state);
+        setQueueBacklog('user_export', state, rows.length);
+      }
+    } catch {
+      // Metrics are best-effort; never fail an export on backlog accounting.
     }
   }
 
@@ -451,6 +579,7 @@ export function createUserExportQueue(options: UserExportQueueOptions): UserExpo
     };
     await store.insert(record);
     pending.push(`${userId}::${record.id}`);
+    void refreshBacklog();
     void scheduleDrain();
     return record;
   }
@@ -492,20 +621,37 @@ export function createUserExportQueue(options: UserExportQueueOptions): UserExpo
   }
 
   async function sweepExpired(): Promise<{ expired: number; removed: number }> {
-    let expired = 0;
-    if (typeof store.listExpired === 'function') {
-      const due = await store.listExpired(now().toISOString());
-      for (const record of due) {
-        await expireRecord(record);
-        expired += 1;
+    const startedAt = process.hrtime.bigint();
+    try {
+      let expired = 0;
+      if (typeof store.listExpired === 'function') {
+        const due = await store.listExpired(now().toISOString());
+        for (const record of due) {
+          await expireRecord(record);
+          expired += 1;
+        }
       }
+      let removed = 0;
+      if (typeof store.deleteOlderThan === 'function') {
+        const before = new Date(now().getTime() - metadataRetentionMs).toISOString();
+        removed = await store.deleteOlderThan(before);
+      }
+      recordQueueSweep(
+        'user_export',
+        'success',
+        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000,
+        expired + removed,
+      );
+      return { expired, removed };
+    } catch (error) {
+      recordQueueSweep(
+        'user_export',
+        'error',
+        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000,
+        0,
+      );
+      throw error;
     }
-    let removed = 0;
-    if (typeof store.deleteOlderThan === 'function') {
-      const before = new Date(now().getTime() - metadataRetentionMs).toISOString();
-      removed = await store.deleteOlderThan(before);
-    }
-    return { expired, removed };
   }
 
   function startSweeper(intervalMs = 15 * 60 * 1000): { stop(): void } {
@@ -525,9 +671,44 @@ export function createUserExportQueue(options: UserExportQueueOptions): UserExpo
 
   async function drain(): Promise<void> {
     await scheduleDrain();
+    await refreshBacklog();
   }
 
-  return { enqueue, getStatus, getDownload, sweepExpired, startSweeper, drain };
+  async function resumePending(): Promise<number> {
+    const records: UserExportRecord[] = [];
+    if (typeof store.listByStatus === 'function') {
+      for (const status of ['pending', 'processing'] as const) {
+        const rows = await store.listByStatus(status);
+        for (const row of rows) {
+          if (status === 'processing') {
+            const reset = await store.update(row.userId, row.id, {
+              status: 'pending',
+              startedAt: undefined,
+              updatedAt: now().toISOString(),
+            });
+            records.push(reset ?? { ...row, status: 'pending' });
+          } else {
+            records.push(row);
+          }
+        }
+      }
+    }
+    for (const record of records) {
+      const key = `${record.userId}::${record.id}`;
+      if (!pending.includes(key)) {
+        pending.push(key);
+      }
+    }
+    if (pending.length > 0) {
+      void scheduleDrain().finally(() => {
+        void refreshBacklog();
+      });
+    }
+    await refreshBacklog();
+    return records.length;
+  }
+
+  return { enqueue, getStatus, getDownload, sweepExpired, startSweeper, drain, resumePending };
 }
 
 interface ExportCursorLike {

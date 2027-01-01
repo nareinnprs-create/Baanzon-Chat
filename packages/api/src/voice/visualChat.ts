@@ -10,6 +10,7 @@
  * data-schemas imports.
  */
 import { logger, isMemoryAgentEnabled } from '@librechat/data-schemas';
+import { VOICE_ASSISTANT_SENDER, VOICE_CONVERSATION_MODEL } from './types';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -163,7 +164,7 @@ export async function resolveVisualConversation(params: {
       {
         conversationId,
         endpoint: 'agents',
-        model: 'baanzon-voice',
+        model: VOICE_CONVERSATION_MODEL,
         title: 'Voice chat',
       },
       { context: 'voice-live - new visual conversation' },
@@ -326,7 +327,7 @@ export async function persistVisualTurn(params: {
         messageId: assistantMessageId,
         conversationId: params.conversationId,
         parentMessageId: userMessageId,
-        sender: 'Diya',
+        sender: VOICE_ASSISTANT_SENDER,
         isCreatedByUser: false,
         text: params.reply,
         error: false,

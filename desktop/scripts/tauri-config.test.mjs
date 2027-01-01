@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildReleaseConfig, DEFAULT_UPDATER_ENDPOINT } from './tauri-config.mjs';
 
 const PUBKEY = 'dW50cnVzdGVkIGNvbW1lbnQ6';
@@ -50,6 +53,25 @@ test('TAURI_REQUIRE_UPDATER fails closed without a pubkey', () => {
     () => buildReleaseConfig({ TAURI_REQUIRE_UPDATER: 'true' }),
     /TAURI_UPDATER_PUBKEY/,
   );
+});
+
+test('base Tauri CSP does not allow unsafe-inline scripts', () => {
+  const configPath = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'src-tauri',
+    'tauri.conf.json',
+  );
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const csp = config.app.security.csp;
+  const scriptSrc = csp
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('script-src '));
+  assert.ok(scriptSrc, 'script-src directive present');
+  assert.ok(!scriptSrc.includes("'unsafe-inline'"), 'script-src must not allow unsafe-inline');
+  assert.match(csp, /object-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
 });
 
 test('invalid pubkey and non-https or credentialed endpoints are rejected', () => {

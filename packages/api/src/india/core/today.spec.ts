@@ -151,6 +151,8 @@ describe('India core today dashboard', () => {
       link: '/tasks?task=t2',
     });
     expect(dashboard.proactive.text).toContain('### Due today');
+    expect(dashboard.proactive.todaySummary).toBe(dashboard.summary);
+    expect(dashboard.proactive.greeting).toBe(dashboard.greeting);
     expect(dashboard.proactive.text).toContain('- [x] Read');
   });
 

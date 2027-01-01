@@ -6,6 +6,8 @@ export {
   EntitlementLimitError,
 } from './service';
 export { createEntitlementHandlers } from './handlers';
+export { buildInvoicePdf } from './invoicePdf';
+export type { InvoicePdfInput } from './invoicePdf';
 export {
   createEntitlementEnforcer,
   normalizeEntitlementPlan,

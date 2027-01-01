@@ -47,6 +47,7 @@ export type TDeepResearchStep = {
   id: string;
   title: string;
   query: string;
+  status?: string;
   detail?: string;
   error?: string;
   citations?: TDeepResearchCitation[];

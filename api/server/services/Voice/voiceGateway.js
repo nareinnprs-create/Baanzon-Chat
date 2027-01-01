@@ -26,6 +26,8 @@ const {
   createVoiceToolBridge,
   getChatFirstToolDefinitions,
   VOICE_PROTOCOL,
+  VOICE_CONVERSATION_MODEL,
+  VOICE_ASSISTANT_SENDER,
 } = require('@librechat/api');
 const { synthesize } = require('~/server/services/Voice/ttsLadder');
 const loadCustomConfig = require('~/server/services/Config/loadCustomConfig');
@@ -33,6 +35,8 @@ const { saveMessage, getMessages, saveConvo, getConvo, listFlagOverrides } = req
 const { enforcer } = require('~/server/services/billing/entitlements');
 
 const REALTIME_PATH = '/api/voice/realtime';
+const VOICE_MODEL = VOICE_CONVERSATION_MODEL || 'baanzon-voice';
+const VOICE_ASSISTANT = VOICE_ASSISTANT_SENDER || 'baanzon-voice';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONTEXT_TURNS = 12;
 /** Reconnect spam would open paid provider sockets; cap attempts per IP/min. */
@@ -252,7 +256,7 @@ async function loadContext(userId, conversationId) {
       {
         conversationId: cid,
         endpoint: 'agents',
-        model: 'baanzon-voice',
+        model: VOICE_MODEL,
         title: 'Voice chat',
       },
       { context: 'api/server/services/Voice/voiceGateway.js - new voice conversation' },
@@ -268,7 +272,7 @@ async function loadContext(userId, conversationId) {
   return {
     conversationId: cid,
     turns: recent
-      .filter((m) => m?.text && (m.sender === 'User' || m.sender === 'baanzon-voice'))
+      .filter((m) => m?.text && (m.sender === 'User' || m.sender === VOICE_ASSISTANT))
       .map((m) => ({
         role: m.sender === 'User' ? 'user' : 'assistant',
         text: m.text,
@@ -290,10 +294,10 @@ async function saveTurn({ userId, conversationId, parentMessageId, role, text })
     {
       conversationId,
       parentMessageId: parentMessageId || undefined,
-      sender: role === 'user' ? 'User' : 'baanzon-voice',
+      sender: role === 'user' ? 'User' : VOICE_ASSISTANT,
       isCreatedByUser: role === 'user',
       text,
-      model: 'baanzon-voice',
+      model: VOICE_MODEL,
       endpoint: 'agents',
       error: false,
       unfinished: false,

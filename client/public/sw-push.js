@@ -8,6 +8,52 @@
 const OFFLINE_CACHE = 'baanzon-offline-v1';
 const OFFLINE_URL = new URL('offline.html', self.registration.scope).href;
 
+const OFFLINE_FALLBACK = {
+  offline: "You're offline",
+  body: 'Baanzon Chat needs a connection. Check your network and try again - your conversations are safe.',
+  retry: 'Try again',
+};
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function offlineFallbackResponse() {
+  const dict = self.__BAANZON_OFFLINE_I18N__ || {};
+  let lang = 'en';
+  try {
+    lang = (self.navigator && self.navigator.language) || 'en';
+  } catch (_err) {
+    lang = 'en';
+  }
+  const base = String(lang).split('-')[0];
+  const strings = {
+    ...OFFLINE_FALLBACK,
+    ...(dict.en || {}),
+    ...(dict[lang] || dict[base] || {}),
+  };
+  const html =
+    '<!doctype html><html lang="' +
+    escapeHtml(lang) +
+    '"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' +
+    escapeHtml(strings.offline) +
+    '</title><body style="font-family:system-ui,sans-serif;text-align:center;padding:24px"><h1>' +
+    escapeHtml(strings.offline) +
+    '</h1><p>' +
+    escapeHtml(strings.body) +
+    '</p><button type="button" onclick="location.reload()">' +
+    escapeHtml(strings.retry) +
+    '</button></body></html>';
+  return new Response(html, {
+    status: 503,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+
 self.addEventListener('install', (event) => {
   // Keep a copy outside Workbox's versioned precache so the navigation
   // fallback survives a precache revision bump and works in standalone mode.
@@ -31,17 +77,9 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(
     fetch(request).catch(() =>
-      caches.match(OFFLINE_URL, { ignoreSearch: true }).then(
-        (cached) =>
-          cached ||
-          new Response(
-            '<!doctype html><html lang="en"><meta charset="utf-8"><title>Offline</title><h1>You are offline</h1></html>',
-            {
-              status: 503,
-              headers: { 'Content-Type': 'text/html; charset=utf-8' },
-            },
-          ),
-      ),
+      caches
+        .match(OFFLINE_URL, { ignoreSearch: true })
+        .then((cached) => cached || offlineFallbackResponse()),
     ),
   );
 });

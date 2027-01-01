@@ -46,7 +46,7 @@ export { default as CanvasEditor } from './CanvasEditor';
 export { default as SplitView } from './SplitView';
 export { default as CommentsPanel } from './CommentsPanel';
 export { default as VersionHistory } from './VersionHistory';
-export { createCanvasArtifactActions } from './artifactActions';
+export { createCanvasArtifactActions, loadCanvasArtifactVersions } from './artifactActions';
 export type { CanvasArtifactActions } from './artifactActions';
 export {
   applyInstructionToSelection,

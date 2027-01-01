@@ -6,6 +6,11 @@ import type {
   WorkflowMcpToolDefinition,
   WorkflowMcpToolHandler,
 } from './types';
+import { fetchWithPinnedDns } from '../protection/pinnedFetch';
+import { validateWebhookUrl } from '../publicApi/webhooks';
+
+/** DNS stub used only when tests inject a fetch implementation. */
+const INJECTED_FETCH_RESOLVER = async () => [{ address: '93.184.216.34', family: 4 }];
 
 /**
  * Local step executor: runs every effect this deployment can honor natively —
@@ -371,14 +376,37 @@ async function performHttp(
     }
   }
 
+  // SSRF guard: reuse the public webhook URL validation + pinned DNS fetch. The
+  // injected fetch path (tests) still runs host/protocol/credential checks but
+  // skips real DNS so offline tests with example hosts keep working.
+  const injected = fetchImpl !== globalThis.fetch;
+  const target = await validateWebhookUrl(
+    url,
+    injected ? { resolveHost: INJECTED_FETCH_RESOLVER } : undefined,
+  );
+  if (!target.ok) {
+    return {
+      output: undefined,
+      error: `${label} blocked URL (${target.reason})`,
+    };
+  }
+
   let response: Response;
   try {
-    response = await fetchImpl(url, {
-      method,
-      headers: input.headers,
-      body: method === 'GET' || method === 'HEAD' ? undefined : body,
-      signal,
-    });
+    const requestBody = method === 'GET' || method === 'HEAD' ? undefined : body;
+    response = injected
+      ? await fetchImpl(target.url, {
+          method,
+          headers: input.headers,
+          body: requestBody,
+          signal,
+          redirect: 'manual',
+        })
+      : await fetchWithPinnedDns(
+          target.url,
+          { method, headers: input.headers, body: requestBody, signal },
+          target.addresses,
+        );
   } catch (error) {
     if (signal?.aborted) {
       throw error;
@@ -386,6 +414,13 @@ async function performHttp(
     return {
       output: undefined,
       error: `${label} request failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+
+  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    return {
+      output: undefined,
+      error: `${label} blocked redirect response (${response.status})`,
     };
   }
 

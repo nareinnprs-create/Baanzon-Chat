@@ -21,6 +21,7 @@ export const SystemCapabilities = {
   MANAGE_GROUPS: 'manage:groups',
   READ_ROLES: 'read:roles',
   MANAGE_ROLES: 'manage:roles',
+  MANAGE_GRANTS: 'manage:grants',
   READ_CONFIGS: 'read:configs',
   MANAGE_CONFIGS: 'manage:configs',
   ASSIGN_CONFIGS: 'assign:configs',
@@ -90,6 +91,11 @@ export const CapabilityImplications: Partial<Record<BaseSystemCapability, BaseSy
     [SystemCapabilities.MANAGE_USERS]: [SystemCapabilities.READ_USERS],
     [SystemCapabilities.MANAGE_GROUPS]: [SystemCapabilities.READ_GROUPS],
     [SystemCapabilities.MANAGE_ROLES]: [SystemCapabilities.READ_ROLES],
+    [SystemCapabilities.MANAGE_GRANTS]: [
+      SystemCapabilities.READ_ROLES,
+      SystemCapabilities.READ_GROUPS,
+      SystemCapabilities.READ_USERS,
+    ],
     [SystemCapabilities.MANAGE_CONFIGS]: [SystemCapabilities.READ_CONFIGS],
     [SystemCapabilities.MANAGE_AGENTS]: [SystemCapabilities.READ_AGENTS],
     [SystemCapabilities.MANAGE_PROMPTS]: [SystemCapabilities.READ_PROMPTS],
@@ -234,7 +240,11 @@ export const CAPABILITY_CATEGORIES: CapabilityCategory[] = [
   {
     key: 'roles',
     labelKey: 'com_cap_cat_roles',
-    capabilities: [SystemCapabilities.MANAGE_ROLES, SystemCapabilities.READ_ROLES],
+    capabilities: [
+      SystemCapabilities.MANAGE_GRANTS,
+      SystemCapabilities.MANAGE_ROLES,
+      SystemCapabilities.READ_ROLES,
+    ],
   },
   {
     key: 'config',

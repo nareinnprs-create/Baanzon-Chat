@@ -34,6 +34,7 @@ export interface NotificationPage {
 
 export interface NotificationMethods {
   createNotification(input: CreateNotificationInput): Promise<INotification>;
+  findNotificationByDedupeKey(userId: string, dedupeKey: string): Promise<INotification | null>;
   listNotifications(userId: string, options?: ListNotificationsOptions): Promise<INotification[]>;
   listNotificationsPage(
     userId: string,
@@ -53,6 +54,13 @@ export function createNotificationMethods(
     mongoose.models.Notification as Model<INotificationDocument>;
 
   async function createNotification(input: CreateNotificationInput): Promise<INotification> {
+    let rawDedupeKey = '';
+    if (typeof input.dedupeKey === 'string') {
+      rawDedupeKey = input.dedupeKey;
+    } else if (typeof input.data?.dedupeKey === 'string') {
+      rawDedupeKey = input.data.dedupeKey;
+    }
+    const dedupeKey = rawDedupeKey.trim();
     const created = await Notification().create({
       userId: input.userId,
       type: input.type,
@@ -60,9 +68,24 @@ export function createNotificationMethods(
       body: input.body,
       link: input.link,
       data: input.data,
+      ...(dedupeKey ? { dedupeKey } : {}),
       read: false,
     });
     return created.toObject() as INotification;
+  }
+
+  async function findNotificationByDedupeKey(
+    userId: string,
+    dedupeKey: string,
+  ): Promise<INotification | null> {
+    if (!isValidObjectIdString(userId) || typeof dedupeKey !== 'string') {
+      return null;
+    }
+    const trimmed = dedupeKey.trim();
+    if (!trimmed) {
+      return null;
+    }
+    return await Notification().findOne({ userId, dedupeKey: trimmed }).lean<INotification>();
   }
 
   async function listNotifications(
@@ -151,6 +174,7 @@ export function createNotificationMethods(
 
   return {
     createNotification,
+    findNotificationByDedupeKey,
     listNotifications,
     listNotificationsPage,
     countUnreadNotifications,

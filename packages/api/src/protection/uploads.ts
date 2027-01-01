@@ -43,6 +43,58 @@ export interface ScanUploadOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   skipMagicBytes?: boolean;
+  /** Overrides UPLOAD_SCAN_REQUIRED for this call (tests / explicit callers). */
+  required?: boolean;
+}
+
+const TRUTHY = new Set(['1', 'true', 'yes', 'on']);
+
+export function isUploadScanRequired(env: NodeJS.ProcessEnv = process.env): boolean {
+  return TRUTHY.has(
+    String(env.UPLOAD_SCAN_REQUIRED ?? '')
+      .trim()
+      .toLowerCase(),
+  );
+}
+
+export interface UploadScanConfigStatus {
+  scannerConfigured: boolean;
+  required: boolean;
+  /** True when uploads without a configured scanner are rejected. */
+  failClosed: boolean;
+}
+
+export function getUploadScanConfigStatus(
+  env: NodeJS.ProcessEnv = process.env,
+): UploadScanConfigStatus {
+  const scannerConfigured = Boolean(env.UPLOAD_SCAN_URL?.trim());
+  const required = isUploadScanRequired(env);
+  return { scannerConfigured, required, failClosed: required && !scannerConfigured };
+}
+
+/**
+ * Emits an operator-visible startup warning describing the upload scan posture.
+ * With UPLOAD_SCAN_REQUIRED unset only magic-byte validation runs; with it set
+ * and no scanner URL every upload fails closed with 503.
+ */
+export function warnUploadScanConfig(
+  logger: Pick<Console, 'warn'> = console,
+  env: NodeJS.ProcessEnv = process.env,
+): UploadScanConfigStatus {
+  const status = getUploadScanConfigStatus(env);
+  if (status.scannerConfigured) {
+    return status;
+  }
+  if (status.required) {
+    logger.warn(
+      '[upload-scan] UPLOAD_SCAN_REQUIRED is enabled but UPLOAD_SCAN_URL is not configured; uploads will be rejected with 503 until a scanner is configured.',
+    );
+  } else {
+    logger.warn(
+      '[upload-scan] UPLOAD_SCAN_URL is not configured; external malware scanning is disabled (magic-byte validation only). Set UPLOAD_SCAN_REQUIRED=true to fail closed.',
+    );
+  }
+  return status;
 }
 
 export interface UploadScanResult {
@@ -146,6 +198,13 @@ export async function scanUpload(
 
   const scannerUrl = options.scannerUrl?.trim();
   if (!scannerUrl) {
+    if (options.required ?? isUploadScanRequired()) {
+      return {
+        safe: false,
+        scanner: 'unavailable',
+        detail: 'Upload scanning is required but UPLOAD_SCAN_URL is not configured',
+      };
+    }
     return { safe: true, scanner: 'skipped' };
   }
 

@@ -1,10 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Model, Types } from 'mongoose';
 import type {
   CreateOAuthClientInput,
   IOAuthClientDocument,
   OAuthClientCreateResult,
   OAuthClientListItem,
+  VerifiedOAuthClient,
 } from '~/types/oauthClient';
 import { isValidObjectIdString } from '~/utils/objectId';
 
@@ -15,6 +16,26 @@ export function hashOAuthClientSecret(secret: string): string {
   return createHash('sha256').update(secret).digest('hex');
 }
 
+function normalizeRedirectUris(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      continue;
+    }
+    const trimmed = entry.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 export interface OAuthClientMethods {
   createOAuthClient(input: CreateOAuthClientInput): Promise<OAuthClientCreateResult>;
   listOAuthClients(userId: string | Types.ObjectId): Promise<OAuthClientListItem[]>;
@@ -22,6 +43,8 @@ export interface OAuthClientMethods {
     clientId: string | Types.ObjectId,
     userId: string | Types.ObjectId,
   ): Promise<OAuthClientListItem | null>;
+  /** Looks up an active client, optionally verifying its secret hash. */
+  verifyOAuthClient(clientId: string, clientSecret?: string): Promise<VerifiedOAuthClient | null>;
 }
 
 function toListItem(doc: IOAuthClientDocument): OAuthClientListItem {
@@ -31,6 +54,7 @@ function toListItem(doc: IOAuthClientDocument): OAuthClientListItem {
     clientId: doc.clientId,
     secretPrefix: doc.secretPrefix,
     scopes: doc.scopes ?? [],
+    redirectUris: doc.redirectUris ?? [],
     ...(doc.revokedAt ? { revokedAt: doc.revokedAt } : {}),
     ...(doc.lastUsedAt ? { lastUsedAt: doc.lastUsedAt } : {}),
     createdAt: doc.createdAt ?? new Date(),
@@ -51,6 +75,7 @@ export function createOAuthClientMethods(mongoose: typeof import('mongoose')): O
     const clientId = `${CLIENT_ID_PREFIX}${randomBytes(16).toString('hex')}`;
     const clientSecret = `${CLIENT_SECRET_PREFIX}${randomBytes(32).toString('base64url')}`;
     const secretHash = hashOAuthClientSecret(clientSecret);
+    const redirectUris = normalizeRedirectUris(input.redirectUris);
     const created = await OAuthClient().create({
       userId,
       name: input.name,
@@ -58,6 +83,7 @@ export function createOAuthClientMethods(mongoose: typeof import('mongoose')): O
       secretHash,
       secretPrefix: clientSecret.slice(0, CLIENT_SECRET_PREFIX.length + 6),
       scopes: input.scopes,
+      redirectUris,
       ...(input.tenantId ? { tenantId: input.tenantId } : {}),
     });
     const doc = created.toObject() as IOAuthClientDocument;
@@ -68,6 +94,7 @@ export function createOAuthClientMethods(mongoose: typeof import('mongoose')): O
       clientSecret,
       secretPrefix: doc.secretPrefix,
       scopes: doc.scopes ?? input.scopes,
+      redirectUris: doc.redirectUris ?? redirectUris,
       createdAt: doc.createdAt ?? new Date(),
     };
   }
@@ -115,5 +142,43 @@ export function createOAuthClientMethods(mongoose: typeof import('mongoose')): O
     return revoked ? toListItem(revoked) : null;
   }
 
-  return { createOAuthClient, listOAuthClients, revokeOAuthClient };
+  async function verifyOAuthClient(
+    clientId: string,
+    clientSecret?: string,
+  ): Promise<VerifiedOAuthClient | null> {
+    if (typeof clientId !== 'string' || !clientId.trim()) {
+      return null;
+    }
+    const doc = await OAuthClient()
+      .findOne({ clientId: clientId.trim(), revokedAt: null })
+      .select('+secretHash')
+      .lean<IOAuthClientDocument>();
+    if (!doc) {
+      return null;
+    }
+    if (clientSecret !== undefined) {
+      if (typeof clientSecret !== 'string' || !clientSecret) {
+        return null;
+      }
+      const expected = doc.secretHash ?? '';
+      const actual = hashOAuthClientSecret(clientSecret);
+      if (
+        expected.length !== actual.length ||
+        !timingSafeEqual(Buffer.from(expected, 'utf8'), Buffer.from(actual, 'utf8'))
+      ) {
+        return null;
+      }
+    }
+    return {
+      id: String(doc._id),
+      clientId: doc.clientId,
+      userId: String(doc.userId),
+      name: doc.name,
+      scopes: doc.scopes ?? [],
+      redirectUris: doc.redirectUris ?? [],
+      ...(doc.tenantId ? { tenantId: doc.tenantId } : {}),
+    };
+  }
+
+  return { createOAuthClient, listOAuthClients, revokeOAuthClient, verifyOAuthClient };
 }

@@ -297,7 +297,11 @@ export function createBackendDeepResearchExecutor(
       return runStepOverStream(topic, step, signal, getToken?.(), onProgress);
     },
 
-    async buildReport(plan: ResearchPlan, signal: AbortSignal): Promise<ResearchReport> {
+    async buildReport(
+      plan: ResearchPlan,
+      signal: AbortSignal,
+      context?: { runId?: string | null },
+    ): Promise<ResearchReport> {
       if (!backendAvailable) {
         if (!fallback) {
           throw unavailableError();
@@ -305,9 +309,13 @@ export function createBackendDeepResearchExecutor(
         return fallback.buildReport(plan, signal);
       }
       try {
-        const report = await dataService.buildDeepResearchReport({
+        const payload = {
           plan: { id: plan.id, topic: plan.topic, steps: plan.steps.map(toWireStep) },
-        });
+          ...(context?.runId ? { runId: context.runId } : {}),
+        };
+        const report = await dataService.buildDeepResearchReport(
+          payload as Parameters<typeof dataService.buildDeepResearchReport>[0],
+        );
         return report;
       } catch (error) {
         if (unavailableStatus(error) != null) {

@@ -1,5 +1,7 @@
 const {
   createWorkflow,
+  updateWorkflow,
+  deleteWorkflow,
   getWorkflowRun,
   listWorkflows,
   getWorkflow,
@@ -98,8 +100,100 @@ async function loadOwnedTrigger(req, userId, triggerId) {
 }
 
 async function list(req, res) {
+  const userId = resolveUserId(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
   const workflows = await listWorkflows();
-  return res.status(200).json({ workflows });
+  const visible = (workflows ?? []).filter((workflow) =>
+    isWorkflowAccessible(workflow, userId, req),
+  );
+  return res.status(200).json({ workflows: visible });
+}
+
+const MAX_WORKFLOW_NAME = 200;
+const MAX_WORKFLOW_DESCRIPTION = 2000;
+
+/** Updates name/description/definition/enabled for an owner-visible workflow. */
+async function update(req, res) {
+  const userId = resolveUserId(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  const workflowId = req.params.id;
+  const workflow = await getWorkflow(workflowId);
+  if (!isWorkflowAccessible(workflow, userId, req)) {
+    return res.status(404).json({ error: 'Workflow not found' });
+  }
+  const body = req.body ?? {};
+  const patch = {};
+  if (body.name !== undefined) {
+    if (typeof body.name !== 'string' || body.name.trim() === '') {
+      return res.status(400).json({ error: 'name must be a non-empty string' });
+    }
+    const name = body.name.trim();
+    if (name.length > MAX_WORKFLOW_NAME) {
+      return res
+        .status(400)
+        .json({ error: `name must be at most ${MAX_WORKFLOW_NAME} characters` });
+    }
+    patch.name = name;
+  }
+  if (body.description !== undefined) {
+    if (body.description !== null && typeof body.description !== 'string') {
+      return res.status(400).json({ error: 'description must be a string' });
+    }
+    const description = body.description == null ? '' : body.description.trim();
+    if (description.length > MAX_WORKFLOW_DESCRIPTION) {
+      return res.status(400).json({
+        error: `description must be at most ${MAX_WORKFLOW_DESCRIPTION} characters`,
+      });
+    }
+    patch.description = description;
+  }
+  if (body.definition !== undefined) {
+    if (body.definition === null || typeof body.definition !== 'object') {
+      return res.status(400).json({ error: 'definition must be an object' });
+    }
+    patch.definition = body.definition;
+  }
+  if (body.enabled !== undefined) {
+    if (typeof body.enabled !== 'boolean') {
+      return res.status(400).json({ error: 'enabled must be a boolean' });
+    }
+    patch.enabled = body.enabled;
+  }
+  if (Object.keys(patch).length === 0) {
+    return res.status(400).json({ error: 'No updatable fields provided' });
+  }
+  try {
+    const updated = await updateWorkflow(workflowId, patch);
+    if (!updated) {
+      return res.status(404).json({ error: 'Workflow not found' });
+    }
+    return res.status(200).json({ workflow: updated });
+  } catch (error) {
+    logger.warn('[workflows] Failed to update workflow', error);
+    return res.status(400).json({ error: error?.message ?? 'Failed to update workflow' });
+  }
+}
+
+/** Deletes an owner-visible workflow (cascades runs/triggers via the model method). */
+async function remove(req, res) {
+  const userId = resolveUserId(req);
+  if (!userId) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+  const workflowId = req.params.id;
+  const workflow = await getWorkflow(workflowId);
+  if (!isWorkflowAccessible(workflow, userId, req)) {
+    return res.status(404).json({ error: 'Workflow not found' });
+  }
+  const deleted = await deleteWorkflow(workflowId);
+  if (!deleted) {
+    return res.status(404).json({ error: 'Workflow not found' });
+  }
+  return res.status(200).json({ deleted: true });
 }
 
 async function create(req, res) {
@@ -128,7 +222,16 @@ async function getRun(req, res) {
   if (!run) {
     return res.status(404).json({ error: 'Workflow run not found' });
   }
-  return res.status(200).json({ run });
+  const metadata = run.metadata != null && typeof run.metadata === 'object' ? run.metadata : {};
+  return res.status(200).json({
+    run: {
+      ...run,
+      steps: run.steps ?? {},
+      workflowId: idString(run.workflowId) ?? null,
+      triggeredBy: metadata.triggeredBy ?? null,
+      ...(metadata.triggerId != null ? { triggerId: idString(metadata.triggerId) } : {}),
+    },
+  });
 }
 
 /** Triggers a detached run of a persisted workflow; poll `GET /runs/:runId`. */
@@ -139,7 +242,7 @@ async function startRun(req, res) {
   }
   const workflowId = req.params.id;
   const workflow = await getWorkflow(workflowId);
-  if (!workflow) {
+  if (!isWorkflowAccessible(workflow, userId, req)) {
     return res.status(404).json({ error: 'Workflow not found' });
   }
   if (workflow.enabled === false) {
@@ -246,13 +349,62 @@ async function approveRun(req, res) {
   return res.status(200).json({ approved: true });
 }
 
+const MAX_REJECT_REASON = 1000;
+const REJECT_RATE_LIMIT = 20;
+const REJECT_RATE_WINDOW_MS = 60_000;
+const rejectAttempts = new Map();
+
+function rejectRateLimited(userId) {
+  const now = Date.now();
+  const cutoff = now - REJECT_RATE_WINDOW_MS;
+  const attempts = (rejectAttempts.get(userId) ?? []).filter((at) => at > cutoff);
+  if (attempts.length >= REJECT_RATE_LIMIT) {
+    rejectAttempts.set(userId, attempts);
+    return Math.max(1, Math.ceil((attempts[0] + REJECT_RATE_WINDOW_MS - now) / 1000));
+  }
+  attempts.push(now);
+  rejectAttempts.set(userId, attempts);
+  if (rejectAttempts.size > 5000) {
+    for (const [key, stamps] of rejectAttempts) {
+      if (stamps.length === 0 || stamps[stamps.length - 1] <= cutoff) {
+        rejectAttempts.delete(key);
+      }
+      if (rejectAttempts.size <= 5000) {
+        break;
+      }
+    }
+  }
+  return 0;
+}
+
 /** Rejects a run paused at an approval gate. */
 async function rejectRun(req, res) {
   const userId = resolveUserId(req);
   if (!userId) {
     return res.status(401).json({ error: 'Authentication required' });
   }
-  const rejected = await rejectDetachedRun(userId, req.params.runId, req.body?.reason);
+  const rawReason = req.body?.reason;
+  let reason;
+  if (rawReason !== undefined && rawReason !== null) {
+    if (typeof rawReason !== 'string') {
+      return res.status(400).json({ error: 'reason must be a string' });
+    }
+    reason = rawReason.trim();
+    if (reason.length > MAX_REJECT_REASON) {
+      return res
+        .status(400)
+        .json({ error: `reason must be at most ${MAX_REJECT_REASON} characters` });
+    }
+    if (reason === '') {
+      reason = undefined;
+    }
+  }
+  const retryAfter = rejectRateLimited(userId);
+  if (retryAfter > 0) {
+    res.setHeader('Retry-After', String(retryAfter));
+    return res.status(429).json({ error: 'Too many approval rejections, please retry later' });
+  }
+  const rejected = await rejectDetachedRun(userId, req.params.runId, reason);
   if (!rejected) {
     return res.status(404).json({ error: 'No run awaiting approval' });
   }
@@ -299,11 +451,25 @@ async function listRuns(req, res) {
   const rawStatus = req.query?.status;
   const status =
     typeof rawStatus === 'string' && RUN_STATUSES.includes(rawStatus) ? rawStatus : undefined;
+  const workflowId =
+    typeof req.query?.workflowId === 'string' && req.query.workflowId.trim() !== ''
+      ? req.query.workflowId.trim()
+      : undefined;
+  if (workflowId != null && typeof getWorkflow === 'function') {
+    const workflow = await getWorkflow(workflowId);
+    if (!isWorkflowAccessible(workflow, userId, req)) {
+      return res.status(200).json({ runs: [] });
+    }
+  }
   const runs = await listWorkflowRunsForUser(userId, {
     ...(status != null ? { status } : {}),
     ...(parseLimit(req.query?.limit) != null ? { limit: parseLimit(req.query.limit) } : {}),
   });
-  return res.status(200).json({ runs });
+  const filtered =
+    workflowId != null
+      ? (runs ?? []).filter((run) => idString(run.workflowId) === workflowId)
+      : runs;
+  return res.status(200).json({ runs: filtered });
 }
 
 /** Lists pending approval gates across all of the user's runs (inbox). */
@@ -683,6 +849,8 @@ module.exports = {
   handlers: {
     list,
     create,
+    update,
+    remove,
     getRun,
     startRun,
     pauseRun,

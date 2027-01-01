@@ -40,6 +40,27 @@ export const NETWORK_PROFILES = {
   offline: { latencyMs: 0, jitterMs: 0, lossPct: 100 },
 };
 
+/**
+ * Re-baselined per-profile latency budgets (multipliers over the wifi baseline).
+ * Weak networks are allowed more end-to-end time; they are not held to the
+ * same SLO as wifi, while dropped stages still fail.
+ */
+export const NETWORK_BUDGET_MULTIPLIERS = {
+  wifi: 1,
+  'mobile-4g': 1.35,
+  'weak-3g': 2.5,
+  offline: 2.5,
+};
+
+export function budgetsForNetwork(budgets, profile = 'wifi', overrides = {}) {
+  const multiplier = NETWORK_BUDGET_MULTIPLIERS[profile] ?? 1;
+  const base = {};
+  for (const [key, value] of Object.entries(budgets)) {
+    base[key] = Math.round(value * multiplier);
+  }
+  return { ...base, ...(overrides || {}) };
+}
+
 const STAGE_BUDGET_KEY = {
   stt: 'sttMs',
   eot: 'eotMs',
@@ -240,6 +261,20 @@ function validateLatencySuite(suite, errors) {
       errors.push(`latency.budgets.${key} must be a positive number`);
     }
   }
+  for (const [profile, overrides] of Object.entries(suite.budgetsByNetwork || {})) {
+    if (!NETWORK_PROFILES[profile]) {
+      errors.push(`latency.budgetsByNetwork.${profile} is an unknown network profile`);
+      continue;
+    }
+    for (const [key, value] of Object.entries(overrides || {})) {
+      if (!(key in DEFAULT_LATENCY_BUDGETS)) {
+        errors.push(`latency.budgetsByNetwork.${profile}.${key} is not a known budget`);
+      }
+      if (typeof value !== 'number' || !(value > 0)) {
+        errors.push(`latency.budgetsByNetwork.${profile}.${key} must be a positive number`);
+      }
+    }
+  }
   for (const entry of suite.cases) {
     if (!entry.id) {
       errors.push('latency case missing id');
@@ -359,12 +394,17 @@ export function evaluateLatency(suite, options = {}) {
   const baseSeed = Number(options.seed ?? 1);
   const cases = suite.cases.map((entry, index) => {
     const profile = options.network || entry.network || 'wifi';
+    const caseBudgets = budgetsForNetwork(
+      budgets,
+      profile,
+      suite.budgetsByNetwork?.[profile] || {},
+    );
     const impaired = simulateNetworkImpairment(entry.stages, profile, baseSeed + index * 17);
     const failures = [];
     for (const [stage, ms] of Object.entries(impaired.stages)) {
       const budgetKey = STAGE_BUDGET_KEY[stage];
-      if (budgetKey && ms > budgets[budgetKey]) {
-        failures.push(`${stage}=${ms}ms > ${budgetKey}=${budgets[budgetKey]}ms`);
+      if (budgetKey && ms > caseBudgets[budgetKey]) {
+        failures.push(`${stage}=${ms}ms > ${budgetKey}=${caseBudgets[budgetKey]}ms`);
       }
     }
     for (const stage of impaired.dropped) {
@@ -389,21 +429,26 @@ export function evaluateBargeIn(suite, options = {}) {
   const baseSeed = Number(options.seed ?? 1);
   const cases = suite.cases.map((entry, index) => {
     const profile = options.network || entry.network || 'wifi';
+    const caseBudgets = budgetsForNetwork(
+      budgets,
+      profile,
+      suite.budgetsByNetwork?.[profile] || {},
+    );
     const impaired = impairLatency(entry.bargeInLatencyMs, profile, baseSeed + index * 17);
     const failures = [];
     if (impaired.dropped) {
       failures.push(`barge-in signal dropped under ${profile}`);
     }
-    if (impaired.ms > budgets.bargeInMs) {
-      failures.push(`barge-in=${impaired.ms}ms > bargeInMs=${budgets.bargeInMs}ms`);
+    if (impaired.ms > caseBudgets.bargeInMs) {
+      failures.push(`barge-in=${impaired.ms}ms > bargeInMs=${caseBudgets.bargeInMs}ms`);
     }
     if (entry.assistantChunksAfterBargeIn !== 0) {
       failures.push(
         `assistantChunksAfterBargeIn=${entry.assistantChunksAfterBargeIn} (expected 0)`,
       );
     }
-    if (entry.silenceAfterMs > budgets.drainMs) {
-      failures.push(`silenceAfter=${entry.silenceAfterMs}ms > drainMs=${budgets.drainMs}ms`);
+    if (entry.silenceAfterMs > caseBudgets.drainMs) {
+      failures.push(`silenceAfter=${entry.silenceAfterMs}ms > drainMs=${caseBudgets.drainMs}ms`);
     }
     if (entry.stateAfterBargeIn !== 'listening') {
       failures.push(`stateAfterBargeIn=${entry.stateAfterBargeIn} (expected listening)`);

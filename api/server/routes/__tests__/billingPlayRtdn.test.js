@@ -7,6 +7,7 @@ jest.mock('~/models', () => ({}));
 
 jest.mock('~/server/services/billing/usage', () => ({
   setSubscription: jest.fn(),
+  setCancelAtPeriodEnd: jest.fn(),
   grantPack: jest.fn(),
   revokePack: jest.fn(),
 }));
@@ -156,7 +157,7 @@ describe('Play RTDN', () => {
     expect(usage.setSubscription).toHaveBeenCalledWith('u1', 'pro', 'active', 'pro');
   });
 
-  it('downgrades on cancellation', async () => {
+  it('marks cancel-at-period-end on cancellation without downgrading yet', async () => {
     BillingPayment.findOne.mockReturnValue({
       sort: jest.fn().mockResolvedValue({
         userId: 'u1',
@@ -172,6 +173,45 @@ describe('Play RTDN', () => {
       .send(pushBody({ subscriptionNotification: { purchaseToken, notificationType: 3 } }));
     expect(res.status).toBe(200);
     expect(res.body.kind).toBe('canceled');
+    expect(usage.setCancelAtPeriodEnd).toHaveBeenCalledWith('u1', true);
+    expect(usage.setSubscription).not.toHaveBeenCalledWith('u1', 'free', 'canceled');
+  });
+
+  it('handles pending cancellation the same way', async () => {
+    BillingPayment.findOne.mockReturnValue({
+      sort: jest.fn().mockResolvedValue({
+        userId: 'u1',
+        tier: 'pro',
+        product: 'pro',
+        kind: 'subscription',
+        status: 'paid',
+        save: jest.fn().mockResolvedValue(undefined),
+      }),
+    });
+    const res = await request(app())
+      .post(`/rtdn?token=${token}`)
+      .send(pushBody({ subscriptionNotification: { purchaseToken, notificationType: 20 } }));
+    expect(res.status).toBe(200);
+    expect(res.body.kind).toBe('pending_canceled');
+    expect(usage.setCancelAtPeriodEnd).toHaveBeenCalledWith('u1', true);
+  });
+
+  it('downgrades on expiry', async () => {
+    BillingPayment.findOne.mockReturnValue({
+      sort: jest.fn().mockResolvedValue({
+        userId: 'u1',
+        tier: 'pro',
+        product: 'pro',
+        kind: 'subscription',
+        status: 'paid',
+        save: jest.fn().mockResolvedValue(undefined),
+      }),
+    });
+    const res = await request(app())
+      .post(`/rtdn?token=${token}`)
+      .send(pushBody({ subscriptionNotification: { purchaseToken, notificationType: 13 } }));
+    expect(res.status).toBe(200);
+    expect(res.body.kind).toBe('expired');
     expect(usage.setSubscription).toHaveBeenCalledWith('u1', 'free', 'canceled');
   });
 

@@ -8,6 +8,7 @@ const db = require('~/models');
 const router = express.Router();
 
 const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
+const requireManageGrants = requireCapability(SystemCapabilities.MANAGE_GRANTS || 'manage:grants');
 
 const handlers = createAdminGrantsHandlers({
   listGrants: db.listGrants,
@@ -31,8 +32,12 @@ router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess);
 router.get('/', handlers.listGrants);
 router.get('/effective', handlers.getEffectiveCapabilities);
 router.get('/:principalType/:principalId', handlers.getPrincipalGrants);
-router.post('/', handlers.assignGrant);
+router.post('/', requireManageGrants, handlers.assignGrant);
 /** Callers should encodeURIComponent the capability for client compatibility (e.g. manage%3Aconfigs%3Aendpoints). */
-router.delete('/:principalType/:principalId/:capability', handlers.revokeGrant);
+router.delete(
+  '/:principalType/:principalId/:capability',
+  requireManageGrants,
+  handlers.revokeGrant,
+);
 
 module.exports = router;

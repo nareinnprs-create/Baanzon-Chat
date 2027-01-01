@@ -8,7 +8,9 @@ export type EnterpriseTab =
   | 'domains'
   | 'compliance'
   | 'usage'
-  | 'status';
+  | 'status'
+  | 'ip-allowlist'
+  | 'residency';
 
 export const enterpriseTabAtom = atom<EnterpriseTab>('scim');
 

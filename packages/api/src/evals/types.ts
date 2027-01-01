@@ -28,9 +28,9 @@ export type EvalTargetOutput = {
 
 /**
  * The transports the runner invokes. The wiring (route file) supplies these -
- * the eval module never reaches for agent internals itself. Until a real
- * agent/workflow transport is cleanly injectable, `api/server/routes/evals.js`
- * wires `createNoTransportEvalInvokers()`, which fails runs with `no transport`.
+ * the eval module never reaches for agent internals itself. Routes wire
+ * `createEvalInvokers`; unsupported agent capabilities fail per case with an
+ * explicit capability error rather than faking a result.
  */
 export interface EvalTargetInvokers {
   invokeAgent(params: {

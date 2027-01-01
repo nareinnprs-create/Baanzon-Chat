@@ -255,9 +255,8 @@ describe('voice session', () => {
     expect(msgs.some((m) => m.type === 'user-transcript' && m.text === 'gujarati transcript')).toBe(
       true,
     );
-    // Playback is synthesized server-side: aura never speaks, and no client
-    // voice handoff is announced.
-    expect(msgs.some((m) => m.type === 'tts-mode' && m.engine === 'client')).toBe(false);
+    // Playback is synthesized server-side: no removed legacy tts-mode frame is sent.
+    expect(msgs.some((m) => (m as { type: string }).type === 'tts-mode')).toBe(false);
     expect(spoken).toEqual([]);
     expect(whisperCalls.length).toBe(1);
     expect(synthCalls.map((c) => c.lang)).toEqual(['gu', 'gu']);
@@ -428,6 +427,34 @@ describe('voice session', () => {
       expect(executed).toEqual([]);
       expect(client.json().some((m) => m.type === 'tool-call')).toBe(false);
       expect(saveTurns.map((t) => t.text)).toEqual(['list my tasks', 'No tools here.']);
+    });
+
+    it('streams assistant deltas when the tool loop round has no tool calls', async () => {
+      const stt = fakeStt([{ kind: 'end-of-turn', text: 'say hello' }]);
+      const executed: VoiceToolInput[] = [];
+      const { deps, saveTurns, spoken } = makeDeps({
+        createStt: stt.open,
+        flags: { 'voice.tools': true },
+        voiceTools: toolBridge(executed),
+        chat: async (opts) => {
+          opts.onDelta?.('Hello ');
+          opts.onDelta?.('there. Second sentence.');
+          return 'Hello there. Second sentence.';
+        },
+      });
+      const gateway = createVoiceGateway(deps);
+      const client = fakeSocket();
+      await gateway.handleConnection(client.ws, { token: 'jwt' });
+      stt.fire();
+      await wait();
+      const deltas = client
+        .json()
+        .filter((m) => m.type === 'assistant-transcript' && m.delta === true)
+        .map((m) => m.text);
+      expect(deltas).toEqual(['Hello ', 'there. Second sentence.']);
+      expect(spoken).toEqual(['Hello there.', 'Second sentence.']);
+      expect(saveTurns.map((t) => t.role)).toEqual(['user', 'assistant']);
+      expect(saveTurns[1].text).toBe('Hello there. Second sentence.');
     });
 
     it('runs read-only tools automatically and persists only the final reply', async () => {

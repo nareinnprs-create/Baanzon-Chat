@@ -291,4 +291,36 @@ describe('createNotificationsService cursor pagination', () => {
     expect(page.hasMore).toBe(false);
     expect(page.nextCursor).toBeNull();
   });
+
+  it('returns the existing notification when a dedupe key is already stored (NOT-01)', async () => {
+    const dataSource = makeDataSource();
+    const findNotificationByDedupeKey = jest
+      .fn()
+      .mockResolvedValueOnce(record({ _id: 'existing', title: 'Already here' }));
+    const service = createNotificationsService({
+      notifications: dataSource,
+      findNotificationByDedupeKey,
+    });
+    const result = await service.create('user-1', {
+      type: 'agent_run',
+      title: 'Workflow run completed',
+      data: { dedupeKey: 'workflow_run:run-1:run.completed' },
+    });
+    expect(findNotificationByDedupeKey).toHaveBeenCalledWith(
+      'user-1',
+      'workflow_run:run-1:run.completed',
+    );
+    expect(dataSource.createNotification).not.toHaveBeenCalled();
+    expect(result.id).toBe('existing');
+
+    findNotificationByDedupeKey.mockResolvedValueOnce(null);
+    dataSource.createNotification.mockResolvedValueOnce(record({ _id: 'new' }));
+    const created = await service.create('user-1', {
+      type: 'agent_run',
+      title: 'Workflow run completed',
+      data: { dedupeKey: 'workflow_run:run-2:run.completed' },
+    });
+    expect(dataSource.createNotification).toHaveBeenCalledTimes(1);
+    expect(created.id).toBe('new');
+  });
 });

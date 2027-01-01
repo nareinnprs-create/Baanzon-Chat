@@ -242,6 +242,8 @@ describe('data lab dashboards and agent ratings routes', () => {
     const originalFetch = global.fetch;
     const originalAccount = process.env.CF_ACCOUNT_ID;
     const originalToken = process.env.CF_API_TOKEN;
+    const originalBaseUrl = process.env.OPRAIZ_BASEURL;
+    const originalApiKey = process.env.OPRAIZ_API_KEY;
 
     function mockModel(content) {
       global.fetch = jest.fn().mockResolvedValue({
@@ -259,6 +261,8 @@ describe('data lab dashboards and agent ratings routes', () => {
       global.fetch = originalFetch;
       process.env.CF_ACCOUNT_ID = originalAccount;
       process.env.CF_API_TOKEN = originalToken;
+      process.env.OPRAIZ_BASEURL = originalBaseUrl;
+      process.env.OPRAIZ_API_KEY = originalApiKey;
     });
 
     it('validates the request and configuration', async () => {
@@ -266,6 +270,8 @@ describe('data lab dashboards and agent ratings routes', () => {
       expect((await request(app).post('/api/datalab/query').send({ columns })).status).toBe(400);
       expect((await request(app).post('/api/datalab/query').send({ query: 'x' })).status).toBe(400);
       delete process.env.CF_ACCOUNT_ID;
+      delete process.env.OPRAIZ_BASEURL;
+      delete process.env.OPRAIZ_API_KEY;
       expect(
         (await request(app).post('/api/datalab/query').send({ query: 'x', columns })).status,
       ).toBe(503);

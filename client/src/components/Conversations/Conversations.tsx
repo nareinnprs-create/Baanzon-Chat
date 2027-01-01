@@ -173,6 +173,7 @@ const Conversations: FC<ConversationsProps> = ({
   showFavorites = true,
   chatsHeaderTrailing,
 }) => {
+  const localize = useLocalize();
   const search = useRecoilValue(store.search);
   const { favorites, isLoading: isFavoritesLoading } = useFavorites();
   const isSmallScreen = useMediaQuery('(max-width: 768px)');
@@ -462,7 +463,7 @@ const Conversations: FC<ConversationsProps> = ({
             overscanRowCount={10}
             aria-readonly={false}
             className="outline-none"
-            aria-label="Conversations"
+            aria-label={localize('com_ui_conversations_list')}
             onRowsRendered={handleRowsRendered}
             tabIndex={-1}
             style={{ outline: 'none' }}

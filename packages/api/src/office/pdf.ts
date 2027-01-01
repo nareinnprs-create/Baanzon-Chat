@@ -13,6 +13,15 @@ const PAGE_HEIGHT = 841.89;
 const MARGIN = 48;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
 const BOTTOM_MARGIN = 48;
+export const OFFICE_MAX_PDF_PAGES = 300;
+
+export class OfficePdfLimitError extends Error {
+  readonly code = 'OFFICE_PDF_TOO_LARGE';
+  constructor(message = `PDF export exceeds ${OFFICE_MAX_PDF_PAGES} pages`) {
+    super(message);
+    this.name = 'OfficePdfLimitError';
+  }
+}
 
 type PdfFontKey = 'F1' | 'F2' | 'F3';
 
@@ -353,5 +362,9 @@ export function generatePdf(
   } else {
     layout = layoutDocs(safeTitle, normalizeDocContent(content));
   }
-  return assemblePdf(layout.getPages(), safeTitle);
+  const pages = layout.getPages();
+  if (pages.length > OFFICE_MAX_PDF_PAGES) {
+    throw new OfficePdfLimitError();
+  }
+  return assemblePdf(pages, safeTitle);
 }

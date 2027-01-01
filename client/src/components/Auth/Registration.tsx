@@ -187,7 +187,7 @@ const Registration: React.FC = () => {
         <>
           <form
             className="mt-6"
-            aria-label="Registration form"
+            aria-label={localize('com_auth_registration_form')}
             method="POST"
             onSubmit={handleSubmit(({ phoneNational, ...data }: TRegistrationFormValues) => {
               const national = phoneNational?.replace(/\D/g, '') ?? '';
@@ -367,7 +367,7 @@ const Registration: React.FC = () => {
                   (requireCaptcha && !turnstileToken)
                 }
                 type="submit"
-                aria-label="Submit registration"
+                aria-label={localize('com_auth_submit_registration')}
                 variant="submit"
                 className="h-12 w-full rounded-2xl"
               >
@@ -382,7 +382,7 @@ const Registration: React.FC = () => {
             {localize('com_auth_already_have_account')}
             <a
               href={loginPage()}
-              aria-label="Login"
+              aria-label={localize('com_auth_login')}
               className="inline-flex min-h-11 items-center px-1.5 text-sm font-medium text-accent-primary transition-colors hover:text-accent-primary-hover"
             >
               {localize('com_auth_login')}

@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import type { AttendanceEntry, StudentImportResult, TimetableEntry } from './importPresets';
 import { normalizeSemesterCourse, type SemesterCourse, type SemesterCourseInput } from './semester';
 import { normalizeText, roundTo } from './utils';
@@ -70,7 +70,35 @@ export interface PersistedStudentImport {
   updatedCourseIds: string[];
   updatedCourses: UpdatedCourseAttendance[];
   unmatchedAttendance: string[];
+  idempotent: boolean;
+  created: { timetable: number; attendance: number };
   createdAt: string;
+}
+
+function canonicalValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalValue);
+  if (value && typeof value === 'object') {
+    return Object.keys(value as Record<string, unknown>)
+      .sort()
+      .reduce<Record<string, unknown>>((acc, key) => {
+        acc[key] = canonicalValue((value as Record<string, unknown>)[key]);
+        return acc;
+      }, {});
+  }
+  return value;
+}
+
+function entryFingerprint(entry: Record<string, unknown>): string {
+  const {
+    id: _id,
+    importId: _importId,
+    importedAt: _importedAt,
+    fingerprint: _fp,
+    ...rest
+  } = entry;
+  return createHash('sha256')
+    .update(JSON.stringify(canonicalValue(rest)))
+    .digest('hex');
 }
 
 function courseKey(value: unknown): string {
@@ -107,35 +135,84 @@ export async function persistStudentImport(params: {
   const importedAt = now.toISOString();
   const importId = randomUUID();
 
+  const [existingTimetable, existingAttendance] = await Promise.all([
+    db.listIndiaRecords(userId, INDIA_STUDENT_IMPORT_KINDS.timetable, { limit: 1000 }),
+    db.listIndiaRecords(userId, INDIA_STUDENT_IMPORT_KINDS.attendance, { limit: 1000 }),
+  ]);
+  const timetableIndex = new Map<string, PersistedTimetableEntry>();
+  for (const record of existingTimetable) {
+    const entry = {
+      ...(record.data as unknown as TimetableEntry),
+      id: record.id,
+      importId: String(record.data?.importId ?? ''),
+      importedAt: String(record.data?.importedAt ?? record.createdAt ?? ''),
+    };
+    const fp = String(record.data?.fingerprint ?? entryFingerprint(record.data ?? {}));
+    timetableIndex.set(fp, entry);
+  }
+  const attendanceIndex = new Map<string, PersistedAttendanceEntry>();
+  for (const record of existingAttendance) {
+    const entry = {
+      ...(record.data as unknown as AttendanceEntry),
+      id: record.id,
+      importId: String(record.data?.importId ?? ''),
+      importedAt: String(record.data?.importedAt ?? record.createdAt ?? ''),
+    };
+    const fp = String(record.data?.fingerprint ?? entryFingerprint(record.data ?? {}));
+    attendanceIndex.set(fp, entry);
+  }
+
   const timetable: PersistedTimetableEntry[] = [];
+  let createdTimetable = 0;
   for (const entry of parsed.timetable) {
+    const fp = entryFingerprint(entry as unknown as Record<string, unknown>);
+    const existing = timetableIndex.get(fp);
+    if (existing) {
+      timetable.push(existing);
+      continue;
+    }
     // shortcut: one IndiaRecord per imported row; batch rows into one import document if files grow very large.
     const record = await db.createIndiaRecord(userId, INDIA_STUDENT_IMPORT_KINDS.timetable, {
       ...entry,
+      fingerprint: fp,
       importId,
       importedAt,
     });
-    timetable.push({
+    createdTimetable += 1;
+    const persisted = {
       ...(record.data as unknown as TimetableEntry),
       id: record.id,
       importId,
       importedAt,
-    });
+    };
+    timetableIndex.set(fp, persisted);
+    timetable.push(persisted);
   }
 
   const attendance: PersistedAttendanceEntry[] = [];
+  let createdAttendance = 0;
   for (const entry of parsed.attendance) {
+    const fp = entryFingerprint(entry as unknown as Record<string, unknown>);
+    const existing = attendanceIndex.get(fp);
+    if (existing) {
+      attendance.push(existing);
+      continue;
+    }
     const record = await db.createIndiaRecord(userId, INDIA_STUDENT_IMPORT_KINDS.attendance, {
       ...entry,
+      fingerprint: fp,
       importId,
       importedAt,
     });
-    attendance.push({
+    createdAttendance += 1;
+    const persisted = {
       ...(record.data as unknown as AttendanceEntry),
       id: record.id,
       importId,
       importedAt,
-    });
+    };
+    attendanceIndex.set(fp, persisted);
+    attendance.push(persisted);
   }
 
   const courseRecords = await db.listIndiaRecords(userId, INDIA_STUDENT_IMPORT_KINDS.course, {
@@ -233,8 +310,28 @@ export async function persistStudentImport(params: {
     updatedCourseIds,
     updatedCourses,
     unmatchedAttendance,
+    idempotent: createdTimetable === 0 && createdAttendance === 0 && updatedCourseIds.length === 0,
+    created: { timetable: createdTimetable, attendance: createdAttendance },
     createdAt: importedAt,
   };
+}
+
+export async function listStudentAttendance(params: {
+  db: StudentImportStore;
+  userId: string;
+  limit?: number;
+}): Promise<PersistedAttendanceEntry[]> {
+  const records = await params.db.listIndiaRecords(
+    params.userId,
+    INDIA_STUDENT_IMPORT_KINDS.attendance,
+    { limit: params.limit ?? 200, sort: 'asc' },
+  );
+  return records.map((record) => ({
+    ...(record.data as unknown as AttendanceEntry),
+    id: record.id,
+    importId: String(record.data?.importId ?? ''),
+    importedAt: String(record.data?.importedAt ?? record.createdAt ?? ''),
+  }));
 }
 
 export async function listStudentTimetable(params: {

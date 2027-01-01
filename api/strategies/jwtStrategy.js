@@ -49,6 +49,9 @@ const jwtLogin = () =>
         }
         if (user) {
           user.id = user._id.toString();
+          if (typeof payload?.sessionId === 'string' && payload.sessionId) {
+            user.sessionId = payload.sessionId;
+          }
           /** Absent on the full doc means local user; null skips getUserPrincipals' fallback lookup */
           user.idOnTheSource ??= null;
           if (!user.role) {

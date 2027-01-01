@@ -9,6 +9,7 @@ export interface IOAuthClient {
   secretHash: string;
   secretPrefix: string;
   scopes: string[];
+  redirectUris?: string[];
   revokedAt?: Date;
   lastUsedAt?: Date;
   tenantId?: string;
@@ -22,6 +23,7 @@ export interface CreateOAuthClientInput {
   userId: string | Types.ObjectId;
   name: string;
   scopes: string[];
+  redirectUris?: string[];
   tenantId?: string;
 }
 
@@ -32,6 +34,7 @@ export interface OAuthClientCreateResult {
   clientSecret: string;
   secretPrefix: string;
   scopes: string[];
+  redirectUris: string[];
   createdAt: Date;
 }
 
@@ -41,7 +44,19 @@ export interface OAuthClientListItem {
   clientId: string;
   secretPrefix: string;
   scopes: string[];
+  redirectUris: string[];
   revokedAt?: Date;
   lastUsedAt?: Date;
   createdAt: Date;
+}
+
+/** Verified OAuth client returned to the token/authorize server (never the secret hash). */
+export interface VerifiedOAuthClient {
+  id: string;
+  clientId: string;
+  userId: string;
+  name: string;
+  scopes: string[];
+  redirectUris: string[];
+  tenantId?: string;
 }

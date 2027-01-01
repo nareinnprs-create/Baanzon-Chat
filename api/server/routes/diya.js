@@ -6,7 +6,7 @@ const {
   normalizeTier,
   voiceQuotaRemaining,
   chargeTextTurn,
-  signVoiceContextToken,
+  mintOrbContextToken,
   buildSpokenLanguageHint,
   resolveReplyLanguage,
 } = require('@librechat/api');
@@ -18,16 +18,10 @@ const { getVoiceRuntime, userTier } = require('~/server/services/Voice/voiceUsag
 const { recordVoiceTokens } = require('~/server/services/Voice/turnMetering');
 
 /** Server-signed orb context token so /api/voice/tts treats this reply as orb speech. */
-function mintOrbContextToken(userId) {
-  const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    return undefined;
-  }
-  try {
-    return signVoiceContextToken({ userId, purpose: 'orb', secret, ttlSeconds: 60 }).token;
-  } catch {
-    return undefined;
-  }
+function orbContextToken(userId) {
+  return typeof mintOrbContextToken === 'function'
+    ? mintOrbContextToken({ userId: String(userId), secret: process.env.JWT_SECRET })
+    : undefined;
 }
 
 async function voiceQuotaLeft(req) {
@@ -212,7 +206,7 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
     } catch (meterError) {
       logger.warn('[diya] greeting metering failed', { error: meterError.message });
     }
-    const voiceContextToken = mintOrbContextToken(String(req.user.id));
+    const voiceContextToken = orbContextToken(req.user.id);
     const greetingLanguage = resolveReplyLanguage(spokenLanguage, greeting);
     return res.json({
       reply: greeting,
@@ -275,7 +269,7 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
           logger.warn('[diya] metering failed', { error: meterError.message });
         }
         logger.debug(`[diya] turn ok ms=${Date.now() - startedAt} chars=${reply.length}`);
-        const voiceContextToken = mintOrbContextToken(String(req.user.id));
+        const voiceContextToken = orbContextToken(req.user.id);
         const replyLanguage = resolveReplyLanguage(spokenLanguage, reply);
         return res.json({
           reply,

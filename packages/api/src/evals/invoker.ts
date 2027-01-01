@@ -37,6 +37,7 @@ export interface EvalAgentRecord {
   skills?: unknown[] | null;
   skills_enabled?: boolean | null;
   memory?: boolean | null;
+  memory_scope?: string | null;
   subagents?: unknown;
   run_in_background?: boolean | null;
   ask_user_question?: boolean | null;

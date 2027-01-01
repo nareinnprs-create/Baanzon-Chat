@@ -11,12 +11,14 @@ const mockModels = {
   listActiveSessions: jest.fn(),
   deleteSessionForUser: jest.fn(),
   deleteAllUserSessions: jest.fn(),
+  bumpPasswordVersion: jest.fn(),
   recordAuditEntry: jest.fn(async () => null),
   createDevice: jest.fn(),
   getDevice: jest.fn(),
   listDevices: jest.fn(),
   updateDevice: jest.fn(),
   deleteDevice: jest.fn(),
+  revokeSessionsForDevice: jest.fn(async () => ({ deletedCount: 1 })),
 };
 
 jest.mock('@librechat/api', () => {
@@ -119,29 +121,34 @@ describe('user session and device management routes', () => {
 
   it('DELETE /api/user/sessions revokes all sessions of the caller', async () => {
     mockModels.deleteAllUserSessions.mockResolvedValue({ deletedCount: 2 });
+    mockModels.bumpPasswordVersion.mockResolvedValue({ _id: 'user-1', passwordVersion: 2 });
     const response = await request(buildApp()).delete('/api/user/sessions').expect(200);
     expect(mockModels.deleteAllUserSessions).toHaveBeenCalledWith('user-1');
+    expect(mockModels.bumpPasswordVersion).toHaveBeenCalledWith('user-1');
     expect(response.body).toEqual({ revoked: 2 });
     expect(mockModels.recordAuditEntry).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'auth.session_revoked_all' }),
     );
   });
 
-  it('POST /api/devices/:id/revoke marks an owned device inactive and audits it', async () => {
+  it('POST /api/devices/:id/revoke marks an owned device inactive, revokes its sessions and audits it', async () => {
     mockModels.getDevice.mockResolvedValue({
       _id: DEVICE_ID,
       userId: 'user-1',
+      deviceId: 'device-1',
       deviceName: 'Laptop',
       isActive: true,
     });
     mockModels.updateDevice.mockResolvedValue({
       _id: DEVICE_ID,
       userId: 'user-1',
+      deviceId: 'device-1',
       deviceName: 'Laptop',
       isActive: false,
     });
     const response = await request(buildApp()).post(`/api/devices/${DEVICE_ID}/revoke`).expect(200);
     expect(mockModels.updateDevice).toHaveBeenCalledWith(DEVICE_ID, { isActive: false });
+    expect(mockModels.revokeSessionsForDevice).toHaveBeenCalledWith('user-1', 'device-1');
     expect(response.body).toMatchObject({ id: DEVICE_ID, isActive: false });
     expect(mockModels.recordAuditEntry).toHaveBeenCalledWith(
       expect.objectContaining({

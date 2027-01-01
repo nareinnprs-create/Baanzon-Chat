@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const requireAdminMfa = require('~/server/middleware/requireAdminMfa');
@@ -94,6 +95,47 @@ const env = () => process.env;
 
 const requestIndiaConfig = (req) => req.config?.india ?? req.config?.config?.india;
 
+const OBJECT_ID_RE = /^[a-fA-F0-9]{24}$/;
+
+/**
+ * Admin endpoints operate on a target user: accept a validated body/query
+ * `userId` (or `targetUserId`) and fall back to the caller for compatibility.
+ */
+async function resolveAdminTargetUserId(req) {
+  const raw =
+    req.body?.userId ?? req.body?.targetUserId ?? req.query?.userId ?? req.query?.targetUserId;
+  if (raw === undefined || raw === null || raw === '') {
+    return req.user.id;
+  }
+  const target = typeof raw === 'string' ? raw.trim() : '';
+  if (!OBJECT_ID_RE.test(target)) {
+    const err = new Error('userId must be a valid user id');
+    err.status = 400;
+    throw err;
+  }
+  if (typeof db.getUserById === 'function') {
+    const user = await db.getUserById(target, '_id');
+    if (!user) {
+      const err = new Error('Target user not found');
+      err.status = 404;
+      throw err;
+    }
+  }
+  return target;
+}
+
+async function nextPlanInvoiceNumber({ prefix }) {
+  const counter = await mongoose.connection.db
+    .collection('india_counters')
+    .findOneAndUpdate(
+      { _id: `plan-invoice:${prefix}` },
+      { $inc: { seq: 1 } },
+      { upsert: true, returnDocument: 'after' },
+    );
+  const seq = counter?.seq ?? counter?.value?.seq ?? 1;
+  return `${prefix}${String(seq).padStart(4, '0')}`;
+}
+
 const enforcement = (req) =>
   createIndiaCreditEnforcement({ db, env: env(), config: requestIndiaConfig(req) });
 
@@ -163,7 +205,7 @@ router.post(
   route(async (req) =>
     enrollIndiaPlanSubscription({
       db,
-      userId: req.user.id,
+      userId: await resolveAdminTargetUserId(req),
       planId: req.body?.planId,
       now: new Date(),
     }),
@@ -189,7 +231,7 @@ router.post(
   route(async (req) =>
     runIndiaPlanRenewals({
       db,
-      userId: req.user.id,
+      userId: await resolveAdminTargetUserId(req),
       now: new Date(),
       maxAttempts: req.body?.maxAttempts,
     }),
@@ -203,8 +245,9 @@ router.post(
   route(async (req) =>
     reverseIndiaPaymentCredits({
       db,
-      userId: req.user.id,
+      userId: await resolveAdminTargetUserId(req),
       paymentId: req.body?.paymentId,
+      amountInr: req.body?.amountInr ?? req.body?.amount,
       reason: req.body?.reason,
       now: new Date(),
     }),
@@ -218,7 +261,7 @@ router.post(
   route(async (req) =>
     reverseIndiaCreditGrant({
       db,
-      userId: req.user.id,
+      userId: await resolveAdminTargetUserId(req),
       grantId: req.params.id,
       reason: req.body?.reason,
       now: new Date(),
@@ -290,15 +333,17 @@ router.post(
   route(async (req) =>
     generateIndiaPlanInvoice({
       db,
-      userId: req.user.id,
+      userId: await resolveAdminTargetUserId(req),
       planId: req.body?.planId,
+      planName: req.body?.planName,
       amountInr: req.body?.amountInr,
       referenceId: req.body?.referenceId,
       subscriptionId: req.body?.subscriptionId,
       buyerState: req.body?.buyerState,
       sellerState: req.body?.sellerState,
       buyerGstin: req.body?.buyerGstin,
-      sellerGstin: req.body?.sellerGstin,
+      sellerGstin: req.body?.sellerGstin ?? process.env.SELLER_GSTIN,
+      nextInvoiceNumber: nextPlanInvoiceNumber,
       now: new Date(),
     }),
   ),

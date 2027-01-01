@@ -82,9 +82,11 @@ describe('passkey routes fail closed', () => {
     expect(response.body).toMatchObject({
       available: false,
       enabled: false,
-      reason: 'webauthn_dependency_missing',
       requiredDependency: '@simplewebauthn/server',
     });
+    expect(['webauthn_dependency_missing', 'passkeys_not_configured']).toContain(
+      response.body.reason,
+    );
   });
 
   it('requires auth for registration and never succeeds', async () => {

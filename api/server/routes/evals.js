@@ -1,6 +1,11 @@
 const express = require('express');
 const { ResourceType } = require('librechat-data-provider');
-const { createEvalHandlers, createEvalInvokers, createEvalService } = require('@librechat/api');
+const {
+  createEvalHandlers,
+  createEvalInvokers,
+  createEvalService,
+  getRequestMemories,
+} = require('@librechat/api');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
 const { evalsLimiter } = require('~/server/middleware/limiters/evalsLimiter');
@@ -78,6 +83,21 @@ async function loadEvalAgentTools({ req, agentId, agent, provider, model, signal
   };
 }
 
+async function loadEvalAgentMemories({ req, agentId, agent }) {
+  const userId = req.user?._id?.toString?.() ?? req.user?.id;
+  if (!userId || typeof db.getFormattedMemories !== 'function') {
+    return null;
+  }
+  const { withKeys } = await getRequestMemories({
+    req,
+    userId,
+    agentId: agent?.memory_scope === 'agent' ? agentId : undefined,
+    getFormattedMemories: db.getFormattedMemories,
+    listIndiaRecords: db.listIndiaRecords,
+  });
+  return withKeys && withKeys.trim() !== '' ? withKeys : null;
+}
+
 function handlersFor(req) {
   const invokers = createEvalInvokers({
     req,
@@ -91,6 +111,7 @@ function handlersFor(req) {
     startDetachedRun,
     newRunId,
     loadAgentTools: loadEvalAgentTools,
+    loadAgentMemories: loadEvalAgentMemories,
     env: process.env,
   });
   return createEvalHandlers({ service: createEvalService({ store, invokers }) });

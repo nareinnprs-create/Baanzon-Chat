@@ -1,6 +1,7 @@
 import { logger } from '@librechat/data-schemas';
 import type { Request, Response } from 'express';
 import type { PublicApiRequest } from './auth';
+import { applyRecordCursor, decodeRequestCursor, encodeRequestCursor } from './requestLogs';
 import { sendOpenAIError } from './errors';
 
 export interface PublicApiUsageRecordRow {
@@ -19,6 +20,7 @@ export interface UsageDeps {
     key?: string;
     from?: Date;
     to?: Date;
+    tenantId?: string;
   }) => Promise<PublicApiUsageRecordRow[]>;
   sumUsageRecords?: (params: { userId: string; key: string; from: Date }) => Promise<number>;
 }
@@ -50,6 +52,15 @@ export function createUsageHandlers(deps: UsageDeps) {
     }
     const key =
       typeof req.query.key === 'string' && req.query.key !== '' ? req.query.key : undefined;
+    const tenantId =
+      typeof publicReq.user?.tenantId === 'string' && publicReq.user.tenantId !== ''
+        ? publicReq.user.tenantId
+        : undefined;
+    const cursorId = decodeRequestCursor(req.query.cursor);
+    if (cursorId === null) {
+      sendOpenAIError(res, 400, 'cursor is invalid');
+      return;
+    }
     try {
       let records: PublicApiUsageRecordRow[] = [];
       if (deps.listUsageRecords) {
@@ -59,6 +70,7 @@ export function createUsageHandlers(deps: UsageDeps) {
           key,
           from: from ?? undefined,
           to: to ?? undefined,
+          ...(tenantId ? { tenantId } : {}),
         });
       }
       const totalsByKey: Record<string, { value: number; unit?: string }> = {};
@@ -82,6 +94,10 @@ export function createUsageHandlers(deps: UsageDeps) {
           };
         }
       }
+      const resumedRecords = applyRecordCursor(records, cursorId);
+      const pageRecords = resumedRecords.slice(0, 500);
+      const hasMoreRecords = resumedRecords.length > 500;
+      const lastRecord = pageRecords[pageRecords.length - 1];
       res.status(200).json({
         object: 'usage',
         period: {
@@ -96,7 +112,7 @@ export function createUsageHandlers(deps: UsageDeps) {
         daily: Object.entries(dailyByKey)
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([date, values]) => ({ date, values })),
-        records: records.slice(0, 500).map((record) => ({
+        records: pageRecords.map((record) => ({
           id: record._id != null ? String(record._id) : undefined,
           key: record.key,
           value: record.value,
@@ -104,6 +120,10 @@ export function createUsageHandlers(deps: UsageDeps) {
           recorded_at: record.recordedAt,
           metadata: record.metadata,
         })),
+        has_more: hasMoreRecords,
+        next_cursor: hasMoreRecords
+          ? encodeRequestCursor(lastRecord?._id != null ? String(lastRecord._id) : undefined)
+          : null,
       });
     } catch (error) {
       logger.error('[publicApi] Error reading usage:', error);

@@ -27,6 +27,8 @@ export interface INotification {
   readAt?: Date | null;
   /** Type-specific payload; opaque to this package. */
   data?: Record<string, unknown>;
+  /** Stable producer key used to suppress duplicate deliveries. */
+  dedupeKey?: string;
   tenantId?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -41,6 +43,7 @@ export interface CreateNotificationInput {
   body?: string;
   link?: string;
   data?: Record<string, unknown>;
+  dedupeKey?: string;
 }
 
 /** Per-user notification delivery rules stored on the user document. */

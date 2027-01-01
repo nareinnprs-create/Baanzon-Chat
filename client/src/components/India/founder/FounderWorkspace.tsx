@@ -23,9 +23,14 @@ import {
   useAsync,
   type Rec,
 } from '../student/shared';
+import { localizeOrFallback } from '~/components/India/shared/localize';
+import { downloadXlsx } from '~/components/DataLab/exportXlsx';
 import { WorkspaceShell } from '~/components/Workspace';
+import { useLocalize } from '~/hooks';
 
 function ValidatePanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [idea, setIdea] = useState('');
   const [market, setMarket] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +40,7 @@ function ValidatePanel() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!idea.trim()) {
-      setError('Describe your business idea first.');
+      setError(l('com_ui_india_founder_describe_idea_first', 'Describe your business idea first.'));
       return;
     }
     setBusy(true);
@@ -65,53 +70,77 @@ function ValidatePanel() {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Card title="Idea validator">
+        <Card title={l('com_ui_india_founder_idea_validator', 'Idea validator')}>
           <form className="space-y-3" onSubmit={handleSubmit} noValidate>
             <TextAreaField
-              label="Business idea"
+              label={l('com_ui_india_founder_business_idea', 'Business idea')}
               value={idea}
               onChange={setIdea}
               rows={5}
-              placeholder="Describe the customer, the problem and your solution in a few sentences."
+              placeholder={l(
+                'com_ui_india_founder_business_idea_placeholder',
+                'Describe the customer, the problem and your solution in a few sentences.',
+              )}
             />
             <TextField
-              label="Target market / location (optional)"
+              label={l(
+                'com_ui_india_founder_target_market_label',
+                'Target market / location (optional)',
+              )}
               value={market}
               onChange={setMarket}
-              placeholder="e.g. Tier-2 cities in Maharashtra"
+              placeholder={l(
+                'com_ui_india_founder_target_market_placeholder',
+                'e.g. Tier-2 cities in Maharashtra',
+              )}
             />
             <ErrorAlert message={error} />
             <Button type="submit" disabled={busy}>
-              {busy ? 'Validating…' : 'Validate idea'}
+              {busy
+                ? l('com_ui_india_founder_validating', 'Validating…')
+                : l('com_ui_india_founder_validate_idea', 'Validate idea')}
             </Button>
           </form>
         </Card>
-        <Card title="How it works">
+        <Card title={l('com_ui_india_founder_how_it_works', 'How it works')}>
           <p className="text-sm text-text-secondary">
-            Get a transparent scorecard, India market sizing (TAM/SAM/SOM), pricing suggestions,
-            risks and a go / conditional-go / no-go recommendation with stated assumptions.
+            {l(
+              'com_ui_india_founder_how_it_works_description',
+              'Get a transparent scorecard, India market sizing (TAM/SAM/SOM), pricing suggestions, risks and a go / conditional-go / no-go recommendation with stated assumptions.',
+            )}
           </p>
         </Card>
       </div>
 
       {result ? (
-        <Card title="Validation report">
+        <Card title={l('com_ui_india_founder_validation_report', 'Validation report')}>
           <div className="mb-4 grid gap-3 sm:grid-cols-4">
-            <Stat label="Score" value={`${num(scorecard.total, 0)} / ${num(scorecard.max, 100)}`} />
-            <Stat label="Band" value={str(scorecard.band, '—')} />
-            <Stat label="Verdict" value={str(recommendation.verdict, '—')} />
-            <Stat label="Confidence" value={str(recommendation.confidence, '—')} />
+            <Stat
+              label={l('com_ui_india_founder_score', 'Score')}
+              value={`${num(scorecard.total, 0)} / ${num(scorecard.max, 100)}`}
+            />
+            <Stat label={l('com_ui_india_founder_band', 'Band')} value={str(scorecard.band, '—')} />
+            <Stat
+              label={l('com_ui_india_founder_verdict', 'Verdict')}
+              value={str(recommendation.verdict, '—')}
+            />
+            <Stat
+              label={l('com_ui_india_founder_confidence', 'Confidence')}
+              value={str(recommendation.confidence, '—')}
+            />
           </div>
           {marketSizing.formatted ? (
             <div className="mb-4 grid gap-3 sm:grid-cols-3">
-              <Stat label="TAM" value={str(formatted.tam, '—')} />
-              <Stat label="SAM" value={str(formatted.sam, '—')} />
-              <Stat label="SOM" value={str(formatted.som, '—')} />
+              <Stat label={l('com_ui_india_founder_tam', 'TAM')} value={str(formatted.tam, '—')} />
+              <Stat label={l('com_ui_india_founder_sam', 'SAM')} value={str(formatted.sam, '—')} />
+              <Stat label={l('com_ui_india_founder_som', 'SOM')} value={str(formatted.som, '—')} />
             </div>
           ) : null}
           {risks.length > 0 ? (
             <div className="mb-4 space-y-2">
-              <h3 className="text-sm font-semibold text-text-primary">Key risks</h3>
+              <h3 className="text-sm font-semibold text-text-primary">
+                {l('com_ui_india_founder_key_risks', 'Key risks')}
+              </h3>
               <ul className="space-y-2">
                 {risks.map((risk, index) => (
                   <li key={index} className="rounded-lg border border-border-light p-3 text-sm">
@@ -121,7 +150,7 @@ function ValidatePanel() {
                     </div>
                     <p className="mt-1 text-text-primary">{str(risk.risk)}</p>
                     <p className="mt-1 text-xs text-text-secondary">
-                      Mitigation: {str(risk.mitigation)}
+                      {`${l('com_ui_india_founder_mitigation', 'Mitigation')}: ${str(risk.mitigation)}`}
                     </p>
                   </li>
                 ))}
@@ -141,6 +170,8 @@ function ValidatePanel() {
 }
 
 function BusinessPlanPanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [idea, setIdea] = useState('');
   const [includeFinancials, setIncludeFinancials] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -150,7 +181,7 @@ function BusinessPlanPanel() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!idea.trim()) {
-      setError('Describe your business idea first.');
+      setError(l('com_ui_india_founder_describe_idea_first', 'Describe your business idea first.'));
       return;
     }
     setBusy(true);
@@ -175,42 +206,73 @@ function BusinessPlanPanel() {
   const downloadPlan = () => {
     if (!result) return;
     const md = [
-      `# ${str(result.title, 'Business Plan')}`,
+      `# ${str(result.title, l('com_ui_india_founder_business_plan_doc_title', 'Business Plan'))}`,
       ...sections.map((section) => `\n## ${str(section.title)}\n\n${str(section.content)}`),
     ].join('\n');
     downloadText('business-plan.md', md, 'text/markdown');
   };
 
+  const downloadPlanXlsx = () => {
+    if (!result) return;
+    const header = [
+      l('com_ui_india_founder_xlsx_section', 'Section'),
+      l('com_ui_india_founder_xlsx_content', 'Content'),
+    ];
+    const rows: Array<Array<unknown>> = sections.map((section) => [
+      str(section.title),
+      str(section.content),
+    ]);
+    if (result.financials) {
+      rows.push([
+        l('com_ui_india_founder_financial_projections', 'Financial projections'),
+        JSON.stringify(result.financials),
+      ]);
+    }
+    downloadXlsx('business-plan.xlsx', header, rows);
+  };
+
   return (
     <div className="space-y-4">
-      <Card title="Business plan / DPR generator">
+      <Card
+        title={l('com_ui_india_founder_business_plan_generator', 'Business plan / DPR generator')}
+      >
         <form className="space-y-3" onSubmit={handleSubmit} noValidate>
           <TextAreaField
-            label="Business idea"
+            label={l('com_ui_india_founder_business_idea', 'Business idea')}
             value={idea}
             onChange={setIdea}
             rows={4}
-            placeholder="Describe what you sell, to whom and how you make money."
+            placeholder={l(
+              'com_ui_india_founder_business_plan_idea_placeholder',
+              'Describe what you sell, to whom and how you make money.',
+            )}
           />
           <CheckboxField
-            label="Include financial projections"
+            label={l('com_ui_india_founder_include_financials', 'Include financial projections')}
             checked={includeFinancials}
             onChange={setIncludeFinancials}
           />
           <ErrorAlert message={error} />
           <Button type="submit" disabled={busy}>
-            {busy ? 'Generating…' : 'Generate business plan'}
+            {busy
+              ? l('com_ui_india_founder_generating', 'Generating…')
+              : l('com_ui_india_founder_generate_business_plan', 'Generate business plan')}
           </Button>
         </form>
       </Card>
 
       {result ? (
         <Card
-          title={str(result.title, 'Business plan')}
+          title={str(result.title, l('com_ui_india_founder_business_plan', 'Business plan'))}
           actions={
-            <Button type="button" size="sm" variant="outline" onClick={downloadPlan}>
-              Download markdown
-            </Button>
+            <>
+              <Button type="button" size="sm" variant="outline" onClick={downloadPlan}>
+                {l('com_ui_india_founder_download_markdown', 'Download markdown')}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={downloadPlanXlsx}>
+                {l('com_ui_india_founder_download_xlsx', 'Download XLSX')}
+              </Button>
+            </>
           }
         >
           <div className="space-y-4">
@@ -228,7 +290,7 @@ function BusinessPlanPanel() {
             {result.financials ? (
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-text-primary">
-                  Financial projections
+                  {l('com_ui_india_founder_financial_projections', 'Financial projections')}
                 </h3>
                 <DataView data={result.financials} />
               </div>
@@ -254,6 +316,8 @@ const emptyProfile = {
 };
 
 function SchemesPanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [profile, setProfile] = useState(emptyProfile);
   const [matchError, setMatchError] = useState<string | null>(null);
   const [matchResult, setMatchResult] = useState<Rec | null>(null);
@@ -306,106 +370,144 @@ function SchemesPanel() {
       <ErrorAlert message={error} />
 
       <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-        <Card title="Find schemes for you">
+        <Card title={l('com_ui_india_founder_find_schemes', 'Find schemes for you')}>
           <form className="space-y-3" onSubmit={handleMatch} noValidate>
             <SelectField
-              label="Entity type"
+              label={l('com_ui_india_founder_entity_type', 'Entity type')}
               value={profile.entityType}
               onChange={(v) => setField('entityType', v)}
               options={[
-                { value: 'individual', label: 'Individual' },
-                { value: 'proprietorship', label: 'Proprietorship' },
-                { value: 'partnership', label: 'Partnership' },
-                { value: 'llp', label: 'LLP' },
-                { value: 'pvt_ltd', label: 'Private Limited' },
-                { value: 'company', label: 'Company' },
+                {
+                  value: 'individual',
+                  label: l('com_ui_india_founder_entity_individual', 'Individual'),
+                },
+                {
+                  value: 'proprietorship',
+                  label: l('com_ui_india_founder_entity_proprietorship', 'Proprietorship'),
+                },
+                {
+                  value: 'partnership',
+                  label: l('com_ui_india_founder_entity_partnership', 'Partnership'),
+                },
+                { value: 'llp', label: l('com_ui_india_founder_entity_llp', 'LLP') },
+                {
+                  value: 'pvt_ltd',
+                  label: l('com_ui_india_founder_entity_pvt_ltd', 'Private Limited'),
+                },
+                { value: 'company', label: l('com_ui_india_founder_entity_company', 'Company') },
               ]}
             />
             <div className="grid grid-cols-2 gap-3">
               <SelectField
-                label="Gender"
+                label={l('com_ui_india_founder_gender', 'Gender')}
                 value={profile.gender}
                 onChange={(v) => setField('gender', v)}
                 options={[
-                  { value: 'female', label: 'Female' },
-                  { value: 'male', label: 'Male' },
-                  { value: 'other', label: 'Other' },
+                  { value: 'female', label: l('com_ui_india_founder_gender_female', 'Female') },
+                  { value: 'male', label: l('com_ui_india_founder_gender_male', 'Male') },
+                  { value: 'other', label: l('com_ui_india_founder_gender_other', 'Other') },
                 ]}
               />
               <SelectField
-                label="Category"
+                label={l('com_ui_india_founder_category', 'Category')}
                 value={profile.category}
                 onChange={(v) => setField('category', v)}
                 options={[
-                  { value: 'general', label: 'General' },
-                  { value: 'sc', label: 'SC' },
-                  { value: 'st', label: 'ST' },
-                  { value: 'obc', label: 'OBC' },
-                  { value: 'minority', label: 'Minority' },
-                  { value: 'women', label: 'Women' },
+                  {
+                    value: 'general',
+                    label: l('com_ui_india_founder_category_general', 'General'),
+                  },
+                  { value: 'sc', label: l('com_ui_india_founder_category_sc', 'SC') },
+                  { value: 'st', label: l('com_ui_india_founder_category_st', 'ST') },
+                  { value: 'obc', label: l('com_ui_india_founder_category_obc', 'OBC') },
+                  {
+                    value: 'minority',
+                    label: l('com_ui_india_founder_category_minority', 'Minority'),
+                  },
+                  { value: 'women', label: l('com_ui_india_founder_category_women', 'Women') },
                 ]}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="State"
+                label={l('com_ui_india_founder_state', 'State')}
                 value={profile.state}
                 onChange={(v) => setField('state', v)}
               />
               <TextField
-                label="Sector"
+                label={l('com_ui_india_founder_sector', 'Sector')}
                 value={profile.sector}
                 onChange={(v) => setField('sector', v)}
               />
             </div>
             <SelectField
-              label="Stage"
+              label={l('com_ui_india_founder_stage', 'Stage')}
               value={profile.stage}
               onChange={(v) => setField('stage', v)}
               options={[
-                { value: 'idea', label: 'Idea' },
-                { value: 'early', label: 'Early revenue' },
-                { value: 'growth', label: 'Growth' },
+                { value: 'idea', label: l('com_ui_india_founder_stage_idea', 'Idea') },
+                {
+                  value: 'early',
+                  label: l('com_ui_india_founder_stage_early_revenue', 'Early revenue'),
+                },
+                { value: 'growth', label: l('com_ui_india_founder_stage_growth', 'Growth') },
               ]}
             />
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="Annual turnover (INR)"
+                label={l('com_ui_india_founder_annual_turnover', 'Annual turnover (INR)')}
                 type="number"
                 value={profile.turnoverInr}
                 onChange={(v) => setField('turnoverInr', v)}
               />
               <TextField
-                label="Years in operation"
+                label={l('com_ui_india_founder_years_in_operation', 'Years in operation')}
                 type="number"
                 value={profile.yearsInOperation}
                 onChange={(v) => setField('yearsInOperation', v)}
               />
             </div>
             <CheckboxField
-              label="Udyam registered"
+              label={l('com_ui_india_founder_udyam_registered', 'Udyam registered')}
               checked={profile.udyamRegistered}
               onChange={(v) => setField('udyamRegistered', v)}
             />
             <ErrorAlert message={matchError} />
             <Button type="submit" disabled={matching}>
-              {matching ? 'Matching…' : 'Match schemes'}
+              {matching
+                ? l('com_ui_india_founder_matching', 'Matching…')
+                : l('com_ui_india_founder_match_schemes', 'Match schemes')}
             </Button>
           </form>
         </Card>
 
-        <Card title="Scheme matches">
+        <Card title={l('com_ui_india_founder_scheme_matches', 'Scheme matches')}>
           {!matchResult ? (
             <p className="text-sm text-text-secondary">
-              Fill your profile to see eligible government schemes and loans.
+              {l(
+                'com_ui_india_founder_scheme_matches_empty',
+                'Fill your profile to see eligible government schemes and loans.',
+              )}
             </p>
           ) : (
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-4">
-                <Stat label="Eligible" value={num(summary.eligible, 0)} />
-                <Stat label="Likely" value={num(summary.likely, 0)} />
-                <Stat label="Needs info" value={num(summary.needsInfo, 0)} />
-                <Stat label="Not eligible" value={num(summary.notEligible, 0)} />
+                <Stat
+                  label={l('com_ui_india_founder_eligible', 'Eligible')}
+                  value={num(summary.eligible, 0)}
+                />
+                <Stat
+                  label={l('com_ui_india_founder_likely', 'Likely')}
+                  value={num(summary.likely, 0)}
+                />
+                <Stat
+                  label={l('com_ui_india_founder_needs_info', 'Needs info')}
+                  value={num(summary.needsInfo, 0)}
+                />
+                <Stat
+                  label={l('com_ui_india_founder_not_eligible', 'Not eligible')}
+                  value={num(summary.notEligible, 0)}
+                />
               </div>
               <ul className="space-y-2">
                 {matches.map((scheme, index) => (
@@ -431,7 +533,7 @@ function SchemesPanel() {
                     ) : null}
                     {Array.isArray(scheme.missing) && scheme.missing.length > 0 ? (
                       <p className="mt-1 text-xs text-status-warning">
-                        Missing: {(scheme.missing as unknown[]).map((item) => str(item)).join(', ')}
+                        {`${l('com_ui_india_founder_missing_label', 'Missing')}: ${(scheme.missing as unknown[]).map((item) => str(item)).join(', ')}`}
                       </p>
                     ) : null}
                   </li>
@@ -446,17 +548,21 @@ function SchemesPanel() {
       </div>
 
       <Card
-        title="Scheme catalog"
+        title={l('com_ui_india_founder_scheme_catalog', 'Scheme catalog')}
         actions={
           <Button type="button" size="sm" variant="outline" onClick={reload}>
-            Refresh
+            {l('com_ui_india_founder_refresh', 'Refresh')}
           </Button>
         }
       >
         {loading && schemes.length === 0 ? (
-          <p className="text-sm text-text-secondary">Loading schemes…</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_founder_loading_schemes', 'Loading schemes…')}
+          </p>
         ) : schemes.length === 0 ? (
-          <p className="text-sm text-text-secondary">No schemes available.</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_founder_no_schemes', 'No schemes available.')}
+          </p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {schemes.map((scheme, index) => (
@@ -478,7 +584,9 @@ function SchemesPanel() {
                 ) : null}
                 {scheme.eligibilitySummary ? (
                   <p className="mt-2 text-xs text-text-secondary">
-                    <span className="font-semibold text-text-primary">Eligibility: </span>
+                    <span className="font-semibold text-text-primary">
+                      {l('com_ui_india_founder_eligibility_label', 'Eligibility:')}{' '}
+                    </span>
                     {str(scheme.eligibilitySummary)}
                   </p>
                 ) : null}
@@ -492,29 +600,34 @@ function SchemesPanel() {
 }
 
 export default function FounderWorkspace() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [activeTab, setActiveTab] = useState('validate');
   const tabs: WorkspaceTab[] = [
     {
       id: 'validate',
-      label: 'Idea Validator',
+      label: l('com_ui_india_founder_tab_idea_validator', 'Idea Validator'),
       icon: <Lightbulb className="size-3.5" aria-hidden="true" />,
     },
     {
       id: 'business-plan',
-      label: 'Business Plan',
+      label: l('com_ui_india_founder_tab_business_plan', 'Business Plan'),
       icon: <FileSpreadsheet className="size-3.5" aria-hidden="true" />,
     },
     {
       id: 'schemes',
-      label: 'Schemes',
+      label: l('com_ui_india_founder_tab_schemes', 'Schemes'),
       icon: <ShieldCheck className="size-3.5" aria-hidden="true" />,
     },
   ];
 
   return (
     <WorkspaceShell
-      title="Founder workspace"
-      description="Validate your idea, generate a business plan/DPR and match government schemes."
+      title={l('com_ui_india_founder_workspace_title', 'Founder workspace')}
+      description={l(
+        'com_ui_india_founder_workspace_description',
+        'Validate your idea, generate a business plan/DPR and match government schemes.',
+      )}
       icon={<Building2 className="size-4" aria-hidden="true" />}
       tabs={tabs}
       activeTab={activeTab}

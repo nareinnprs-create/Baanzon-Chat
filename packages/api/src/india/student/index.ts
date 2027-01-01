@@ -136,6 +136,7 @@ export type {
 
 export {
   INDIA_STUDENT_IMPORT_KINDS,
+  listStudentAttendance,
   listStudentImportHistory,
   listStudentTimetable,
   persistStudentImport,

@@ -1027,6 +1027,59 @@ export async function updateIndiaExpertBookingStatus(params: {
   return { ok: true, booking: bookingFromRecord(updated) };
 }
 
+/**
+ * Booking-owner self-service transitions. Owners may only cancel a booking or
+ * mark a confirmed session completed; payment/lead/payout fields stay
+ * operator-only so a buyer cannot mark their own payment paid.
+ */
+export async function transitionIndiaExpertBookingAsOwner(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  body: Record<string, unknown>;
+  now?: Date;
+}): Promise<{ ok: true; booking: IndiaExpertBooking }> {
+  const { db, userId, body = {} } = params;
+  const target = parseIndiaExpertBookingStatus(body.status);
+  if (target !== 'cancelled' && target !== 'completed') {
+    throw new CommerceError(403, 'Booking owners can only cancel or complete a booking', {
+      code: 'owner_transition_forbidden',
+    });
+  }
+  if (target === 'cancelled') {
+    const reason =
+      typeof body.reason === 'string' && body.reason.trim()
+        ? requireString(body.reason, 'reason', { maxLength: 300 })
+        : undefined;
+    return cancelIndiaExpertBooking({
+      db,
+      userId,
+      bookingId: params.bookingId,
+      body: reason ? { reason } : {},
+      now: params.now,
+    });
+  }
+  const now = params.now ?? new Date();
+  const { record, booking } = await loadBookingRecord(db, userId, params.bookingId);
+  if (booking.status === 'completed') {
+    return { ok: true, booking };
+  }
+  if (booking.status !== 'confirmed') {
+    throw new CommerceError(409, 'Only a confirmed booking can be marked completed by its owner');
+  }
+  const timestamp = now.toISOString();
+  const updated = await db.updateIndiaRecord(userId, 'india_expert_booking', booking.id, {
+    ...record.data,
+    status: 'completed',
+    completedAt: booking.completedAt ?? timestamp,
+    updatedAt: timestamp,
+  });
+  if (!updated) {
+    throw new CommerceError(404, `Unknown booking: ${booking.id}`);
+  }
+  return { ok: true, booking: bookingFromRecord(updated) };
+}
+
 export async function cancelIndiaExpertBooking(params: {
   db: IndiaStore;
   userId: string;
@@ -1828,6 +1881,44 @@ export async function updateIndiaExpertPayoutStatus(params: {
     auditId,
     message: `Payout marked ${target}.`,
   };
+}
+
+/**
+ * Retries a failed payout by moving it back to `pending` (failed -> pending is
+ * the only retryable transition). Paid/pending/approved/cancelled payouts are
+ * rejected so an operator cannot double-pay.
+ */
+export async function retryIndiaExpertPayout(params: {
+  db: IndiaStore;
+  userId: string;
+  bookingId: string;
+  body?: Record<string, unknown>;
+  now?: Date;
+}): Promise<IndiaExpertPayoutTransitionResult> {
+  const { db, userId, body = {} } = params;
+  const { booking } = await loadBookingRecord(db, userId, params.bookingId);
+  if (booking.payoutStatus === 'pending' || booking.payoutStatus === 'approved') {
+    return {
+      ok: true,
+      idempotent: true,
+      payoutStatus: booking.payoutStatus,
+      booking,
+      message: `Payout is already ${booking.payoutStatus}.`,
+    };
+  }
+  if (booking.payoutStatus !== 'failed') {
+    throw new CommerceError(
+      409,
+      `Only a failed payout can be retried (current: ${booking.payoutStatus})`,
+    );
+  }
+  return updateIndiaExpertPayoutStatus({
+    db,
+    userId,
+    bookingId: params.bookingId,
+    body: { ...body, payoutStatus: 'pending' },
+    now: params.now,
+  });
 }
 
 export interface IndiaExpertRefundResult {

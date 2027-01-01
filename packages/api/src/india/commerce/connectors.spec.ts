@@ -654,3 +654,69 @@ describe('India connector live adapters', () => {
     ).rejects.toMatchObject({ status: 502, message: expect.stringContaining('Bad token') });
   });
 });
+
+describe('connector credential validation and expiry', () => {
+  it('rejects invalid credentials and already-expired expiry on connect', async () => {
+    const { store } = makeStore();
+    await expect(
+      connectIndiaConnector({
+        db: store,
+        userId: 'u1',
+        providerId: 'telegram',
+        body: { credentials: { token: '' } },
+        env: devEnv,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      connectIndiaConnector({
+        db: store,
+        userId: 'u1',
+        providerId: 'telegram',
+        body: { credentialExpiresAt: '2020-01-01T00:00:00.000Z' },
+        env: devEnv,
+        now: new Date('2026-12-22T00:00:00.000Z'),
+      }),
+    ).rejects.toMatchObject({ status: 400, details: { code: 'connector_credentials_expired' } });
+  });
+
+  it('stores credential metadata and blocks execution after expiry', async () => {
+    const { store } = makeStore();
+    const connected = await connectIndiaConnector({
+      db: store,
+      userId: 'u1',
+      providerId: 'telegram',
+      body: {
+        credentials: { botToken: 'secret-value' },
+        credentialExpiresAt: '2030-12-23T00:00:00.000Z',
+      },
+      env: devEnv,
+      now: new Date('2026-12-22T00:00:00.000Z'),
+    });
+    expect(connected.connection.credentialKeys).toEqual(['botToken']);
+    expect(connected.connection.credentialExpiresAt).toBe('2030-12-23T00:00:00.000Z');
+    expect(JSON.stringify(connected.connection)).not.toContain('secret-value');
+    const status = await getIndiaConnectorStatus({
+      db: store,
+      userId: 'u1',
+      providerId: 'telegram',
+      env: devEnv,
+    });
+    expect(status.connector).toMatchObject({
+      connected: true,
+      credentialsExpired: false,
+      credentialExpiresAt: '2030-12-23T00:00:00.000Z',
+    });
+    await store.updateIndiaRecord('u1', 'india_connector_connection', connected.connection.id, {
+      credentialExpiresAt: '2020-01-01T00:00:00.000Z',
+    });
+    await expect(
+      executeIndiaConnector({
+        db: store,
+        userId: 'u1',
+        providerId: 'telegram',
+        body: { operation: 'get_updates' },
+        env: devEnv,
+      }),
+    ).rejects.toMatchObject({ status: 409, details: { code: 'connector_credentials_expired' } });
+  });
+});

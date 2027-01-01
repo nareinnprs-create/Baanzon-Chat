@@ -2,8 +2,8 @@ import { Provider, createStore } from 'jotai';
 import { MemoryRouter } from 'react-router-dom';
 import { act, renderHook } from '@testing-library/react';
 import { chatFirstRoleAtom, chatFirstSlashStateAtom, roleOnboardingDismissedAtom } from '../state';
+import useChatFirstSlash, { buildAgentRunPath, safeClientPath } from '../useChatFirstSlash';
 import { voiceRealtimeOpenAtom } from '~/components/Voice/atoms';
-import useChatFirstSlash from '../useChatFirstSlash';
 
 const mockNavigate = jest.fn();
 jest.mock('react-router-dom', () => ({
@@ -637,6 +637,68 @@ describe('useChatFirstSlash', () => {
     expect(onClientAction).toHaveBeenCalledWith(
       { type: 'attachFile', fileId: 'file-1' },
       expect.objectContaining({ toolId: 'files' }),
+    );
+  });
+
+  it('rejects off-origin client action paths and keeps /mcp same-origin', () => {
+    expect(safeClientPath('/mcp?server=demo&connect=oauth')).toBe('/mcp?server=demo&connect=oauth');
+    expect(safeClientPath('//evil.example/mcp')).toBeNull();
+    expect(safeClientPath('https://evil.example/mcp')).toBeNull();
+    expect(safeClientPath('/mcp\\..\\evil')).toBeNull();
+    expect(buildAgentRunPath('/c/new?agent_id=a1', 'Quiz me')).toBe(
+      '/c/new?agent_id=a1&prompt=Quiz+me&submit=true',
+    );
+  });
+
+  it('opens MCP OAuth via a safe same-origin path and propagates /agent prompts', async () => {
+    const store = createStore();
+    const payloads = [
+      {
+        ok: false,
+        toolId: 'mcp',
+        code: 'OAUTH_REQUIRED',
+        title: 'Connect MCP',
+        summary: 'Connect demo.',
+        url: '/mcp?server=demo&connect=oauth',
+        clientAction: { type: 'open_mcp', url: '/mcp?server=demo&connect=oauth' },
+      },
+      {
+        ok: false,
+        toolId: 'mcp',
+        code: 'OAUTH_REQUIRED',
+        title: 'Connect MCP',
+        summary: 'Connect demo.',
+        url: 'https://evil.example/steal',
+        clientAction: { type: 'open_mcp', url: 'https://evil.example/steal' },
+      },
+      {
+        ok: true,
+        toolId: 'agents',
+        title: 'Run Agent',
+        summary: 'Ready.',
+        url: '/c/new?agent_id=agent-9',
+        clientAction: { type: 'runAgent', agentId: 'agent-9', prompt: 'Summarize this' },
+      },
+    ];
+    global.fetch = jest.fn(async () => okResponse(payloads.shift())) as unknown as typeof fetch;
+    const { result } = renderHook(() => useChatFirstSlash('new'), { wrapper: wrapper(store) });
+
+    await act(async () => {
+      await result.current.execute('/mcp demo');
+    });
+    expect(mockNavigate).toHaveBeenLastCalledWith('/mcp?server=demo&connect=oauth');
+
+    await act(async () => {
+      await result.current.execute('/mcp demo');
+    });
+    expect(mockNavigate).toHaveBeenLastCalledWith('/mcp');
+
+    await act(async () => {
+      await result.current.execute('/agent agent-9 Summarize this');
+    });
+    expect(mockNavigate).toHaveBeenLastCalledWith(
+      '/c/new?agent_id=agent-9&prompt=Summarize+this&submit=true',
+      { state: { prompt: 'Summarize this', submit: true } },
     );
   });
 });

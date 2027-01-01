@@ -2,6 +2,7 @@ import {
   APPROVAL_TOKEN_TTL_MS,
   createApprovalToken,
   createChatFirstRateLimiter,
+  createRedisChatFirstRateLimiter,
   hashApprovalInput,
   recordChatFirstAudit,
   verifyApprovalToken,
@@ -210,5 +211,36 @@ describe('chat-first rate limiter single-replica behaviour', () => {
     expect(first.check('u1', 100).allowed).toBe(true);
     expect(first.check('u1', 200).allowed).toBe(false);
     expect(second.check('u1', 200).allowed).toBe(true);
+  });
+
+  it('uses the shared Redis counter when available and falls back locally on error', async () => {
+    const counts = new Map<string, number>();
+    const redis = {
+      incr: jest.fn(async (key: string) => {
+        const next = (counts.get(key) ?? 0) + 1;
+        counts.set(key, next);
+        return next;
+      }),
+      pexpire: jest.fn(async () => 1),
+      pttl: jest.fn(async () => 500),
+    };
+    const limiter = createRedisChatFirstRateLimiter({ limit: 1, windowMs: 1000, redis });
+
+    const first = await limiter.checkAsync('u1', 100);
+    expect(first.allowed).toBe(true);
+    const second = await limiter.checkAsync('u1', 200);
+    expect(second.allowed).toBe(false);
+    expect(second.retryAfterMs).toBe(500);
+
+    const failing = {
+      incr: jest.fn(async () => {
+        throw new Error('redis down');
+      }),
+      pexpire: jest.fn(async () => 1),
+      pttl: jest.fn(async () => 500),
+    };
+    const fallback = createRedisChatFirstRateLimiter({ limit: 1, windowMs: 1000, redis: failing });
+    expect((await fallback.checkAsync('u2', 100)).allowed).toBe(true);
+    expect((await fallback.checkAsync('u2', 200)).allowed).toBe(false);
   });
 });

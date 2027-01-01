@@ -1,25 +1,7 @@
 import type { CreateEvalRunInput, IEvalRun } from '@librechat/data-schemas';
-import type { EvalService, EvalServiceDeps, EvalTargetInvokers } from './types';
+import type { EvalService, EvalServiceDeps } from './types';
 import type { EvalCaseResult } from './scoring';
 import { scoreCaseResults } from './scoring';
-
-/**
- * The wiring-provided stub invoker (A7.5): no clean agent/workflow transport is
- * injectable yet - `executeAgentRun` and the trigger actor are transport-coupled
- * (envelopes, enrollment, live connections), so routes/evals.js wires this and
- * every scored run fails with a `no transport` error until a real invoker lands.
- */
-export function createNoTransportEvalInvokers(
-  reason = 'no transport: no agent/workflow invoker is wired for evals',
-): EvalTargetInvokers {
-  const fail = async () => {
-    throw new Error(reason);
-  };
-  return {
-    invokeAgent: fail,
-    invokeWorkflow: fail,
-  };
-}
 
 /**
  * The eval-run lifecycle driver. Store and transports arrive injected; the

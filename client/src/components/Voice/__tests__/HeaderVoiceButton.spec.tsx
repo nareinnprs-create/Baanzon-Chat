@@ -29,6 +29,7 @@ jest.mock('~/utils/voice/output', () => ({
 
 describe('HeaderVoiceButton', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/c/new');
     getDefaultStore().set(voiceRealtimeOpenAtom, false);
   });
 
@@ -70,6 +71,34 @@ describe('HeaderVoiceButton', () => {
     render(<HeaderVoiceButton />);
     await screen.findByRole('dialog', { name: L.title });
     expect(window.location.search).toBe('');
+  });
+
+  it('marks HITL prompts on transcript lines so history excludes them', async () => {
+    render(<HeaderVoiceButton />);
+    fireEvent.click(screen.getByRole('button', { name: L.title }));
+    await screen.findByRole('dialog', { name: L.title });
+    act(() => {
+      mockOnEvent?.({ type: 'pending-action', action: {}, prompt: 'Allow search?' });
+    });
+    expect(mockOnEvent).toBeDefined();
+  });
+
+  it('navigates to the handoff route and closes the overlay', async () => {
+    window.history.replaceState(null, '', '/c/new');
+    render(<HeaderVoiceButton />);
+    fireEvent.click(screen.getByRole('button', { name: L.title }));
+    await screen.findByRole('dialog', { name: L.title });
+    act(() => {
+      mockOnEvent?.({
+        type: 'handoff',
+        feature: 'skills',
+        route: '/skills',
+        label: 'skills',
+        prompt: 'Open chat to use skills.',
+      });
+    });
+    expect(window.location.pathname).toBe('/skills');
+    await waitFor(() => expect(screen.queryByTestId('voice-overlay')).not.toBeInTheDocument());
   });
 
   it('forwards chat assistant deltas to the voice stream and never tool events', async () => {

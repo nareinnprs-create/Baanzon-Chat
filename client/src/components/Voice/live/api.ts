@@ -1,29 +1,13 @@
-import type { DiyaTurnErrorCode } from '~/components/Voice/api';
 import type { DiyaHistoryTurn } from '~/components/Voice/api';
 import type { LiveVisualAttachmentFrame } from './types';
+import { DiyaTurnError, codeForResponse, setOrbContextToken } from '~/components/Voice/api';
 import { voiceFetch } from '~/components/Voice/authFetch';
-import { DiyaTurnError } from '~/components/Voice/api';
-
-function codeForStatus(status: number): DiyaTurnErrorCode {
-  if (status === 503 || status === 404) {
-    return 'unavailable';
-  }
-  if (status === 401 || status === 403) {
-    return 'denied';
-  }
-  if (status === 429) {
-    return 'quota';
-  }
-  if (status >= 400 && status < 500) {
-    return 'invalid';
-  }
-  return 'upstream';
-}
 
 export interface VisualTurnResult {
   reply: string;
   conversationId?: string;
   language?: string;
+  voiceContextToken?: string;
 }
 
 /**
@@ -69,25 +53,31 @@ export async function requestVisualTurnDetailed(
     throw new DiyaTurnError('upstream');
   }
   if (!response.ok) {
-    throw new DiyaTurnError(codeForStatus(response.status));
+    throw new DiyaTurnError(await codeForResponse(response));
   }
   let reply: unknown;
   let responseConversationId: unknown;
   let responseLanguage: unknown;
+  let voiceContextToken: unknown;
   try {
     const data = (await response.json()) as {
       reply?: unknown;
       conversationId?: unknown;
       language?: unknown;
+      voiceContextToken?: unknown;
     };
     reply = data?.reply;
     responseConversationId = data?.conversationId;
     responseLanguage = data?.language;
+    voiceContextToken = data?.voiceContextToken;
   } catch {
     throw new DiyaTurnError('upstream');
   }
   if (typeof reply !== 'string' || reply.trim() === '') {
     throw new DiyaTurnError('upstream');
+  }
+  if (typeof voiceContextToken === 'string' && voiceContextToken) {
+    setOrbContextToken(voiceContextToken);
   }
   return {
     reply: reply.trim(),
@@ -97,6 +87,7 @@ export async function requestVisualTurnDetailed(
     ...(typeof responseLanguage === 'string' && responseLanguage
       ? { language: responseLanguage }
       : {}),
+    ...(typeof voiceContextToken === 'string' && voiceContextToken ? { voiceContextToken } : {}),
   };
 }
 

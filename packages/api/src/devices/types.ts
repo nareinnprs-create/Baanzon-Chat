@@ -98,6 +98,11 @@ export interface DeviceDataSource {
   listDevices(options?: ListDevicesOptions): Promise<DeviceRecord[]>;
   updateDevice(deviceId: string, patch: UpdateDeviceInput): Promise<DeviceRecord | null>;
   deleteDevice(deviceId: string): Promise<boolean>;
+  /** Invalidates sessions/refresh tokens bound to the revoked device. */
+  revokeSessionsForDevice?: (
+    device: DeviceRecord,
+    actor: { userId: string; tenantId?: string },
+  ) => Promise<unknown>;
 }
 
 export interface DevicesHandlers {

@@ -86,6 +86,8 @@ export interface BusinessHandlerDeps {
   upiVpa?: string;
   businessName?: string;
   enforcement?: BusinessEnforcementDeps;
+  /** Atomic seller-wide invoice number allocator; falls back to per-user max when absent. */
+  nextInvoiceNumber?: (params: { docType: string; userId: string; now: Date }) => Promise<string>;
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
   generateId?: () => string;

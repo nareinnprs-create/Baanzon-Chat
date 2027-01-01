@@ -661,4 +661,72 @@ describe('collab stream handler', () => {
     expect(state.statusCode).toBe(404);
     expect(deps.hub.subscribe).not.toHaveBeenCalled();
   });
+
+  it('scopes member lookups to the request tenant (COL-01)', async () => {
+    const deps = dataSource({
+      findUserByEmailOrUsername: jest.fn(async () => ({ id: OUTSIDER, name: 'Outsider' })),
+      findUserById: jest.fn(async (id) => ({ id, name: 'Member' })),
+    });
+    const handlers = createCollabHandlers(deps);
+    const { res, state } = mockResponse();
+    await handlers.inviteMember(
+      asUser(OWNER, {
+        params: { roomId: ROOM_ID },
+        body: { user: 'new@example.com' },
+      }),
+      res,
+    );
+    expect(state.statusCode).toBe(201);
+    expect(deps.findUserByEmailOrUsername).toHaveBeenCalledWith('new@example.com', TENANT);
+  });
+
+  it('lets only the owner update or delete a room (COL-02)', async () => {
+    const updateCollabRoom = jest.fn(async (_roomId, _actor, patch) =>
+      room({ name: patch.name ?? 'Launch room', description: patch.description ?? '' }),
+    );
+    const deleteCollabRoom = jest.fn(async () => true);
+    const deps = dataSource({ updateCollabRoom, deleteCollabRoom });
+    const handlers = createCollabHandlers(deps);
+
+    const editorUpdate = mockResponse();
+    await handlers.updateRoom(
+      asUser(EDITOR, { params: { roomId: ROOM_ID }, body: { name: 'Nope' } }),
+      editorUpdate.res,
+    );
+    expect(editorUpdate.state.statusCode).toBe(403);
+    expect(updateCollabRoom).not.toHaveBeenCalled();
+
+    const editorDelete = mockResponse();
+    await handlers.deleteRoom(asUser(EDITOR, { params: { roomId: ROOM_ID } }), editorDelete.res);
+    expect(editorDelete.state.statusCode).toBe(403);
+    expect(deleteCollabRoom).not.toHaveBeenCalled();
+
+    const ownerUpdate = mockResponse();
+    await handlers.updateRoom(
+      asUser(OWNER, {
+        params: { roomId: ROOM_ID },
+        body: { name: 'Renamed', description: 'Updated' },
+      }),
+      ownerUpdate.res,
+    );
+    expect(ownerUpdate.state.statusCode).toBe(200);
+    expect(updateCollabRoom).toHaveBeenCalledWith(ROOM_ID, OWNER, {
+      name: 'Renamed',
+      description: 'Updated',
+    });
+
+    const ownerDelete = mockResponse();
+    await handlers.deleteRoom(asUser(OWNER, { params: { roomId: ROOM_ID } }), ownerDelete.res);
+    expect(ownerDelete.state.statusCode).toBe(200);
+    expect(ownerDelete.state.body).toEqual({ deleted: true });
+    expect(deleteCollabRoom).toHaveBeenCalledWith(ROOM_ID, OWNER);
+  });
+
+  it('passes a presence TTL when reading room presence (COL-03)', async () => {
+    const deps = dataSource();
+    const handlers = createCollabHandlers(deps);
+    const { res } = mockResponse();
+    await handlers.getRoom(asUser(OWNER, { params: { roomId: ROOM_ID } }), res);
+    expect(deps.listCollabPresence).toHaveBeenCalledWith(ROOM_ID, { staleAfterMs: 60000 });
+  });
 });

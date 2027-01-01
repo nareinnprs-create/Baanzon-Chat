@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import useDiyaVoice, { DIYA_TURN_TIMEOUT_MS } from '~/hooks/useDiyaVoice';
 import { createDiyaTextStream } from '~/hooks/Chat/diyaChatBridge';
 import { voiceTranscriptsAtom } from '~/components/Voice/atoms';
+import { setOrbContextToken } from '~/components/Voice/api';
 import { getFallbackPlayer } from '~/utils/voice/output';
 
 /**
@@ -641,6 +642,149 @@ describe('useDiyaVoice (server audio)', () => {
       await new Promise((resolve) => setTimeout(resolve, 120));
     });
     expect(ttsTexts(fetchMock)).toEqual(['First sentence.']);
+    act(() => result.current.stop());
+  });
+
+  it('keeps speaking when the microphone is muted mid-reply', async () => {
+    const longReply = 'First sentence here. '.repeat(15);
+    const ttsCalls = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url) === '/api/voice/tts').length;
+    const { result } = renderVoice({
+      turn: jest.fn(() => Promise.resolve(longReply)),
+      turnTimeoutMs: 5000,
+    });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(ttsCalls()).toBe(1), { timeout: 4000 });
+    await waitFor(() => expect(result.current.status).toBe('speaking'), { timeout: 2000 });
+
+    act(() => result.current.setMuted(true));
+    await releasePlayback();
+    await waitFor(() => expect(ttsCalls()).toBe(2), { timeout: 4000 });
+    await releasePlayback();
+    await waitFor(() => expect(result.current.status).toBe('muted'), { timeout: 4000 });
+    act(() => result.current.stop());
+  });
+
+  it('ends the current utterance without ending the session', async () => {
+    const { result, turn } = renderVoice({ turnTimeoutMs: 5000 });
+    await act(async () => {
+      await result.current.start();
+    });
+    mockVadState.level = 0.9;
+    await waitFor(() => expect(FakeRecorder.instances.length).toBeGreaterThan(0), {
+      timeout: 2000,
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    act(() => result.current.endUtterance());
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    expect(result.current.status).not.toBe('idle');
+    mockVadState.level = 0;
+    act(() => result.current.stop());
+  });
+
+  it('clears a streaming assistant line when the turn resolves after abort', async () => {
+    const stream = createDiyaTextStream();
+    let resolveTurn: ((reply: string) => void) | undefined;
+    const turn = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveTurn = resolve;
+        }),
+    );
+    const { result, store } = renderVoice({ turn, stream, turnTimeoutMs: 5000 });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    act(() => {
+      store.set(voiceTranscriptsAtom, [
+        {
+          id: 'chat-assistant-1',
+          role: 'assistant',
+          text: 'Partial sentence. ',
+          final: false,
+          at: 1,
+        },
+      ]);
+    });
+    act(() => stream.push('Partial sentence. '));
+    await waitFor(
+      () =>
+        expect(
+          result.current.transcripts.some(
+            (line) => line.role === 'assistant' && line.final === false,
+          ),
+        ).toBe(true),
+      { timeout: 4000 },
+    );
+    act(() => result.current.interrupt());
+    resolveTurn?.('Partial sentence. Full.');
+    await waitFor(
+      () =>
+        expect(
+          result.current.transcripts.some(
+            (line) => line.role === 'assistant' && line.final === false,
+          ),
+        ).toBe(false),
+      { timeout: 4000 },
+    );
+    mockVadState.level = 0;
+    act(() => result.current.stop());
+  });
+
+  it('excludes HITL prompt lines from model history', async () => {
+    const { result, store, turn } = renderVoice({ turnTimeoutMs: 5000 });
+    act(() => {
+      store.set(voiceTranscriptsAtom, [
+        { id: 'u-1', role: 'user', text: 'send mail', final: true, at: 1 },
+        {
+          id: 'chat-assistant-1',
+          role: 'assistant',
+          text: 'Allow send_email? Say yes to approve or no to reject.',
+          final: true,
+          at: 2,
+          hitlPrompt: true,
+        },
+        { id: 'a-2', role: 'assistant', text: 'Done.', final: true, at: 3 },
+      ]);
+    });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    const history = (turn.mock.calls[0] as unknown[])[1] as Array<{ content?: string }>;
+    expect(history.map((line) => line.content)).not.toContain(
+      'Allow send_email? Say yes to approve or no to reject.',
+    );
+    expect(history.length).toBeGreaterThan(0);
+    act(() => result.current.stop());
+  });
+
+  it('passes the latest server-signed orb context token to /tts', async () => {
+    setOrbContextToken('orb-token-turn');
+    const { result } = renderVoice({
+      turn: jest.fn(() => Promise.resolve('Fallback reply.')),
+      turnTimeoutMs: 5000,
+    });
+    await act(async () => {
+      await result.current.start();
+    });
+    await triggerTurn(result);
+    await waitFor(() => expect(ttsTexts(fetchMock)).toEqual(['Fallback reply.']), {
+      timeout: 4000,
+    });
+    const ttsCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/voice/tts');
+    const body = JSON.parse(String((ttsCall?.[1] as RequestInit | undefined)?.body));
+    expect(body.voiceContextToken).toBe('orb-token-turn');
+    await releasePlayback();
+    setOrbContextToken(null);
     act(() => result.current.stop());
   });
 

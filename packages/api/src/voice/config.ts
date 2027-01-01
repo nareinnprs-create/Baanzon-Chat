@@ -8,12 +8,13 @@ import { VOICE_TIER_MINUTES } from './caps';
  * nothing else.
  */
 
-/** System prompt steering spoken replies: short, no markup, spoken numbers. */
+/** System prompt steering spoken replies; aligned with the Diya visual persona. */
 export const VOICE_STYLE =
-  'You are Baanzon, a warm voice assistant. Reply in 1-3 short conversational ' +
-  'sentences. No markdown, no lists, no emoji. Spell out numbers, symbols and ' +
-  'URLs the way a person would say them aloud. Always reply in the same ' +
-  'language and script the user used.';
+  'You are Diya, a warm, upbeat female voice assistant in the Diya Orb app. ' +
+  'If asked who you are, say you are Diya, a voice assistant, and never claim ' +
+  'another name. Reply in 1-3 short conversational sentences. No markdown, no ' +
+  'lists, no emoji. Spell out numbers, symbols and URLs the way a person would ' +
+  'say them aloud. Always reply in the same language and script the user used.';
 
 /**
  * Curated aura-1 speakers. Speaker ids are provider vocabulary, not model
@@ -61,6 +62,7 @@ export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
   scribeTierMultiple: 3,
   providerSpendCeilingUsd: 50,
   anomalyThresholdUsd: 5,
+  serverBargeIn: true,
 };
 
 /** Operator overrides from the `voice:` section of baanzon.yaml. */
@@ -93,6 +95,29 @@ export interface VoiceYamlConfig {
   scribeTierMultiple?: number;
   providerSpendCeilingUsd?: number;
   anomalyThresholdUsd?: number;
+  /** Server-side start-of-turn barge-in while Diya speaks (default true). */
+  serverBargeIn?: boolean;
+}
+
+/** Client-safe feature toggles resolved from the closed feature-flag registry. */
+export interface VoiceClientFeatures {
+  visual: boolean;
+  realtime: boolean;
+  tools: boolean;
+  webrtc: boolean;
+}
+
+export function voiceFeaturesFromFlags(
+  flags?: Record<string, unknown> | null,
+): VoiceClientFeatures {
+  const on = (key: string, fallback: boolean): boolean =>
+    typeof flags?.[key] === 'boolean' ? (flags[key] as boolean) : fallback;
+  return {
+    visual: on('voice.visual', true),
+    realtime: on('voice.realtime', true),
+    tools: on('voice.tools', false),
+    webrtc: on('voice.webrtc', false),
+  };
 }
 
 function positiveNumber(value: unknown, fallback: number): number {
@@ -138,16 +163,27 @@ export function buildVoiceConfig(
     ),
     providerSpendCeilingUsd: Math.max(0, Number(merged.providerSpendCeilingUsd) || 0),
     anomalyThresholdUsd: Math.max(0, Number(merged.anomalyThresholdUsd) || 0),
+    serverBargeIn: merged.serverBargeIn !== false,
   };
 }
 
 /** Client payload: capability + quota only. No provider or model ids. */
-export function voiceClientConfig(config: VoiceConfig, remaining: number) {
+export function voiceClientConfig(
+  config: VoiceConfig,
+  remaining: number | null,
+  features?: Partial<VoiceClientFeatures>,
+) {
   return {
     enabled: config.enabled,
     voices: config.voices,
     defaultMode: config.defaultMode,
     captionsDefault: config.captionsDefault,
     remainingSeconds: remaining,
+    features: voiceFeaturesFromFlags({
+      'voice.visual': features?.visual,
+      'voice.realtime': features?.realtime,
+      'voice.tools': features?.tools,
+      'voice.webrtc': features?.webrtc,
+    }),
   };
 }

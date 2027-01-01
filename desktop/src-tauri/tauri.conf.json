@@ -31,7 +31,7 @@
       "showMenuOnRightClick": true
     },
     "security": {
-      "csp": "default-src 'self' https://baanzonchat.opraiz.com; script-src 'self' 'unsafe-inline' https://baanzonchat.opraiz.com; style-src 'self' 'unsafe-inline' https://baanzonchat.opraiz.com; img-src 'self' data: blob: https:; font-src 'self' data: https://baanzonchat.opraiz.com; connect-src 'self' https://baanzonchat.opraiz.com wss://baanzonchat.opraiz.com; media-src 'self' blob: https://baanzonchat.opraiz.com; worker-src 'self' blob:; frame-src 'self' https://baanzonchat.opraiz.com; object-src 'none'; base-uri 'self'; form-action 'self' https://baanzonchat.opraiz.com; frame-ancestors 'none'"
+      "csp": "default-src 'self' https://baanzonchat.opraiz.com; script-src 'self' https://baanzonchat.opraiz.com; style-src 'self' 'unsafe-inline' https://baanzonchat.opraiz.com; img-src 'self' data: blob: https:; font-src 'self' data: https://baanzonchat.opraiz.com; connect-src 'self' https://baanzonchat.opraiz.com wss://baanzonchat.opraiz.com; media-src 'self' blob: https://baanzonchat.opraiz.com; worker-src 'self' blob:; frame-src 'self' https://baanzonchat.opraiz.com; object-src 'none'; base-uri 'self'; form-action 'self' https://baanzonchat.opraiz.com; frame-ancestors 'none'"
     }
   },
   "plugins": {

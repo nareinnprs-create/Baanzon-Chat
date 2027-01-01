@@ -1,6 +1,6 @@
 import type { CreateEvalRunInput, IEvalRun } from '@librechat/data-schemas';
 import type { EvalRunStore } from './types';
-import { createEvalService, createNoTransportEvalInvokers } from './service';
+import { createEvalService } from './service';
 
 let counter = 0;
 
@@ -224,18 +224,6 @@ describe('createEvalService', () => {
           { type: 'tool', name: 'calculator', args: { x: 1 }, result: '1', durationMs: 10 },
         ],
       }),
-    );
-  });
-});
-
-describe('createNoTransportEvalInvokers', () => {
-  it('throws a no-transport error for both invocation kinds', async () => {
-    const invokers = createNoTransportEvalInvokers();
-    await expect(invokers.invokeAgent({ agentId: 'a', input: 'x' })).rejects.toThrow(
-      'no transport',
-    );
-    await expect(invokers.invokeWorkflow({ workflowId: 'w', input: 'x' })).rejects.toThrow(
-      'no transport',
     );
   });
 });

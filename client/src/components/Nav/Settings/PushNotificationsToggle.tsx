@@ -15,6 +15,10 @@ export default function PushNotificationsToggle() {
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const pushAvailable = pushConfig?.enabled === true && Boolean(pushConfig.publicKey);
+  const pushSupported =
+    typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window;
+  const permissionDenied =
+    typeof Notification !== 'undefined' && Notification.permission === 'denied';
 
   useEffect(() => {
     if (!pushAvailable) {
@@ -60,18 +64,25 @@ export default function PushNotificationsToggle() {
     }
   };
 
+  let disabledReason: string | null = null;
+  if (!pushSupported) {
+    disabledReason = localize('com_ui_push_notifications_unsupported');
+  } else if (permissionDenied) {
+    disabledReason = localize('com_ui_push_permission_denied');
+  }
+
   return (
     <div className="flex items-center justify-between">
       <div>
         <div id="push-notifications-label">{localize('com_ui_push_notifications')}</div>
         <div id="push-notifications-description" className="mt-1 text-xs text-text-secondary">
-          {localize('com_ui_push_notifications_description')}
+          {disabledReason ?? localize('com_ui_push_notifications_description')}
         </div>
       </div>
       <Switch
         checked={enabled}
         onCheckedChange={onToggle}
-        disabled={busy}
+        disabled={busy || disabledReason != null}
         aria-labelledby="push-notifications-label"
         aria-describedby="push-notifications-description"
       />

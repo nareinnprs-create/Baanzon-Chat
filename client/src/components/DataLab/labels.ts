@@ -119,6 +119,7 @@ export const DATA_LAB_LABELS = {
   pythonOutput: pendingLabel('com_ui_data_lab_python_output'),
   pythonStderr: pendingLabel('com_ui_data_lab_python_stderr'),
   pythonEmptyOutput: pendingLabel('com_ui_data_lab_python_empty_output'),
+  pythonEmptyState: pendingLabel('com_ui_data_lab_python_empty_state'),
   pythonNotConfigured: pendingLabel('com_ui_data_lab_python_not_configured'),
   pythonFailed: pendingLabel('com_ui_data_lab_python_failed'),
   pythonExitCode: pendingLabel('com_ui_data_lab_python_exit_code'),

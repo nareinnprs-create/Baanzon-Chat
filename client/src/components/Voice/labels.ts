@@ -50,6 +50,7 @@ const KEYS = {
   turnDenied: 'com_ui_voice_turn_denied',
   turnInvalid: 'com_ui_voice_turn_invalid',
   turnUpstream: 'com_ui_voice_turn_upstream',
+  turnRateLimited: 'com_ui_voice_turn_rate_limited',
   speakFailed: 'com_ui_voice_speak_failed',
   turnTimeout: 'com_ui_voice_turn_timeout',
   retry: 'com_ui_voice_retry',
@@ -95,6 +96,11 @@ const KEYS = {
   consentScreen: 'com_ui_voice_consent_screen',
   consentPrivacy: 'com_ui_voice_consent_privacy',
   consentCancel: 'com_ui_voice_consent_cancel',
+  sessionSummary: 'com_ui_voice_session_summary',
+  actionItems: 'com_ui_voice_action_items',
+  pendingAction: 'com_ui_voice_pending_action',
+  pendingActionCta: 'com_ui_voice_pending_action_cta',
+  toolApprovalSpoken: 'com_ui_voice_tool_approval_spoken',
 } as const satisfies Record<string, string>;
 
 export type VoiceLabelKey = keyof typeof KEYS;
@@ -133,6 +139,12 @@ const DEFAULTS: Partial<Record<VoiceLabelKey, string>> = {
   consentPrivacy:
     'Only frames captured while you share are sent with your next voice question. You can pause, blur or stop anytime.',
   consentCancel: 'Cancel',
+  turnRateLimited: 'Too many voice requests right now. Please wait a moment and try again.',
+  sessionSummary: 'Session summary',
+  actionItems: 'Carried forward',
+  pendingAction: 'Waiting for your decision in chat',
+  pendingActionCta: 'Review in chat',
+  toolApprovalSpoken: '{{tool}} needs approval. {{reason}}',
 };
 
 /** i18next's typed resources only know keys already present in translation.json. */

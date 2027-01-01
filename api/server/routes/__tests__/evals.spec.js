@@ -8,6 +8,7 @@ jest.mock('@librechat/api', () => ({
   createEvalInvokers: (...args) => mockCreateEvalInvokers(...args),
   createEvalHandlers: (...args) => mockCreateEvalHandlers(...args),
   createEvalService: (...args) => mockCreateEvalService(...args),
+  getRequestMemories: jest.fn(async () => ({ withKeys: 'Prefers Marathi.' })),
 }));
 
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {
@@ -38,6 +39,8 @@ jest.mock('~/models', () => ({
   getAgent: jest.fn(),
   getWorkflow: jest.fn(),
   getWorkflowRun: jest.fn(),
+  getFormattedMemories: jest.fn(),
+  listIndiaRecords: jest.fn(),
 }));
 
 const express = require('express');
@@ -178,5 +181,23 @@ describe('evals route wiring', () => {
       signal: AbortSignal.timeout(5000),
     });
     expect(toolset).toBeNull();
+  });
+
+  it('wires memory loading for memory-enabled agents', async () => {
+    mockCreateEvalInvokers.mockReturnValue({});
+    await request(app())
+      .post('/runs')
+      .send({ agentId: 'agent-1', datasetName: 'Default', dataset: { cases: [] } });
+    const deps = mockCreateEvalInvokers.mock.calls[0][0];
+    expect(typeof deps.loadAgentMemories).toBe('function');
+    const req = { user: { id: 'user-1' }, body: {} };
+    await expect(
+      deps.loadAgentMemories({
+        req,
+        agentId: 'agent-1',
+        agent: { memory: true, memory_scope: 'agent' },
+        signal: AbortSignal.timeout(5000),
+      }),
+    ).resolves.toBe('Prefers Marathi.');
   });
 });

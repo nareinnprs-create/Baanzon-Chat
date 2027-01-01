@@ -42,6 +42,7 @@ const {
   listActiveSessions,
   deleteSessionForUser,
   deleteAllUserSessions,
+  bumpPasswordVersion,
   recordAuditEntry,
 } = require('~/models');
 
@@ -55,6 +56,7 @@ const sessionHandlers = createSessionHandlers({
   listActiveSessions,
   deleteSessionForUser,
   deleteAllUserSessions,
+  bumpPasswordVersion,
 });
 
 const securityPreferences = createSecurityPreferencesHandlers({

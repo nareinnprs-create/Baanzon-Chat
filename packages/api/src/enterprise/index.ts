@@ -6,3 +6,4 @@ export * from './domains';
 export * from './compliance';
 export * from './ipAllowlist';
 export * from './residency';
+export * from './sso';

@@ -40,6 +40,57 @@ const updateMemberSchema = z.object({
   status: z.enum(['active', 'invited', 'suspended']).optional(),
 });
 
+const inviteMemberSchema = z.object({
+  email: z.string().trim().email().max(200),
+  role: z.enum(['admin', 'member', 'viewer']).optional(),
+});
+
+/** Explicit role → workspace access and seat mapping for UI/API consumers. */
+export const ORGANIZATION_ROLE_ACCESS_MAP: Record<
+  'viewer' | 'member' | 'admin' | 'owner',
+  {
+    workspaceRole: 'viewer' | 'member' | 'admin' | 'owner';
+    seats: number;
+    canManageMembers: boolean;
+    canManageBilling: boolean;
+    canManageOrganization: boolean;
+    canCreateWorkspaces: boolean;
+  }
+> = {
+  viewer: {
+    workspaceRole: 'viewer',
+    seats: 1,
+    canManageMembers: false,
+    canManageBilling: false,
+    canManageOrganization: false,
+    canCreateWorkspaces: false,
+  },
+  member: {
+    workspaceRole: 'member',
+    seats: 1,
+    canManageMembers: false,
+    canManageBilling: false,
+    canManageOrganization: false,
+    canCreateWorkspaces: false,
+  },
+  admin: {
+    workspaceRole: 'admin',
+    seats: 1,
+    canManageMembers: true,
+    canManageBilling: false,
+    canManageOrganization: false,
+    canCreateWorkspaces: true,
+  },
+  owner: {
+    workspaceRole: 'owner',
+    seats: 1,
+    canManageMembers: true,
+    canManageBilling: true,
+    canManageOrganization: true,
+    canCreateWorkspaces: true,
+  },
+};
+
 interface Actor {
   userId: string;
   tenantId?: string;
@@ -456,6 +507,124 @@ export function createOrganizationHandlers(deps: OrganizationDataSource): Organi
     }
   }
 
+  async function inviteMember(req: ServerRequest, res: Response): Promise<Response> {
+    const actor = resolveActor(req, res);
+    if (!actor) return res;
+    const access = await resolveOrgAccess(req, res, actor);
+    if (!access) return res;
+    if (!authorized(res, access, 'admin')) return res;
+    const parsed = inviteMemberSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: describeIssue(parsed.error) });
+    }
+    if (!deps.findUserByEmail) {
+      return res.status(501).json({ error: 'Email invitations are not available' });
+    }
+    const email = parsed.data.email.toLowerCase();
+    const role = parsed.data.role ?? 'member';
+    try {
+      const invited = await deps.findUserByEmail(email);
+      if (!invited) {
+        return res.status(404).json({ error: 'No account found for that email' });
+      }
+      const organizationId = toIdString(access.organization._id);
+      if (toIdString(access.organization.owner) === invited.id) {
+        return res.status(403).json({ error: 'Only the organization owner can change the owner' });
+      }
+      const existing = await deps.getMembership(organizationId, invited.id);
+      if (existing && existing.status === 'active') {
+        return res.status(409).json({ error: 'User is already a member' });
+      }
+      const membership = await deps.addMembership({
+        organizationId,
+        userId: invited.id,
+        role,
+        status: 'invited',
+        invitedBy: actor.userId,
+      });
+      if (deps.notify) {
+        try {
+          await deps.notify({
+            userId: invited.id,
+            organizationId,
+            organizationName: access.organization.name,
+            role,
+            invitedBy: actor.userId,
+            kind: 'invited',
+          });
+        } catch (error) {
+          logger.warn('[organizations] invite notification failed', error);
+        }
+      }
+      return res.status(201).json(serializeMembership(membership));
+    } catch (error) {
+      logger.error('[organizations] Error inviting organization member', error);
+      return res.status(500).json({ error: 'Error inviting organization member' });
+    }
+  }
+
+  async function acceptInvite(req: ServerRequest, res: Response): Promise<Response> {
+    const actor = resolveActor(req, res);
+    if (!actor) return res;
+    const { organizationId } = req.params as { organizationId?: string };
+    if (!organizationId || !isValidObjectIdString(organizationId)) {
+      return res.status(400).json({ error: 'Invalid organizationId' });
+    }
+    try {
+      const organization = await deps.getOrganization(organizationId);
+      if (!organization || !matchesTenant(organization.tenantId, actor.tenantId)) {
+        return res.status(404).json({ error: 'Organization not found' });
+      }
+      const membership = await deps.getMembership(organizationId, actor.userId);
+      if (!membership) {
+        return res.status(404).json({ error: 'Invitation not found' });
+      }
+      if (membership.status === 'active') {
+        return res.status(200).json({ ...serializeMembership(membership), idempotent: true });
+      }
+      if (membership.status !== 'invited') {
+        return res.status(403).json({ error: 'Invitation is not active' });
+      }
+      const updated = await deps.updateMembership(organizationId, actor.userId, {
+        status: 'active',
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Invitation not found' });
+      }
+      if (deps.notify && membership.invitedBy) {
+        try {
+          await deps.notify({
+            userId: toIdString(membership.invitedBy),
+            organizationId,
+            organizationName: organization.name,
+            role: (updated.role ?? 'member') as 'admin' | 'member' | 'viewer',
+            invitedBy: actor.userId,
+            kind: 'accepted',
+          });
+        } catch (error) {
+          logger.warn('[organizations] invite acceptance notification failed', error);
+        }
+      }
+      return res.status(200).json(serializeMembership(updated));
+    } catch (error) {
+      logger.error('[organizations] Error accepting organization invite', error);
+      return res.status(500).json({ error: 'Error accepting organization invite' });
+    }
+  }
+
+  async function getAccessMap(req: ServerRequest, res: Response): Promise<Response> {
+    const actor = resolveActor(req, res);
+    if (!actor) return res;
+    const access = await resolveOrgAccess(req, res, actor);
+    if (!access) return res;
+    return res.status(200).json({
+      organizationId: toIdString(access.organization._id),
+      role: access.role,
+      roles: ORGANIZATION_ROLE_ACCESS_MAP,
+      seatCount: access.role === 'owner' ? 1 : ORGANIZATION_ROLE_ACCESS_MAP[access.role].seats,
+    });
+  }
+
   return {
     list,
     create,
@@ -466,5 +635,8 @@ export function createOrganizationHandlers(deps: OrganizationDataSource): Organi
     addMember,
     updateMember,
     removeMember,
+    inviteMember,
+    acceptInvite,
+    getAccessMap,
   };
 }

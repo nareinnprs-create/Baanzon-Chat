@@ -98,6 +98,7 @@ describe('createNotificationProducer', () => {
         eventType: 'run.completed',
         state: 'completed',
         at: '2026-01-01T00:00:00.000Z',
+        dedupeKey: 'workflow_run:run-1:run.completed',
       },
     });
     expect(published).toHaveLength(1);

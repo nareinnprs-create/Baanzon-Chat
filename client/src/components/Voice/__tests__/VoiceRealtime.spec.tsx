@@ -5,6 +5,10 @@ import { VoiceRealtimeOverlay } from '../VoiceRealtime';
 import { voiceRealtimeOpenAtom } from '../atoms';
 import { VOICE_LABELS as L } from '../labels';
 
+jest.mock('~/hooks/AuthContext', () => ({
+  useAuthToken: () => 'tok-123',
+}));
+
 const mockSessionState = {
   status: 'connecting' as VoiceStatus,
   error: null as string | null,

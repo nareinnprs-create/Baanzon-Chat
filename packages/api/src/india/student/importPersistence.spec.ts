@@ -224,4 +224,28 @@ describe('student import persistence (E1)', () => {
       }),
     ).rejects.toThrow('parsed import result is required');
   });
+
+  it('dedupes repeated imports and exposes attendance rows', async () => {
+    const { store, rows } = makeStore();
+    const { listStudentAttendance } = require('./importPersistence');
+    const parsed = parseStudentImport({
+      kind: 'attendance',
+      content: 'Course Code,Attended,Total\nCS101,34,40\nCS102,10,20\n',
+    });
+    const first = await persistStudentImport({ db: store, userId: USER_ID, parsed, now: NOW });
+    expect(first.created).toEqual({ timetable: 0, attendance: 2 });
+    expect(first.idempotent).toBe(false);
+    const second = await persistStudentImport({
+      db: store,
+      userId: USER_ID,
+      parsed,
+      now: new Date('2026-12-28T10:00:00.000Z'),
+    });
+    expect(second.created).toEqual({ timetable: 0, attendance: 0 });
+    expect(second.idempotent).toBe(true);
+    expect([...rows.values()].filter((row) => row.kind === 'india_attendance')).toHaveLength(2);
+    const listed = await listStudentAttendance({ db: store, userId: USER_ID });
+    expect(listed).toHaveLength(2);
+    expect(listed[0]).toMatchObject({ courseCode: 'CS101', present: 34, total: 40 });
+  });
 });

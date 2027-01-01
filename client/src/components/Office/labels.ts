@@ -64,6 +64,8 @@ export const OFFICE_LABELS = {
   blockLanguageLabel: 'com_ui_office_block_language_label',
   blockCodeLabel: 'com_ui_office_block_code_label',
   blockUrlLabel: 'com_ui_office_block_url_label',
+  blockUrlPlaceholder: 'com_ui_office_block_url_placeholder',
+  blockImageUrlPlaceholder: 'com_ui_office_block_image_url_placeholder',
   blockAltLabel: 'com_ui_office_block_alt_label',
   blockCaptionLabel: 'com_ui_office_block_caption_label',
   blockLinkTextLabel: 'com_ui_office_block_link_text_label',
@@ -138,6 +140,9 @@ export const OFFICE_LABELS = {
   commentSave: 'com_ui_office_comment_save',
   commentCancel: 'com_ui_office_comment_cancel',
   commentUpdateFailed: 'com_ui_office_comment_update_failed',
+  limitsHelp: 'com_ui_office_limits_help',
+  importTooLarge: 'com_ui_office_import_too_large',
+  exportTooLarge: 'com_ui_office_export_too_large',
 } as const;
 
 export type OfficeLabelKey = (typeof OFFICE_LABELS)[keyof typeof OFFICE_LABELS];

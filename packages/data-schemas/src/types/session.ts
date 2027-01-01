@@ -1,6 +1,16 @@
 import type { Document, Types } from 'mongoose';
 
-export interface ISession extends Document {
+export interface SessionDeviceMetadata {
+  deviceId?: string;
+  deviceName?: string;
+  platform?: string;
+  os?: string;
+  browser?: string;
+  userAgent?: string;
+  ipAddress?: string;
+}
+
+export interface ISession extends Document, SessionDeviceMetadata {
   refreshTokenHash: string;
   expiration: Date;
   user: Types.ObjectId;
@@ -11,13 +21,13 @@ export interface ISession extends Document {
   lastSeenAt?: Date;
 }
 
-export interface CreateSessionOptions {
+export interface CreateSessionOptions extends SessionDeviceMetadata {
   expiration?: Date;
   /** Duration in milliseconds for session expiry. Default: 7 days */
   expiresIn?: number;
 }
 
-export interface UpsertSessionOptions {
+export interface UpsertSessionOptions extends SessionDeviceMetadata {
   expiration: Date;
   tenantId?: string;
 }
@@ -48,7 +58,7 @@ export interface DeleteAllSessionsOptions {
 }
 
 /** Safe projection of a session row for user-facing session lists (no token hash). */
-export interface SessionSummary {
+export interface SessionSummary extends SessionDeviceMetadata {
   _id: unknown;
   expiration: Date;
   tenantId?: string;

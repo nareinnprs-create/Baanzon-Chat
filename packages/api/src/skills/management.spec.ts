@@ -358,6 +358,28 @@ it('reuses the authorized Skill for SKILL.md reads', async () => {
   expect(response.body.content).toBe('Original instructions');
   expect(readSkill).toHaveBeenCalledTimes(1);
 });
+it('serves cached skill file content when storage has no download stream', async () => {
+  await inTenant(async () => {
+    await db.upsertSkillFile({
+      skillId,
+      relativePath: 'notes/cached.md',
+      file_id: 'file-cached',
+      filename: 'cached.md',
+      filepath: '/tmp/cached.md',
+      source: 'local',
+      mimeType: 'text/markdown',
+      bytes: 11,
+      author,
+      tenantId,
+    });
+    await db.updateSkillFileContent(skillId, 'notes/cached.md', {
+      content: 'cached body',
+      isBinary: false,
+    });
+  });
+  const response = await request(app).get(`/skills/${skillId}/files/notes/cached.md`).expect(200);
+  expect(response.body.content).toBe('cached body');
+});
 it.each(['1e2', '0x10'])('honors normalized pagination for limit=%s', async (limit) => {
   canManage = true;
   await inTenant(() =>

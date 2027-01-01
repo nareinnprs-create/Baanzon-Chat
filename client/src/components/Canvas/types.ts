@@ -25,6 +25,8 @@ export type CanvasDocument = {
   blocks: CanvasBlock[];
   /** ISO timestamp supplied by the loader; omitted when the reducer creates one. */
   updatedAt?: string;
+  /** Review comments persisted alongside the document in artifact revisions. */
+  comments?: CanvasComment[];
 };
 
 /** A character range the user highlighted inside a single block. */

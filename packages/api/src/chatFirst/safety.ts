@@ -24,6 +24,72 @@ export interface RateLimiter {
   reset(): void;
 }
 
+export interface RedisRateLimiter extends RateLimiter {
+  /** Shared-store check used when `USE_REDIS` is enabled; falls back locally on error. */
+  checkAsync(userId: string, now?: number): Promise<RateLimitDecision>;
+}
+
+export interface RedisRateLimiterClient {
+  incr(key: string): Promise<number>;
+  pexpire(key: string, ms: number): Promise<number | unknown>;
+  pttl(key: string): Promise<number>;
+}
+
+/**
+ * Redis-backed sliding fixed-window limiter for chat-first execute. Uses
+ * INCR + PEXPIRE so limits hold across replicas when `USE_REDIS` is enabled;
+ * any Redis error falls back to the in-process limiter rather than failing open.
+ */
+export function createRedisChatFirstRateLimiter(
+  options: RateLimiterOptions & {
+    redis?: RedisRateLimiterClient | null;
+    prefix?: string;
+  },
+): RedisRateLimiter {
+  const local = createChatFirstRateLimiter(options);
+  const prefix = options.prefix ?? 'chatFirst:execute:';
+  const redis = options.redis ?? null;
+
+  async function checkAsync(userId: string, now = Date.now()): Promise<RateLimitDecision> {
+    if (!redis) {
+      return local.check(userId, now);
+    }
+    const key = String(userId || 'anonymous');
+    try {
+      const redisKey = `${prefix}${key}:${Math.floor(now / options.windowMs)}`;
+      const count = await redis.incr(redisKey);
+      let ttl = await redis.pttl(redisKey);
+      if (ttl < 0) {
+        await redis.pexpire(redisKey, options.windowMs);
+        ttl = options.windowMs;
+      }
+      if (count > options.limit) {
+        return {
+          allowed: false,
+          limit: options.limit,
+          remaining: 0,
+          retryAfterMs: Math.max(0, ttl),
+        };
+      }
+      return {
+        allowed: true,
+        limit: options.limit,
+        remaining: Math.max(0, options.limit - count),
+        retryAfterMs: 0,
+      };
+    } catch (error) {
+      logger.warn('[chatFirst] Redis rate limiter unavailable, using local bucket:', error);
+      return local.check(userId, now);
+    }
+  }
+
+  return {
+    check: (userId, now) => local.check(userId, now),
+    checkAsync,
+    reset: () => local.reset(),
+  };
+}
+
 export interface RateLimiterOptions {
   limit: number;
   windowMs: number;

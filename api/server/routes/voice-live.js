@@ -13,10 +13,14 @@ const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const {
   runVisualTurn,
+  createRedisVisualRateLimiter,
   createVisualRateLimiter,
   chargeTextTurn,
-  signVoiceContextToken,
+  mintOrbContextToken,
   buildVoiceConfig,
+  voiceFeaturesFromFlags,
+  resolveFlagMap,
+  ioredisClient,
   normalizeTier,
   voiceQuotaRemaining,
   resolveReplyLanguage,
@@ -37,18 +41,37 @@ const router = express.Router();
 const FALLBACK_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 const DEFAULT_VISUAL_QUESTION =
   'What is visible in this image? Describe it briefly and read any text you can see.';
-const visualRateLimiter = createVisualRateLimiter();
+const visualRateLimiter =
+  typeof createRedisVisualRateLimiter === 'function' && ioredisClient
+    ? createRedisVisualRateLimiter({ redis: ioredisClient })
+    : createVisualRateLimiter();
 
-function mintOrbContextToken(userId) {
-  const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    return undefined;
-  }
+function orbContextToken(userId) {
+  return typeof mintOrbContextToken === 'function'
+    ? mintOrbContextToken({ userId: String(userId), secret: process.env.JWT_SECRET })
+    : undefined;
+}
+
+function voiceConfigFor(req) {
+  return buildVoiceConfig(req?.config?.config?.voice ?? req?.config?.voice ?? null);
+}
+
+async function resolveVoiceFeatures(req) {
+  const levers = req?.config?.config?.featureFlags ?? req?.config?.featureFlags;
+  let overrides = [];
   try {
-    return signVoiceContextToken({ userId, purpose: 'orb', secret, ttlSeconds: 60 }).token;
+    const models = require('~/models');
+    if (typeof models.listFlagOverrides === 'function') {
+      overrides = (await models.listFlagOverrides()) || [];
+    }
   } catch {
-    return undefined;
+    /* flag overrides unavailable: fall back to config levers/defaults */
   }
+  const flags =
+    typeof resolveFlagMap === 'function'
+      ? resolveFlagMap(levers, Array.isArray(overrides) ? overrides : [])
+      : levers;
+  return voiceFeaturesFromFlags(flags);
 }
 
 async function voiceQuotaLeft(req, userId) {
@@ -71,6 +94,15 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
   }
   const tenantId =
     typeof req.user?.tenantId === 'string' && req.user.tenantId !== '' ? req.user.tenantId : null;
+
+  const voiceConfig = voiceConfigFor(req);
+  if (voiceConfig.enabled === false) {
+    return res.status(503).json({ error: 'voice_disabled' });
+  }
+  const features = await resolveVoiceFeatures(req);
+  if (!features.visual) {
+    return res.status(403).json({ error: 'voice_visual_disabled' });
+  }
 
   try {
     if ((await voiceQuotaLeft(req, userId)) <= 0) {
@@ -173,7 +205,7 @@ router.post('/turn', requireJwtAuth, voiceLimiter, async (req, res) => {
     logger.warn('[voice-live] metering failed', { error: err.message });
   }
 
-  const voiceContextToken = mintOrbContextToken(userId);
+  const voiceContextToken = orbContextToken(userId);
   const replyLanguage = resolveReplyLanguage(req.body?.language, result.reply);
   return res.json({
     reply: result.reply,

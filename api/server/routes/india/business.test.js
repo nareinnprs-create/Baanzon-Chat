@@ -3,11 +3,15 @@ const mockCreateDeepResearchLlm = jest.fn();
 const mockCreateOcrAdapter = jest.fn();
 const mockRequireJwtAuth = jest.fn((req, _res, next) => next());
 
-jest.mock('@librechat/api', () => ({
-  createBusinessHandlers: (...args) => mockCreateBusinessHandlers(...args),
-  createDeepResearchLlm: (...args) => mockCreateDeepResearchLlm(...args),
-  createOcrAdapter: (...args) => mockCreateOcrAdapter(...args),
-}));
+jest.mock(
+  '@librechat/api',
+  () => ({
+    createBusinessHandlers: (...args) => mockCreateBusinessHandlers(...args),
+    createDeepResearchLlm: (...args) => mockCreateDeepResearchLlm(...args),
+    createOcrAdapter: (...args) => mockCreateOcrAdapter(...args),
+  }),
+  { virtual: true },
+);
 
 jest.mock('~/server/middleware/requireJwtAuth', () => mockRequireJwtAuth);
 jest.mock('~/server/middleware/config/app', () => (req, _res, next) => next());

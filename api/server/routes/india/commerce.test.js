@@ -34,7 +34,7 @@ const mockApi = {
   listIndiaPlanInvoices: jest.fn(),
 };
 
-jest.mock('@librechat/api', () => mockApi);
+jest.mock('@librechat/api', () => mockApi, { virtual: true });
 jest.mock('~/models', () => ({ __db: true }));
 jest.mock('@librechat/data-schemas', () => ({
   SystemCapabilities: { ACCESS_ADMIN: 'access:admin' },
@@ -615,5 +615,38 @@ describe('india commerce route wiring', () => {
       expertId: 'ca-gst-advisor',
       body: {},
     });
+  });
+
+  it('validates admin target userId and passes partial refund amounts', async () => {
+    mockApi.reverseIndiaPaymentCredits.mockResolvedValue({
+      ok: true,
+      partial: true,
+      payment: { id: 'p1', status: 'partially_refunded' },
+      revokedGrantIds: [],
+      reversedReferralIds: [],
+      reversedCredits: 100,
+      balance: -50,
+      debt: true,
+    });
+    const adminApp = buildApp({ id: 'u1', capabilities: ['access:admin'], twoFactorEnabled: true });
+    let res = await request(adminApp)
+      .post('/api/india/payments/refunds')
+      .send({ userId: 'not-a-user-id', paymentId: 'p1' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/valid user id/i);
+
+    const target = '507f1f77bcf86cd799439012';
+    res = await request(adminApp)
+      .post('/api/india/payments/refunds')
+      .send({ userId: target, paymentId: 'p1', amountInr: 50, reason: 'partial' });
+    expect(res.status).toBe(200);
+    expect(mockApi.reverseIndiaPaymentCredits).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: target,
+        paymentId: 'p1',
+        amountInr: 50,
+        reason: 'partial',
+      }),
+    );
   });
 });

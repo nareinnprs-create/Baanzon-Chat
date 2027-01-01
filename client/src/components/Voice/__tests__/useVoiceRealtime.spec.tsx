@@ -463,6 +463,23 @@ describe('useVoiceRealtime (protocol v1)', () => {
     expect(ws.close).not.toHaveBeenCalled();
   });
 
+  it('sends hold state frames for server-side hold-to-talk enforcement', async () => {
+    const { result } = renderRealtime();
+    const ws = await waitForSocket();
+    ws.emit(readyFrame({ mode: 'hold-to-talk' }));
+    act(() => {
+      result.current.setHolding?.(true);
+      result.current.setHolding?.(false);
+    });
+    const sent = ws.parsedSent();
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'hold', holding: true }),
+        expect.objectContaining({ type: 'hold', holding: false }),
+      ]),
+    );
+  });
+
   it('ends the session and notifies onEnd when the user ends it', async () => {
     const { result, onEnd } = renderRealtime();
     await waitForSocket();

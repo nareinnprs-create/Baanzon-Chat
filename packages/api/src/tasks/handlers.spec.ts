@@ -513,6 +513,7 @@ describe('daily brief handlers', () => {
     expect(gen.payload.created).toBe(true);
     const brief = gen.payload.brief as Record<string, unknown>;
     expect(brief.source).toBe('fallback');
+    expect(brief.llmUsed).toBe(false);
     expect(brief.summary).toContain('Ship release');
     expect(brief.summary).toContain('Daily brief');
 
@@ -546,6 +547,7 @@ describe('daily brief handlers', () => {
     const gen = createResponse();
     await llm.handlers.generateBrief(makeRequest({ body: { timezone: 'UTC' } }), gen as never);
     expect((gen.payload.brief as Record<string, unknown>).source).toBe('llm');
+    expect((gen.payload.brief as Record<string, unknown>).llmUsed).toBe(true);
     expect((gen.payload.brief as Record<string, unknown>).summary).toContain('LLM brief');
 
     const failing = setup({
@@ -560,6 +562,7 @@ describe('daily brief handlers', () => {
       fallback as never,
     );
     expect((fallback.payload.brief as Record<string, unknown>).source).toBe('fallback');
+    expect((fallback.payload.brief as Record<string, unknown>).llmUsed).toBe(false);
   });
 
   it('reads and updates daily brief preferences', async () => {

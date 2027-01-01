@@ -20,9 +20,15 @@ const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const usage = require('~/server/services/billing/usage');
 const studentService = require('~/server/services/billing/student');
-const { PLAY_PRODUCTS, PACKS, resolvePlayProduct } = require('~/server/services/billing/catalog');
+const {
+  PRODUCTS,
+  PLAY_PRODUCTS,
+  PACKS,
+  resolvePlayProduct,
+} = require('~/server/services/billing/catalog');
 const { BillingPayment } = require('~/db/models');
 const webhookEvents = require('~/server/services/billing/webhookEvents');
+const indiaInvoices = require('~/server/services/billing/indiaInvoices');
 
 require('~/models');
 
@@ -202,6 +208,27 @@ async function grantAndFinalizePlayPayment(payment, fallbackSku, { acknowledged 
       { $set: { status: 'paid', ...(acknowledged ? { acknowledgedAt } : {}) } },
     );
   }
+  const planId =
+    payment.product ||
+    sku.product ||
+    (payment.kind === 'pack' ? payment.pack : payment.tier) ||
+    payment.productId;
+  await indiaInvoices.recordPlanInvoice({
+    userId: payment.userId,
+    planId,
+    planName:
+      PACKS[payment.pack]?.label ||
+      PRODUCTS[payment.product]?.label ||
+      payment.product ||
+      payment.tier ||
+      planId,
+    amountInr: payment.amount,
+    referenceId: indiaInvoices.planInvoiceReference(
+      'play',
+      payment.externalId || payment._id || '',
+    ),
+    now: new Date(),
+  });
   return { ...payment, status: 'paid', acknowledgedAt };
 }
 
@@ -501,14 +528,10 @@ const RTDN_TYPES = {
   13: 'expired',
   20: 'pending_canceled',
 };
-const RTDN_ENDED = new Set([
-  'canceled',
-  'expired',
-  'revoked',
-  'on_hold',
-  'pending_canceled',
-  'voided',
-]);
+/** Cancelled at period end: plan stays active until expiry. */
+const RTDN_PENDING_END = new Set(['canceled', 'pending_canceled']);
+/** Terminal states: entitlement ends now. */
+const RTDN_ENDED = new Set(['expired', 'revoked', 'on_hold', 'voided']);
 
 function safeTokenEqual(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string') return false;
@@ -575,7 +598,16 @@ router.post('/rtdn', async (req, res) => {
       return res.json({ received: true, ignored: 'unknown purchase token' });
     }
 
-    if (RTDN_ENDED.has(kind)) {
+    if (payment.kind === 'subscription' && RTDN_PENDING_END.has(kind)) {
+      // User cancelled / pending cancellation: keep the plan until expiry.
+      if (typeof usage.setCancelAtPeriodEnd === 'function') {
+        await usage.setCancelAtPeriodEnd(payment.userId, true);
+      }
+      if (typeof usage.setSubscription === 'function' && !usage.setCancelAtPeriodEnd) {
+        await usage.setSubscription(payment.userId, payment.tier, 'active', payment.product);
+      }
+      payment.status = 'canceled';
+    } else if (RTDN_ENDED.has(kind)) {
       if (payment.kind === 'pack') {
         if (payment.status !== 'revoked') {
           const sku = resolvePlayProduct(payment.productId || '');
@@ -589,10 +621,16 @@ router.post('/rtdn', async (req, res) => {
         }
       } else {
         await usage.setSubscription(payment.userId, 'free', 'canceled');
+        if (typeof usage.setCancelAtPeriodEnd === 'function') {
+          await usage.setCancelAtPeriodEnd(payment.userId, false);
+        }
       }
       payment.status = 'revoked';
     } else if (payment.kind === 'subscription') {
       await usage.setSubscription(payment.userId, payment.tier, 'active', payment.product);
+      if (typeof usage.setCancelAtPeriodEnd === 'function') {
+        await usage.setCancelAtPeriodEnd(payment.userId, false);
+      }
       payment.status = 'paid';
     }
     await payment.save();

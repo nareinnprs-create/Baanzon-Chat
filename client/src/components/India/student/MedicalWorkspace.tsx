@@ -22,10 +22,9 @@ import {
   withQuery,
   type Rec,
 } from './shared';
+import { localizeOrFallback } from '~/components/India/shared/localize';
 import { WorkspaceShell } from '~/components/Workspace';
-
-const DISCLAIMER =
-  'Educational and study use only. This is not a medical diagnosis, prescription or substitute for clinical judgement.';
+import { useLocalize } from '~/hooks';
 
 function lines(value: string): string[] {
   return value
@@ -35,6 +34,8 @@ function lines(value: string): string[] {
 }
 
 function CasesPanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [attemptResult, setAttemptResult] = useState<Rec | null>(null);
@@ -100,7 +101,12 @@ function CasesPanel() {
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form.title.trim() || !form.casePresentation.trim()) {
-      setFormError('Case title and presentation are required.');
+      setFormError(
+        l(
+          'com_ui_india_student_medical_case_required',
+          'Case title and presentation are required.',
+        ),
+      );
       return;
     }
     setSaving(true);
@@ -148,7 +154,12 @@ function CasesPanel() {
 
   return (
     <div className="space-y-4">
-      <Notice variant="warning">{DISCLAIMER}</Notice>
+      <Notice variant="warning">
+        {l(
+          'com_ui_india_student_medical_disclaimer',
+          'Educational and study use only. This is not a medical diagnosis, prescription or substitute for clinical judgement.',
+        )}
+      </Notice>
       <ErrorAlert message={error} />
 
       {selected ? (
@@ -156,7 +167,7 @@ function CasesPanel() {
           title={str(selected.title)}
           actions={
             <Button type="button" variant="outline" size="sm" onClick={() => setSelectedId(null)}>
-              Back to cases
+              {l('com_ui_india_student_medical_back_to_cases', 'Back to cases')}
             </Button>
           }
         >
@@ -173,18 +184,24 @@ function CasesPanel() {
               </span>
             </div>
             <div>
-              <h3 className="text-xs font-semibold uppercase text-text-secondary">Presentation</h3>
+              <h3 className="text-xs font-semibold uppercase text-text-secondary">
+                {l('com_ui_india_student_medical_presentation_heading', 'Presentation')}
+              </h3>
               <p className="mt-1 text-text-primary">{str(selected.casePresentation)}</p>
             </div>
             {selected.history ? (
               <div>
-                <h3 className="text-xs font-semibold uppercase text-text-secondary">History</h3>
+                <h3 className="text-xs font-semibold uppercase text-text-secondary">
+                  {l('com_ui_india_student_medical_history_heading', 'History')}
+                </h3>
                 <p className="mt-1 text-text-primary">{str(selected.history)}</p>
               </div>
             ) : null}
             {selected.examination ? (
               <div>
-                <h3 className="text-xs font-semibold uppercase text-text-secondary">Examination</h3>
+                <h3 className="text-xs font-semibold uppercase text-text-secondary">
+                  {l('com_ui_india_student_medical_examination_heading', 'Examination')}
+                </h3>
                 <p className="mt-1 text-text-primary">{str(selected.examination)}</p>
               </div>
             ) : null}
@@ -199,9 +216,16 @@ function CasesPanel() {
           </div>
 
           <div className="mt-4 space-y-3 border-t border-border-light pt-4">
-            <h3 className="text-sm font-semibold text-text-primary">Viva practice</h3>
+            <h3 className="text-sm font-semibold text-text-primary">
+              {l('com_ui_india_student_medical_viva_practice_heading', 'Viva practice')}
+            </h3>
             {vivaQuestions.length === 0 ? (
-              <p className="text-sm text-text-secondary">No viva questions for this case.</p>
+              <p className="text-sm text-text-secondary">
+                {l(
+                  'com_ui_india_student_medical_no_viva_questions',
+                  'No viva questions for this case.',
+                )}
+              </p>
             ) : (
               vivaQuestions.map((question, index) => {
                 const qid = str(question.id, `q-${index}`);
@@ -223,21 +247,38 @@ function CasesPanel() {
               onClick={handleAttempt}
               disabled={submitting || vivaQuestions.length === 0}
             >
-              {submitting ? 'Grading…' : 'Submit answers'}
+              {submitting
+                ? l('com_ui_india_student_medical_grading_busy', 'Grading…')
+                : l('com_ui_india_student_medical_submit_answers', 'Submit answers')}
             </Button>
           </div>
 
           {attemptResult ? (
             <div className="mt-4 space-y-3 border-t border-border-light pt-4">
-              <h3 className="text-sm font-semibold text-text-primary">Grading</h3>
+              <h3 className="text-sm font-semibold text-text-primary">
+                {l('com_ui_india_student_medical_grading_heading', 'Grading')}
+              </h3>
               <div className="grid gap-3 sm:grid-cols-4">
                 <Stat
-                  label="Score"
+                  label={l('com_ui_india_student_medical_score_label', 'Score')}
                   value={`${num(attemptResult.totalScore, 0)} / ${num(attemptResult.maxScore, 0)}`}
                 />
-                <Stat label="Percentage" value={`${num(attemptResult.percentage, 0)}%`} />
-                <Stat label="Grade" value={str(attemptResult.grade, '—')} />
-                <Stat label="Result" value={attemptResult.passed ? 'Pass' : 'Needs work'} />
+                <Stat
+                  label={l('com_ui_india_student_medical_percentage_label', 'Percentage')}
+                  value={`${num(attemptResult.percentage, 0)}%`}
+                />
+                <Stat
+                  label={l('com_ui_india_student_medical_grade_label', 'Grade')}
+                  value={str(attemptResult.grade, '—')}
+                />
+                <Stat
+                  label={l('com_ui_india_student_medical_result_label', 'Result')}
+                  value={
+                    attemptResult.passed
+                      ? l('com_ui_india_student_medical_pass', 'Pass')
+                      : l('com_ui_india_student_medical_needs_work', 'Needs work')
+                  }
+                />
               </div>
               {attemptResult.feedback ? (
                 <p className="text-sm text-text-primary">{str(attemptResult.feedback)}</p>
@@ -255,16 +296,18 @@ function CasesPanel() {
                       {str(question.feedback)}
                       {Array.isArray(question.matchedKeywords) &&
                       question.matchedKeywords.length > 0
-                        ? ` · Matched: ${(question.matchedKeywords as unknown[]).join(', ')}`
+                        ? ` · ${l('com_ui_india_student_medical_matched', 'Matched')}: ${(question.matchedKeywords as unknown[]).join(', ')}`
                         : ''}
                       {Array.isArray(question.missingKeywords) &&
                       question.missingKeywords.length > 0
-                        ? ` · Missing: ${(question.missingKeywords as unknown[]).join(', ')}`
+                        ? ` · ${l('com_ui_india_student_medical_missing', 'Missing')}: ${(question.missingKeywords as unknown[]).join(', ')}`
                         : ''}
                     </div>
                     {question.modelAnswer ? (
                       <p className="mt-2 text-xs text-text-secondary">
-                        <span className="font-semibold text-text-primary">Model answer: </span>
+                        <span className="font-semibold text-text-primary">
+                          {l('com_ui_india_student_medical_model_answer', 'Model answer')}:{' '}
+                        </span>
                         {str(question.modelAnswer)}
                       </p>
                     ) : null}
@@ -289,17 +332,23 @@ function CasesPanel() {
       ) : (
         <>
           <Card
-            title="Clinical cases"
+            title={l('com_ui_india_student_medical_clinical_cases', 'Clinical cases')}
             actions={
               <Button type="button" size="sm" onClick={() => setShowForm((prev) => !prev)}>
-                {showForm ? 'Close form' : 'Add case'}
+                {showForm
+                  ? l('com_ui_india_student_medical_close_form', 'Close form')
+                  : l('com_ui_india_student_medical_add_case', 'Add case')}
               </Button>
             }
           >
             {loading && cases.length === 0 ? (
-              <p className="text-sm text-text-secondary">Loading cases…</p>
+              <p className="text-sm text-text-secondary">
+                {l('com_ui_india_student_medical_loading_cases', 'Loading cases…')}
+              </p>
             ) : cases.length === 0 ? (
-              <p className="text-sm text-text-secondary">No clinical cases available.</p>
+              <p className="text-sm text-text-secondary">
+                {l('com_ui_india_student_medical_no_cases', 'No clinical cases available.')}
+              </p>
             ) : (
               <ul className="grid gap-2 sm:grid-cols-2">
                 {cases.map((item, index) => (
@@ -321,73 +370,109 @@ function CasesPanel() {
           </Card>
 
           {showForm ? (
-            <Card title="Create clinical case">
+            <Card title={l('com_ui_india_student_medical_create_case_title', 'Create clinical case')}>
               <form className="grid gap-3 sm:grid-cols-2" onSubmit={handleCreate} noValidate>
                 <TextField
-                  label="Case title"
+                  label={l('com_ui_india_student_medical_case_title_label', 'Case title')}
                   value={form.title}
                   onChange={(v) => setForm((p) => ({ ...p, title: v }))}
                   required
                 />
                 <SelectField
-                  label="Program"
+                  label={l('com_ui_india_student_medical_program_label', 'Program')}
                   value={form.program}
                   onChange={(v) => setForm((p) => ({ ...p, program: v }))}
-                  options={['MBBS', 'BDS', 'Nursing', 'Pharmacy', 'AYUSH'].map((value) => ({
-                    value,
-                    label: value,
-                  }))}
+                  options={[
+                    {
+                      value: 'MBBS',
+                      label: l('com_ui_india_student_medical_program_mbbs', 'MBBS'),
+                    },
+                    { value: 'BDS', label: l('com_ui_india_student_medical_program_bds', 'BDS') },
+                    {
+                      value: 'Nursing',
+                      label: l('com_ui_india_student_medical_program_nursing', 'Nursing'),
+                    },
+                    {
+                      value: 'Pharmacy',
+                      label: l('com_ui_india_student_medical_program_pharmacy', 'Pharmacy'),
+                    },
+                    {
+                      value: 'AYUSH',
+                      label: l('com_ui_india_student_medical_program_ayush', 'AYUSH'),
+                    },
+                  ]}
                 />
                 <TextField
-                  label="System / specialty"
+                  label={l('com_ui_india_student_medical_system_label', 'System / specialty')}
                   value={form.system}
                   onChange={(v) => setForm((p) => ({ ...p, system: v }))}
                 />
                 <SelectField
-                  label="Difficulty"
+                  label={l('com_ui_india_student_medical_difficulty_label', 'Difficulty')}
                   value={form.difficulty}
                   onChange={(v) => setForm((p) => ({ ...p, difficulty: v }))}
                   options={[
-                    { value: 'easy', label: 'Easy' },
-                    { value: 'medium', label: 'Medium' },
-                    { value: 'hard', label: 'Hard' },
+                    {
+                      value: 'easy',
+                      label: l('com_ui_india_student_medical_difficulty_easy', 'Easy'),
+                    },
+                    {
+                      value: 'medium',
+                      label: l('com_ui_india_student_medical_difficulty_medium', 'Medium'),
+                    },
+                    {
+                      value: 'hard',
+                      label: l('com_ui_india_student_medical_difficulty_hard', 'Hard'),
+                    },
                   ]}
                 />
                 <div className="sm:col-span-2">
                   <TextAreaField
-                    label="Case presentation"
+                    label={l(
+                      'com_ui_india_student_medical_case_presentation_label',
+                      'Case presentation',
+                    )}
                     value={form.casePresentation}
                     onChange={(v) => setForm((p) => ({ ...p, casePresentation: v }))}
                     rows={3}
                   />
                 </div>
                 <TextAreaField
-                  label="History"
+                  label={l('com_ui_india_student_medical_history_label', 'History')}
                   value={form.history}
                   onChange={(v) => setForm((p) => ({ ...p, history: v }))}
                   rows={2}
                 />
                 <TextAreaField
-                  label="Examination"
+                  label={l('com_ui_india_student_medical_examination_label', 'Examination')}
                   value={form.examination}
                   onChange={(v) => setForm((p) => ({ ...p, examination: v }))}
                   rows={2}
                 />
                 <TextAreaField
-                  label="Investigations (one per line)"
+                  label={l(
+                    'com_ui_india_student_medical_investigations_label',
+                    'Investigations (one per line)',
+                  )}
                   value={form.investigations}
                   onChange={(v) => setForm((p) => ({ ...p, investigations: v }))}
                   rows={2}
                 />
                 <TextAreaField
-                  label="Management (one per line)"
+                  label={l(
+                    'com_ui_india_student_medical_management_label',
+                    'Management (one per line)',
+                  )}
                   value={form.management}
                   onChange={(v) => setForm((p) => ({ ...p, management: v }))}
                   rows={2}
                 />
                 <div className="sm:col-span-2">
                   <TextAreaField
-                    label="Viva questions (one per line)"
+                    label={l(
+                      'com_ui_india_student_medical_viva_questions_label',
+                      'Viva questions (one per line)',
+                    )}
                     value={form.vivaQuestions}
                     onChange={(v) => setForm((p) => ({ ...p, vivaQuestions: v }))}
                     rows={2}
@@ -396,7 +481,9 @@ function CasesPanel() {
                 <div className="space-y-3 sm:col-span-2">
                   <ErrorAlert message={formError} />
                   <Button type="submit" disabled={saving}>
-                    {saving ? 'Saving…' : 'Create case'}
+                    {saving
+                      ? l('com_ui_india_student_saving', 'Saving…')
+                      : l('com_ui_india_student_medical_create_case', 'Create case')}
                   </Button>
                 </div>
               </form>
@@ -409,15 +496,21 @@ function CasesPanel() {
 }
 
 function ReferencePanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
+  const disclaimer = l(
+    'com_ui_india_student_medical_disclaimer',
+    'Educational and study use only. This is not a medical diagnosis, prescription or substitute for clinical judgement.',
+  );
 
   const { data, loading, error, reload } = useAsync(async () => {
     const res = await india.get(withQuery('/student/medical/reference', { q: submitted }));
     const rec = asRec(res);
     return {
       references: listOf<Rec>(res, 'references', 'results', 'guidelines'),
-      disclaimers: Array.isArray(rec.disclaimers) ? (rec.disclaimers as unknown[]) : [DISCLAIMER],
+      disclaimers: Array.isArray(rec.disclaimers) ? (rec.disclaimers as unknown[]) : [disclaimer],
     };
   }, [submitted]);
 
@@ -435,25 +528,36 @@ function ReferencePanel() {
       <Notice variant="warning">
         {data?.disclaimers?.length
           ? data.disclaimers.map((item) => str(item)).join(' ')
-          : DISCLAIMER}
+          : disclaimer}
       </Notice>
-      <Card title="Guidelines and references">
+      <Card
+        title={l('com_ui_india_student_medical_references_title', 'Guidelines and references')}
+      >
         <form className="mb-3 flex flex-wrap items-end gap-2" onSubmit={handleSearch}>
           <div className="min-w-48 flex-1">
             <TextField
-              label="Search guidelines"
+              label={l('com_ui_india_student_medical_search_label', 'Search guidelines')}
               value={query}
               onChange={setQuery}
-              placeholder="e.g. diabetes, antibiotics"
+              placeholder={l(
+                'com_ui_india_student_medical_search_placeholder',
+                'e.g. diabetes, antibiotics',
+              )}
             />
           </div>
-          <Button type="submit">Search</Button>
+          <Button type="submit">
+            {l('com_ui_india_student_medical_search_button', 'Search')}
+          </Button>
         </form>
         <ErrorAlert message={error} />
         {loading ? (
-          <p className="text-sm text-text-secondary">Searching…</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_student_medical_searching', 'Searching…')}
+          </p>
         ) : (data?.references ?? []).length === 0 ? (
-          <p className="text-sm text-text-secondary">No matching references.</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_student_medical_no_references', 'No matching references.')}
+          </p>
         ) : (
           <ul className="space-y-3">
             {(data?.references ?? []).map((entry, index) => (
@@ -484,24 +588,29 @@ function ReferencePanel() {
 }
 
 export default function MedicalWorkspace() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [activeTab, setActiveTab] = useState('cases');
   const tabs: WorkspaceTab[] = [
     {
       id: 'cases',
-      label: 'Clinical cases',
+      label: l('com_ui_india_student_medical_clinical_cases', 'Clinical cases'),
       icon: <Stethoscope className="size-3.5" aria-hidden="true" />,
     },
     {
       id: 'reference',
-      label: 'References',
+      label: l('com_ui_india_student_medical_references_tab', 'References'),
       icon: <BookOpen className="size-3.5" aria-hidden="true" />,
     },
   ];
 
   return (
     <WorkspaceShell
-      title="Medical studies"
-      description="Clinical case practice, viva grading and guideline references for Indian medical programs."
+      title={l('com_ui_india_student_medical_title', 'Medical studies')}
+      description={l(
+        'com_ui_india_student_medical_description',
+        'Clinical case practice, viva grading and guideline references for Indian medical programs.',
+      )}
       icon={<Stethoscope className="size-4" aria-hidden="true" />}
       tabs={tabs}
       activeTab={activeTab}

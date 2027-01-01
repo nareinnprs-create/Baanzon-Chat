@@ -99,6 +99,13 @@ export interface DeepResearchRunnerDeps {
   pageReader?: DeepResearchPageReader;
 }
 
+/** Resume cursor: which step is active and which already completed. */
+export interface DeepResearchStepCursor {
+  activeStepId?: string | null;
+  completedStepIds?: string[];
+  updatedAt?: string;
+}
+
 /** Saved run record persisted through the injected run store. */
 export interface DeepResearchRunRecord {
   id: string;
@@ -108,9 +115,14 @@ export interface DeepResearchRunRecord {
   status: string;
   plan?: TDeepResearchPlan;
   report?: TDeepResearchReport;
+  stepCursor?: DeepResearchStepCursor;
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type DeepResearchRunUpdate = Partial<
+  Pick<DeepResearchRunRecord, 'status' | 'plan' | 'report' | 'stepCursor' | 'templateId' | 'scope'>
+>;
 
 export interface DeepResearchRunSummary {
   id: string;
@@ -132,6 +144,12 @@ export interface DeepResearchRunStore {
   list(userId: string, limit?: number): Promise<DeepResearchRunSummary[]>;
   get(userId: string, id: string): Promise<DeepResearchRunRecord | null>;
   remove(userId: string, id: string): Promise<boolean>;
+  /** Persists plan/step progress so a run can resume after reload. */
+  update?(
+    userId: string,
+    id: string,
+    patch: DeepResearchRunUpdate,
+  ): Promise<DeepResearchRunRecord | null>;
 }
 
 export interface DeepResearchHandlers {
@@ -147,6 +165,8 @@ export interface DeepResearchHandlers {
   exportReport: (req: ServerRequest, res: Response) => Promise<Response>;
   /** `POST /runs`: save a run snapshot. */
   saveRun: (req: ServerRequest, res: Response) => Promise<Response>;
+  /** `PATCH /runs/:runId`: persist plan/step cursor progress for resume. */
+  updateRun: (req: ServerRequest, res: Response) => Promise<Response>;
   /** `GET /runs`: list the caller's saved runs. */
   listRuns: (req: ServerRequest, res: Response) => Promise<Response>;
   /** `GET /runs/:runId`: one saved run with plan/report. */

@@ -8,6 +8,7 @@ export interface OAuthClientHandlerDeps {
     userId: string;
     name: string;
     scopes: string[];
+    redirectUris?: string[];
     tenantId?: string;
   }) => Promise<{
     id: string;
@@ -16,6 +17,7 @@ export interface OAuthClientHandlerDeps {
     clientSecret: string;
     secretPrefix: string;
     scopes: string[];
+    redirectUris?: string[];
     createdAt: Date;
   }>;
   listOAuthClients: (userId: string) => Promise<
@@ -25,6 +27,7 @@ export interface OAuthClientHandlerDeps {
       clientId: string;
       secretPrefix: string;
       scopes: string[];
+      redirectUris?: string[];
       revokedAt?: Date;
       lastUsedAt?: Date;
       createdAt: Date;
@@ -39,6 +42,7 @@ export interface OAuthClientHandlerDeps {
     clientId: string;
     secretPrefix: string;
     scopes: string[];
+    redirectUris?: string[];
     revokedAt?: Date;
     lastUsedAt?: Date;
     createdAt: Date;
@@ -83,11 +87,24 @@ export function createOAuthClientHandlers(deps: OAuthClientHandlerDeps) {
       res.status(400).json({ error: 'scopes must be a non-empty array of valid scopes' });
       return;
     }
+    const rawRedirectUris = req.body?.redirectUris ?? req.body?.redirect_uris;
+    let redirectUris: string[] | undefined;
+    if (rawRedirectUris !== undefined) {
+      if (
+        !Array.isArray(rawRedirectUris) ||
+        rawRedirectUris.some((uri) => typeof uri !== 'string' || uri.trim() === '')
+      ) {
+        res.status(400).json({ error: 'redirectUris must be an array of non-empty strings' });
+        return;
+      }
+      redirectUris = rawRedirectUris.map((uri: string) => uri.trim());
+    }
     try {
       const client = await deps.createOAuthClient({
         userId: authed.user.id,
         name,
         scopes,
+        ...(redirectUris ? { redirectUris } : {}),
         ...(authed.user.tenantId ? { tenantId: authed.user.tenantId } : {}),
       });
       res.status(201).json({ client });

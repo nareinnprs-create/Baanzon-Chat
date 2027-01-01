@@ -49,6 +49,8 @@ export interface AdminUsersDeps {
   deleteUserById: (userId: string) => Promise<UserDeleteResult>;
   deleteUserCodeEnvironments: (userId: string | Types.ObjectId) => Promise<number>;
   invalidateCodeEnvironmentConfigCache: (tenantId?: string) => Promise<void>;
+  updateUser?: (userId: string, update: Partial<IUser>) => Promise<IUser | null>;
+  checkRoleExists?: (name: string) => Promise<boolean>;
   deleteConfig: (
     principalType: PrincipalType,
     principalId: string | Types.ObjectId,
@@ -63,6 +65,7 @@ export function createAdminUsersHandlers(deps: AdminUsersDeps): {
   listUsers: (req: ServerRequest, res: Response) => Promise<Response>;
   searchUsers: (req: ServerRequest, res: Response) => Promise<Response>;
   deleteUser: (req: ServerRequest, res: Response) => Promise<Response>;
+  updateUser: (req: ServerRequest, res: Response) => Promise<Response>;
 } {
   const {
     findUsers,
@@ -79,6 +82,8 @@ export function createAdminUsersHandlers(deps: AdminUsersDeps): {
     invalidateCodeEnvironmentConfigCache,
     deleteConfig,
     deleteAclEntries,
+    updateUser,
+    checkRoleExists,
   } = deps;
 
   async function listUsersHandler(req: ServerRequest, res: Response) {
@@ -258,9 +263,98 @@ export function createAdminUsersHandlers(deps: AdminUsersDeps): {
     }
   }
 
+  async function updateUserHandler(req: ServerRequest, res: Response) {
+    try {
+      if (!updateUser) {
+        return res.status(501).json({ error: 'User updates are not available' });
+      }
+      const { id } = req.params as { id: string };
+      if (!isValidObjectIdString(id)) {
+        return res.status(400).json({ error: 'Invalid user ID format' });
+      }
+      const callerId = req.user?._id?.toString() ?? req.user?.id;
+      if (callerId === id) {
+        return res.status(403).json({ error: 'Cannot modify your own account here' });
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const patch: Partial<IUser> = {};
+      if (body.role !== undefined) {
+        if (typeof body.role !== 'string' || !body.role.trim()) {
+          return res.status(400).json({ error: 'role must be a non-empty string' });
+        }
+        const role = body.role.trim();
+        if (checkRoleExists && !(await checkRoleExists(role))) {
+          return res.status(400).json({ error: 'Role not found' });
+        }
+        patch.role = role;
+      }
+      let active: boolean | undefined;
+      if (typeof body.active === 'boolean') active = body.active;
+      if (typeof body.banned === 'boolean') active = !body.banned;
+      if (typeof body.scimActive === 'boolean') active = body.scimActive;
+      if (typeof body.status === 'string') {
+        const status = body.status.trim().toLowerCase();
+        if (status === 'active') active = true;
+        else if (status === 'banned' || status === 'inactive' || status === 'suspended') {
+          active = false;
+        } else if (status !== '') {
+          return res.status(400).json({ error: 'status must be active, banned or inactive' });
+        }
+      }
+      if (active !== undefined) {
+        patch.scimActive = active;
+      }
+      if (Object.keys(patch).length === 0) {
+        return res.status(400).json({ error: 'Provide role, status, active or banned to update' });
+      }
+      const [target] = await findUsers({ _id: id }, 'role tenantId', { limit: 1 });
+      if (!target) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      if (
+        target.role === SystemRoles.ADMIN &&
+        patch.role !== undefined &&
+        patch.role !== SystemRoles.ADMIN
+      ) {
+        const adminCount = await countUsers({ role: SystemRoles.ADMIN });
+        if (adminCount <= 1) {
+          return res.status(400).json({ error: 'Cannot demote the last admin user' });
+        }
+      }
+      if (target.role === SystemRoles.ADMIN && patch.scimActive === false) {
+        const adminCount = await countUsers({ role: SystemRoles.ADMIN });
+        if (adminCount <= 1) {
+          return res.status(400).json({ error: 'Cannot ban the last admin user' });
+        }
+      }
+      const updated = await updateUser(id, patch);
+      if (!updated) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      return res.status(200).json({
+        user: {
+          id: updated._id?.toString() ?? id,
+          name: updated.name ?? '',
+          username: updated.username ?? '',
+          email: updated.email ?? '',
+          avatar: updated.avatar ?? '',
+          role: updated.role ?? 'USER',
+          provider: updated.provider ?? 'local',
+          active: updated.scimActive !== false,
+          createdAt: updated.createdAt?.toISOString(),
+          updatedAt: updated.updatedAt?.toISOString(),
+        },
+      });
+    } catch (error) {
+      logger.error('[adminUsers] updateUser error:', error);
+      return res.status(500).json({ error: 'Failed to update user' });
+    }
+  }
+
   return {
     listUsers: listUsersHandler,
     searchUsers: searchUsersHandler,
     deleteUser: deleteUserHandler,
+    updateUser: updateUserHandler,
   };
 }

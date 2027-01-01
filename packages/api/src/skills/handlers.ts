@@ -648,7 +648,10 @@ export function createSkillsHandlers(deps: SkillsHandlersDeps): {
   const MAX_TEXT_CACHE_BYTES = 512 * 1024;
   const MAX_JSON_CONTENT_BYTES = 1024 * 1024;
 
-  async function downloadFileHandler(req: ServerRequest, res: Response) {
+  async function downloadFileHandler(
+    req: ServerRequest,
+    res: Response,
+  ): Promise<Response | undefined> {
     try {
       const { id } = req.params as { id: string };
       const decodedPath = resolveSkillFilePathParam(
@@ -686,9 +689,6 @@ export function createSkillsHandlers(deps: SkillsHandlersDeps): {
       }
 
       const strategy = getStrategyFunctions(file.source);
-      if (!strategy.getDownloadStream) {
-        return res.status(501).json({ error: 'Download not supported for this storage backend' });
-      }
 
       // Raw mode: stream the file with its Content-Type (for images / downloads).
       // Non-image files use Content-Disposition: attachment to prevent stored XSS
@@ -703,6 +703,34 @@ export function createSkillsHandlers(deps: SkillsHandlersDeps): {
           'Content-Disposition',
           `${isImageMime ? 'inline' : 'attachment'}; filename="${safeName}"`,
         );
+        // Cached text content works even when the storage backend cannot stream.
+        if (file.content != null) {
+          res.setHeader('Content-Length', String(Buffer.byteLength(file.content, 'utf8')));
+          return res.status(200).send(Buffer.from(file.content, 'utf8'));
+        }
+        if (!strategy.getDownloadStream) {
+          const getDownloadURL = (
+            strategy as {
+              getDownloadURL?: (args: {
+                req: ServerRequest;
+                file: unknown;
+              }) => Promise<string | null>;
+            }
+          ).getDownloadURL;
+          if (typeof getDownloadURL === 'function') {
+            try {
+              const url = await getDownloadURL({ req, file });
+              if (url) {
+                res.setHeader('Cache-Control', 'no-store');
+                res.redirect(302, url);
+                return;
+              }
+            } catch (error) {
+              logger.warn('[downloadFile] Fallback URL generation failed:', error);
+            }
+          }
+          return res.status(501).json({ error: 'Download not supported for this storage backend' });
+        }
         const stream = await strategy.getDownloadStream(req, resolveDownloadPath(file));
         stream.on('error', (err: Error) => {
           logger.error('[downloadFile] Stream error:', err);
@@ -723,14 +751,19 @@ export function createSkillsHandlers(deps: SkillsHandlersDeps): {
         bytes: file.bytes,
       };
 
-      // Already flagged binary — skip storage entirely
+      // Already flagged binary - skip storage entirely
       if (file.isBinary === true) {
         return res.status(200).json({ ...base, isBinary: true });
       }
 
-      // Text content already cached in DB
+      // Text content already cached in DB - works even when the storage
+      // backend has no getDownloadStream implementation.
       if (file.content != null) {
         return res.status(200).json({ ...base, isBinary: false, content: file.content });
+      }
+
+      if (!strategy.getDownloadStream) {
+        return res.status(501).json({ error: 'Download not supported for this storage backend' });
       }
 
       // Single-loop stream read: check binary after 8 KB, then either

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { logger } from '@librechat/data-schemas';
 import type { Response } from 'express';
 import type { ServerRequest } from '~/types/http';
@@ -58,6 +58,8 @@ export const BUSINESS_KINDS = {
   expense: 'india_expense',
   consent: 'india_consent',
   accountingSyncDlq: 'india_accounting_sync_dlq',
+  accountingSyncJob: 'india_accounting_sync_job',
+  accountingWebhookEvent: 'india_accounting_webhook_event',
 } as const;
 
 const AUTH_REQUIRED = 'Authentication required';
@@ -474,8 +476,20 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
       }
       const str = (value: unknown): string | undefined =>
         typeof value === 'string' && value.trim() ? value : undefined;
+      let generatedInvoiceNumber: string | undefined;
+      if (!body.invoiceNumber && deps.nextInvoiceNumber) {
+        generatedInvoiceNumber = await deps.nextInvoiceNumber({
+          docType: body.docType ?? 'invoice',
+          userId,
+          now: now(),
+        });
+        if (generatedInvoiceNumber && existingNumbers.includes(generatedInvoiceNumber)) {
+          return res.status(409).json({ error: 'Invoice number already exists' });
+        }
+      }
       const input: BuildInvoiceInput = {
         ...body,
+        ...(generatedInvoiceNumber ? { invoiceNumber: generatedInvoiceNumber } : {}),
         customerName: body.customerName ?? str(customerData.name),
         customerPhone: body.customerPhone ?? str(customerData.phone),
         customerGstin: body.customerGstin ?? str(customerData.gstin),
@@ -785,16 +799,59 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
       }
       const maxAttempts = Number(env.ACCOUNTING_SYNC_MAX_ATTEMPTS);
       const baseDelayMs = Number(env.ACCOUNTING_SYNC_RETRY_DELAY_MS);
+      const jobRecord = await store.createIndiaRecord(userId, BUSINESS_KINDS.accountingSyncJob, {
+        invoiceId: record.id,
+        invoiceNumber: invoice.invoiceNumber,
+        provider: adapter.provider,
+        state: 'queued',
+        attempts: 0,
+        invoice,
+        createdAt: now().toISOString(),
+      });
       try {
         const result = await syncInvoiceWithRetry(adapter, invoice, {
           maxAttempts: Number.isFinite(maxAttempts) && maxAttempts > 0 ? maxAttempts : undefined,
           baseDelayMs: Number.isFinite(baseDelayMs) && baseDelayMs >= 0 ? baseDelayMs : undefined,
         });
-        return res.json({ ...result, ok: true });
+        const syncedAt = now().toISOString();
+        await store
+          .updateIndiaRecord(userId, BUSINESS_KINDS.accountingSyncJob, jobRecord.id, {
+            state: 'synced',
+            attempts: result.attempts,
+            reference: result.reference,
+            syncedAt,
+          })
+          .catch(() => null);
+        await store
+          .updateIndiaRecord(userId, BUSINESS_KINDS.invoice, record.id, {
+            accountingSync: {
+              provider: adapter.provider,
+              reference: result.reference,
+              status: 'synced',
+              syncedAt,
+              jobId: jobRecord.id,
+            },
+          })
+          .catch(() => null);
+        return res.json({ ...result, ok: true, jobId: jobRecord.id });
       } catch (error) {
         if (error instanceof AccountingSyncError) {
+          const deadLetteredAt = now().toISOString();
+          await store
+            .updateIndiaRecord(userId, BUSINESS_KINDS.accountingSyncJob, jobRecord.id, {
+              state: 'dead_letter',
+              attempts: error.attempts ?? 1,
+              error: {
+                code: error.code,
+                status: error.status,
+                message: error.message,
+              },
+              deadLetteredAt,
+            })
+            .catch(() => null);
           try {
             await store.createIndiaRecord(userId, BUSINESS_KINDS.accountingSyncDlq, {
+              jobId: jobRecord.id,
               invoiceId: record.id,
               invoiceNumber: invoice.invoiceNumber,
               provider: adapter.provider,
@@ -802,7 +859,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
               status: error.status,
               attempts: error.attempts ?? 1,
               message: error.message,
-              deadLetteredAt: now().toISOString(),
+              deadLetteredAt,
             });
           } catch {
             // Dead-letter persistence is best-effort; the caller still sees the failure.
@@ -812,6 +869,7 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
             code: error.code,
             attempts: error.attempts ?? 1,
             deadLettered: true,
+            jobId: jobRecord.id,
           });
         }
         throw error;
@@ -909,12 +967,225 @@ export function createBusinessHandlers(deps: BusinessHandlerDeps): BusinessHandl
     } catch {
       payload = {};
     }
-    return res.json({
-      ok: true,
-      received: true,
-      provider: typeof payload.provider === 'string' ? payload.provider : undefined,
-      event: typeof payload.event === 'string' ? payload.event : undefined,
-    });
+    const provider = typeof payload.provider === 'string' ? payload.provider : undefined;
+    const eventName =
+      typeof payload.event === 'string'
+        ? payload.event
+        : typeof payload.type === 'string'
+          ? payload.type
+          : undefined;
+    const eventId =
+      typeof payload.eventId === 'string' && payload.eventId.trim()
+        ? payload.eventId.trim()
+        : typeof payload.id === 'string' && payload.id.trim()
+          ? payload.id.trim()
+          : createHash('sha256').update(rawBody).digest('hex');
+    const metadata =
+      payload.metadata && typeof payload.metadata === 'object' && !Array.isArray(payload.metadata)
+        ? (payload.metadata as Record<string, unknown>)
+        : {};
+    const userIdRaw = payload.userId ?? metadata.userId;
+    const userId = typeof userIdRaw === 'string' && userIdRaw.trim() ? userIdRaw.trim() : null;
+    if (!userId) {
+      return res.json({
+        ok: true,
+        received: true,
+        provider,
+        event: eventName,
+        ignored: 'no userId',
+      });
+    }
+    try {
+      const prior = await store.listIndiaRecords(userId, BUSINESS_KINDS.accountingWebhookEvent, {
+        limit: 20,
+        filter: { eventId },
+      });
+      const existing = prior.find((record) => record.data.eventId === eventId);
+      if (existing && existing.data.status !== 'failed') {
+        return res.json({
+          ok: true,
+          received: true,
+          duplicate: true,
+          provider,
+          event: eventName,
+        });
+      }
+      const eventRecord = existing
+        ? await store.updateIndiaRecord(
+            userId,
+            BUSINESS_KINDS.accountingWebhookEvent,
+            existing.id,
+            { status: 'processing', updatedAt: now().toISOString() },
+          )
+        : await store.createIndiaRecord(userId, BUSINESS_KINDS.accountingWebhookEvent, {
+            eventId,
+            provider: provider ?? null,
+            event: eventName ?? null,
+            status: 'processing',
+            createdAt: now().toISOString(),
+          });
+      try {
+        const mutation = await applyAccountingWebhookLedgerMutation({
+          userId,
+          payload,
+          eventName: (eventName ?? '').toLowerCase(),
+          eventId,
+          provider,
+        });
+        if (eventRecord) {
+          await store.updateIndiaRecord(
+            userId,
+            BUSINESS_KINDS.accountingWebhookEvent,
+            eventRecord.id,
+            {
+              status: mutation ? 'processed' : 'ignored',
+              mutation: mutation ?? null,
+              processedAt: now().toISOString(),
+            },
+          );
+        }
+        return res.json({
+          ok: true,
+          received: true,
+          provider,
+          event: eventName,
+          ...(mutation ? { mutation } : { ignored: 'unhandled event' }),
+        });
+      } catch (mutationError) {
+        if (eventRecord) {
+          await store
+            .updateIndiaRecord(userId, BUSINESS_KINDS.accountingWebhookEvent, eventRecord.id, {
+              status: 'failed',
+              error:
+                mutationError instanceof Error
+                  ? mutationError.message.slice(0, 300)
+                  : 'mutation_failed',
+              updatedAt: now().toISOString(),
+            })
+            .catch(() => null);
+        }
+        throw mutationError;
+      }
+    } catch (error) {
+      logger.error('[business] accounting webhook mutation failed', error);
+      return res.status(500).json({
+        ok: false,
+        received: false,
+        error: 'Accounting webhook processing failed',
+      });
+    }
+  }
+
+  async function applyAccountingWebhookLedgerMutation(params: {
+    userId: string;
+    payload: Record<string, unknown>;
+    eventName: string;
+    eventId: string;
+    provider?: string;
+  }): Promise<Record<string, unknown> | null> {
+    const { userId, payload, eventName, eventId } = params;
+    const invoiceId = typeof payload.invoiceId === 'string' ? payload.invoiceId.trim() : '';
+    const invoiceNumber =
+      typeof payload.invoiceNumber === 'string' ? payload.invoiceNumber.trim() : '';
+    let record = invoiceId
+      ? await store.getIndiaRecord(userId, BUSINESS_KINDS.invoice, invoiceId)
+      : null;
+    if (!record && invoiceNumber) {
+      const matches = await store.listIndiaRecords(userId, BUSINESS_KINDS.invoice, {
+        limit: 5,
+        filter: { invoiceNumber },
+      });
+      record = matches.find((entry) => entry.data.invoiceNumber === invoiceNumber) ?? null;
+    }
+    if (!record) {
+      return null;
+    }
+    const timestamp = now().toISOString();
+    const reference =
+      typeof payload.reference === 'string'
+        ? payload.reference.trim().slice(0, 120)
+        : typeof payload.providerReference === 'string'
+          ? payload.providerReference.trim().slice(0, 120)
+          : null;
+    const isSyncEvent =
+      eventName.includes('sync') ||
+      eventName === 'invoice.synced' ||
+      eventName === 'invoice.updated';
+    const isPaymentEvent =
+      eventName === 'invoice.paid' ||
+      eventName === 'payment.recorded' ||
+      eventName === 'invoice.payment' ||
+      eventName === 'payment.succeeded';
+    if (isSyncEvent) {
+      const accountingSync = {
+        provider:
+          params.provider ?? (typeof payload.provider === 'string' ? payload.provider : null),
+        reference,
+        status: 'synced',
+        syncedAt: timestamp,
+        eventId,
+      };
+      await store.updateIndiaRecord(userId, BUSINESS_KINDS.invoice, record.id, { accountingSync });
+      if (typeof payload.jobId === 'string' && payload.jobId.trim()) {
+        await store
+          .updateIndiaRecord(userId, BUSINESS_KINDS.accountingSyncJob, payload.jobId.trim(), {
+            state: 'synced',
+            reference,
+            syncedAt: timestamp,
+          })
+          .catch(() => null);
+      }
+      return {
+        invoiceId: record.id,
+        invoiceNumber: record.data.invoiceNumber ?? null,
+        action: 'sync',
+      };
+    }
+    if (isPaymentEvent) {
+      const current = invoiceFromData(record.data);
+      if (current.status === 'paid') {
+        return {
+          invoiceId: record.id,
+          invoiceNumber: current.invoiceNumber,
+          action: 'already_paid',
+        };
+      }
+      const rawAmount = payload.amount ?? payload.amountInr;
+      if (rawAmount !== undefined && rawAmount !== null && rawAmount !== '') {
+        const result = applyPayment(
+          current,
+          {
+            amount: rawAmount as number | string,
+            method: (typeof payload.method === 'string' ? payload.method : 'upi') as never,
+            reference:
+              reference ??
+              (typeof payload.paymentRef === 'string' ? payload.paymentRef : undefined),
+            date: typeof payload.date === 'string' ? payload.date : undefined,
+          },
+          { now: now(), id: generateId('pay') },
+        );
+        await store.updateIndiaRecord(userId, BUSINESS_KINDS.invoice, record.id, {
+          amountPaid: result.invoice.amountPaid,
+          balanceDue: result.invoice.balanceDue,
+          status: result.invoice.status,
+          payments: result.invoice.payments,
+        });
+        return {
+          invoiceId: record.id,
+          invoiceNumber: current.invoiceNumber,
+          action: 'payment',
+          amount: result.payment.amount,
+          outstanding: result.outstanding,
+        };
+      }
+      await store.updateIndiaRecord(userId, BUSINESS_KINDS.invoice, record.id, {
+        status: 'paid',
+        amountPaid: current.grandTotal,
+        balanceDue: 0,
+      });
+      return { invoiceId: record.id, invoiceNumber: current.invoiceNumber, action: 'paid' };
+    }
+    return null;
   }
 
   async function recordConsentHandler(req: ServerRequest, res: Response): Promise<Response> {

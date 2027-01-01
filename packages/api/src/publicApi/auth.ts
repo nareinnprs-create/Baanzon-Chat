@@ -53,6 +53,15 @@ export interface RateLimitOptions {
   windowMs?: number;
   maxRequests?: number;
   now?: () => number;
+  /**
+   * Shared store hook (Redis when `USE_REDIS`). When supplied it replaces the
+   * in-process bucket counter so limits hold across replicas. Rejections/errors
+   * fall back to the local limiter rather than failing requests open.
+   */
+  consume?: (
+    key: string,
+    options: { windowMs: number; maxRequests: number },
+  ) => Promise<RateLimiterResult | null>;
 }
 
 export interface RateLimiterResult {
@@ -60,6 +69,46 @@ export interface RateLimiterResult {
   limit: number;
   remaining: number;
   resetAt: number;
+}
+
+export interface RedisRateClient {
+  incr(key: string): Promise<number>;
+  pttl(key: string): Promise<number>;
+  pexpire(key: string, ms: number): Promise<number | unknown>;
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+}
+
+/**
+ * Redis fixed-window limiter (INCR + PEXPIRE). Returns null when the shared
+ * store is unavailable so the caller falls back to the in-memory bucket.
+ */
+export function createRedisRateLimitConsumer(
+  client: RedisRateClient | null | undefined,
+  prefix = 'publicApi:rate:',
+): NonNullable<RateLimitOptions['consume']> {
+  return async (key, { windowMs, maxRequests }) => {
+    if (!client) {
+      return null;
+    }
+    try {
+      const redisKey = `${prefix}${key}`;
+      const count = await client.incr(redisKey);
+      let ttl = await client.pttl(redisKey);
+      if (ttl < 0) {
+        await client.pexpire(redisKey, windowMs);
+        ttl = windowMs;
+      }
+      return {
+        allowed: count <= maxRequests,
+        limit: maxRequests,
+        remaining: Math.max(0, maxRequests - count),
+        resetAt: Date.now() + Math.max(0, ttl),
+      };
+    } catch (error) {
+      logger.warn('[publicApi] Redis rate limiter unavailable, using local bucket:', error);
+      return null;
+    }
+  };
 }
 
 export function normalizeScopes(scopes?: string[] | null): string[] {
@@ -190,7 +239,19 @@ export function createPublicApiAuth(
         return;
       }
 
-      const rate = limiter.consume(keyId);
+      const windowMs = options.windowMs ?? 60_000;
+      const maxRequests = options.maxRequests ?? 120;
+      let rate: RateLimiterResult | null = null;
+      if (options.consume) {
+        try {
+          rate = await options.consume(keyId, { windowMs, maxRequests });
+        } catch (error) {
+          logger.warn('[publicApi] shared rate limiter failed, using local bucket:', error);
+        }
+      }
+      if (rate == null) {
+        rate = limiter.consume(keyId);
+      }
       res.setHeader('X-RateLimit-Limit', String(rate.limit));
       res.setHeader('X-RateLimit-Remaining', String(rate.remaining));
       res.setHeader('X-RateLimit-Reset', String(Math.ceil(rate.resetAt / 1000)));

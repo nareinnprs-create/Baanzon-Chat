@@ -211,6 +211,63 @@ async function setCancelAtPeriodEnd(userId, value) {
   );
 }
 
+/** Schedules a plan change (downgrade) to apply at the end of the current period. */
+async function setPendingPlanChange(userId, change) {
+  const set = {
+    pendingPlanChange: {
+      productKey: String(change.productKey),
+      tier: String(change.tier),
+      effectiveAt: change.effectiveAt ? new Date(change.effectiveAt) : null,
+      requestedAt: new Date(),
+    },
+  };
+  await users().updateOne({ _id: new mongoose.Types.ObjectId(String(userId)) }, { $set: set });
+}
+
+async function clearPendingPlanChange(userId) {
+  await users().updateOne(
+    { _id: new mongoose.Types.ObjectId(String(userId)) },
+    { $unset: { pendingPlanChange: '' } },
+  );
+}
+
+/**
+ * Applies a scheduled plan change when its effective date has passed (or when
+ * forced by the provider cancellation/expiry webhook). Returns the applied
+ * change, or null when nothing is pending/applicable.
+ */
+async function applyPendingPlanChange(userId, { force = false, now = new Date() } = {}) {
+  const _id = new mongoose.Types.ObjectId(String(userId));
+  const user = await users().findOne(
+    { _id },
+    { projection: { pendingPlanChange: 1, subscriptionCurrentPeriodEnd: 1 } },
+  );
+  const pending = user?.pendingPlanChange;
+  if (!pending || !pending.tier || !pending.productKey) return null;
+  let effectiveAt = null;
+  if (pending.effectiveAt) {
+    effectiveAt = new Date(pending.effectiveAt);
+  } else if (user?.subscriptionCurrentPeriodEnd) {
+    effectiveAt = new Date(user.subscriptionCurrentPeriodEnd);
+  }
+  if (!force && effectiveAt && effectiveAt.getTime() > now.getTime()) {
+    return null;
+  }
+  await users().updateOne(
+    { _id },
+    {
+      $set: {
+        subscriptionTier: String(pending.tier).toLowerCase(),
+        subscriptionStatus: 'active',
+        subscriptionProduct: String(pending.productKey),
+        subscriptionCancelAtPeriodEnd: false,
+      },
+      $unset: { pendingPlanChange: '', subscriptionCanceledAt: '' },
+    },
+  );
+  return { tier: String(pending.tier).toLowerCase(), productKey: String(pending.productKey) };
+}
+
 /** Records the period end the provider reported, so the UI can say "until <date>". */
 async function setCurrentPeriodEnd(userId, date) {
   if (!date) return;
@@ -232,5 +289,8 @@ module.exports = {
   setSubscriptionId,
   setCancelAtPeriodEnd,
   setCurrentPeriodEnd,
+  setPendingPlanChange,
+  clearPendingPlanChange,
+  applyPendingPlanChange,
   today,
 };

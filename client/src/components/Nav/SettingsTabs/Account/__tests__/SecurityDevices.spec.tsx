@@ -78,6 +78,20 @@ describe('SecurityDevices', () => {
     expect(screen.getByRole('button', { name: 'com_ui_security_passkeys_button' })).toBeDisabled();
   });
 
+  it('keeps passkey registration disabled with a clear message when the server is configured but the browser package is missing', async () => {
+    mockGetPasskeyStatus.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      browserDependency: '@simplewebauthn/browser',
+    });
+    render(<SecurityDevices />);
+    expect(await screen.findByTestId('security-passkeys-browser-missing')).toHaveTextContent(
+      'com_ui_security_passkeys_browser_missing',
+    );
+    expect(screen.queryByTestId('security-passkeys-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'com_ui_security_passkeys_button' })).toBeDisabled();
+  });
+
   it('revokes a single session and removes it from the list', async () => {
     render(<SecurityDevices />);
     await screen.findByTestId('security-session-sess-1');

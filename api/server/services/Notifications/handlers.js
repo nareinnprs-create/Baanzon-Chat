@@ -46,9 +46,13 @@ const notificationDataSource = {
   deleteNotification,
 };
 
+const { findNotificationByDedupeKey } = require('~/models');
+
 const service = createNotificationsService({
   notifications: notificationDataSource,
   getPreferences: getUserNotificationPrefs,
+  findNotificationByDedupeKey:
+    typeof findNotificationByDedupeKey === 'function' ? findNotificationByDedupeKey : undefined,
   // Fire-and-forget web push for every notification (REST + producer seam).
   onCreated:
     pushConfigured && pushDispatcher
@@ -185,15 +189,15 @@ const digestDelivery = createDigestDelivery({
   lockTtlMs: DIGEST_LOCK_TTL_MS,
   listCandidates: async (limit) => {
     const users = await findUsers(
-      { 'notificationPrefs.digest': 'daily' },
-      'name email notificationPrefs',
+      { 'notificationPrefs.digest': { $in: ['daily', 'weekly'] } },
+      // Only identity fields: preferences are read per candidate inside delivery.
+      'name email',
       { limit: limit ?? 500 },
     );
     return (users ?? []).map((user) => ({
       id: String(user._id ?? user.id),
       ...(user.name != null ? { name: user.name } : {}),
       ...(user.email != null ? { email: user.email } : {}),
-      notificationPrefs: user.notificationPrefs ?? null,
     }));
   },
 });

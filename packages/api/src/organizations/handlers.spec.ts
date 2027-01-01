@@ -659,4 +659,85 @@ describe('createOrganizationHandlers', () => {
     expect(deps.getMembership).toHaveBeenCalledWith(ORG_ID, USER_ID);
     expect(response.statusCode).toBe(200);
   });
+
+  it('invites by email, notifies, and accepts the invite idempotently', async () => {
+    const deps = asOwner();
+    const invitedUserId = '507f1f77bcf86cd7994390ee';
+    deps.findUserByEmail = jest.fn().mockResolvedValue({
+      id: invitedUserId,
+      email: 'new@example.com',
+      name: 'New',
+    });
+    deps.getMembership = jest.fn(async (_orgId, userId) =>
+      userId === USER_ID ? membership({ userId, role: 'owner', status: 'active' }) : null,
+    );
+    deps.addMembership = jest.fn().mockResolvedValue(
+      membership({
+        userId: invitedUserId,
+        role: 'member',
+        status: 'invited',
+        invitedBy: USER_ID,
+      }),
+    );
+    const notify = jest.fn();
+    deps.notify = notify;
+    const local = createOrganizationHandlers(deps);
+    const invite = mockResponse();
+    await local.inviteMember(
+      request({
+        params: { organizationId: ORG_ID },
+        body: { email: 'New@Example.com', role: 'member' },
+      }),
+      invite.res,
+    );
+    expect(invite.statusCode).toBe(201);
+    expect(invite.body).toMatchObject({ userId: invitedUserId, status: 'invited' });
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: invitedUserId,
+        kind: 'invited',
+        organizationName: 'Acme',
+      }),
+    );
+
+    const acceptDeps = dataSource();
+    acceptDeps.getOrganization.mockResolvedValue(organization({ owner: OTHER_USER_ID }));
+    acceptDeps.getMembership.mockResolvedValue(
+      membership({ userId: USER_ID, role: 'member', status: 'invited', invitedBy: OTHER_USER_ID }),
+    );
+    acceptDeps.updateMembership.mockResolvedValue(
+      membership({ userId: USER_ID, role: 'member', status: 'active' }),
+    );
+    const acceptNotify = jest.fn();
+    acceptDeps.notify = acceptNotify;
+    const acceptHandlers = createOrganizationHandlers(acceptDeps);
+    const accepted = mockResponse();
+    await acceptHandlers.acceptInvite(
+      request({ params: { organizationId: ORG_ID } }),
+      accepted.res,
+    );
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.body).toMatchObject({ status: 'active' });
+    expect(acceptNotify).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: OTHER_USER_ID, kind: 'accepted' }),
+    );
+  });
+
+  it('returns the explicit role to workspace access/seat map', async () => {
+    const deps = asRole('member');
+    const local = createOrganizationHandlers(deps);
+    const response = mockResponse();
+    await local.getAccessMap(request({ params: { organizationId: ORG_ID } }), response.res);
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toMatchObject({
+      organizationId: ORG_ID,
+      role: 'member',
+      roles: {
+        owner: { workspaceRole: 'owner', canManageBilling: true },
+        admin: { workspaceRole: 'admin', canManageMembers: true },
+        member: { workspaceRole: 'member', canManageMembers: false },
+        viewer: { workspaceRole: 'viewer', canManageOrganization: false },
+      },
+    });
+  });
 });

@@ -53,6 +53,21 @@ describe('Canvas export helpers', () => {
     expect(parseCanvasDocument(encoded)).toEqual(document);
   });
 
+  it('persists and parses anchored review comments with the document', () => {
+    const comment = {
+      id: 'comment-1',
+      blockId: 'block-1',
+      anchor: { start: 0, end: 5, text: 'Hello' },
+      body: 'Tighten this',
+      author: 'You',
+      createdAt: '2026-01-02T00:00:00.000Z',
+      resolved: false,
+    };
+    const encoded = serializeCanvasDocument({ ...document, comments: [comment] });
+    expect(JSON.parse(encoded).comments).toEqual([comment]);
+    expect(parseCanvasDocument(encoded)?.comments).toEqual([comment]);
+  });
+
   it('rejects malformed artifact content instead of guessing a document', () => {
     expect(parseCanvasDocument('not json')).toBeNull();
     expect(parseCanvasDocument('[]')).toBeNull();

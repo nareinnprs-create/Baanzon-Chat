@@ -54,7 +54,7 @@ const TwoFactorScreen: React.FC = React.memo(() => {
       const errorMsg =
         typeof err.response?.data?.message === 'string'
           ? err.response.data.message
-          : 'Error verifying 2FA';
+          : localize('com_auth_two_factor_error');
       showToast({ message: errorMsg, status: 'error' });
     },
   });

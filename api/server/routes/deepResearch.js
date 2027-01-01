@@ -47,6 +47,12 @@ const pageReader = createDeepResearchPageReader({
  * Saved-run store over the generic user-scoped record model (kind
  * `deep_research_run`). Loaded lazily so the route module does not require a
  * database connection at import time.
+ *
+ * Dedicated run model note: a first-class `DeepResearchRun` collection/index
+ * would live in packages/data-schemas (owned outside this workstream). The
+ * generic user-scoped record keeps the same fields (`plan`, `report`,
+ * `stepCursor`, status) and owner scoping, so switching to a dedicated model
+ * later is a store swap only; handlers/types do not change.
  */
 const RUN_KIND = 'deep_research_run';
 
@@ -112,6 +118,14 @@ const runStore = {
     const record = await db.getIndiaRecord(userId, RUN_KIND, id);
     return record ? toRunRecord(record) : null;
   },
+  async update(userId, id, patch) {
+    const db = runDb();
+    if (typeof db.updateIndiaRecord !== 'function') {
+      return null;
+    }
+    const record = await db.updateIndiaRecord(userId, RUN_KIND, id, patch);
+    return record ? toRunRecord(record) : null;
+  },
   async remove(userId, id) {
     const db = runDb();
     if (typeof db.deleteIndiaRecord !== 'function') {
@@ -135,6 +149,7 @@ router.post('/report', handlers.buildReport);
 router.post('/report/ask', handlers.askReport);
 router.post('/report/export', handlers.exportReport);
 router.post('/runs', handlers.saveRun);
+router.patch('/runs/:runId', handlers.updateRun);
 router.get('/runs', handlers.listRuns);
 router.get('/runs/:runId', handlers.getRun);
 router.delete('/runs/:runId', handlers.deleteRun);

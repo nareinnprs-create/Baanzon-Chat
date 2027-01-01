@@ -106,14 +106,20 @@ describe('voice TTS provider ladder', () => {
     );
   });
 
-  it('throws an explicit unconfigured error when no provider is configured', async () => {
+  it('throws an explicit unconfigured error when every provider is disabled', async () => {
     mockIsBhashiniConfigured.mockReturnValue(false);
     global.fetch.mockRejectedValue(new Error('connect ECONNREFUSED'));
-    await expect(ladder.synthesize('Hello', 'hi', {})).rejects.toMatchObject({
+    await expect(
+      ladder.synthesize('Hello', 'hi', { VOICE_TTS_DISABLED: 'true' }),
+    ).rejects.toMatchObject({
       code: 'unconfigured',
       message: 'No TTS provider is configured on this server',
     });
-    expect(ladder.getConfiguredTtsProviders({})).toEqual([]);
+    expect(ladder.getConfiguredTtsProviders({ VOICE_TTS_DISABLED: 'true' })).toEqual([]);
+    // The local sidecar is the default provider even without VOICE_TTS_URL.
+    expect(ladder.getConfiguredTtsProviders({})).toEqual(['sidecar']);
+    expect(ladder.isSidecarConfigured({})).toBe(true);
+    expect(ladder.isSidecarConfigured({ VOICE_TTS_DISABLED: 'true' })).toBe(false);
     mockIsBhashiniConfigured.mockImplementation((env) =>
       Boolean(env?.BHASHINI_USER_ID && env?.BHASHINI_ULCA_API_KEY && env?.BHASHINI_PIPELINE_ID),
     );
@@ -125,6 +131,14 @@ describe('voice TTS provider ladder', () => {
         VOICE_TTS_URL: 'http://tts.local',
       }),
     ).toEqual(['bhashini', 'sidecar']);
+  });
+
+  it('reports provider_failed (not unconfigured) when the default sidecar fails', async () => {
+    mockIsBhashiniConfigured.mockReturnValue(false);
+    global.fetch.mockRejectedValue(new Error('connect ECONNREFUSED'));
+    await expect(ladder.synthesize('Hello', 'hi', {})).rejects.toMatchObject({
+      code: 'provider_failed',
+    });
   });
 
   it('throws provider_failed when a configured provider fails and fallbacks fail', async () => {

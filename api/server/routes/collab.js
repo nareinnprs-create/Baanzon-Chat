@@ -57,25 +57,31 @@ const handlers = createCollabHandlers({
   appendCollabActivity: db.appendCollabActivity,
   listCollabActivity: db.listCollabActivity,
   hub,
-  findUserByEmailOrUsername: async (query) => {
+  findUserByEmailOrUsername: async (query, tenantId) => {
     const user = await db.findUser({
       $or: [{ email: query.toLowerCase() }, { username: query }],
+      ...(tenantId ? { tenantId } : {}),
     });
     if (!user) {
       return null;
     }
     return { id: String(user._id ?? user.id), name: user.name, email: user.email };
   },
-  findUserById: async (userId) => {
+  findUserById: async (userId, tenantId) => {
     if (!/^[a-f0-9]{24}$/i.test(String(userId))) {
       return null;
     }
-    const user = await db.getUserById(String(userId));
+    const user = await db.findUser({
+      _id: String(userId),
+      ...(tenantId ? { tenantId } : {}),
+    });
     if (!user) {
       return null;
     }
     return { id: String(user._id ?? user.id), name: user.name, email: user.email };
   },
+  updateCollabRoom: db.updateCollabRoom,
+  deleteCollabRoom: db.deleteCollabRoom,
   assertProjectAccess: async (projectId, userId) => {
     const project = await db.getChatProject(userId, projectId);
     if (!project) {
@@ -115,5 +121,7 @@ router.delete('/rooms/:roomId/presence', handlers.leaveRoom);
 router.post('/rooms/:roomId/members', handlers.inviteMember);
 router.delete('/rooms/:roomId/members/:userId', handlers.removeMember);
 router.get('/rooms/:roomId', handlers.getRoom);
+router.patch('/rooms/:roomId', handlers.updateRoom);
+router.delete('/rooms/:roomId', handlers.deleteRoom);
 
 module.exports = router;

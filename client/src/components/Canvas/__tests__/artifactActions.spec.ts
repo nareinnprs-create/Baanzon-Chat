@@ -2,6 +2,8 @@ const mockRestore = jest.fn();
 const mockCompare = jest.fn();
 const mockExport = jest.fn();
 const mockDelete = jest.fn();
+const mockListVersions = jest.fn();
+const mockGetVersion = jest.fn();
 
 jest.mock('librechat-data-provider', () => ({
   dataService: {
@@ -9,10 +11,12 @@ jest.mock('librechat-data-provider', () => ({
     compareArtifactVersions: (...args: unknown[]) => mockCompare(...args),
     exportArtifact: (...args: unknown[]) => mockExport(...args),
     deleteArtifactVersion: (...args: unknown[]) => mockDelete(...args),
+    listArtifactVersions: (...args: unknown[]) => mockListVersions(...args),
+    getArtifactVersion: (...args: unknown[]) => mockGetVersion(...args),
   },
 }));
 
-import { createCanvasArtifactActions } from '../artifactActions';
+import { createCanvasArtifactActions, loadCanvasArtifactVersions } from '../artifactActions';
 
 describe('createCanvasArtifactActions', () => {
   beforeEach(() => {
@@ -49,5 +53,50 @@ describe('createCanvasArtifactActions', () => {
     const actions = createCanvasArtifactActions('art-1', () => null);
     await actions.restore(1);
     expect(mockRestore).toHaveBeenCalledWith('art-1', 1);
+  });
+
+  it('preloads persisted revisions into canvas versions, including comments', async () => {
+    mockListVersions.mockResolvedValue({
+      versions: [{ version: 2 }, { version: 1 }, { version: 3 }],
+    });
+    const content = (title: string, comments?: unknown[]) =>
+      JSON.stringify({
+        id: 'doc-1',
+        title,
+        blocks: [{ id: 'b1', kind: 'paragraph', text: 'Hello' }],
+        ...(comments ? { comments } : {}),
+      });
+    mockGetVersion.mockImplementation(async (_id: string, version: number) => {
+      if (version === 2) {
+        throw new Error('gone');
+      }
+      return {
+        version: {
+          version,
+          createdAt: `2026-01-0${version}T00:00:00.000Z`,
+          content: content(
+            `V${version}`,
+            version === 3
+              ? [
+                  {
+                    id: 'c1',
+                    blockId: 'b1',
+                    anchor: { start: 0, end: 5, text: 'Hello' },
+                    body: 'Note',
+                    author: 'You',
+                    createdAt: '2026-01-03T00:00:00.000Z',
+                    resolved: false,
+                  },
+                ]
+              : undefined,
+          ),
+        },
+      };
+    });
+
+    const versions = await loadCanvasArtifactVersions('art-1');
+    expect(versions.map((version) => version.remoteVersion)).toEqual([1, 3]);
+    expect(versions[1].document.comments).toHaveLength(1);
+    expect(versions[1].label).toBe('Version 3');
   });
 });

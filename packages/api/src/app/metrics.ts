@@ -190,6 +190,9 @@ export type ShareLinkOperation = 'create' | 'update';
 export type ShareLinkRejectionCode = 'TARGET_MESSAGE_NOT_FOUND' | 'NO_MESSAGES';
 export type RedisClient = 'ioredis' | 'keyv';
 export type RedisOperationStatus = 'success' | 'error';
+export type QueueBacklogState = 'pending' | 'processing' | 'completed' | 'failed' | 'expired';
+export type QueueJobResult = 'completed' | 'failed';
+export type QueueSweepResult = 'success' | 'error';
 
 type OpenIDUserLookupMetrics = {
   recordLookup: (result: OpenIDUserLookupResult, durationSeconds: number) => void;
@@ -292,6 +295,23 @@ let redisOperationMetrics: RedisOperationMetrics = {
   recordOperation: () => undefined,
 };
 
+type QueueMetrics = {
+  setBacklog: (queue: string, state: QueueBacklogState, count: number) => void;
+  recordJob: (queue: string, result: QueueJobResult) => void;
+  recordSweep: (
+    queue: string,
+    result: QueueSweepResult,
+    durationSeconds: number,
+    processed: number,
+  ) => void;
+};
+
+let queueMetrics: QueueMetrics = {
+  setBacklog: () => undefined,
+  recordJob: () => undefined,
+  recordSweep: () => undefined,
+};
+
 const resetMetricRecorders = (): void => {
   openIDUserLookupMetrics = {
     recordLookup: () => undefined,
@@ -320,6 +340,11 @@ const resetMetricRecorders = (): void => {
   };
   redisOperationMetrics = {
     recordOperation: () => undefined,
+  };
+  queueMetrics = {
+    setBacklog: () => undefined,
+    recordJob: () => undefined,
+    recordSweep: () => undefined,
   };
   setAgentEventActorReceiptMetricObserver();
 };
@@ -417,6 +442,30 @@ export function recordRedisOperation(
   durationSeconds: number,
 ): void {
   redisOperationMetrics.recordOperation(client, useCase, operation, status, durationSeconds);
+}
+
+export function setQueueBacklog(queue: string, state: QueueBacklogState, count: number): void {
+  if (!Number.isFinite(count) || count < 0) return;
+  queueMetrics.setBacklog(queue, state, Math.floor(count));
+}
+
+export function recordQueueJob(queue: string, result: QueueJobResult): void {
+  queueMetrics.recordJob(queue, result);
+}
+
+export function recordQueueSweep(
+  queue: string,
+  result: QueueSweepResult,
+  durationSeconds: number,
+  processed: number,
+): void {
+  if (!Number.isFinite(durationSeconds) || durationSeconds < 0) return;
+  queueMetrics.recordSweep(
+    queue,
+    result,
+    durationSeconds,
+    Number.isFinite(processed) && processed >= 0 ? Math.floor(processed) : 0,
+  );
 }
 
 const getElapsedSeconds = (startedAt: bigint): number =>
@@ -793,6 +842,35 @@ export function createMetrics(options: MetricsOptions = {}): PrometheusMetrics {
     registers: [registry],
   });
 
+  const queueBacklog = new Gauge({
+    name: 'queue_backlog_items',
+    help: 'Background queue backlog items by queue and state',
+    labelNames: ['queue', 'state'] as const,
+    registers: [registry],
+  });
+
+  const queueJobs = new Counter({
+    name: 'queue_jobs_total',
+    help: 'Background queue jobs processed by queue and result',
+    labelNames: ['queue', 'result'] as const,
+    registers: [registry],
+  });
+
+  const queueSweepDuration = new Histogram({
+    name: 'queue_sweep_duration_seconds',
+    help: 'Background queue sweep duration by queue and result',
+    labelNames: ['queue', 'result'] as const,
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30],
+    registers: [registry],
+  });
+
+  const queueSweepItems = new Counter({
+    name: 'queue_sweep_items_total',
+    help: 'Background queue items processed by sweeps, by queue and result',
+    labelNames: ['queue', 'result'] as const,
+    registers: [registry],
+  });
+
   const agentEventActorReceiptOperations = new Counter({
     name: 'agent_event_actor_receipt_operations_total',
     help: 'Event actor receipt storage operations by bounded outcome and resolution',
@@ -914,6 +992,16 @@ export function createMetrics(options: MetricsOptions = {}): PrometheusMetrics {
       const labels = { client, use_case: useCase, operation, status };
       redisOperations.inc(labels);
       redisOperationDuration.observe(labels, durationSeconds);
+    },
+  };
+
+  queueMetrics = {
+    setBacklog: (queue, state, count) => queueBacklog.set({ queue, state }, count),
+    recordJob: (queue, result) => queueJobs.inc({ queue, result }),
+    recordSweep: (queue, result, durationSeconds, processed) => {
+      const labels = { queue, result };
+      queueSweepDuration.observe(labels, durationSeconds);
+      if (processed > 0) queueSweepItems.inc(labels, processed);
     },
   };
 

@@ -39,6 +39,7 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
   countActiveSessions: (userId: string) => Promise<number>;
   listActiveSessions: (userId: string) => Promise<t.SessionSummary[]>;
   deleteSessionForUser: (userId: string, sessionId: string) => Promise<boolean>;
+  revokeSessionsForDevice: (userId: string, deviceId: string) => Promise<{ deletedCount?: number }>;
   generateRefreshToken: (session: t.ISession) => Promise<string>;
   deleteAllUserSessions: (
     userId: string | { userId: string },
@@ -46,6 +47,28 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
   ) => Promise<{ deletedCount?: number }>;
 } {
   let sessionIndexesPromise: Promise<void> | null = null;
+
+  function pickDeviceMetadata(source?: t.SessionDeviceMetadata | null): t.SessionDeviceMetadata {
+    if (!source) {
+      return {};
+    }
+    const metadata: t.SessionDeviceMetadata = {};
+    for (const key of [
+      'deviceId',
+      'deviceName',
+      'platform',
+      'os',
+      'browser',
+      'userAgent',
+      'ipAddress',
+    ] as const) {
+      const value = source[key];
+      if (typeof value === 'string' && value.trim()) {
+        metadata[key] = value.trim();
+      }
+    }
+    return metadata;
+  }
 
   function ensureSessionIndexes(): Promise<void> {
     if (!sessionIndexesPromise) {
@@ -76,6 +99,7 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
       const currentSession = new Session({
         user: userId,
         expiration: options.expiration || new Date(Date.now() + expiresIn),
+        ...pickDeviceMetadata(options),
       });
       const refreshToken = await generateRefreshToken(currentSession);
 
@@ -105,6 +129,7 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
         refreshTokenHash,
         expiration: options.expiration,
         lastSeenAt: new Date(),
+        ...pickDeviceMetadata(options),
       };
       if (options.tenantId) {
         update.tenantId = options.tenantId;
@@ -354,7 +379,9 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
         user: userId,
         expiration: { $gt: new Date() },
       })
-        .select('_id expiration tenantId createdAt lastSeenAt')
+        .select(
+          '_id expiration tenantId createdAt lastSeenAt deviceId deviceName platform os browser userAgent ipAddress',
+        )
         .sort({ lastSeenAt: -1, createdAt: -1 })
         .lean();
       return sessions as unknown as t.SessionSummary[];
@@ -382,6 +409,23 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
     }
   }
 
+  async function revokeSessionsForDevice(
+    userId: string,
+    deviceId: string,
+  ): Promise<{ deletedCount?: number }> {
+    if (!userId || !deviceId || typeof deviceId !== 'string') {
+      return { deletedCount: 0 };
+    }
+    try {
+      const Session = mongoose.models.Session;
+      const result = await Session.deleteMany({ user: userId, deviceId: deviceId.trim() });
+      return { deletedCount: result.deletedCount ?? 0 };
+    } catch (error) {
+      logger.error('[revokeSessionsForDevice] Error deleting device sessions:', error);
+      throw new SessionError('Failed to revoke device sessions', 'DELETE_DEVICE_SESSIONS_FAILED');
+    }
+  }
+
   return {
     findSession,
     SessionError,
@@ -393,6 +437,7 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
     countActiveSessions,
     listActiveSessions,
     deleteSessionForUser,
+    revokeSessionsForDevice,
     generateRefreshToken,
     deleteAllUserSessions,
   };

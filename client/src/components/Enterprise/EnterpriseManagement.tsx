@@ -11,6 +11,7 @@ import {
   Globe,
   KeyRound,
   ScrollText,
+  Shield,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { EnterpriseTab } from './store';
@@ -18,8 +19,10 @@ import DomainVerificationPanel from './DomainVerificationPanel';
 import RetentionPoliciesPanel from './RetentionPoliciesPanel';
 import ComplianceExportPanel from './ComplianceExportPanel';
 import UsageAnalyticsPanel from './UsageAnalyticsPanel';
+import DataResidencyPanel from './DataResidencyPanel';
 import { AdminHeader, localizeKey } from '../Admin';
 import SystemStatusPanel from './SystemStatusPanel';
+import IpAllowlistPanel from './IpAllowlistPanel';
 import ScimTokensPanel from './ScimTokensPanel';
 import AuditLogPanel from './AuditLogPanel';
 import { enterpriseTabAtom } from './store';
@@ -33,6 +36,8 @@ const TABS: Array<{ id: EnterpriseTab; labelKey: string; icon: LucideIcon }> = [
   { id: 'compliance', labelKey: 'com_ui_enterprise_tab_compliance', icon: FileArchive },
   { id: 'usage', labelKey: 'com_ui_enterprise_tab_usage', icon: BarChart3 },
   { id: 'status', labelKey: 'com_ui_enterprise_tab_status', icon: Activity },
+  { id: 'ip-allowlist', labelKey: 'com_ui_enterprise_tab_ip_allowlist', icon: Shield },
+  { id: 'residency', labelKey: 'com_ui_enterprise_tab_residency', icon: Globe },
 ];
 
 export default function EnterpriseManagement() {
@@ -84,6 +89,8 @@ export default function EnterpriseManagement() {
       {tab === 'compliance' && <ComplianceExportPanel />}
       {tab === 'usage' && <UsageAnalyticsPanel />}
       {tab === 'status' && <SystemStatusPanel />}
+      {tab === 'ip-allowlist' && <IpAllowlistPanel />}
+      {tab === 'residency' && <DataResidencyPanel />}
     </div>
   );
 }

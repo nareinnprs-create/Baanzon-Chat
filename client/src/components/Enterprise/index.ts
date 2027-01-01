@@ -7,5 +7,7 @@ export { default as DomainVerificationPanel } from './DomainVerificationPanel';
 export { default as ComplianceExportPanel } from './ComplianceExportPanel';
 export { default as UsageAnalyticsPanel } from './UsageAnalyticsPanel';
 export { default as SystemStatusPanel } from './SystemStatusPanel';
+export { default as IpAllowlistPanel } from './IpAllowlistPanel';
+export { default as DataResidencyPanel } from './DataResidencyPanel';
 export { enterpriseTabAtom, auditFiltersAtom, defaultAuditFilters } from './store';
 export type { EnterpriseTab } from './store';

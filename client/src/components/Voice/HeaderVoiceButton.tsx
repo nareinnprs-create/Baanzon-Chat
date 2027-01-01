@@ -6,13 +6,36 @@ import { TooltipAnchor, Button } from '@librechat/client';
 import type { DiyaChatTurnEvent } from '~/hooks/Chat/diyaChatBridge';
 import { createDiyaChatEventWriter, createDiyaTextStream } from '~/hooks/Chat/diyaChatBridge';
 import { voiceRealtimeOpenAtom, voiceTranscriptsAtom } from '~/components/Voice/atoms';
+import { VoiceRealtimeOverlay } from '~/components/Voice/VoiceRealtime';
 import { inertBackground, trapTabKey } from '~/components/Voice/focus';
+import { CAPTURE_RATE, PLAYBACK_RATE } from '~/hooks/useVoiceRealtime';
 import useDiyaChatTurn from '~/components/Voice/useDiyaChatTurn';
 import { VOICE_LABELS as L } from '~/components/Voice/labels';
 import { announceDiyaOpen } from '~/components/Voice/events';
 import VoicePanel from '~/components/Voice/VoicePanel';
+import { primeAudio } from '~/utils/voice/primeAudio';
 import { primeOutput } from '~/utils/voice/output';
 import { cn } from '~/utils';
+
+/** `?voiceTransport=ws` opts into the direct WebSocket cascade overlay. */
+export function isWsVoiceSurface(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  return new URLSearchParams(window.location.search).get('voiceTransport') === 'ws';
+}
+
+function navigateToRoute(route: string): void {
+  if (typeof window === 'undefined' || !route.startsWith('/')) {
+    return;
+  }
+  try {
+    window.history.pushState(null, '', route);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  } catch {
+    window.location.assign(route);
+  }
+}
 
 /**
  * Unified Diya voice entry: a header button (also opened by the composer
@@ -24,10 +47,12 @@ import { cn } from '~/utils';
  * through the normal chat (so both sides are recorded in the thread and every
  * model lane, web search and tool stays available), and the finished assistant
  * reply is spoken back. Closing the overlay tears the session down, so closing
- * always ends the call.
+ * always ends the call. `?voiceTransport=ws` mounts the direct WebSocket
+ * cascade overlay instead without changing the default unified surface.
  */
 export default function HeaderVoiceButton({ className }: { className?: string }) {
   const [open, setOpen] = useAtom(voiceRealtimeOpenAtom);
+  const wsSurface = isWsVoiceSurface();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const storeRef = useRef<ReturnType<typeof createStore> | null>(null);
@@ -47,9 +72,29 @@ export default function HeaderVoiceButton({ className }: { className?: string })
       onAssistantDelta: (delta) => textStreamRef.current?.push(delta),
     });
   }
-  const onChatEvent = useCallback((event: DiyaChatTurnEvent) => {
-    writerRef.current?.(event);
-  }, []);
+  const onChatEvent = useCallback(
+    (event: DiyaChatTurnEvent) => {
+      writerRef.current?.(event);
+      if (event.type === 'pending-action' || event.type === 'handoff') {
+        // Mark HITL/handoff prompts so they never enter model history.
+        const lines = store.get(voiceTranscriptsAtom);
+        const last = lines[lines.length - 1];
+        if (
+          last != null &&
+          last.role === 'assistant' &&
+          last.text === event.prompt &&
+          !last.hitlPrompt
+        ) {
+          store.set(voiceTranscriptsAtom, [...lines.slice(0, -1), { ...last, hitlPrompt: true }]);
+        }
+      }
+      if (event.type === 'handoff') {
+        navigateToRoute(event.route);
+        setOpen(false);
+      }
+    },
+    [store, setOpen],
+  );
   const chatTurn = useDiyaChatTurn({ onEvent: onChatEvent });
 
   useEffect(() => {
@@ -80,7 +125,7 @@ export default function HeaderVoiceButton({ className }: { className?: string })
   }, [setOpen]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || wsSurface) {
       return;
     }
     const trigger = triggerRef.current;
@@ -100,37 +145,54 @@ export default function HeaderVoiceButton({ className }: { className?: string })
       document.removeEventListener('keydown', handleKeyDown);
       trigger?.focus();
     };
-  }, [open, setOpen]);
+  }, [open, setOpen, wsSurface]);
+
+  const trigger = (
+    <TooltipAnchor
+      description={L.title}
+      render={
+        <Button
+          ref={triggerRef}
+          size="icon"
+          variant="outline"
+          aria-label={L.title}
+          aria-pressed={open}
+          aria-haspopup="dialog"
+          data-testid="header-voice-button"
+          onClick={() => {
+            // Unlock audio inside the tap: the panel auto-starts from an
+            // effect, where the gesture has already expired on iOS.
+            if (wsSurface) {
+              primeAudio(CAPTURE_RATE, PLAYBACK_RATE);
+            } else {
+              primeOutput();
+            }
+            announceDiyaOpen();
+            setOpen((value) => !value);
+          }}
+          className={cn(
+            'relative size-11 flex-shrink-0 rounded-xl bg-presentation hover:bg-surface-active-alt',
+            className,
+          )}
+        >
+          <AudioLines className="icon-md" aria-hidden="true" />
+        </Button>
+      }
+    />
+  );
+
+  if (wsSurface) {
+    return (
+      <>
+        {trigger}
+        <VoiceRealtimeOverlay />
+      </>
+    );
+  }
 
   return (
     <>
-      <TooltipAnchor
-        description={L.title}
-        render={
-          <Button
-            ref={triggerRef}
-            size="icon"
-            variant="outline"
-            aria-label={L.title}
-            aria-pressed={open}
-            aria-haspopup="dialog"
-            data-testid="header-voice-button"
-            onClick={() => {
-              // Unlock audio inside the tap: the panel auto-starts from an
-              // effect, where the gesture has already expired on iOS.
-              primeOutput();
-              announceDiyaOpen();
-              setOpen((value) => !value);
-            }}
-            className={cn(
-              'relative size-11 flex-shrink-0 rounded-xl bg-presentation hover:bg-surface-active-alt',
-              className,
-            )}
-          >
-            <AudioLines className="icon-md" aria-hidden="true" />
-          </Button>
-        }
-      />
+      {trigger}
       {open
         ? createPortal(
             <div

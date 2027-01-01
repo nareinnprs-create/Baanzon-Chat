@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { Alert, Button, Input, Label } from '@librechat/client';
 import { Ban, History, MessageSquare, Microscope, Plus, Printer } from 'lucide-react';
-import type { DeepResearchHistoryApi } from './history';
+import type { DeepResearchHistoryApi, SavedRunRecord } from './history';
 import type { ReportViewHandle } from './ReportView';
 import type { DeepResearchExecutor } from './api';
 import type { ResearchScope } from './types';
@@ -105,6 +105,8 @@ export default function DeepResearchView({
   const [scope, setScope] = useState<ResearchScope>(DEFAULT_RESEARCH_SCOPE);
   const planControllerRef = useRef<AbortController | null>(null);
   const reportRef = useRef<ReportViewHandle>(null);
+  const savedRunIdRef = useRef<string | null>(null);
+  const savePendingRef = useRef(false);
 
   /** Latest executor without making the run effect restart when its identity changes. */
   const executorRef = useRef(executor);
@@ -113,6 +115,9 @@ export default function DeepResearchView({
   localizeRef.current = localize;
 
   const { status, plan, report, error, activeStepId } = state;
+  const planRef = useRef(plan);
+  planRef.current = plan;
+  const stepSignature = plan ? plan.steps.map((step) => `${step.id}:${step.status}`).join('|') : '';
 
   useEffect(() => {
     return () => {
@@ -161,9 +166,84 @@ export default function DeepResearchView({
 
   const handleNewResearch = useCallback(() => {
     planControllerRef.current?.abort();
+    savedRunIdRef.current = null;
     dispatch({ type: 'reset' });
     setTopic('');
   }, [dispatch]);
+
+  /** Persists plan/step cursor so a reload or another device can resume. */
+  useEffect(() => {
+    if (!historyApi || !plan) {
+      return;
+    }
+    if (status === 'idle' || status === 'planning' || status === 'completed') {
+      return;
+    }
+    const latestPlan = planRef.current;
+    if (!latestPlan) {
+      return;
+    }
+    const stepCursor = {
+      activeStepId: activeStepId ?? null,
+      completedStepIds: latestPlan.steps
+        .filter((step) => step.status === 'completed')
+        .map((step) => step.id),
+      updatedAt: new Date().toISOString(),
+    };
+    const runId = savedRunIdRef.current;
+    if (runId) {
+      void historyApi
+        .update(runId, { status, plan: latestPlan, stepCursor })
+        .catch(() => undefined);
+      return;
+    }
+    if (savePendingRef.current) {
+      return;
+    }
+    savePendingRef.current = true;
+    void historyApi
+      .save({
+        topic: latestPlan.topic,
+        templateId,
+        status,
+        plan: latestPlan,
+        stepCursor,
+      })
+      .then((saved) => {
+        savedRunIdRef.current = saved.id;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        savePendingRef.current = false;
+      });
+    // planRef holds the latest plan so step_progress updates do not spam saves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeStepId, historyApi, status, stepSignature, templateId]);
+
+  const handleResumeRun = useCallback(
+    (run: SavedRunRecord) => {
+      if (!run.plan) {
+        return;
+      }
+      const restoredPlan = {
+        ...run.plan,
+        steps: run.plan.steps.map((step) => ({
+          ...step,
+          status: step.status ?? 'pending',
+          progress: typeof step.progress === 'number' ? step.progress : 0,
+        })),
+      };
+      savedRunIdRef.current = run.id;
+      dispatch({
+        type: 'restore_run',
+        plan: restoredPlan,
+        report: run.report ?? null,
+        stepCursor: run.stepCursor ?? null,
+      });
+      setShowHistory(false);
+    },
+    [dispatch],
+  );
 
   /**
    * The run engine. It re-runs whenever the flow is `running` and the active
@@ -186,7 +266,7 @@ export default function DeepResearchView({
 
     if (!activeStep) {
       executorRef.current
-        .buildReport(currentPlan, controller.signal)
+        .buildReport(currentPlan, controller.signal, { runId: savedRunIdRef.current })
         .then((nextReport) => {
           if (live) {
             dispatch({ type: 'complete', report: nextReport });
@@ -365,6 +445,7 @@ export default function DeepResearchView({
             api={historyApi}
             initialRunId={initialRunId}
             onClose={() => setShowHistory(false)}
+            onResume={handleResumeRun}
           />
         ) : null}
         {status === 'idle' ? (

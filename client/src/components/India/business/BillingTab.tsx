@@ -21,6 +21,8 @@ import {
   withQuery,
   type Rec,
 } from '../student/shared';
+import { localizeOrFallback } from '~/components/India/shared/localize';
+import { useLocalize } from '~/hooks';
 
 interface ItemRow {
   description: string;
@@ -31,16 +33,20 @@ interface ItemRow {
 
 const emptyItem: ItemRow = { description: '', qty: '1', rate: '', gstRate: '18' };
 
-const PAYMENT_METHODS = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'upi', label: 'UPI' },
-  { value: 'card', label: 'Card' },
-  { value: 'bank_transfer', label: 'Bank transfer' },
-  { value: 'cheque', label: 'Cheque' },
-  { value: 'other', label: 'Other' },
-];
-
 export default function BillingTab() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
+  const PAYMENT_METHODS = [
+    { value: 'cash', label: l('com_ui_india_business_payment_method_cash', 'Cash') },
+    { value: 'upi', label: l('com_ui_india_business_payment_method_upi', 'UPI') },
+    { value: 'card', label: l('com_ui_india_business_payment_method_card', 'Card') },
+    {
+      value: 'bank_transfer',
+      label: l('com_ui_india_business_payment_method_bank_transfer', 'Bank transfer'),
+    },
+    { value: 'cheque', label: l('com_ui_india_business_payment_method_cheque', 'Cheque') },
+    { value: 'other', label: l('com_ui_india_business_payment_method_other', 'Other') },
+  ];
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerState, setCustomerState] = useState('');
@@ -100,11 +106,16 @@ export default function BillingTab() {
         gstRate: num(row.gstRate, 18),
       }));
     if (!customerName.trim()) {
-      setFormError('Customer name is required.');
+      setFormError(l('com_ui_india_business_customer_name_required', 'Customer name is required.'));
       return;
     }
     if (lineItems.length === 0) {
-      setFormError('Add at least one line item with a description and rate.');
+      setFormError(
+        l(
+          'com_ui_india_business_add_line_item_required',
+          'Add at least one line item with a description and rate.',
+        ),
+      );
       return;
     }
     setSaving(true);
@@ -152,7 +163,9 @@ export default function BillingTab() {
     if (!selected) return;
     const amount = num(paymentAmount, 0);
     if (amount <= 0) {
-      setPaymentError('Enter a payment amount greater than zero.');
+      setPaymentError(
+        l('com_ui_india_business_payment_amount_positive', 'Enter a payment amount greater than zero.'),
+      );
       return;
     }
     setPaying(true);
@@ -169,7 +182,12 @@ export default function BillingTab() {
       );
       const unwrapped = unwrapResult(res);
       setPaymentNotice(
-        `Payment recorded. Outstanding balance: ${formatInr(unwrapped.outstanding ?? asRec(unwrapped.invoice).balanceDue)}.`,
+        l(
+          'com_ui_india_business_payment_recorded_outstanding',
+          `Payment recorded. Outstanding balance: ${formatInr(
+            unwrapped.outstanding ?? asRec(unwrapped.invoice).balanceDue,
+          )}.`,
+        ),
       );
       setPaymentAmount('');
       setPaymentReference('');
@@ -217,31 +235,52 @@ export default function BillingTab() {
       <ErrorAlert message={error} />
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <Stat label="Sales" value={formatInr(sales.total)} />
-        <Stat label="GST collected" value={formatInr(sales.gst)} />
-        <Stat label="Outstanding" value={formatInr(outstanding.total)} />
-        <Stat label="Paid" value={formatInr(paid.total)} />
+        <Stat label={l('com_ui_india_business_sales', 'Sales')} value={formatInr(sales.total)} />
+        <Stat
+          label={l('com_ui_india_business_gst_collected', 'GST collected')}
+          value={formatInr(sales.gst)}
+        />
+        <Stat
+          label={l('com_ui_india_business_outstanding', 'Outstanding')}
+          value={formatInr(outstanding.total)}
+        />
+        <Stat label={l('com_ui_india_business_paid', 'Paid')} value={formatInr(paid.total)} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
-        <Card title="Invoices">
+        <Card title={l('com_ui_india_business_invoices_title', 'Invoices')}>
           {loading && invoices.length === 0 ? (
-            <p className="text-sm text-text-secondary">Loading invoices…</p>
+            <p className="text-sm text-text-secondary">
+              {l('com_ui_india_business_loading_invoices', 'Loading invoices…')}
+            </p>
           ) : invoices.length === 0 ? (
             <p className="text-sm text-text-secondary">
-              No invoices yet. Create your first GST invoice.
+              {l(
+                'com_ui_india_business_no_invoices',
+                'No invoices yet. Create your first GST invoice.',
+              )}
             </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-border-light text-xs uppercase text-text-secondary">
                   <tr>
-                    <th className="py-2 pr-3">Invoice</th>
-                    <th className="py-2 pr-3">Customer</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2 pr-3">Total</th>
-                    <th className="py-2 pr-3">Balance</th>
-                    <th className="py-2 pr-3">Actions</th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_business_invoice_header', 'Invoice')}
+                    </th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_business_customer_header', 'Customer')}
+                    </th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_business_status_header', 'Status')}
+                    </th>
+                    <th className="py-2 pr-3">{l('com_ui_india_business_total_header', 'Total')}</th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_business_balance_header', 'Balance')}
+                    </th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_business_actions_header', 'Actions')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -255,7 +294,9 @@ export default function BillingTab() {
                         <div className="text-xs text-text-secondary">{str(invoice.date)}</div>
                       </td>
                       <td className="py-2 pr-3">{str(invoice.customerName, '—')}</td>
-                      <td className="py-2 pr-3">{str(invoice.status, 'draft')}</td>
+                      <td className="py-2 pr-3">
+                        {str(invoice.status, l('com_ui_india_business_status_draft', 'draft'))}
+                      </td>
                       <td className="py-2 pr-3">{formatInr(invoice.grandTotal)}</td>
                       <td className="py-2 pr-3">{formatInr(invoice.balanceDue)}</td>
                       <td className="py-2 pr-3">
@@ -265,7 +306,9 @@ export default function BillingTab() {
                           variant="outline"
                           onClick={() => openInvoice(invoice)}
                         >
-                          {selectedId === str(invoice.id) ? 'Open' : 'View'}
+                          {selectedId === str(invoice.id)
+                            ? l('com_ui_india_business_open', 'Open')
+                            : l('com_ui_india_business_view', 'View')}
                         </Button>
                       </td>
                     </tr>
@@ -276,49 +319,60 @@ export default function BillingTab() {
           )}
         </Card>
 
-        <Card title="Create invoice">
+        <Card title={l('com_ui_india_business_create_invoice', 'Create invoice')}>
           <form className="space-y-3" onSubmit={handleCreate} noValidate>
             <TextField
-              label="Customer name"
+              label={l('com_ui_india_business_customer_name_label', 'Customer name')}
               value={customerName}
               onChange={setCustomerName}
               required
             />
             <div className="grid grid-cols-2 gap-3">
-              <TextField label="Phone" value={customerPhone} onChange={setCustomerPhone} />
-              <TextField label="Customer state" value={customerState} onChange={setCustomerState} />
+              <TextField
+                label={l('com_ui_india_business_phone_label', 'Phone')}
+                value={customerPhone}
+                onChange={setCustomerPhone}
+              />
+              <TextField
+                label={l('com_ui_india_business_customer_state_label', 'Customer state')}
+                value={customerState}
+                onChange={setCustomerState}
+              />
             </div>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium uppercase tracking-wide text-text-secondary">
-                  Line items
+                  {l('com_ui_india_business_line_items_label', 'Line items')}
                 </span>
                 <Button type="button" size="sm" variant="outline" onClick={addItem}>
-                  Add item
+                  {l('com_ui_india_business_add_item', 'Add item')}
                 </Button>
               </div>
               {items.map((row, index) => (
                 <div key={index} className="space-y-2 rounded-lg border border-border-light p-2">
                   <TextField
-                    label={`Item ${index + 1} description`}
+                    label={l(
+                      'com_ui_india_business_item_description_label',
+                      `Item ${index + 1} description`,
+                    )}
                     value={row.description}
                     onChange={(v) => setItem(index, 'description', v)}
                   />
                   <div className="grid grid-cols-3 gap-2">
                     <TextField
-                      label="Qty"
+                      label={l('com_ui_india_business_qty_label', 'Qty')}
                       type="number"
                       value={row.qty}
                       onChange={(v) => setItem(index, 'qty', v)}
                     />
                     <TextField
-                      label="Rate (₹)"
+                      label={l('com_ui_india_business_rate_label', 'Rate (₹)')}
                       type="number"
                       value={row.rate}
                       onChange={(v) => setItem(index, 'rate', v)}
                     />
                     <TextField
-                      label="GST %"
+                      label={l('com_ui_india_business_gst_percent_label', 'GST %')}
                       type="number"
                       value={row.gstRate}
                       onChange={(v) => setItem(index, 'gstRate', v)}
@@ -329,22 +383,36 @@ export default function BillingTab() {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      aria-label={`Remove item ${index + 1}`}
+                      aria-label={l(
+                        'com_ui_india_business_remove_item_aria_label',
+                        `Remove item ${index + 1}`,
+                      )}
                       onClick={() => removeItem(index)}
                     >
-                      Remove
+                      {l('com_ui_india_business_remove', 'Remove')}
                     </Button>
                   ) : null}
                 </div>
               ))}
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <TextField label="Due date" type="date" value={dueDate} onChange={setDueDate} />
-              <TextField label="Notes" value={notes} onChange={setNotes} />
+              <TextField
+                label={l('com_ui_india_business_due_date_label', 'Due date')}
+                type="date"
+                value={dueDate}
+                onChange={setDueDate}
+              />
+              <TextField
+                label={l('com_ui_india_business_notes_label', 'Notes')}
+                value={notes}
+                onChange={setNotes}
+              />
             </div>
             <ErrorAlert message={formError} />
             <Button type="submit" disabled={saving}>
-              {saving ? 'Creating…' : 'Create invoice'}
+              {saving
+                ? l('com_ui_india_business_creating', 'Creating…')
+                : l('com_ui_india_business_create_invoice', 'Create invoice')}
             </Button>
           </form>
         </Card>
@@ -352,7 +420,10 @@ export default function BillingTab() {
 
       {selected ? (
         <Card
-          title={`Invoice ${str(selected.invoiceNumber, '')}`}
+          title={l(
+            'com_ui_india_business_invoice_title',
+            `Invoice ${str(selected.invoiceNumber, '')}`,
+          )}
           actions={
             <div className="flex gap-2">
               <Button
@@ -361,7 +432,7 @@ export default function BillingTab() {
                 variant="outline"
                 onClick={() => handleExport(selected, 'csv')}
               >
-                Export CSV
+                {l('com_ui_india_business_export_csv', 'Export CSV')}
               </Button>
               <Button
                 type="button"
@@ -369,26 +440,29 @@ export default function BillingTab() {
                 variant="outline"
                 onClick={() => handleExport(selected, 'xml')}
               >
-                Export XML
+                {l('com_ui_india_business_export_xml', 'Export XML')}
               </Button>
             </div>
           }
         >
           <div className="space-y-4">
             <div className="text-xs text-text-secondary">
-              {str(selected.customerName)} · {str(selected.date)} · Status:{' '}
-              {str(selected.status, 'draft')}
+              {str(selected.customerName)} · {str(selected.date)} ·{' '}
+              {l('com_ui_india_business_status_label', 'Status:')}{' '}
+              {str(selected.status, l('com_ui_india_business_status_draft', 'draft'))}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-border-light text-xs uppercase text-text-secondary">
                   <tr>
-                    <th className="py-2 pr-3">Item</th>
-                    <th className="py-2 pr-3">Qty</th>
-                    <th className="py-2 pr-3">Rate</th>
-                    <th className="py-2 pr-3">GST %</th>
-                    <th className="py-2 pr-3">GST</th>
-                    <th className="py-2 pr-3">Total</th>
+                    <th className="py-2 pr-3">{l('com_ui_india_business_item_header', 'Item')}</th>
+                    <th className="py-2 pr-3">{l('com_ui_india_business_qty_label', 'Qty')}</th>
+                    <th className="py-2 pr-3">{l('com_ui_india_business_rate_header', 'Rate')}</th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_business_gst_percent_label', 'GST %')}
+                    </th>
+                    <th className="py-2 pr-3">{l('com_ui_india_business_gst_header', 'GST')}</th>
+                    <th className="py-2 pr-3">{l('com_ui_india_business_total_header', 'Total')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -406,22 +480,40 @@ export default function BillingTab() {
               </table>
             </div>
             <div className="grid gap-3 sm:grid-cols-4">
-              <Stat label="Subtotal" value={formatInr(selected.subtotal)} />
-              <Stat label="Total GST" value={formatInr(selected.totalGst)} />
-              <Stat label="Grand total" value={formatInr(selected.grandTotal)} />
-              <Stat label="Balance due" value={formatInr(selected.balanceDue)} />
+              <Stat
+                label={l('com_ui_india_business_subtotal', 'Subtotal')}
+                value={formatInr(selected.subtotal)}
+              />
+              <Stat
+                label={l('com_ui_india_business_total_gst', 'Total GST')}
+                value={formatInr(selected.totalGst)}
+              />
+              <Stat
+                label={l('com_ui_india_business_grand_total', 'Grand total')}
+                value={formatInr(selected.grandTotal)}
+              />
+              <Stat
+                label={l('com_ui_india_business_balance_due', 'Balance due')}
+                value={formatInr(selected.balanceDue)}
+              />
             </div>
 
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-text-primary">Payments</h3>
+                <h3 className="text-sm font-semibold text-text-primary">
+                  {l('com_ui_india_business_payments_title', 'Payments')}
+                </h3>
                 {payments.length === 0 ? (
-                  <p className="text-xs text-text-secondary">No payments recorded.</p>
+                  <p className="text-xs text-text-secondary">
+                    {l('com_ui_india_business_no_payments', 'No payments recorded.')}
+                  </p>
                 ) : (
                   <ul className="space-y-1 text-xs text-text-secondary">
                     {payments.map((payment, index) => (
                       <li key={str(payment.id, `pay-${index}`)}>
-                        {formatInr(payment.amount)} via {str(payment.method)} · {str(payment.date)}
+                        {formatInr(payment.amount)}{' '}
+                        {l('com_ui_india_business_payment_via', 'via')} {str(payment.method)} ·{' '}
+                        {str(payment.date)}
                         {payment.reference ? ` · ${str(payment.reference)}` : ''}
                       </li>
                     ))}
@@ -432,22 +524,24 @@ export default function BillingTab() {
                   onSubmit={handlePayment}
                   noValidate
                 >
-                  <h4 className="text-sm font-semibold text-text-primary">Record payment</h4>
+                  <h4 className="text-sm font-semibold text-text-primary">
+                    {l('com_ui_india_business_record_payment', 'Record payment')}
+                  </h4>
                   <div className="grid gap-2 sm:grid-cols-3">
                     <TextField
-                      label="Amount (₹)"
+                      label={l('com_ui_india_business_amount_label', 'Amount (₹)')}
                       type="number"
                       value={paymentAmount}
                       onChange={setPaymentAmount}
                     />
                     <SelectField
-                      label="Method"
+                      label={l('com_ui_india_business_method_label', 'Method')}
                       value={paymentMethod}
                       onChange={setPaymentMethod}
                       options={PAYMENT_METHODS}
                     />
                     <TextField
-                      label="Reference"
+                      label={l('com_ui_india_business_reference_label', 'Reference')}
                       value={paymentReference}
                       onChange={setPaymentReference}
                     />
@@ -455,7 +549,9 @@ export default function BillingTab() {
                   <ErrorAlert message={paymentError} />
                   {paymentNotice ? <Notice variant="success">{paymentNotice}</Notice> : null}
                   <Button type="submit" size="sm" disabled={paying}>
-                    {paying ? 'Saving…' : 'Record payment'}
+                    {paying
+                      ? l('com_ui_india_business_saving', 'Saving…')
+                      : l('com_ui_india_business_record_payment', 'Record payment')}
                   </Button>
                 </form>
               </div>
@@ -464,7 +560,10 @@ export default function BillingTab() {
                 {exportOutput ? (
                   <>
                     <h3 className="text-xs font-semibold uppercase text-text-secondary">
-                      Exported {exportOutput.format.toUpperCase()}
+                      {l(
+                        'com_ui_india_business_exported_format',
+                        `Exported ${exportOutput.format.toUpperCase()}`,
+                      )}
                     </h3>
                     <pre className="max-h-48 overflow-auto rounded-lg bg-surface-secondary p-3 text-xs text-text-primary">
                       {exportOutput.content}
@@ -472,7 +571,10 @@ export default function BillingTab() {
                   </>
                 ) : (
                   <p className="text-xs text-text-secondary">
-                    Export this invoice as CSV or Tally-compatible XML.
+                    {l(
+                      'com_ui_india_business_export_description',
+                      'Export this invoice as CSV or Tally-compatible XML.',
+                    )}
                   </p>
                 )}
               </div>
@@ -482,7 +584,7 @@ export default function BillingTab() {
       ) : null}
 
       {Object.keys(report).length > 0 ? (
-        <Card title="Reports">
+        <Card title={l('com_ui_india_business_reports_title', 'Reports')}>
           <DataView data={report} />
         </Card>
       ) : null}

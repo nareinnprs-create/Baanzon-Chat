@@ -111,13 +111,15 @@ Status legend: **live** (wired, fails with a clear code when a dependency is mis
 - Limitations: detached runs have no Express request/session; interactive OAuth
   must be completed in `/mcp` first, `{{BAANZON_BODY_*}}` placeholders and
   OpenID session-token refresh have no request context, tenant-scoped operator
-  configs resolve without a request tenant, and there is no per-step HITL
-  approval gate. See `docs/workflow-collab-readiness.md`.
-- Retries: the local executor runs each step once; failed steps mark the run
-  failed with the step error. There is no automatic retry/backoff in the engine.
-- Detached run controllers (`pause`/`resume`/`cancel`) are kept in an in-process
-  `Map` in `engine.js`; multi-replica deployments need sticky routing or a shared
-  controller store for those endpoints.
+  configs resolve without a request tenant. An optional per-step `approval`
+  HITL gate is supported by the workflow engine and resolved through the run
+  controller (`approve`/`reject`). See `docs/workflow-collab-readiness.md`.
+- Retries: the workflow engine supports per-step or default retry policies with
+  backoff (`packages/api/src/workflows/engine.ts`); steps without a retry policy
+  run once and a failed step marks the run failed with the step error.
+- Detached run controllers (`pause`/`resume`/`cancel`/`approve`) use the shared
+  controller store (`packages/api/src/workflows/controllerStore.ts`): Redis
+  pub/sub when `USE_REDIS` is enabled, in-memory fallback otherwise.
 
 ## C16 — Browser agent
 
@@ -173,3 +175,7 @@ with "npx playwright install chromium".` and handlers return HTTP 503
   CRLF line endings, `Content-Type: text/csv; charset=utf-8`,
   `Content-Disposition: attachment; filename="chat-first-audit-YYYY-MM-DD.csv"`.
   Default (no `format=csv`) remains JSON `{ entries }`.
+
+## Reconciliation 2027-01-02
+
+Verified in the working tree (branch `b1`, HEAD `27003addf`) during the 100% completion docs pass. C1-C4, C16-C18 remain as described; C13 workflow limitations were corrected inline (approval gate, retry/backoff, shared controller store). Still external: live Code API sandbox, live MCP OAuth/provider calls, Chromium/allowlist on pod for the browser agent, live search/crawl/LLM providers, and real Redis multi-replica operation.

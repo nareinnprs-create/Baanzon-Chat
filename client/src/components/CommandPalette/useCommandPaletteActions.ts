@@ -5,6 +5,7 @@ import { ThemeContext } from '@librechat/client';
 import { CHAT_FIRST_TOOLS } from 'librechat-data-provider';
 import type { CommandPaletteItem } from './types';
 import { settingsDialogOpenAtom } from '~/components/Nav/Settings/state';
+import useIsAdmin from '~/components/Admin/useIsAdmin';
 import useNewChat from '~/hooks/Chat/useNewChat';
 
 /** Default action set - real navigation/theme/chat wiring for the palette host. */
@@ -13,6 +14,7 @@ export default function useCommandPaletteActions(): CommandPaletteItem[] {
   const { startNewChat } = useNewChat();
   const { resolvedMode, setTheme } = useContext(ThemeContext);
   const setSettingsOpen = useSetAtom(settingsDialogOpenAtom);
+  const isAdmin = useIsAdmin();
 
   return useMemo<CommandPaletteItem[]>(() => {
     const base: CommandPaletteItem[] = [
@@ -273,6 +275,7 @@ export default function useCommandPaletteActions(): CommandPaletteItem[] {
       keywords: [tool.fallbackTitle.toLowerCase(), tool.slash, ...tool.keywords, 'tool'],
       run: () => navigate(tool.route),
     }));
-    return [...base, ...toolItems];
-  }, [navigate, resolvedMode, setSettingsOpen, setTheme, startNewChat]);
+    const visibleBase = isAdmin ? base : base.filter((item) => !item.id.startsWith('nav-admin-'));
+    return [...visibleBase, ...toolItems];
+  }, [isAdmin, navigate, resolvedMode, setSettingsOpen, setTheme, startNewChat]);
 }

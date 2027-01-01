@@ -617,6 +617,8 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
 
     let voice: VoiceCatalogEntry | undefined;
     let currentMode: VoiceMode = deps.config.defaultMode;
+    /** Hold-to-talk gate: server drops mic audio unless the client reports held. */
+    let holding = currentMode !== 'hold-to-talk';
     // Boxed so closures can read/write it without TS narrowing fights.
     type TurnState = 'listening' | 'thinking' | 'speaking';
     // Reads go through a function so TS can't narrow the box across closures.
@@ -746,6 +748,7 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
         parentMessageId: snapshot.parentMessageId,
       };
       currentMode = snapshot.mode;
+      holding = currentMode !== 'hold-to-talk';
       voice = snapshot.voice;
       muted = snapshot.muted;
       seq = snapshot.lastSeq;
@@ -1077,8 +1080,13 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
         case 'mode': {
           if (msg.mode === 'hands-free' || msg.mode === 'hold-to-talk') {
             currentMode = msg.mode;
+            holding = currentMode !== 'hold-to-talk';
             send(ws, { type: 'mode', mode: currentMode });
           }
+          break;
+        }
+        case 'hold': {
+          holding = msg.holding === true;
           break;
         }
         case 'resume': {
@@ -1189,6 +1197,11 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
       lastActivityAt = now();
       activityVersion += 1;
       if (muted) {
+        return;
+      }
+      // Hold-to-talk is enforced server-side: without an active hold the mic
+      // audio never reaches STT or the turn buffer.
+      if (currentMode === 'hold-to-talk' && !holding) {
         return;
       }
       if (state() !== 'listening') {
@@ -1361,7 +1374,7 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
     }
 
     function handleStartOfTurn() {
-      if ((deps.config as { serverBargeIn?: boolean }).serverBargeIn === false) {
+      if (deps.config.serverBargeIn === false) {
         return;
       }
       if (state() === 'speaking' || state() === 'thinking') {
@@ -1940,6 +1953,7 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
           const toolMessages: VoiceChatMessage[] = [...history];
           const allowedToolNames = new Set(toolBridge.definitions.map((d) => d.name));
           let finalText = '';
+          let finalRoundStreamed = false;
           for (let round = 0; round < MAX_VOICE_TOOL_ROUNDS; round += 1) {
             if (closed || turnInterrupted) {
               return;
@@ -1948,12 +1962,14 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
             let toolCalls: VoiceChatToolCall[] = [];
             let roundError: unknown = null;
             let roundModel = models[0];
+            let roundStreamed = false;
             for (const model of models) {
               if (closed || turnInterrupted) {
                 return;
               }
               content = '';
               toolCalls = [];
+              roundStreamed = false;
               try {
                 const modelAbort = abort;
                 const chatPromise = chat({
@@ -1966,7 +1982,22 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
                   temperature: deps.config.temperature,
                   signal: modelAbort.signal,
                   timeoutMs: deps.config.llmTimeoutMs,
-                  onDelta: () => {},
+                  onDelta: (delta) => {
+                    if (!delta) {
+                      return;
+                    }
+                    roundStreamed = true;
+                    send(ws, {
+                      type: 'assistant-transcript',
+                      text: delta,
+                      delta: true,
+                      final: false,
+                      turnId,
+                    });
+                    for (const sentence of splitter.push(delta)) {
+                      speakSentence(sentence);
+                    }
+                  },
                   onToolCalls: (calls) => {
                     toolCalls = calls;
                   },
@@ -2016,6 +2047,7 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
             turnModel = roundModel;
             if (toolCalls.length === 0) {
               finalText = content;
+              finalRoundStreamed = roundStreamed;
               break;
             }
             toolMessages.push({
@@ -2129,7 +2161,8 @@ export function createVoiceGateway(deps: VoiceGatewayDeps): VoiceGateway {
               finalText = 'Sorry, I could not finish that request.';
             }
           }
-          if (finalText) {
+          if (finalText && !finalRoundStreamed) {
+            // Non-streaming model reply (or fallback text): emit once as a delta.
             send(ws, {
               type: 'assistant-transcript',
               text: finalText,

@@ -22,6 +22,7 @@ const {
   judgeCodingAnswer,
   listLabReportTemplates,
   listMedicalCases,
+  listStudentAttendance,
   listStudentImportHistory,
   listStudentTimetable,
   listUniversityPresets,
@@ -474,6 +475,14 @@ router.get(
   '/student/timetable',
   route(async (req, res) => {
     const entries = await listStudentTimetable({ db, userId: req.indiaUserId });
+    res.json({ entries });
+  }),
+);
+
+router.get(
+  '/student/attendance',
+  route(async (req, res) => {
+    const entries = await listStudentAttendance({ db, userId: req.indiaUserId });
     res.json({ entries });
   }),
 );

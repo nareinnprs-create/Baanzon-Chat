@@ -11,6 +11,8 @@ interface DeepResearchHistoryProps {
   /** Initial run to open (e.g. from a chat-first deep_research_create link). */
   initialRunId?: string | null;
   onClose?: () => void;
+  /** Restores a saved run's plan/step cursor into the workspace for resume. */
+  onResume?: (run: SavedRunRecord) => void;
 }
 
 function formatWhen(value?: string): string {
@@ -30,6 +32,7 @@ export default function DeepResearchHistory({
   api,
   initialRunId,
   onClose,
+  onResume,
 }: DeepResearchHistoryProps) {
   const localize = useLocalize();
   const [runs, setRuns] = useState<SavedRunSummary[]>([]);
@@ -274,14 +277,29 @@ export default function DeepResearchHistory({
               </div>
             </>
           ) : selected.plan ? (
-            <ul className="flex flex-col gap-1">
-              {selected.plan.steps.map((step) => (
-                <li key={step.id} className="text-xs text-text-secondary">
-                  <span className="font-medium text-text-primary">{step.title}</span>
-                  {step.query ? ` — ${step.query}` : ''}
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="flex flex-col gap-1">
+                {selected.plan.steps.map((step) => (
+                  <li key={step.id} className="text-xs text-text-secondary">
+                    <span className="font-medium text-text-primary">{step.title}</span>
+                    {step.query ? ` - ${step.query}` : ''}
+                  </li>
+                ))}
+              </ul>
+              {onResume ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    onClick={() => onResume(selected)}
+                    data-testid="deep-research-history-resume"
+                  >
+                    {label('com_ui_deep_research_resume_run', 'Resume run')}
+                  </Button>
+                </div>
+              ) : null}
+            </>
           ) : (
             <p className="text-xs text-text-secondary">
               {label(

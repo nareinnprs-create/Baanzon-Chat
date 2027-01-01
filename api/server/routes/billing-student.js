@@ -60,15 +60,49 @@ async function audit(req, action, target, extra = {}) {
   }
 }
 
-/* Tiny per-user burst guard: verification endpoints are cheap but abusable. */
-const hits = new Map();
-function guard(userId, max = 10) {
-  const now = Date.now();
-  const list = (hits.get(userId) || []).filter((t) => now - t < 60_000);
-  list.push(now);
-  hits.set(userId, list);
-  return list.length <= max;
+/**
+ * Shared per-user burst guards: Redis-backed (rate-limit-redis) when
+ * USE_REDIS=true via limiterCache, in-memory per process otherwise.
+ */
+function buildLimiter(prefix, max, message) {
+  try {
+    const rateLimit = require('express-rate-limit');
+    const { limiterCache } = require('@librechat/api');
+    return rateLimit({
+      windowMs: 60 * 1000,
+      max,
+      standardHeaders: true,
+      legacyHeaders: false,
+      keyGenerator: (req) => String(req.user?.id || req.user?._id || 'anonymous'),
+      handler: (_req, res) => res.status(429).json({ message }),
+      store: limiterCache(prefix),
+    });
+  } catch {
+    const hits = new Map();
+    return (req, res, next) => {
+      const key = String(req.user?.id || 'anonymous');
+      const now = Date.now();
+      const list = (hits.get(key) || []).filter((t) => now - t < 60_000);
+      list.push(now);
+      hits.set(key, list);
+      if (list.length > max) {
+        return res.status(429).json({ message });
+      }
+      return next();
+    };
+  }
 }
+
+const submitLimiter = buildLimiter(
+  'student_submit_limiter',
+  parseInt(process.env.STUDENT_SUBMIT_MAX, 10) || 5,
+  'Too many attempts. Try again in a minute.',
+);
+const verifyLimiter = buildLimiter(
+  'student_verify_limiter',
+  parseInt(process.env.STUDENT_VERIFY_MAX, 10) || 15,
+  'Too many attempts. Try again in a minute.',
+);
 
 router.get('/status', authed, async (req, res) => {
   try {
@@ -78,11 +112,8 @@ router.get('/status', authed, async (req, res) => {
   }
 });
 
-router.post('/submit', authed, upload.single('id'), async (req, res) => {
+router.post('/submit', authed, submitLimiter, upload.single('id'), async (req, res) => {
   try {
-    if (!guard(`submit:${req.user.id}`, 5)) {
-      return res.status(429).json({ message: 'Too many attempts. Try again in a minute.' });
-    }
     if (req.file) {
       try {
         await assertSafeUpload(
@@ -119,11 +150,8 @@ router.post('/submit', authed, upload.single('id'), async (req, res) => {
   }
 });
 
-router.post('/verify', authed, async (req, res) => {
+router.post('/verify', authed, verifyLimiter, async (req, res) => {
   try {
-    if (!guard(`verify:${req.user.id}`, 15)) {
-      return res.status(429).json({ message: 'Too many attempts. Try again in a minute.' });
-    }
     const result = await student.verify({ userId: req.user.id, code: req.body?.code });
     if (result.error) return fail(res, result.error);
     return res.json(result);

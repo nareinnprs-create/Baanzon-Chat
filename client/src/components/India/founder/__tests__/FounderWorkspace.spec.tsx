@@ -1,9 +1,14 @@
 import { request } from 'librechat-data-provider';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { downloadXlsx } from '~/components/DataLab/exportXlsx';
 import FounderWorkspace from '../FounderWorkspace';
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
+}));
+
+jest.mock('~/components/DataLab/exportXlsx', () => ({
+  downloadXlsx: jest.fn(),
 }));
 
 jest.mock('librechat-data-provider', () => {
@@ -135,6 +140,16 @@ describe('FounderWorkspace', () => {
     expect(screen.getByText('Executive Summary')).toBeInTheDocument();
     expect(screen.getByText('This plan covers tiffin delivery.')).toBeInTheDocument();
     expect(screen.getByText('₹5,00,000')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download XLSX' }));
+    expect(downloadXlsx).toHaveBeenCalledWith(
+      'business-plan.xlsx',
+      ['Section', 'Content'],
+      [
+        ['Executive Summary', 'This plan covers tiffin delivery.'],
+        ['Financial projections', expect.any(String)],
+      ],
+    );
   });
 
   it('shows the scheme catalog and matches a profile', async () => {

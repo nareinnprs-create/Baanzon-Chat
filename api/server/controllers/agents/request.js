@@ -88,6 +88,7 @@ const {
   negotiateNewGenerationProtocol,
   negotiateExistingGenerationProtocol,
 } = require('./protocol');
+const { emitAgentRunCompleted } = require('./webhookEvents');
 
 function sendGenerationJson(res, status, body, generationProtocolVersion) {
   if (typeof res.set === 'function') {
@@ -3091,6 +3092,15 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
             terminalOutcome = 'aborted';
           }
           startupTelemetry?.end(terminalOutcome);
+          if (!publication.persistenceFailed && !terminalWasAborted) {
+            emitAgentRunCompleted({
+              userId,
+              tenantId,
+              runId: response?.messageId ?? liveResponseMessageId ?? streamId,
+              agentId: endpointOption?.agent_id ?? req.body?.agent_id,
+              status: responseIsUnfinished ? 'unfinished' : 'completed',
+            });
+          }
         } catch (terminalError) {
           /** A failure while constructing the payload happened after this
            * controller's terminal CAS but before the manager could durably

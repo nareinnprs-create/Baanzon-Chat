@@ -8,10 +8,10 @@ human review.
 ## Locale inventory
 
 - Locale bundles: **58** (`client/src/locales/<lang>/translation.json`).
-- Keys per bundle: **6,160** - every locale has the same key count as
-  `client/src/locales/en/translation.json` (6,160; verified 2026-12-28 with a
-  key-parity scan across all 58 bundles; the 5,289 figure above was the
-  2026-12-26 snapshot before later feature strings were added).
+- Keys per bundle: **6,200** at the 2027-01-02 reconciliation snapshot - all 58
+  locales have the same key count as `client/src/locales/en/translation.json`
+  (6,200; key-parity scan across all 58 bundles, 0 missing vs `en`; the 6,160
+  figure was the 2026-12-28 snapshot and is superseded).
 - Existing locale keys are flat `com_ui_*` strings in each
   `translation.json`; existing translations and key order were preserved.
 
@@ -41,9 +41,10 @@ Script: `scripts/promote-missing-i18n-keys.mjs`.
 - **Translation status:** all 59 propagated values in non-English locales are
   English fallback strings. They are present (so `localize` no longer returns
   the raw key) but are **not translated**; human/LLM translation review is
-  pending. Later feature waves added further strings (key parity now 6,160 per
-  bundle across all 58 locales), but newly added keys without a reviewed
-  translation remain English fallbacks. `--check` verifies key parity and that
+  pending. Later feature waves added further strings (key parity now 6,200 per
+  bundle across all 58 locales at the 2027-01-02 snapshot), but newly added keys
+  without a reviewed translation remain English fallbacks. `--check` verifies
+  key parity and that
   all literal `com_ui_*` keys referenced by ChatFirst/Offline exist in `en`,
   not translation quality.
 
@@ -57,11 +58,11 @@ the hard-coded English `fallback`.
 Scope scanned: non-test `.ts`/`.tsx` files under
 `client/src/components/ChatFirst/**` and `client/src/components/Offline/**`.
 
-| Area | Unique `com_ui_*` keys referenced | Missing from `en` before promotion |
-| --- | ---: | ---: |
-| `client/src/components/ChatFirst/**` | 57 | 15 |
-| `client/src/components/Offline/**` | 32 | 29 |
-| Combined (deduplicated) | **89** | **44** |
+| Area                                 | Unique `com_ui_*` keys referenced | Missing from `en` before promotion |
+| ------------------------------------ | --------------------------------: | ---------------------------------: |
+| `client/src/components/ChatFirst/**` |                                57 |                                 15 |
+| `client/src/components/Offline/**`   |                                32 |                                 29 |
+| Combined (deduplicated)              |                            **89** |                             **44** |
 
 The audit counts only literal `com_ui_*` references in non-test component
 source; keys built at runtime (e.g. `com_ui_tools_hub_category_${category}`) are
@@ -196,3 +197,12 @@ Script: `scripts/translate-promoted-keys.mjs` (default key list
   unchanged; non-English values are still English fallbacks until the gateway
   run + `apply` + external human review happen.
 - Tests: `node --test scripts/translate-promoted-keys.test.mjs` (offline mocks).
+
+## Reconciliation 2027-01-02
+
+Verified against the working tree (`b1`, HEAD `27003addf`) during the 100% completion docs pass.
+
+- **Shipped (at first 2027-01-02 snapshot):** 58 locale bundles at **6,200 keys each**, 0 keys missing versus `en`. The earlier 6,160 figure was stale. Later in the same session, concurrent UI/i18n work added client keys (admin/India/enterprise/coding-agent) not yet present in `en`; `node scripts/promote-missing-i18n-keys.mjs --check` then reported missing referenced keys. Re-run the sync/check after that work lands; key counts are not final at this writing.
+- **Shipped:** notification digest copy is localized for 18 locales in `packages/api/src/notifications/digest.ts` (unknown locales fall back to English).
+- **Still English-only:** server-side `ChatFirstActionResult` summaries/titles in `packages/api/src/chatFirst/actions/*`.
+- **Still external:** human native translation review/quality (key parity does not imply reviewed translations; newly added keys may remain English fallbacks), and the live gateway run for `scripts/translate-promoted-keys.mjs`.

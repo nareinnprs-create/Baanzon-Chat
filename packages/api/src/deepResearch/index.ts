@@ -33,6 +33,8 @@ export type {
   DeepResearchRunRecord,
   DeepResearchRunStore,
   DeepResearchRunSummary,
+  DeepResearchRunUpdate,
+  DeepResearchStepCursor,
   DeepResearchRunner,
   DeepResearchRunnerDeps,
   DeepResearchRunInput,

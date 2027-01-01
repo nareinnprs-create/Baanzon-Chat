@@ -17,10 +17,13 @@ import {
   recordGenerationStreamResumePendingEvents,
   recordGenerationStreamSubscription,
   recordOpenIDUserLookup,
+  recordQueueJob,
+  recordQueueSweep,
   recordRedisOperation,
   recordRumProxyRequest,
   recordShareLinkRejection,
   setGenerationJobsInFlight,
+  setQueueBacklog,
 } from './metrics';
 
 describe('normalizePath', () => {
@@ -600,5 +603,31 @@ describe('createMetrics', () => {
     );
     expect(response.text).toMatch(/agent_startups_total\{result="content_queued"\} 1/);
     expect(response.text).not.toContain('unbounded-user-value');
+  });
+
+  it('tracks background queue backlog, jobs and sweeps', async () => {
+    const app = express();
+    process.env.METRICS_SECRET = 'test-secret';
+    const { metricsRouter } = createMetrics();
+    app.use('/metrics', metricsRouter);
+
+    setQueueBacklog('user_export', 'pending', 3);
+    setQueueBacklog('user_export', 'pending', -1);
+    recordQueueJob('user_export', 'completed');
+    recordQueueSweep('user_export', 'success', 0.2, 2);
+
+    const response = await request(app)
+      .get('/metrics')
+      .set('Authorization', 'Bearer test-secret')
+      .expect(200);
+
+    expect(response.text).toMatch(/queue_backlog_items\{queue="user_export",state="pending"\} 3/);
+    expect(response.text).toMatch(/queue_jobs_total\{queue="user_export",result="completed"\} 1/);
+    expect(response.text).toMatch(
+      /queue_sweep_duration_seconds_sum\{queue="user_export",result="success"\} 0.2/,
+    );
+    expect(response.text).toMatch(
+      /queue_sweep_items_total\{queue="user_export",result="success"\} 2/,
+    );
   });
 });

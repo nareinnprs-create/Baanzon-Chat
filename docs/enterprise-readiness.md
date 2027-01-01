@@ -11,18 +11,18 @@ third-party access; **gap** = not present in this repo.
 
 ## Summary
 
-| ID  | Area                 | Status             | Primary evidence                                                                                                                                                           |
-| --- | -------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| N1  | Admin console        | done               | `client/src/components/Admin/*`, `client/src/components/Enterprise/*` (incl. `SystemStatusPanel`), `api/server/routes/admin/*` (incl. `/api/admin/status`)                 |
-| N2  | RBAC / capabilities  | done               | `packages/api/src/acl/*`, `packages/api/src/admin/{roles,groups,grants}.ts`, `requireCapability` middleware                                                                |
-| N3  | Retention / purge    | partial            | `packages/api/src/enterprise/retention.ts`, `api/server/routes/admin/enterprise.js`, `baanzon.example.yaml` chat retention                                                 |
-| N4  | Compliance export    | partial            | `packages/api/src/enterprise/{audit,compliance}.ts`, `/api/admin/enterprise/compliance-exports`, `/api/admin/audit-log/export.{csv,json}`                                  |
-| N5  | Usage analytics      | partial            | `api/server/routes/usage.js`, `usage-records.js`, `/api/admin/usage` rollup, `UsageAnalyticsPanel` admin UI, `packages/api/src/insights`, `metering`, `admin/telemetry.js` |
-| N6  | Multi-tenancy        | partial            | `packages/api/src/organizations/*`, `middleware/tenant.ts`, `preAuthTenant.ts`, `TENANT_ISOLATION_STRICT`, tenant-scoped audit/retention                                   |
-| N7  | Support / onboarding | partial            | `api/server/routes/feedback.js`, `packages/api/src/feedback`, `ops-summary` / `ops-action`, role onboarding in chat-first                                                  |
-| N8  | SLA / reliability    | partial / external | `docs/reliability-runbook.md`, `scripts/uptime-monitor.sh`, `/livez`, `/readyz`, `/metrics`; no contractual SLA or hosted status page                                      |
+| ID  | Area                 | Status             | Primary evidence                                                                                                                                                                                                                                                                                  |
+| --- | -------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N1  | Admin console        | done               | `client/src/components/Admin/*`, `client/src/components/Enterprise/*` (incl. `SystemStatusPanel`), `api/server/routes/admin/*` (incl. `/api/admin/status`)                                                                                                                                        |
+| N2  | RBAC / capabilities  | done               | `packages/api/src/acl/*`, `packages/api/src/admin/{roles,groups,grants}.ts`, `requireCapability` middleware                                                                                                                                                                                       |
+| N3  | Retention / purge    | partial            | `packages/api/src/enterprise/retention.ts`, `api/server/routes/admin/enterprise.js`, `baanzon.example.yaml` chat retention                                                                                                                                                                        |
+| N4  | Compliance export    | partial            | `packages/api/src/enterprise/{audit,compliance}.ts`, `/api/admin/enterprise/compliance-exports`, `/api/admin/audit-log/export.{csv,json}`                                                                                                                                                         |
+| N5  | Usage analytics      | partial            | `api/server/routes/usage.js`, `usage-records.js`, `/api/admin/usage` rollup, `UsageAnalyticsPanel` admin UI, `packages/api/src/insights`, `metering`, `admin/telemetry.js`                                                                                                                        |
+| N6  | Multi-tenancy        | partial            | `packages/api/src/organizations/*`, `middleware/tenant.ts`, `preAuthTenant.ts`, `TENANT_ISOLATION_STRICT`, tenant-scoped audit/retention                                                                                                                                                          |
+| N7  | Support / onboarding | partial            | `api/server/routes/feedback.js`, `packages/api/src/feedback`, `ops-summary` / `ops-action`, role onboarding in chat-first                                                                                                                                                                         |
+| N8  | SLA / reliability    | partial / external | `docs/reliability-runbook.md`, `scripts/uptime-monitor.sh`, `/livez`, `/readyz`, `/metrics`; no contractual SLA or hosted status page                                                                                                                                                             |
 | E1  | IP allowlist         | done (code)        | `packages/api/src/enterprise/ipAllowlist.ts`, `api/server/middleware/ipAllowlist.js`, `api/server/routes/admin/enterprise.js` (`/api/admin/enterprise/ip-allowlist`), `EnterprisePolicy` model/methods; enforcement opt-in via `ENTERPRISE_IP_ALLOWLIST` / `ENTERPRISE_IP_ALLOWLIST_ENABLED=true` |
-| E2  | Data residency       | partial (policy)   | `packages/api/src/enterprise/residency.ts`, `/api/admin/enterprise/data-residency`; real constraint metadata + `residency_unavailable` evaluation, but deployment region/provider metadata and actual provider/storage pinning are operator/external |
+| E2  | Data residency       | partial (policy)   | `packages/api/src/enterprise/residency.ts`, `/api/admin/enterprise/data-residency`; real constraint metadata + `residency_unavailable` evaluation, but deployment region/provider metadata and actual provider/storage pinning are operator/external                                              |
 
 ## N1 - Admin console
 
@@ -239,8 +239,12 @@ third-party access; **gap** = not present in this repo.
   strict mode must be enabled and verified in staging before selling
   multi-tenant isolation. `TRUST_TENANT_HEADER` must stay off unless a trusted
   proxy strips client-supplied values.
-- Billing/plan entitlements per organization are not modeled end-to-end in
-  this repo (org membership exists; org-level seat billing is a gap).
+- Organization-scoped plan entitlements exist (`planEntitlement` scope
+  `organization`, `/api/billing/entitlements?organizationId=`) and India
+  group/college/SME plan seats are allocated per user
+  (`/api/india/commerce/payments/subscriptions/seats`). A seat-count-based
+  organization subscription/billing model was not found in this repo at the
+  2027-01-02 snapshot (see Reconciliation below).
 
 ## N7 - Support / onboarding
 
@@ -324,8 +328,9 @@ third-party access; **gap** = not present in this repo.
 **Gaps / limits**
 
 - No contractual SLA, no hosted public status page in this repo (R2 external
-  checklist), and no multi-replica Redis-backed rate limiter/SSE yet
-  (documented in `docs/reliability-runbook.md`); single active pod is the
+  checklist), and no multi-replica Redis-backed rate limiter yet (collab SSE
+  has a Redis pub/sub bridge; rate limiter remains in-process; documented in
+  `docs/reliability-runbook.md`); single active pod is the
   supported topology.
 - Only MongoDB gates `/readyz`; Meilisearch/Redis/LLM gateway availability is
   not checked there. Pen test (S2), SOC 2/ISO roadmap (S12) and real IdP
@@ -454,3 +459,11 @@ Focused checks run on branch `b1` (no deploy/Runpod changes):
 - `api`: `server/middleware/ipAllowlist.test.js` -> 5 tests passed; `server/routes/admin/enterprise.test.js` -> 38 tests passed in the combined run (new ip-allowlist/data-residency routes and RBAC cases). The middleware unit test uses injected evaluator/loader stubs so it does not depend on the built `@librechat/api` dist, which concurrent `npm run clean` rebuilds by other agents repeatedly removed mid-run. `server/middleware/__tests__/requireJwtAuth.spec.js` could not complete in that window because `packages/api/dist/credentials.cjs` was deleted by a concurrent rebuild; the only change to `requireJwtAuth.js` is chaining `checkIpAllowlist` after `tenantContextMiddleware` (and the middleware returns immediately when no allowlist is configured).
 - `packages/api`: `npx tsc --noEmit` was started but hit the 420 s timeout under concurrent build load; the tsdown build with declaration emit (`dts`) completed successfully.
 - `packages/data-provider` was not modified; `enterpriseConfigSchema` does not declare `enterprise.ipAllowlist` / `dataResidency` (global IP entries use `ENTERPRISE_IP_ALLOWLIST`).
+
+## Reconciliation 2027-01-02
+
+Verified in the working tree (branch `b1`, HEAD `27003addf`) during the 100% completion docs pass; historical sections above are kept.
+
+- **Org billing/seat claim corrected:** org-scoped plan entitlement overrides are modeled (`packages/data-schemas/src/schema/planEntitlement.ts`, `packages/api/src/billing/*`, `/api/billing/entitlements?organizationId=`), and India group/college/SME plan seats are allocated per user (`allocateIndiaPlanSeats`, `POST /api/india/commerce/payments/subscriptions/seats`). No organization-level seat-count subscription/billing model was found in code at this snapshot; `docs/final-gap-report-2026-12-29.md` E-05/P2-03 ("org seat billing done") is not corroborated here and should be confirmed with the billing workstream before launch.
+- **Shipped elsewhere and relevant to enterprise:** collab SSE Redis bridge (multi-replica fan-out when `USE_REDIS`), workflow shared controller store (Redis pub/sub or in-memory), digest cross-replica lock (Redis or shared DB), and admin MFA default-on (`requireAdminMfa`).
+- **Still external:** real IdP/SCIM/SAML verification, physical data residency/provider pinning, contractual SLA/status page, self-serve export worker, legal/DPA/SOC2/ISO/pentest, hosted monitoring, Redis multi-replica soak.

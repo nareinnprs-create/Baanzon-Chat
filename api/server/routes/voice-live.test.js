@@ -16,9 +16,24 @@ jest.mock(
   () => ({
     runVisualTurn: (...args) => mockRunVisualTurn(...args),
     createVisualRateLimiter: jest.fn(() => mockVisualRateLimiter),
+    createRedisVisualRateLimiter: jest.fn(() => mockVisualRateLimiter),
     chargeTextTurn: (...args) => mockChargeTextTurn(...args),
     signVoiceContextToken: jest.fn(() => ({ token: 'ctx', expiresIn: 60 })),
-    buildVoiceConfig: jest.fn(() => ({ tierMinutes: { free: 10 } })),
+    mintOrbContextToken: jest.fn(() => 'ctx'),
+    voiceFeaturesFromFlags: (flags) => ({
+      visual: flags?.['voice.visual'] !== false,
+      realtime: flags?.['voice.realtime'] !== false,
+      tools: flags?.['voice.tools'] === true,
+      webrtc: flags?.['voice.webrtc'] === true,
+    }),
+    resolveFlagMap: (config, overrides) => {
+      const map = { ...(config || {}) };
+      for (const row of overrides || []) {
+        map[row.key] = row.value;
+      }
+      return map;
+    },
+    buildVoiceConfig: jest.fn(() => ({ enabled: true, tierMinutes: { free: 10 } })),
     normalizeTier: jest.fn(() => 'pro'),
     voiceQuotaRemaining: (...args) => mockVoiceQuotaRemaining(...args),
     resolveReplyLanguage: jest.fn((lang, text) => lang || (text ? 'en' : null)),
@@ -244,6 +259,36 @@ describe('voice-live route wiring', () => {
       error: 'conversation_not_found',
       message: 'Conversation not found.',
     });
+    expect(mockRunVisualTurn).not.toHaveBeenCalled();
+  });
+
+  it('rejects visual turns when voice.visual is disabled', async () => {
+    const app = express();
+    const router = require('./voice-live');
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.user = { id: 'u1', subscriptionTier: 'pro' };
+      req.config = { config: { featureFlags: { 'voice.visual': false } } };
+      next();
+    });
+    app.use('/api/voice/live', router);
+    const res = await request(app)
+      .post('/api/voice/live/turn')
+      .send({ text: 'read', frames: ['data:image/jpeg;base64,AAAA'] });
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'voice_visual_disabled' });
+    expect(mockRunVisualTurn).not.toHaveBeenCalled();
+  });
+
+  it('rejects visual turns when voice is disabled', async () => {
+    const { buildVoiceConfig } = require('@librechat/api');
+    buildVoiceConfig.mockReturnValueOnce({ enabled: false, tierMinutes: { free: 10 } });
+    const app = buildApp();
+    const res = await request(app)
+      .post('/api/voice/live/turn')
+      .send({ text: 'read', frames: ['data:image/jpeg;base64,AAAA'] });
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ error: 'voice_disabled' });
     expect(mockRunVisualTurn).not.toHaveBeenCalled();
   });
 

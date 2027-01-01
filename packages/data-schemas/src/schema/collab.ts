@@ -96,6 +96,10 @@ export const collabRoomSchema: Schema<ICollabRoomDocument> = new Schema<ICollabR
       type: Date,
       default: Date.now,
     },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
     tenantId: {
       type: String,
       index: true,

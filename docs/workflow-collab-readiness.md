@@ -175,3 +175,10 @@ src/collab/handlers.spec.ts --coverage=false --runInBand` — 6 suites, 61 tests
   exports (`UsageRecordSummary`, `SummarizeUsageRecordsOptions`).
 - Formatting: `npx prettier --write` and `node scripts/sort-imports.mts` on
   touched files.
+
+## Reconciliation 2027-01-02
+
+Verified in the working tree (branch `b1`, HEAD `27003addf`) during the 100% completion docs pass.
+
+- **Shipped:** workflow MCP runtime wiring (unchanged from above); workflow engine now supports optional `approval` HITL gate steps resolved through the run controller, per-step/default retry with backoff (`packages/api/src/workflows/engine.ts`), and detached-run pause/resume/cancel/approve state in the shared controller store (`controllerStore.ts`: Redis pub/sub when `USE_REDIS`, in-memory fallback); collab SSE fan-out Redis bridge as described above.
+- **Still external / not exercised:** real Redis/multi-replica soak, interactive OAuth from detached runs (complete in `/mcp` first), live MCP provider calls, and tenant-scoped operator MCP configs without request context.

@@ -5,5 +5,6 @@ export * from './batches';
 export * from './usage';
 export * from './requestLogs';
 export * from './oauthClients';
+export * from './oauthServer';
 export * from './files';
 export * from './capture';

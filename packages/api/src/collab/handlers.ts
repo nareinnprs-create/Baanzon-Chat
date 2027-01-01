@@ -52,6 +52,7 @@ const MAX_MEMBERS = 200;
 const MAX_ACTIVITY_KIND = 64;
 const MAX_ACTIVITY_PAYLOAD_BYTES = 16384;
 const MAX_DISPLAY_NAME = 120;
+const PRESENCE_TTL_MS = 60_000;
 const PRESENCE_STATUSES: readonly CollabPresenceStatus[] = ['active', 'typing', 'editing', 'idle'];
 
 type ParsedValue<T> = { value: T } | { error: string };
@@ -264,6 +265,7 @@ export function createCollabHandlers(deps: CollabHandlerDeps): CollabHandlers {
   async function serializeRoomDetail(
     room: CollabRoomRecord,
     role: CollabRole,
+    req?: CollabRequest,
   ): Promise<CollabRoomDTO> {
     const base = serializeRoom(room, role);
     if (typeof deps.findUserById !== 'function') {
@@ -272,7 +274,7 @@ export function createCollabHandlers(deps: CollabHandlerDeps): CollabHandlers {
     const members: CollabMemberDTO[] = await Promise.all(
       base.members.map(async (member) => {
         try {
-          const user = await deps.findUserById?.(member.userId);
+          const user = await deps.findUserById?.(member.userId, req ? getTenantId(req) : undefined);
           if (!user) {
             return member;
           }
@@ -448,9 +450,11 @@ export function createCollabHandlers(deps: CollabHandlerDeps): CollabHandlers {
       return res;
     }
     try {
-      const presence = await deps.listCollabPresence(req.params.roomId);
+      const presence = await deps.listCollabPresence(req.params.roomId, {
+        staleAfterMs: PRESENCE_TTL_MS,
+      });
       return res.status(200).json({
-        room: await serializeRoomDetail(access.room, access.role),
+        room: await serializeRoomDetail(access.room, access.role, req),
         presence: presence.map(serializePresence),
       });
     } catch (error) {
@@ -794,12 +798,14 @@ export function createCollabHandlers(deps: CollabHandlerDeps): CollabHandlers {
   async function resolveInviteTarget(
     body: InviteCollabMemberRequest,
     res: Response,
+    req?: CollabRequest,
   ): Promise<string | null> {
     const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+    const tenantId = req ? getTenantId(req) : undefined;
     if (userId) {
       if (typeof deps.findUserById === 'function') {
         try {
-          const user = await deps.findUserById(userId);
+          const user = await deps.findUserById(userId, tenantId);
           if (!user) {
             res.status(404).json({ error: USER_NOT_FOUND });
             return null;
@@ -827,7 +833,7 @@ export function createCollabHandlers(deps: CollabHandlerDeps): CollabHandlers {
       return null;
     }
     try {
-      const target = await deps.findUserByEmailOrUsername(query);
+      const target = await deps.findUserByEmailOrUsername(query, tenantId);
       if (!target) {
         res.status(404).json({ error: USER_NOT_FOUND });
         return null;
@@ -853,7 +859,7 @@ export function createCollabHandlers(deps: CollabHandlerDeps): CollabHandlers {
       return res.status(400).json({ error: 'role must be viewer, commenter or editor' });
     }
     const role: CollabMemberRole = body.role ?? 'viewer';
-    const targetId = await resolveInviteTarget(body, res);
+    const targetId = await resolveInviteTarget(body, res, req);
     if (!targetId) {
       return res;
     }
@@ -907,6 +913,81 @@ export function createCollabHandlers(deps: CollabHandlerDeps): CollabHandlers {
     } catch (error) {
       logger.error('[collab] Error removing member', error);
       return res.status(500).json({ error: 'Error removing member' });
+    }
+  }
+
+  async function updateRoom(req: CollabRequest, res: Response): Promise<Response> {
+    const access = await resolveAccess(req, res);
+    if (!access) {
+      return res;
+    }
+    if (!canManageMembers(access.role)) {
+      return res.status(403).json({ error: INSUFFICIENT_PERMISSIONS });
+    }
+    if (typeof deps.updateCollabRoom !== 'function') {
+      return res.status(501).json({ error: 'Room updates are not configured' });
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const patch: { name?: string; description?: string } = {};
+    if (body.name !== undefined) {
+      if (typeof body.name !== 'string' || body.name.trim() === '') {
+        return res.status(400).json({ error: 'name must be a non-empty string' });
+      }
+      const name = body.name.trim();
+      if (name.length > MAX_ROOM_NAME) {
+        return res.status(400).json({ error: `name must be at most ${MAX_ROOM_NAME} characters` });
+      }
+      patch.name = name;
+    }
+    if (body.description !== undefined) {
+      if (body.description !== null && typeof body.description !== 'string') {
+        return res.status(400).json({ error: 'description must be a string' });
+      }
+      const description = body.description == null ? '' : body.description.trim();
+      if (description.length > MAX_ROOM_DESCRIPTION) {
+        return res
+          .status(400)
+          .json({ error: `description must be at most ${MAX_ROOM_DESCRIPTION} characters` });
+      }
+      patch.description = description;
+    }
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ error: 'No updatable fields provided' });
+    }
+    try {
+      const room = await deps.updateCollabRoom(req.params.roomId, access.userId, patch);
+      if (!room) {
+        return res.status(404).json({ error: ROOM_NOT_FOUND });
+      }
+      const dto = await serializeRoomDetail(room, 'owner', req);
+      await recordEvent(req.params.roomId, access.userId, 'room.updated', { room: dto });
+      return res.status(200).json({ room: dto });
+    } catch (error) {
+      logger.error('[collab] Error updating room', error);
+      return res.status(500).json({ error: 'Error updating room' });
+    }
+  }
+
+  async function deleteRoom(req: CollabRequest, res: Response): Promise<Response> {
+    const access = await resolveAccess(req, res);
+    if (!access) {
+      return res;
+    }
+    if (!canManageMembers(access.role)) {
+      return res.status(403).json({ error: INSUFFICIENT_PERMISSIONS });
+    }
+    if (typeof deps.deleteCollabRoom !== 'function') {
+      return res.status(501).json({ error: 'Room deletion is not configured' });
+    }
+    try {
+      const deleted = await deps.deleteCollabRoom(req.params.roomId, access.userId);
+      if (!deleted) {
+        return res.status(404).json({ error: ROOM_NOT_FOUND });
+      }
+      return res.status(200).json({ deleted: true });
+    } catch (error) {
+      logger.error('[collab] Error deleting room', error);
+      return res.status(500).json({ error: 'Error deleting room' });
     }
   }
 
@@ -972,6 +1053,8 @@ export function createCollabHandlers(deps: CollabHandlerDeps): CollabHandlers {
     leaveRoom,
     inviteMember,
     removeMember,
+    updateRoom,
+    deleteRoom,
     streamEvents,
   };
 }

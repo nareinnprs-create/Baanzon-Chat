@@ -3,6 +3,7 @@ import {
   VisualTurnError,
   buildVisualMessages,
   buildVisualTurnMeta,
+  createRedisVisualRateLimiter,
   createVisualRateLimiter,
   parseVisualTurnRequest,
   runVisualTurn,
@@ -481,6 +482,41 @@ describe('visual security, consent and rate limits', () => {
     expect(limiter.check('user-1').allowed).toBe(true);
     limiter.reset('user-1');
     expect(limiter.check('user-1').allowed).toBe(true);
+  });
+
+  it('shares the visual rate limit across replicas through Redis', async () => {
+    const store = new Map<string, number>();
+    const redis = {
+      get: async () => null,
+      set: async () => 'OK',
+      del: async () => 1,
+      incrby: async (key: string, by: number) => {
+        const next = (store.get(key) ?? 0) + by;
+        store.set(key, next);
+        return next;
+      },
+      expire: async () => 1,
+    };
+    const now = () => 100_000;
+    const replicaA = createRedisVisualRateLimiter({ redis, maxTurns: 2, windowMs: 1000, now });
+    const replicaB = createRedisVisualRateLimiter({ redis, maxTurns: 2, windowMs: 1000, now });
+    expect(await replicaA.check('tenant:user')).toEqual({ allowed: true, retryAfterMs: 0 });
+    expect(await replicaB.check('tenant:user')).toEqual({ allowed: true, retryAfterMs: 0 });
+    const blocked = await replicaA.check('tenant:user');
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterMs).toBeGreaterThan(0);
+    expect(await replicaB.check('tenant:other')).toEqual({ allowed: true, retryAfterMs: 0 });
+    expect([...store.keys()].some((key) => key.startsWith('voice:visual:tenant:user:'))).toBe(true);
+
+    // Redis failure falls back to the local limiter instead of failing open.
+    const broken = createRedisVisualRateLimiter({
+      redis: { ...redis, incrby: async () => Promise.reject(new Error('down')) },
+      maxTurns: 1,
+      windowMs: 1000,
+      now,
+    });
+    expect((await broken.check('k')).allowed).toBe(true);
+    expect((await broken.check('k')).allowed).toBe(false);
   });
 
   it('builds retention metadata without persisting frames', () => {

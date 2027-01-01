@@ -130,6 +130,20 @@ export function createEInvoiceAdapter(options: CreateEInvoiceAdapterOptions = {}
       const exported = buildEInvoiceExport(invoice, { env });
       const payload = JSON.stringify(exported.payload);
       const signingKey = envString(env, IRP_SIGNING_KEY);
+      const allowHmacInProduction =
+        envString(env, 'EINVOICE_ALLOW_HMAC_SIGNER').toLowerCase() === 'true';
+      if (
+        !options.signer &&
+        signingKey &&
+        env.NODE_ENV === 'production' &&
+        !allowHmacInProduction
+      ) {
+        throw new EInvoiceError(
+          503,
+          'einvoice_hmac_signer_forbidden',
+          'HMAC e-invoice signing is disabled in production; inject a certified signer or set EINVOICE_ALLOW_HMAC_SIGNER=true',
+        );
+      }
       const signer: EInvoiceSigner | undefined =
         options.signer ??
         (signingKey ? { sign: (value) => signHmacPayload(value, signingKey) } : undefined);

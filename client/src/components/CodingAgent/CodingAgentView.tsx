@@ -1,5 +1,4 @@
-/* eslint-disable i18next/no-literal-string */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CodingAgentStatus,
   CodingAgentToolResult,
@@ -8,16 +7,16 @@ import type {
   CodingWorkspaceEntry,
 } from './types';
 import type { CodingAgentClient } from './api';
+import { CODING_AGENT_LABELS as L, useCodingAgentLocalize } from './labels';
 
 export interface CodingAgentViewProps {
   client: CodingAgentClient;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Coding agent request failed';
-}
-
 export default function CodingAgentView({ client }: CodingAgentViewProps) {
+  const localize = useCodingAgentLocalize();
+  const localizeRef = useRef(localize);
+  localizeRef.current = localize;
   const [status, setStatus] = useState<CodingAgentStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [entries, setEntries] = useState<CodingWorkspaceEntry[]>([]);
@@ -36,9 +35,15 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
   const [prResult, setPrResult] = useState<CodingPullRequestResult | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const errorMessage = useCallback(
+    (caught: unknown) =>
+      caught instanceof Error ? caught.message : localizeRef.current(L.requestFailed),
+    [],
+  );
+
   const reportResult = useCallback((result: CodingAgentToolResult): boolean => {
     if (!result.ok) {
-      setError(result.error ?? `Coding agent tool failed (${result.code ?? 'failed'})`);
+      setError(result.error ?? localizeRef.current(L.toolFailed, { 0: result.code ?? 'failed' }));
       return false;
     }
     return true;
@@ -53,7 +58,7 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [client, reportResult]);
+  }, [client, errorMessage, reportResult]);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,7 +76,7 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
               : [];
             setEntries(list);
           } else {
-            setError(result.error ?? 'Could not list workspace files');
+            setError(result.error ?? localizeRef.current(L.listFilesFailed));
           }
         }
       } catch (err) {
@@ -81,7 +86,7 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, errorMessage]);
 
   const loadFile = async (path: string) => {
     setError(null);
@@ -191,7 +196,7 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
       );
       setPrResult(result as CodingPullRequestResult);
       if (!result.ok) {
-        setError(result.error ?? 'Pull request creation failed');
+        setError(result.error ?? localize(L.prCreateFailed));
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -200,18 +205,25 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
     }
   };
 
-  let workspaceLabel = 'Loading…';
+  let workspaceLabel = localize(L.loading);
   if (status != null) {
-    workspaceLabel = status.enabled ? (status.workspaceName ?? 'workspace') : 'Not configured';
+    workspaceLabel = status.enabled
+      ? (status.workspaceName ?? localize(L.workspaceFallback))
+      : localize(L.notConfigured);
   }
   let prStatusLabel = '';
   if (prResult != null) {
     if (!prResult.ok) {
-      prStatusLabel = `${prResult.code ?? 'failed'}: ${prResult.error ?? 'Pull request failed'}`;
+      prStatusLabel = localize(L.prFailed, {
+        0: prResult.code ?? 'failed',
+        1: prResult.error ?? localize(L.prCreateFailed),
+      });
     } else if (prResult.url) {
-      prStatusLabel = `PR #${prResult.number ?? ''}: ${prResult.url}`;
+      prStatusLabel = localize(L.prUrl, { 0: prResult.number ?? '', 1: prResult.url });
+    } else if (prResult.number != null) {
+      prStatusLabel = localize(L.prCreatedNumber, { 0: prResult.number });
     } else {
-      prStatusLabel = `PR created${prResult.number != null ? ` #${prResult.number}` : ''}`;
+      prStatusLabel = localize(L.prCreated);
     }
   }
 
@@ -219,9 +231,9 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
     <div className="flex h-full flex-col gap-4 p-4" data-testid="coding-agent-view">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold">Coding Agent</h1>
+          <h1 className="text-lg font-semibold">{localize(L.title)}</h1>
           <p className="text-sm opacity-80" data-testid="coding-agent-status">
-            Workspace: {workspaceLabel}
+            {localize(L.workspaceStatus, { 0: workspaceLabel })}
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm">
@@ -229,9 +241,9 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
             type="checkbox"
             checked={approved}
             onChange={(event) => setApproved(event.target.checked)}
-            aria-label="Approve mutating actions"
+            aria-label={localize(L.approveLabel)}
           />
-          Approve mutating actions (write, run, commit, PR)
+          {localize(L.approveToggle)}
         </label>
       </header>
 
@@ -242,16 +254,14 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
       )}
 
       {status != null && !status.enabled ? (
-        <p data-testid="coding-agent-disabled">
-          Coding workspace is not configured on this deployment.
-        </p>
+        <p data-testid="coding-agent-disabled">{localize(L.disabled)}</p>
       ) : (
         <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-3">
-          <section aria-label="Files" className="rounded border p-3">
+          <section aria-label={localize(L.files)} className="rounded border p-3">
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="font-medium">Files</h2>
+              <h2 className="font-medium">{localize(L.files)}</h2>
               <button type="button" onClick={refreshFiles} disabled={busy}>
-                Refresh
+                {localize(L.refresh)}
               </button>
             </div>
             <ul className="max-h-80 overflow-auto text-sm">
@@ -273,29 +283,29 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
                   </li>
                 ),
               )}
-              {entries.length === 0 && <li className="opacity-70">No files</li>}
+              {entries.length === 0 && <li className="opacity-70">{localize(L.noFiles)}</li>}
             </ul>
           </section>
 
-          <section aria-label="Editor" className="rounded border p-3 lg:col-span-2">
-            <h2 className="mb-2 font-medium">Editor</h2>
+          <section aria-label={localize(L.editor)} className="rounded border p-3 lg:col-span-2">
+            <h2 className="mb-2 font-medium">{localize(L.editor)}</h2>
             {selectedPath == null ? (
-              <p className="text-sm opacity-70">Select a file to view or edit.</p>
+              <p className="text-sm opacity-70">{localize(L.editorEmpty)}</p>
             ) : (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <span data-testid="selected-file">{selectedPath}</span>
                   <div className="flex gap-2">
                     <button type="button" onClick={saveFile} disabled={busy || editorLoading}>
-                      Save
+                      {localize(L.save)}
                     </button>
                     <button type="button" onClick={deleteFile} disabled={busy || editorLoading}>
-                      Delete
+                      {localize(L.delete)}
                     </button>
                   </div>
                 </div>
                 <textarea
-                  aria-label="File editor"
+                  aria-label={localize(L.editorLabel)}
                   className="min-h-48 w-full rounded border p-2 font-mono text-sm"
                   value={editorContent}
                   onChange={(event) => setEditorContent(event.target.value)}
@@ -305,21 +315,24 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
             )}
           </section>
 
-          <section aria-label="Command output" className="rounded border p-3 lg:col-span-2">
-            <h2 className="mb-2 font-medium">Command output</h2>
+          <section
+            aria-label={localize(L.commandOutput)}
+            className="rounded border p-3 lg:col-span-2"
+          >
+            <h2 className="mb-2 font-medium">{localize(L.commandOutput)}</h2>
             <div className="mb-2 flex flex-wrap gap-2">
               <input
-                aria-label="Command"
+                aria-label={localize(L.command)}
                 className="min-w-48 flex-1 rounded border p-1 font-mono text-sm"
                 value={command}
                 onChange={(event) => setCommand(event.target.value)}
-                placeholder="node -v"
+                placeholder={localize(L.commandPlaceholder)}
               />
               <button type="button" onClick={runCommand} disabled={busy || command.trim() === ''}>
-                Run command
+                {localize(L.runCommand)}
               </button>
               <button type="button" onClick={runTests} disabled={busy}>
-                Run tests
+                {localize(L.runTests)}
               </button>
             </div>
             {commandResult != null && (
@@ -327,20 +340,22 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
                 data-testid="command-output"
                 className="max-h-64 overflow-auto rounded bg-black/5 p-2 text-xs"
               >
-                {commandResult.stdout ? `stdout:\n${commandResult.stdout}\n` : ''}
-                {commandResult.stderr ? `stderr:\n${commandResult.stderr}\n` : ''}
-                {commandResult.exitCode != null ? `[exit code: ${commandResult.exitCode}]` : ''}
-                {commandResult.timedOut ? '[timed out]' : ''}
-                {commandResult.truncated ? '[output truncated]' : ''}
+                {commandResult.stdout ? `${localize(L.stdout)}\n${commandResult.stdout}\n` : ''}
+                {commandResult.stderr ? `${localize(L.stderr)}\n${commandResult.stderr}\n` : ''}
+                {commandResult.exitCode != null
+                  ? localize(L.exitCode, { 0: commandResult.exitCode })
+                  : ''}
+                {commandResult.timedOut ? localize(L.timedOut) : ''}
+                {commandResult.truncated ? localize(L.truncated) : ''}
               </pre>
             )}
           </section>
 
-          <section aria-label="Diff" className="rounded border p-3">
+          <section aria-label={localize(L.diff)} className="rounded border p-3">
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="font-medium">Diff</h2>
+              <h2 className="font-medium">{localize(L.diff)}</h2>
               <button type="button" onClick={refreshDiff}>
-                Refresh diff
+                {localize(L.refreshDiff)}
               </button>
             </div>
             <label className="mb-2 flex items-center gap-2 text-sm">
@@ -348,9 +363,9 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
                 type="checkbox"
                 checked={diffStaged}
                 onChange={(event) => setDiffStaged(event.target.checked)}
-                aria-label="Staged diff"
+                aria-label={localize(L.stagedDiff)}
               />
-              Staged
+              {localize(L.staged)}
             </label>
             <pre
               data-testid="diff-output"
@@ -360,37 +375,40 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
             </pre>
           </section>
 
-          <section aria-label="Pull request" className="rounded border p-3 lg:col-span-3">
-            <h2 className="mb-2 font-medium">Pull request</h2>
+          <section
+            aria-label={localize(L.pullRequest)}
+            className="rounded border p-3 lg:col-span-3"
+          >
+            <h2 className="mb-2 font-medium">{localize(L.pullRequest)}</h2>
             <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
               <input
-                aria-label="Pull request title"
+                aria-label={localize(L.prTitle)}
                 className="rounded border p-1 text-sm"
                 value={prTitle}
                 onChange={(event) => setPrTitle(event.target.value)}
-                placeholder="Title"
+                placeholder={localize(L.prTitlePlaceholder)}
               />
               <input
-                aria-label="Head branch"
+                aria-label={localize(L.headBranch)}
                 className="rounded border p-1 text-sm"
                 value={prHead}
                 onChange={(event) => setPrHead(event.target.value)}
-                placeholder="feature/branch"
+                placeholder={localize(L.headBranchPlaceholder)}
               />
               <input
-                aria-label="Base branch"
+                aria-label={localize(L.baseBranch)}
                 className="rounded border p-1 text-sm"
                 value={prBase}
                 onChange={(event) => setPrBase(event.target.value)}
-                placeholder="main"
+                placeholder={localize(L.baseBranchPlaceholder)}
               />
             </div>
             <textarea
-              aria-label="Pull request body"
+              aria-label={localize(L.prBody)}
               className="mt-2 w-full rounded border p-1 text-sm"
               value={prBody}
               onChange={(event) => setPrBody(event.target.value)}
-              placeholder="Description"
+              placeholder={localize(L.prBodyPlaceholder)}
             />
             <div className="mt-2 flex items-center gap-3">
               <button
@@ -398,7 +416,7 @@ export default function CodingAgentView({ client }: CodingAgentViewProps) {
                 onClick={createPullRequest}
                 disabled={busy || prTitle.trim() === '' || prHead.trim() === ''}
               >
-                Create pull request
+                {localize(L.createPr)}
               </button>
               {prResult != null && (
                 <span data-testid="pr-status" className="text-sm">

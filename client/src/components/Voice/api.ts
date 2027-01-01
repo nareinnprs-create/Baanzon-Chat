@@ -6,7 +6,13 @@
  */
 import { voiceFetch } from '~/components/Voice/authFetch';
 
-export type DiyaTurnErrorCode = 'unavailable' | 'denied' | 'invalid' | 'quota' | 'upstream';
+export type DiyaTurnErrorCode =
+  | 'unavailable'
+  | 'denied'
+  | 'invalid'
+  | 'quota'
+  | 'rate'
+  | 'upstream';
 
 export class DiyaTurnError extends Error {
   code: DiyaTurnErrorCode;
@@ -24,7 +30,42 @@ export interface DiyaHistoryTurn {
   content: string;
 }
 
-function codeForStatus(status: number): DiyaTurnErrorCode {
+export interface DiyaTurnResult {
+  reply: string;
+  language?: string;
+  voiceContextToken?: string;
+}
+
+const QUOTA_ERROR_CODES = new Set([
+  'voice_quota_exhausted',
+  'scribe_quota_exhausted',
+  'read_aloud_limit',
+]);
+
+/** Latest server-signed orb context token, shared by turn and STT responses. */
+let orbContextToken: string | null = null;
+
+export function setOrbContextToken(token?: string | null): void {
+  orbContextToken = typeof token === 'string' && token ? token : null;
+}
+
+export function getOrbContextToken(): string | null {
+  return orbContextToken;
+}
+
+/** True only when a 429 body names a daily quota, not a burst rate limit. */
+export async function isQuotaResponse(response: Response): Promise<boolean> {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    return typeof body?.error === 'string' && QUOTA_ERROR_CODES.has(body.error);
+  } catch {
+    return false;
+  }
+}
+
+/** Maps a failed response to the shared voice error vocabulary. */
+export async function codeForResponse(response: Response): Promise<DiyaTurnErrorCode> {
+  const status = response.status;
   if (status === 503 || status === 404) {
     return 'unavailable';
   }
@@ -32,7 +73,7 @@ function codeForStatus(status: number): DiyaTurnErrorCode {
     return 'denied';
   }
   if (status === 429) {
-    return 'quota';
+    return (await isQuotaResponse(response)) ? 'quota' : 'rate';
   }
   if (status >= 400 && status < 500) {
     return 'invalid';
@@ -41,16 +82,16 @@ function codeForStatus(status: number): DiyaTurnErrorCode {
 }
 
 /**
- * Sends one user utterance plus the settled history, resolves the reply text.
- * The session token is supplied by the caller (`useAuthContext`).
+ * Sends one user utterance plus the settled history and returns reply text
+ * plus any server-signed orb context token and reply language.
  */
-export async function requestDiyaTurn(
+export async function requestDiyaTurnDetailed(
   text: string,
   history: DiyaHistoryTurn[],
   signal: AbortSignal,
   token?: string,
   language?: string,
-): Promise<string> {
+): Promise<DiyaTurnResult> {
   let response: Response;
   try {
     response = await voiceFetch('/api/diya/turn', {
@@ -69,17 +110,48 @@ export async function requestDiyaTurn(
     throw new DiyaTurnError('upstream');
   }
   if (!response.ok) {
-    throw new DiyaTurnError(codeForStatus(response.status));
+    throw new DiyaTurnError(await codeForResponse(response));
   }
   let reply: unknown;
+  let responseLanguage: unknown;
+  let voiceContextToken: unknown;
   try {
-    const data = (await response.json()) as { reply?: unknown };
+    const data = (await response.json()) as {
+      reply?: unknown;
+      language?: unknown;
+      voiceContextToken?: unknown;
+    };
     reply = data?.reply;
+    responseLanguage = data?.language;
+    voiceContextToken = data?.voiceContextToken;
   } catch {
     throw new DiyaTurnError('upstream');
   }
   if (typeof reply !== 'string' || reply.trim() === '') {
     throw new DiyaTurnError('upstream');
   }
-  return reply.trim();
+  if (typeof voiceContextToken === 'string' && voiceContextToken) {
+    setOrbContextToken(voiceContextToken);
+  }
+  return {
+    reply: reply.trim(),
+    ...(typeof responseLanguage === 'string' && responseLanguage
+      ? { language: responseLanguage }
+      : {}),
+    ...(typeof voiceContextToken === 'string' && voiceContextToken ? { voiceContextToken } : {}),
+  };
+}
+
+/**
+ * Sends one user utterance plus the settled history, resolves the reply text.
+ * The session token is supplied by the caller (`useAuthContext`).
+ */
+export async function requestDiyaTurn(
+  text: string,
+  history: DiyaHistoryTurn[],
+  signal: AbortSignal,
+  token?: string,
+  language?: string,
+): Promise<string> {
+  return (await requestDiyaTurnDetailed(text, history, signal, token, language)).reply;
 }

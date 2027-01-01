@@ -41,6 +41,7 @@ describe('voice config', () => {
       defaultMode: 'hold-to-talk',
       captionsDefault: true,
       remainingSeconds: 42,
+      features: { visual: true, realtime: true, tools: false, webrtc: false },
     });
     expect(JSON.stringify(payload)).not.toMatch(/aura|flux|llama|cf\//i);
     expect(DEFAULT_VOICE_CONFIG.voices).toHaveLength(6);
@@ -58,6 +59,26 @@ describe('voice config', () => {
     const payload = voiceClientConfig(configured, 10);
     expect(payload).not.toHaveProperty('bhashiniConfigured');
     expect(JSON.stringify(payload)).not.toMatch(/bhashini/i);
+  });
+
+  it('exposes visual/realtime feature flags and a nullable remaining quota', () => {
+    const config = buildVoiceConfig(null);
+    const payload = voiceClientConfig(config, null, { visual: false, realtime: false });
+    expect(payload.remainingSeconds).toBeNull();
+    expect(payload.features).toEqual({
+      visual: false,
+      realtime: false,
+      tools: false,
+      webrtc: false,
+    });
+  });
+
+  it('aligns the voice style persona with Diya and supports the serverBargeIn lever', () => {
+    const config = buildVoiceConfig(null);
+    expect(config.voiceStyle).toContain('You are Diya');
+    expect(config.voiceStyle).not.toContain('You are Baanzon');
+    expect(config.serverBargeIn).toBe(true);
+    expect(buildVoiceConfig({ serverBargeIn: false }).serverBargeIn).toBe(false);
   });
 });
 

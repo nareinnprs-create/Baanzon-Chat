@@ -1,5 +1,6 @@
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 
 /**
@@ -320,6 +321,82 @@ function createManagedSandbox({
       }
     },
   };
+}
+
+/**
+ * Default process executor for `managed` mode: spawns the deployment-supplied
+ * sandbox binary via `execFile`, forwarding cwd/env and the abort signal.
+ * Output is buffered; the sandbox wrapper caps it after the run.
+ */
+export function createChildProcessSandboxExecutor(): ManagedSandboxExecutor {
+  return {
+    run(command, args, { cwd, env, signal }) {
+      return new Promise<ManagedSandboxExecutorResult>((resolve, reject) => {
+        const child = execFile(
+          command,
+          args,
+          { cwd, env, signal, maxBuffer: MANAGED_MAX_OUTPUT_BYTES * 4 },
+          (error, stdout, stderr) => {
+            if (error) {
+              const code = (error as NodeJS.ErrnoException & { code?: number | string }).code;
+              if (code === 'ENOENT') {
+                reject(error);
+                return;
+              }
+              if (signal.aborted) {
+                reject(error);
+                return;
+              }
+              resolve({
+                stdout: String(stdout ?? ''),
+                stderr: String(stderr ?? ''),
+                exitCode: typeof code === 'number' ? code : 1,
+              });
+              return;
+            }
+            resolve({
+              stdout: String(stdout ?? ''),
+              stderr: String(stderr ?? ''),
+              exitCode: 0,
+            });
+          },
+        );
+        child.stdin?.end();
+      });
+    },
+  };
+}
+
+export interface SandboxConfigLike {
+  mode?: unknown;
+  executable?: unknown;
+}
+
+/**
+ * Builds the configured sandbox from `appConfig.sandbox` (SEC-10). Returns
+ * null for `attached` (the default) so callers keep the existing attached
+ * execution path untouched; `managed` requires `executable` and uses the
+ * child-process executor unless one is injected.
+ */
+export function createSandboxFromConfig(
+  config: SandboxConfigLike | null | undefined,
+  options: Omit<CreateSandboxOptions, 'mode' | 'executable'> = {},
+): Sandbox | null {
+  if (resolveSandboxMode(config?.mode) !== 'managed') {
+    return null;
+  }
+  const executable = typeof config?.executable === 'string' ? config.executable.trim() : '';
+  if (!executable) {
+    throw new SandboxConfigurationError(
+      "Sandbox mode 'managed' requires config.sandbox.executable",
+    );
+  }
+  return createSandbox({
+    ...options,
+    mode: 'managed',
+    executable,
+    executor: options.executor ?? createChildProcessSandboxExecutor(),
+  });
 }
 
 /**

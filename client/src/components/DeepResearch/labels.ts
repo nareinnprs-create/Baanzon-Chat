@@ -91,6 +91,7 @@ export const DEEP_RESEARCH_LABELS = {
   strictCitationsOn: 'com_ui_deep_research_strict_citations_on',
   strictCitationsOff: 'com_ui_deep_research_strict_citations_off',
   strictBlocked: 'com_ui_deep_research_strict_blocked',
+  resumeRun: 'com_ui_deep_research_resume_run',
 } as const;
 
 export type DeepResearchLabelKey = keyof typeof DEEP_RESEARCH_LABELS;
@@ -115,6 +116,7 @@ export const DEEP_RESEARCH_FALLBACKS: Partial<Record<DeepResearchLabelKey, strin
   strictCitationsOn: 'Strict citations: on',
   strictCitationsOff: 'Strict citations: off',
   strictBlocked: 'Export blocked: {{count}} citation issue(s) must be resolved before export.',
+  resumeRun: 'Resume run',
 };
 
 type Localize = (key: TranslationKeys, options?: TOptions) => string;

@@ -716,13 +716,31 @@ export function createSchedulesService(
       startErasureFallback();
       return undefined;
     }
-    try {
-      await runAsSystem(() => methods.ensureScheduleIndexes());
-    } catch (err) {
-      logger.error(
-        '[schedules] index creation failed — scheduler NOT started (fires need the unique idempotency index):',
-        err,
-      );
+    // Bounded retry for transient index/DB blips before declaring the engine
+    // unavailable; arming stays terminal once all attempts fail.
+    const maxAttempts = 3;
+    let indexReady = false;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await runAsSystem(() => methods.ensureScheduleIndexes());
+        indexReady = true;
+        break;
+      } catch (err) {
+        if (attempt === maxAttempts) {
+          logger.error(
+            '[schedules] index creation failed - scheduler NOT started (fires need the unique idempotency index):',
+            err,
+          );
+        } else {
+          logger.warn(
+            `[schedules] index creation failed (attempt ${attempt}/${maxAttempts}), retrying:`,
+            err,
+          );
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+        }
+      }
+    }
+    if (!indexReady) {
       startErasureFallback();
       return undefined;
     }

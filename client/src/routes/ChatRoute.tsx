@@ -2,8 +2,8 @@ import { useEffect, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilCallback, useRecoilValue } from 'recoil';
 import { Spinner, useToastContext } from '@librechat/client';
-import { useParams, useSearchParams } from 'react-router-dom';
 import { useGetModelsQuery } from 'librechat-data-provider/react-query';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { Constants, EModelEndpoint, PermissionBits } from 'librechat-data-provider';
 import type { TPreset, TAgentsMap } from 'librechat-data-provider';
 import {
@@ -58,10 +58,34 @@ export default function ChatRoute() {
   useAppStartup({ startupConfig, user });
 
   const index = 0;
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { conversationId = '' } = useParams();
   const projectIdParam = searchParams.get('projectId');
   const chatProjectId = isValidChatProjectId(projectIdParam) ? projectIdParam : null;
+  /**
+   * `/agent ... <prompt>` navigates with `{ prompt, submit }` state; mirror it
+   * into the URL so ChatForm's `useQueryParams` prefills and submits exactly
+   * once (the state is consumed and cleared on the same navigation).
+   */
+  useEffect(() => {
+    const state = location.state as { prompt?: unknown; submit?: unknown } | null;
+    const prompt = typeof state?.prompt === 'string' ? state.prompt.trim() : '';
+    if (!prompt || searchParams.get('prompt')) {
+      return;
+    }
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.set('prompt', prompt);
+        if (state?.submit === true) {
+          next.set('submit', 'true');
+        }
+        return next;
+      },
+      { replace: true, state: null },
+    );
+  }, [location.state, searchParams, setSearchParams]);
   useIdChangeEffect(conversationId);
   const { hasSetConversation, conversation } = store.useCreateConversationAtom(index);
   const { newConversation } = useNewConvo();

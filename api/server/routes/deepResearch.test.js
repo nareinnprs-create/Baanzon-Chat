@@ -39,6 +39,7 @@ describe('deepResearch route wiring', () => {
       askReport: jest.fn(),
       exportReport: jest.fn((_req, res) => res.status(200).json({ exported: true })),
       saveRun: jest.fn((_req, res) => res.status(201).json({ run: {} })),
+      updateRun: jest.fn((_req, res) => res.status(200).json({ run: {} })),
       listRuns: jest.fn((_req, res) => res.json({ runs: [] })),
       getRun: jest.fn((_req, res) => res.json({ run: {} })),
       deleteRun: jest.fn((_req, res) => res.json({ deleted: true })),

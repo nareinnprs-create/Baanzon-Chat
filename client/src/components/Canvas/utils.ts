@@ -1,4 +1,4 @@
-import type { CanvasDocument } from './types';
+import type { CanvasComment, CanvasDocument } from './types';
 
 export function toErrorMessage(caught: unknown, fallback: string): string {
   if (caught instanceof Error && caught.message) {
@@ -45,6 +45,57 @@ export function documentExportFilename(title: string): string {
   return `${base || 'canvas'}.md`;
 }
 
+function parseComments(raw: unknown): CanvasComment[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const comments: CanvasComment[] = [];
+  for (const item of raw) {
+    if (
+      item == null ||
+      typeof item !== 'object' ||
+      typeof (item as { id?: unknown }).id !== 'string' ||
+      typeof (item as { blockId?: unknown }).blockId !== 'string' ||
+      typeof (item as { body?: unknown }).body !== 'string' ||
+      typeof (item as { author?: unknown }).author !== 'string' ||
+      typeof (item as { createdAt?: unknown }).createdAt !== 'string' ||
+      typeof (item as { resolved?: unknown }).resolved !== 'boolean'
+    ) {
+      continue;
+    }
+    const candidate = item as {
+      id: string;
+      blockId: string;
+      body: string;
+      author: string;
+      createdAt: string;
+      resolved: boolean;
+      anchor?: unknown;
+    };
+    let anchor: CanvasComment['anchor'] = null;
+    if (candidate.anchor != null && typeof candidate.anchor === 'object') {
+      const rawAnchor = candidate.anchor as { start?: unknown; end?: unknown; text?: unknown };
+      if (
+        typeof rawAnchor.start === 'number' &&
+        typeof rawAnchor.end === 'number' &&
+        typeof rawAnchor.text === 'string'
+      ) {
+        anchor = { start: rawAnchor.start, end: rawAnchor.end, text: rawAnchor.text };
+      }
+    }
+    comments.push({
+      id: candidate.id,
+      blockId: candidate.blockId,
+      anchor,
+      body: candidate.body,
+      author: candidate.author,
+      createdAt: candidate.createdAt,
+      resolved: candidate.resolved,
+    });
+  }
+  return comments;
+}
+
 /** Serializes a canvas document to the JSON stored in artifact revisions. */
 export function serializeCanvasDocument(document: CanvasDocument): string {
   return JSON.stringify({
@@ -53,6 +104,9 @@ export function serializeCanvasDocument(document: CanvasDocument): string {
     title: document.title,
     blocks: document.blocks,
     ...(document.updatedAt ? { updatedAt: document.updatedAt } : {}),
+    ...(Array.isArray(document.comments) && document.comments.length > 0
+      ? { comments: document.comments }
+      : {}),
   });
 }
 
@@ -67,7 +121,12 @@ export function parseCanvasDocument(content: string): CanvasDocument | null {
   if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return null;
   }
-  const candidate = parsed as { id?: unknown; title?: unknown; blocks?: unknown };
+  const candidate = parsed as {
+    id?: unknown;
+    title?: unknown;
+    blocks?: unknown;
+    comments?: unknown;
+  };
   if (typeof candidate.id !== 'string' || typeof candidate.title !== 'string') {
     return null;
   }
@@ -96,5 +155,11 @@ export function parseCanvasDocument(content: string): CanvasDocument | null {
       text: typed.text,
     });
   }
-  return { id: candidate.id, title: candidate.title, blocks };
+  const comments = parseComments(candidate.comments);
+  return {
+    id: candidate.id,
+    title: candidate.title,
+    blocks,
+    ...(comments !== undefined ? { comments } : {}),
+  };
 }

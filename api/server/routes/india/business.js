@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const {
   createBusinessHandlers,
   createDeepResearchLlm,
@@ -44,6 +45,28 @@ const handlers = createBusinessHandlers({
   ocr,
   upiVpa: process.env.UPI_VPA,
   businessName: process.env.BUSINESS_NAME,
+  nextInvoiceNumber: async ({ docType, now }) => {
+    const prefixMap = {
+      invoice: 'INV',
+      quotation: 'QUO',
+      po: 'PO',
+      credit_note: 'CN',
+      debit_note: 'DN',
+    };
+    const prefix = prefixMap[docType] || 'INV';
+    const ist = new Date(now.getTime() + 330 * 60 * 1000);
+    const period = `${ist.getUTCFullYear()}${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
+    const key = `invoice:${prefix}:${period}`;
+    const counter = await mongoose.connection.db
+      .collection('india_counters')
+      .findOneAndUpdate(
+        { _id: key },
+        { $inc: { seq: 1 } },
+        { upsert: true, returnDocument: 'after' },
+      );
+    const seq = counter?.seq ?? counter?.value?.seq ?? 1;
+    return `${prefix}-${period}-${String(seq).padStart(4, '0')}`;
+  },
   env: process.env,
   enforcement: {
     env: process.env,

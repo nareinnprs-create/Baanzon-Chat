@@ -20,8 +20,12 @@ import {
   useAsync,
   type Rec,
 } from '../student/shared';
+import { localizeOrFallback } from '~/components/India/shared/localize';
+import { useLocalize } from '~/hooks';
 
 export default function ExpensesTab() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [vendor, setVendor] = useState('');
   const [category, setCategory] = useState('');
   const [amount, setAmount] = useState('');
@@ -56,7 +60,9 @@ export default function ExpensesTab() {
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!vendor.trim() || num(amount, 0) <= 0) {
-      setFormError('Vendor and a positive amount are required.');
+      setFormError(
+        l('com_ui_india_business_vendor_amount_required', 'Vendor and a positive amount are required.'),
+      );
       return;
     }
     setSaving(true);
@@ -88,7 +94,7 @@ export default function ExpensesTab() {
   const handleFromBill = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!billText.trim()) {
-      setBillError('Paste bill or invoice text first.');
+      setBillError(l('com_ui_india_business_paste_bill_first', 'Paste bill or invoice text first.'));
       return;
     }
     setExtracting(true);
@@ -111,20 +117,38 @@ export default function ExpensesTab() {
       <ErrorAlert message={error} />
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <Stat label="Income" value={formatInr(cashflow.income)} />
-        <Stat label="Expenses" value={formatInr(cashflow.expenses)} />
-        <Stat label="Net cashflow" value={formatInr(cashflow.net)} />
-        <Stat label="Net GST payable" value={formatInr(gst.netPayable)} />
+        <Stat label={l('com_ui_india_business_income', 'Income')} value={formatInr(cashflow.income)} />
+        <Stat
+          label={l('com_ui_india_business_expenses', 'Expenses')}
+          value={formatInr(cashflow.expenses)}
+        />
+        <Stat
+          label={l('com_ui_india_business_net_cashflow', 'Net cashflow')}
+          value={formatInr(cashflow.net)}
+        />
+        <Stat
+          label={l('com_ui_india_business_net_gst_payable', 'Net GST payable')}
+          value={formatInr(gst.netPayable)}
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Add expense">
+        <Card title={l('com_ui_india_business_add_expense', 'Add expense')}>
           <form className="space-y-3" onSubmit={handleCreate} noValidate>
-            <TextField label="Vendor" value={vendor} onChange={setVendor} required />
+            <TextField
+              label={l('com_ui_india_business_vendor_label', 'Vendor')}
+              value={vendor}
+              onChange={setVendor}
+              required
+            />
             <div className="grid grid-cols-2 gap-3">
-              <TextField label="Category" value={category} onChange={setCategory} />
               <TextField
-                label="Amount (₹)"
+                label={l('com_ui_india_business_category_label', 'Category')}
+                value={category}
+                onChange={setCategory}
+              />
+              <TextField
+                label={l('com_ui_india_business_amount_label', 'Amount (₹)')}
                 type="number"
                 value={amount}
                 onChange={setAmount}
@@ -133,62 +157,89 @@ export default function ExpensesTab() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="GST amount (₹)"
+                label={l('com_ui_india_business_gst_amount_label', 'GST amount (₹)')}
                 type="number"
                 value={gstAmount}
                 onChange={setGstAmount}
               />
-              <TextField label="Date" type="date" value={date} onChange={setDate} />
+              <TextField
+                label={l('com_ui_india_business_date_label', 'Date')}
+                type="date"
+                value={date}
+                onChange={setDate}
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <SelectField
-                label="Payment mode"
+                label={l('com_ui_india_business_payment_mode_label', 'Payment mode')}
                 value={paymentMode}
                 onChange={setPaymentMode}
                 options={[
-                  { value: 'cash', label: 'Cash' },
-                  { value: 'upi', label: 'UPI' },
-                  { value: 'card', label: 'Card' },
-                  { value: 'bank_transfer', label: 'Bank transfer' },
-                  { value: 'cheque', label: 'Cheque' },
-                  { value: 'other', label: 'Other' },
+                  { value: 'cash', label: l('com_ui_india_business_payment_method_cash', 'Cash') },
+                  { value: 'upi', label: l('com_ui_india_business_payment_method_upi', 'UPI') },
+                  { value: 'card', label: l('com_ui_india_business_payment_method_card', 'Card') },
+                  {
+                    value: 'bank_transfer',
+                    label: l('com_ui_india_business_payment_method_bank_transfer', 'Bank transfer'),
+                  },
+                  {
+                    value: 'cheque',
+                    label: l('com_ui_india_business_payment_method_cheque', 'Cheque'),
+                  },
+                  { value: 'other', label: l('com_ui_india_business_payment_method_other', 'Other') },
                 ]}
               />
-              <TextField label="Note" value={note} onChange={setNote} />
+              <TextField
+                label={l('com_ui_india_business_note_label', 'Note')}
+                value={note}
+                onChange={setNote}
+              />
             </div>
             <ErrorAlert message={formError} />
             <Button type="submit" disabled={saving}>
-              {saving ? 'Saving…' : 'Add expense'}
+              {saving
+                ? l('com_ui_india_business_saving', 'Saving…')
+                : l('com_ui_india_business_add_expense', 'Add expense')}
             </Button>
           </form>
         </Card>
 
-        <Card title="Add expense from bill">
+        <Card title={l('com_ui_india_business_add_expense_from_bill', 'Add expense from bill')}>
           <form className="space-y-3" onSubmit={handleFromBill} noValidate>
             <TextAreaField
-              label="Bill text"
+              label={l('com_ui_india_business_bill_text_label', 'Bill text')}
               value={billText}
               onChange={setBillText}
               rows={6}
-              placeholder="Paste bill text with vendor, date, GSTIN and amount."
+              placeholder={l(
+                'com_ui_india_business_bill_text_placeholder',
+                'Paste bill text with vendor, date, GSTIN and amount.',
+              )}
             />
             <ErrorAlert message={billError} />
             <Button type="submit" disabled={extracting}>
-              {extracting ? 'Extracting…' : 'Extract from bill'}
+              {extracting
+                ? l('com_ui_india_business_extracting', 'Extracting…')
+                : l('com_ui_india_business_extract_from_bill', 'Extract from bill')}
             </Button>
           </form>
           {billResult ? (
             <div className="mt-4 space-y-3 border-t border-border-light pt-4">
-              <Notice variant="success">Expense created from bill.</Notice>
+              <Notice variant="success">
+                {l('com_ui_india_business_expense_created_from_bill', 'Expense created from bill.')}
+              </Notice>
               <DataView data={billResult} />
             </div>
           ) : null}
         </Card>
 
-        <Card title="P&L and cashflow">
+        <Card title={l('com_ui_india_business_pl_cashflow_title', 'P&L and cashflow')}>
           {Object.keys(cashflow).length === 0 ? (
             <p className="text-sm text-text-secondary">
-              Cashflow summary will appear once you add data.
+              {l(
+                'com_ui_india_business_cashflow_empty',
+                'Cashflow summary will appear once you add data.',
+              )}
             </p>
           ) : (
             <DataView data={cashflow} />
@@ -196,23 +247,31 @@ export default function ExpensesTab() {
         </Card>
       </div>
 
-      <Card title="Expenses">
+      <Card title={l('com_ui_india_business_expenses', 'Expenses')}>
         {loading && expenses.length === 0 ? (
-          <p className="text-sm text-text-secondary">Loading expenses…</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_business_loading_expenses', 'Loading expenses…')}
+          </p>
         ) : expenses.length === 0 ? (
-          <p className="text-sm text-text-secondary">No expenses recorded yet.</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_business_no_expenses', 'No expenses recorded yet.')}
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border-light text-xs uppercase text-text-secondary">
                 <tr>
-                  <th className="py-2 pr-3">Date</th>
-                  <th className="py-2 pr-3">Vendor</th>
-                  <th className="py-2 pr-3">Category</th>
-                  <th className="py-2 pr-3">Amount</th>
-                  <th className="py-2 pr-3">GST</th>
-                  <th className="py-2 pr-3">Mode</th>
-                  <th className="py-2 pr-3">Source</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_business_date_label', 'Date')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_business_vendor_label', 'Vendor')}</th>
+                  <th className="py-2 pr-3">
+                    {l('com_ui_india_business_category_label', 'Category')}
+                  </th>
+                  <th className="py-2 pr-3">
+                    {l('com_ui_india_business_amount_header', 'Amount')}
+                  </th>
+                  <th className="py-2 pr-3">{l('com_ui_india_business_gst_header', 'GST')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_business_mode_header', 'Mode')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_business_source_header', 'Source')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -229,7 +288,9 @@ export default function ExpensesTab() {
                     <td className="py-2 pr-3">{formatInr(expense.amount)}</td>
                     <td className="py-2 pr-3">{formatInr(expense.gstAmount)}</td>
                     <td className="py-2 pr-3">{str(expense.paymentMode)}</td>
-                    <td className="py-2 pr-3">{str(expense.source, 'manual')}</td>
+                    <td className="py-2 pr-3">
+                      {str(expense.source, l('com_ui_india_business_source_manual', 'manual'))}
+                    </td>
                   </tr>
                 ))}
               </tbody>

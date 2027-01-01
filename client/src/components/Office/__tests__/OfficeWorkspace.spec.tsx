@@ -562,6 +562,19 @@ describe('OfficeWorkspace', () => {
     expect(await screen.findByLabelText(msg(L.slideTitleLabel))).toHaveValue('Imported deck');
   });
 
+  it('shows co-editing/export limits help and rejects oversized imports early', async () => {
+    const { api, seed } = createFakeApi();
+    seed('doc', 'Limits', { blocks: [{ id: 'block-1', type: 'paragraph', text: 'Body' }] });
+    renderWorkspace(api);
+
+    expect(await screen.findByTestId('office-limits-help')).toHaveTextContent(msg(L.limitsHelp));
+    const big = new File(['x'], 'huge.docx');
+    Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
+    fireEvent.change(screen.getByTestId('office-import-input'), { target: { files: [big] } });
+    expect(await screen.findByText(msg(L.importTooLarge))).toBeInTheDocument();
+    expect(api.importDocument).not.toHaveBeenCalled();
+  });
+
   it('shows a conflict message when autosave hits a 409', async () => {
     const { api, seed } = createFakeApi();
     seed('doc', 'Shared brief', { blocks: [{ id: 'block-1', type: 'paragraph', text: 'Body' }] });

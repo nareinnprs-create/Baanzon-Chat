@@ -52,6 +52,8 @@ export interface EntitlementAccessStore {
 export interface EntitlementHandlersDeps {
   service: EntitlementService;
   access: EntitlementAccessStore;
+  /** Deployment-admin check enabling global entitlement writes without an org owner. */
+  isDeploymentAdmin?: (req: ServerRequest) => Promise<boolean> | boolean;
 }
 
 export interface EntitlementHandlers {

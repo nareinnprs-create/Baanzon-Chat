@@ -79,10 +79,20 @@ const reportStepSchema = z.object({
   query: z.string().trim().min(1).max(4000),
   detail: z.string().max(100000).optional(),
   error: z.string().max(2000).optional(),
+  status: z.enum(['pending', 'running', 'paused', 'completed', 'failed', 'skipped']).optional(),
+  progress: z.number().min(0).max(1).optional(),
   citations: citationSchema.array().max(200).optional(),
 });
 
+const stepCursorSchema = z.object({
+  activeStepId: z.string().trim().max(200).nullable().optional(),
+  completedStepIds: z.array(z.string().trim().max(200)).max(64).optional(),
+  updatedAt: z.string().max(100).optional(),
+});
+
 const reportRequestSchema = z.object({
+  /** Existing saved run to update instead of creating a duplicate. */
+  runId: z.string().trim().max(200).optional(),
   plan: z.object({
     id: z.string().min(1).max(200).optional(),
     topic: topicSchema,
@@ -171,7 +181,10 @@ const saveRunSchema = z.object({
     })
     .optional(),
   report: reportPayloadSchema.optional(),
+  stepCursor: stepCursorSchema.optional(),
 });
+
+const updateRunSchema = saveRunSchema.partial();
 
 const RUN_HISTORY_UNAVAILABLE = 'Deep research run history is not configured';
 
@@ -361,12 +374,31 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
         try {
           const userId = resolveUserId(req);
           if (userId) {
-            await deps.runStore.save(userId, {
-              topic: plan.topic,
-              status: 'completed',
-              plan: plan as TDeepResearchPlan,
-              report,
-            });
+            const completedSteps = plan.steps.map((step) => step.id);
+            const stepCursor = {
+              activeStepId: null,
+              completedStepIds: completedSteps,
+              updatedAt: new Date().toISOString(),
+            };
+            const updateRunStore = deps.runStore.update;
+            const updated =
+              parsed.data.runId && updateRunStore
+                ? await updateRunStore(userId, parsed.data.runId, {
+                    status: 'completed',
+                    plan: plan as TDeepResearchPlan,
+                    report,
+                    stepCursor,
+                  })
+                : null;
+            if (!updated) {
+              await deps.runStore.save(userId, {
+                topic: plan.topic,
+                status: 'completed',
+                plan: plan as TDeepResearchPlan,
+                report,
+                stepCursor,
+              });
+            }
           }
         } catch (saveError) {
           logger.warn('[deepResearch] Failed to persist completed run', saveError);
@@ -508,11 +540,84 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
         status: data.status ?? (report ? 'completed' : plan ? 'plan_ready' : 'saved'),
         ...(plan ? { plan } : {}),
         ...(report ? { report } : {}),
+        ...(data.stepCursor ? { stepCursor: data.stepCursor } : {}),
       });
       return res.status(201).json({ run });
     } catch (error) {
       logger.error('[deepResearch] Error saving run', error);
       return res.status(500).json({ error: 'Error saving run' });
+    }
+  }
+
+  async function updateRun(req: ServerRequest, res: Response): Promise<Response> {
+    if (!gate(req, res)) {
+      return res;
+    }
+    if (deps.runStore == null) {
+      return res.status(503).json({ error: RUN_HISTORY_UNAVAILABLE });
+    }
+    const runId = String((req.params as Record<string, string | undefined>)?.runId ?? '');
+    if (!runId) {
+      return res.status(400).json({ error: 'runId is required' });
+    }
+    const updateRunStore = deps.runStore.update;
+    if (typeof updateRunStore !== 'function') {
+      return res.status(503).json({ error: RUN_HISTORY_UNAVAILABLE });
+    }
+    const parsed = updateRunSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid run payload' });
+    }
+    const data = parsed.data;
+    const userId = resolveUserId(req) as string;
+    try {
+      const patch: Record<string, unknown> = {};
+      if (data.topic !== undefined) patch.topic = data.topic;
+      if (data.templateId !== undefined) patch.templateId = data.templateId;
+      if (data.scope !== undefined) patch.scope = data.scope as TDeepResearchScope;
+      if (data.status !== undefined) patch.status = data.status;
+      if (data.stepCursor !== undefined) patch.stepCursor = data.stepCursor;
+      if (data.plan !== undefined) {
+        const plan = { ...data.plan, id: data.plan.id ?? randomUUID() } as TDeepResearchPlan;
+        patch.plan = plan;
+        patch.stepCursor = {
+          activeStepId: data.stepCursor?.activeStepId ?? null,
+          completedStepIds:
+            data.stepCursor?.completedStepIds ??
+            plan.steps
+              .filter((step) => (step as { status?: string }).status === 'completed')
+              .map((step) => step.id),
+          updatedAt: data.stepCursor?.updatedAt ?? new Date().toISOString(),
+        };
+      }
+      if (data.report !== undefined) {
+        const plan = patch.plan as TDeepResearchPlan | undefined;
+        patch.report = {
+          planId: data.report.planId ?? plan?.id ?? '',
+          title: data.report.title,
+          summary: data.report.summary ?? '',
+          sections: data.report.sections.map((section) => ({
+            id: section.id,
+            heading: section.heading,
+            body: section.body,
+            citations: section.citations ?? [],
+          })),
+          citations: data.report.citations ?? [],
+          generatedAt: data.report.generatedAt ?? new Date().toISOString(),
+        } as TDeepResearchReport;
+      }
+      const updated = await updateRunStore(
+        userId,
+        runId,
+        patch as Parameters<typeof updateRunStore>[2],
+      );
+      if (!updated) {
+        return res.status(404).json({ error: 'Run not found' });
+      }
+      return res.status(200).json({ run: updated });
+    } catch (error) {
+      logger.error('[deepResearch] Error updating run', error);
+      return res.status(500).json({ error: 'Error updating run' });
     }
   }
 
@@ -637,6 +742,7 @@ export function createDeepResearchHandlers(deps: DeepResearchHandlersDeps): Deep
     askReport,
     exportReport,
     saveRun,
+    updateRun,
     listRuns,
     getRun,
     deleteRun,

@@ -1,4 +1,4 @@
-import { escapePdfText, generatePdf } from './pdf';
+import { OFFICE_MAX_PDF_PAGES, OfficePdfLimitError, escapePdfText, generatePdf } from './pdf';
 
 interface ParsedPdf {
   text: string;
@@ -61,6 +61,16 @@ describe('office PDF writer', () => {
     expect(parsed.text).toContain('[Image: Chart]');
     expect(parsed.text).toContain('Source \\(https://example.test\\)');
     expect(parsed.text).toContain('Quarterly \\(Brief\\) \\\\ Draft');
+  });
+
+  it('rejects PDFs above the page limit with a typed error', () => {
+    const blocks = Array.from({ length: 200 }, (_, index) => ({
+      id: `b${index}`,
+      type: 'paragraph',
+      text: `${index}: ${'long line of text '.repeat(500)}`,
+    }));
+    expect(() => generatePdf('doc', 'Huge', { blocks })).toThrow(OfficePdfLimitError);
+    expect(OFFICE_MAX_PDF_PAGES).toBe(300);
   });
 
   it('paginates long documents and keeps every xref offset valid', () => {

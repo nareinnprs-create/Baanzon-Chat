@@ -35,6 +35,19 @@ function config(enabled: boolean) {
   };
 }
 
+function setPushSupport(supported: boolean) {
+  if (supported) {
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: {} });
+    Object.defineProperty(window, 'PushManager', {
+      configurable: true,
+      value: function PushManager() {},
+    });
+  } else {
+    delete (navigator as unknown as Record<string, unknown>).serviceWorker;
+    delete (window as unknown as Record<string, unknown>).PushManager;
+  }
+}
+
 describe('PushNotificationsToggle', () => {
   beforeEach(() => {
     mockGetPushConfig.mockReset().mockReturnValue(config(true));
@@ -42,6 +55,11 @@ describe('PushNotificationsToggle', () => {
     mockSubscribe.mockReset().mockResolvedValue(undefined);
     mockUnsubscribe.mockReset().mockResolvedValue(undefined);
     mockShowToast.mockReset();
+    setPushSupport(true);
+  });
+
+  afterEach(() => {
+    setPushSupport(false);
   });
 
   it('renders nothing while the feature is unavailable', () => {
@@ -135,5 +153,31 @@ describe('PushNotificationsToggle', () => {
       }),
     );
     expect(screen.getByRole('switch')).not.toBeChecked();
+  });
+
+  it('disables the switch with an explanation when the browser lacks push support', () => {
+    setPushSupport(false);
+    render(<PushNotificationsToggle />);
+
+    expect(screen.getByRole('switch')).toBeDisabled();
+    expect(screen.getByText('com_ui_push_notifications_unsupported')).toBeInTheDocument();
+  });
+
+  it('disables the switch when notification permission is blocked', () => {
+    const originalNotification = globalThis.Notification;
+    Object.defineProperty(globalThis, 'Notification', {
+      configurable: true,
+      value: { permission: 'denied' },
+    });
+    try {
+      render(<PushNotificationsToggle />);
+      expect(screen.getByRole('switch')).toBeDisabled();
+      expect(screen.getByText('com_ui_push_permission_denied')).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(globalThis, 'Notification', {
+        configurable: true,
+        value: originalNotification,
+      });
+    }
   });
 });

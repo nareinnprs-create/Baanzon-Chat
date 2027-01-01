@@ -66,6 +66,31 @@ describe('createNotification', () => {
   });
 });
 
+describe('findNotificationByDedupeKey', () => {
+  it('finds a notification by user and producer dedupe key', async () => {
+    const notification = await methods.createNotification({
+      userId: user,
+      type: 'agent_run',
+      title: 'Run finished',
+      data: { dedupeKey: 'workflow_run:run-1:run.completed' },
+    });
+    expect(notification.dedupeKey).toBe('workflow_run:run-1:run.completed');
+
+    const found = await methods.findNotificationByDedupeKey(
+      user,
+      'workflow_run:run-1:run.completed',
+    );
+    expect(String(found?._id)).toBe(String(notification._id));
+    expect(await methods.findNotificationByDedupeKey(user, 'missing-key')).toBeNull();
+    expect(
+      await methods.findNotificationByDedupeKey(otherUser, 'workflow_run:run-1:run.completed'),
+    ).toBeNull();
+    expect(
+      await methods.findNotificationByDedupeKey('bad', 'workflow_run:run-1:run.completed'),
+    ).toBeNull();
+  });
+});
+
 describe('listNotifications', () => {
   it('orders newest first and filters to unread', async () => {
     const first = await methods.createNotification({ userId: user, type: 'system', title: 'one' });

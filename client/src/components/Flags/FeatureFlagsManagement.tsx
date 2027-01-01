@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { Flag, RefreshCw } from 'lucide-react';
 import { Button, useToastContext } from '@librechat/client';
 import { FEATURE_FLAG_DEFAULTS, FEATURE_FLAG_KEYS } from 'librechat-data-provider';
@@ -131,7 +132,7 @@ export default function FeatureFlagsManagement() {
   ];
 
   if (!isAdmin) {
-    return null;
+    return <Navigate to="/c/new" replace />;
   }
 
   return (

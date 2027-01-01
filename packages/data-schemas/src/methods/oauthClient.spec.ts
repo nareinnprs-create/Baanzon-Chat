@@ -35,10 +35,12 @@ describe('OAuth client methods', () => {
       userId,
       name: 'Docs app',
       scopes: ['chat', 'models'],
+      redirectUris: ['https://client.example.com/callback'],
     });
     expect(created.clientId).toMatch(/^bz_oauth_[a-f0-9]{32}$/);
     expect(created.clientSecret).toMatch(/^bz_oauth_secret_/);
     expect(created.secretPrefix).not.toBe(created.clientSecret);
+    expect(created.redirectUris).toEqual(['https://client.example.com/callback']);
 
     const stored = await OAuthClient.findOne({ clientId: created.clientId })
       .select('+secretHash')
@@ -49,17 +51,53 @@ describe('OAuth client methods', () => {
     );
     expect(stored?.secretHash).not.toContain(created.clientSecret);
     expect(stored?.scopes).toEqual(['chat', 'models']);
+    expect(stored?.redirectUris).toEqual(['https://client.example.com/callback']);
   });
 
   it('lists owned clients without the secret hash', async () => {
-    await methods.createOAuthClient({ userId, name: 'Mine', scopes: ['chat'] });
+    await methods.createOAuthClient({
+      userId,
+      name: 'Mine',
+      scopes: ['chat'],
+      redirectUris: ['https://mine.example.com/cb'],
+    });
     await methods.createOAuthClient({ userId: otherUserId, name: 'Theirs', scopes: ['chat'] });
     const clients = await methods.listOAuthClients(userId);
     expect(clients).toHaveLength(1);
     expect(clients[0].name).toBe('Mine');
+    expect(clients[0].redirectUris).toEqual(['https://mine.example.com/cb']);
     expect(clients[0]).not.toHaveProperty('secretHash');
     expect(clients[0]).not.toHaveProperty('clientSecret');
     expect(await methods.listOAuthClients('not-an-object-id')).toEqual([]);
+  });
+
+  it('verifies active clients by secret hash and rejects revoked or bad credentials', async () => {
+    const created = await methods.createOAuthClient({
+      userId,
+      name: 'Docs app',
+      scopes: ['chat', 'models'],
+      redirectUris: ['https://client.example.com/callback'],
+      tenantId: 'tenant-a',
+    });
+
+    const verified = await methods.verifyOAuthClient(created.clientId, created.clientSecret);
+    expect(verified).toEqual({
+      id: created.id,
+      clientId: created.clientId,
+      userId,
+      name: 'Docs app',
+      scopes: ['chat', 'models'],
+      redirectUris: ['https://client.example.com/callback'],
+      tenantId: 'tenant-a',
+    });
+    expect(await methods.verifyOAuthClient(created.clientId, 'wrong-secret')).toBeNull();
+    expect(await methods.verifyOAuthClient(created.clientId)).toMatchObject({
+      clientId: created.clientId,
+    });
+
+    await methods.revokeOAuthClient(created.id, userId);
+    expect(await methods.verifyOAuthClient(created.clientId, created.clientSecret)).toBeNull();
+    expect(await methods.verifyOAuthClient(created.clientId)).toBeNull();
   });
 
   it('revokes only an owned client and is idempotent', async () => {

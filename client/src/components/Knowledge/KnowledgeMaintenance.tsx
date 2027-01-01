@@ -189,7 +189,7 @@ export default function KnowledgeMaintenance({
               id="knowledge-sync-operation"
               value={operation}
               onChange={(event) => setOperation(event.target.value)}
-              placeholder="search"
+              placeholder={label(localize, 'com_ui_knowledge_sync_operation_placeholder', 'search')}
             />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
@@ -200,7 +200,11 @@ export default function KnowledgeMaintenance({
               id="knowledge-sync-query"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search text passed to the connector"
+              placeholder={label(
+                localize,
+                'com_ui_knowledge_sync_query_placeholder',
+                'Search text passed to the connector',
+              )}
             />
           </div>
         </div>

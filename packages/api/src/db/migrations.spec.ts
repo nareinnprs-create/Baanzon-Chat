@@ -2,7 +2,9 @@ import {
   BOOT_MIGRATIONS,
   INDEX_MIGRATIONS,
   TENANT_VERIFY_COLLECTIONS,
+  ragLegacyTenantBackfillMigration,
   runBootMigrations,
+  verifyBootMigrations,
   verifyTenantIndexes,
   verifyUpiReferenceIndex,
 } from './migrations';
@@ -18,7 +20,14 @@ function createFakeConnection() {
   const ledgerRows: Array<Record<string, unknown>> = [];
   const collections = new Map<
     string,
-    { createIndex: jest.Mock; findOne: jest.Mock; insertOne: jest.Mock }
+    {
+      createIndex: jest.Mock;
+      findOne: jest.Mock;
+      insertOne: jest.Mock;
+      updateMany: jest.Mock;
+      distinct: jest.Mock;
+      find: jest.Mock;
+    }
   >();
   const getCollection = (name: string) => {
     if (!collections.has(name)) {
@@ -34,6 +43,9 @@ function createFakeConnection() {
           ledgerRows.push(doc);
           return { acknowledged: true };
         }),
+        updateMany: jest.fn(async () => ({ modifiedCount: 0 })),
+        distinct: jest.fn(async () => []),
+        find: jest.fn(() => ({ toArray: async () => [] })),
       });
     }
     return collections.get(name)!;
@@ -111,6 +123,31 @@ describe('boot migrations', () => {
     expect(byCollection('artifact_gallery')).toContainEqual({ tenantId: 1, publishedAt: -1 });
     expect(byCollection('user_exports')).toContainEqual({ userId: 1, createdAt: -1 });
     expect(byCollection('user_exports')).toContainEqual({ status: 1, expiresAt: 1 });
+    expect(byCollection('user_exports')).toContainEqual({ tenantId: 1, userId: 1, createdAt: -1 });
+    expect(byCollection('usage_counters')).toContainEqual({ key: 1 });
+    expect(byCollection('usage_counters')).toContainEqual({ tenantId: 1 });
+    expect(byCollection('ops_audit')).toContainEqual({ at: -1 });
+    expect(byCollection('ops_audit')).toContainEqual({ tenantId: 1 });
+    expect(byCollection('ops_settings')).toContainEqual({ tenantId: 1 });
+    expect(byCollection('student_verifications')).toContainEqual({
+      userId: 1,
+      status: 1,
+      createdAt: -1,
+    });
+    expect(byCollection('student_verifications')).toContainEqual({ tenantId: 1 });
+    expect(byCollection('rag_chunks')).toContainEqual({
+      collectionId: 1,
+      documentId: 1,
+      chunkIndex: 1,
+    });
+    expect(byCollection('rag_chunks')).toContainEqual({
+      tenantId: 1,
+      collectionId: 1,
+      tokens: 1,
+    });
+    expect(byCollection('datalab_dashboards')).toContainEqual({ userId: 1, createdAt: -1 });
+    expect(byCollection('datalab_dashboards')).toContainEqual({ shareToken: 1 });
+    expect(byCollection('datalab_dashboards')).toContainEqual({ tenantId: 1 });
 
     const upiIndex = indexCalls.find(
       (call) =>
@@ -155,6 +192,113 @@ describe('boot migrations', () => {
     for (const migration of INDEX_MIGRATIONS) {
       await expect(migration.up({ ledgerName: 'ledger' })).rejects.toThrow(/injected connection/);
     }
+  });
+
+  it('verifies every boot migration is recorded in the ledger', async () => {
+    const { connection, ledgerRows } = createFakeConnection();
+    await runBootMigrations(connection);
+    await expect(verifyBootMigrations(connection)).resolves.toMatchObject({
+      ok: true,
+      missing: [],
+    });
+    ledgerRows.pop();
+    const missingId = BOOT_MIGRATIONS[BOOT_MIGRATIONS.length - 1].id;
+    const result = await verifyBootMigrations(connection);
+    expect(result.ok).toBe(false);
+    expect(result.missing).toContain(missingId);
+    await expect(
+      verifyBootMigrations({} as Parameters<typeof verifyBootMigrations>[0]),
+    ).rejects.toThrow(/injected connection/);
+  });
+});
+
+describe('ragLegacyTenantBackfillMigration', () => {
+  const originalLegacy = process.env.RAG_LEGACY_TENANT_ID;
+  const originalDefault = process.env.DEFAULT_TENANT_ID;
+
+  afterEach(() => {
+    if (originalLegacy === undefined) delete process.env.RAG_LEGACY_TENANT_ID;
+    else process.env.RAG_LEGACY_TENANT_ID = originalLegacy;
+    if (originalDefault === undefined) delete process.env.DEFAULT_TENANT_ID;
+    else process.env.DEFAULT_TENANT_ID = originalDefault;
+  });
+
+  function matches(doc: Record<string, unknown>, filter: Record<string, unknown>): boolean {
+    for (const [key, value] of Object.entries(filter)) {
+      if (key === 'tenantId' && value && typeof value === 'object' && '$exists' in value) {
+        if ((value as { $exists: boolean }).$exists && doc.tenantId === undefined) return false;
+        if (!(value as { $exists: boolean }).$exists && doc.tenantId !== undefined) return false;
+        continue;
+      }
+      if (value && typeof value === 'object' && '$in' in value) {
+        if (!(value as { $in: unknown[] }).$in.includes(doc[key])) return false;
+        continue;
+      }
+      if (value && typeof value === 'object' && '$nin' in value) {
+        if ((value as { $nin: unknown[] }).$nin.includes(doc[key])) return false;
+        continue;
+      }
+      if (doc[key] !== value) return false;
+    }
+    return true;
+  }
+
+  it('inherits tenantId from the owning collection and falls back for untagged rows', async () => {
+    delete process.env.RAG_LEGACY_TENANT_ID;
+    delete process.env.DEFAULT_TENANT_ID;
+    const chunks = [
+      { collectionId: 'c1' },
+      { collectionId: 'c2' },
+      { collectionId: 'unknown' },
+      { collectionId: 'c1', tenantId: 'already' },
+    ];
+    const knowledge = [{ id: 'c1', tenantId: 'tenant-a' }, { id: 'c2' }];
+    const ragCollection = {
+      distinct: async (field: string, filter: Record<string, unknown>) => [
+        ...new Set(
+          chunks
+            .filter((doc) => matches(doc, filter))
+            .map((doc) => (doc as Record<string, unknown>)[field]),
+        ),
+      ],
+      updateMany: async (filter: Record<string, unknown>, update: Record<string, unknown>) => {
+        let modifiedCount = 0;
+        const set = (update as { $set?: Record<string, unknown> }).$set ?? {};
+        for (const doc of chunks) {
+          if (matches(doc, filter)) {
+            Object.assign(doc, set);
+            modifiedCount += 1;
+          }
+        }
+        return { modifiedCount };
+      },
+    };
+    const knowledgeCollection = {
+      find: (filter: Record<string, unknown>) => ({
+        toArray: async () => knowledge.filter((row) => matches(row, filter)),
+      }),
+    };
+    const connection = {
+      db: {
+        collection: (name: string) => (name === 'rag_chunks' ? ragCollection : knowledgeCollection),
+      },
+    };
+    await ragLegacyTenantBackfillMigration.up({
+      ledgerName: '_baanzon_migrations',
+      connection,
+    } as unknown as Parameters<typeof ragLegacyTenantBackfillMigration.up>[0]);
+
+    expect(chunks).toEqual([
+      { collectionId: 'c1', tenantId: 'tenant-a' },
+      { collectionId: 'c2', tenantId: 'default' },
+      { collectionId: 'unknown', tenantId: 'default' },
+      { collectionId: 'c1', tenantId: 'already' },
+    ]);
+    await expect(
+      ragLegacyTenantBackfillMigration.up({
+        ledgerName: '_baanzon_migrations',
+      } as unknown as Parameters<typeof ragLegacyTenantBackfillMigration.up>[0]),
+    ).rejects.toThrow(/injected connection/);
   });
 });
 

@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/extend-expect';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import FeatureFlagsManagement from './FeatureFlagsManagement';
 import { AuthContext } from '~/hooks/AuthContext';
@@ -157,12 +158,17 @@ describe('FeatureFlagsManagement', () => {
     expect(mockShowToast).toHaveBeenCalledWith({ message: 'forbidden', status: 'error' });
   });
 
-  it('renders nothing for a non-admin', () => {
-    const { container } = render(
+  it('redirects a non-admin to a new chat', () => {
+    render(
       <AuthContext.Provider value={{ user: { role: 'USER' } } as never}>
-        <FeatureFlagsManagement />
+        <MemoryRouter initialEntries={['/admin/flags']}>
+          <Routes>
+            <Route path="/admin/flags" element={<FeatureFlagsManagement />} />
+            <Route path="/c/new" element={<div data-testid="new-chat" />} />
+          </Routes>
+        </MemoryRouter>
       </AuthContext.Provider>,
     );
-    expect(container).toBeEmptyDOMElement();
+    expect(screen.getByTestId('new-chat')).toBeInTheDocument();
   });
 });

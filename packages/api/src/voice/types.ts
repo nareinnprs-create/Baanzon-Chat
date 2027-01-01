@@ -14,6 +14,10 @@ export type VoiceMode = 'hands-free' | 'hold-to-talk';
 /** Non-secret WebSocket subprotocol echoed by the server. */
 export const VOICE_PROTOCOL = 'baanzon.voice.v1';
 
+/** Single conversation model/sender identity shared by WS and visual voice turns. */
+export const VOICE_CONVERSATION_MODEL = 'baanzon-voice';
+export const VOICE_ASSISTANT_SENDER = 'baanzon-voice';
+
 /** Mic capture format sent upstream by the browser (linear16 mono LE). */
 export const CLIENT_SAMPLE_RATE = 16000;
 /** Playback format aura streams downstream (linear16 mono LE). */
@@ -74,6 +78,8 @@ export interface VoiceConfig {
   /** Provider spend guardrails (USD); 0 disables the ceiling. */
   providerSpendCeilingUsd: number;
   anomalyThresholdUsd: number;
+  /** Server-side start-of-turn barge-in while Diya speaks (default true). */
+  serverBargeIn: boolean;
 }
 
 /** JSON control frames client → pod. Mic audio travels as binary frames. */
@@ -87,6 +93,8 @@ export type ClientVoiceMessage =
   | { type: 'resume'; sessionId?: string; lastSeq?: number }
   | { type: 'voice-change'; voice: string }
   | { type: 'mode'; mode: VoiceMode }
+  /** Push-to-talk hold state; in hold-to-talk mode the server drops audio unless held. */
+  | { type: 'hold'; holding: boolean }
   | { type: 'playback-drained'; turnId?: string }
   /** Explicit confirmation for a pending side-effect tool call. */
   | { type: 'tool-confirm'; callId: string; approved: boolean };
@@ -164,7 +172,6 @@ export type ServerVoiceMessage =
   | { type: 'playback-drained'; turnId?: string; seq?: number }
   | { type: 'voice-change'; voice: VoiceCatalogEntry; seq?: number }
   | { type: 'mode'; mode: VoiceMode; seq?: number }
-  | { type: 'tts-mode'; engine: 'server' | 'client'; lang: string; seq?: number }
   | {
       type: 'tool-call';
       callId: string;

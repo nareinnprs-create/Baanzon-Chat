@@ -3,14 +3,19 @@
   // `audit-ci --high`). Every advisory NOT listed here still fails the build.
   // Entries carry a reason and a review note; remove an entry as soon as a
   // patched release lands in the tree.
+  //
+  // 2027-01-02: bumped axios 1.23.0, es-toolkit 1.53.1, mammoth 1.13.1 and
+  // mongoose 8.24.15 (patch within 8.x), which cleared GHSA-6746-99mh-37fc,
+  // GHSA-mc5p-3gj7-h877, GHSA-fp33-4hh4-xjj5, GHSA-c5cf-gf4q-92vj and the
+  // basic-ftp parser advisories; their stale allowlist entries were removed.
   "allowlist": [
-    // GHSA-c475-qrg2-pj4r — basic-ftp quadratic-time CPU DoS in Client.list().
-    // Enters only through @lhci/cli's proxy-agent → pac-proxy-agent → get-uri
+    // GHSA-c475-qrg2-pj4r - basic-ftp quadratic-time CPU DoS in Client.list().
+    // Enters only through @lhci/cli's proxy-agent -> pac-proxy-agent -> get-uri
     // chain, which is dev-only Lighthouse CI tooling. No patched release
     // exists; the offered "fix" downgrades @lhci to 0.13.0 (a backwards major).
     // Review: when @lhci ships a patched proxy-agent chain.
     "GHSA-c475-qrg2-pj4r",
-    // GHSA-qmhq-mh7j-xr7c — MongoDB Node driver SRV validation lets a crafted
+    // GHSA-qmhq-mh7j-xr7c - MongoDB Node driver SRV validation lets a crafted
     // SRV record redirect database traffic. Only `mongodb+srv://` connection
     // strings are affected, and the advisory states `mongodb://` is not
     // impacted: this deployment connects with `mongodb://127.0.0.1`, a direct
@@ -18,7 +23,7 @@
     // mongoose 8 line cannot take.
     // Review: at the mongoose 9 / driver 7.8 migration.
     "GHSA-qmhq-mh7j-xr7c",
-    // GHSA-77w5-j825-v4qm — driver timeout can leave an unread reply on a pooled
+    // GHSA-77w5-j825-v4qm - driver timeout can leave an unread reply on a pooled
     // connection. The advisory states applications that never set `timeoutMS`
     // are not affected, and nothing in this tree passes it to MongoClient (the
     // only `timeoutMs` identifiers are local Flux API polling variables).
@@ -28,36 +33,18 @@
     // Review: when mongodb-memory-server can take driver 7.8+, or at the
     // mongoose 9 migration.
     "GHSA-77w5-j825-v4qm",
-    // GHSA-5pm8-86m8-9m6r and GHSA-r4jh-29pc-gfqr - moderate basic-ftp parser
-    // issues in the same dev-only @lhci/cli proxy-agent chain; no production
-    // path uses basic-ftp. Review with the @lhci upgrade.
-    "GHSA-5pm8-86m8-9m6r",
-    "GHSA-r4jh-29pc-gfqr",
-    // GHSA-c5cf-gf4q-92vj - moderate OIDC environment confusion in the MongoDB
-    // driver; this deployment does not use OIDC/auth callbacks. Review with the
-    // mongoose 9 / driver 7.9 migration.
-    "GHSA-c5cf-gf4q-92vj",
-    // GHSA-fp33-4hh4-xjj5 - mammoth style-map regex DoS (1.3.0-1.12.2). Enters
-    // through the existing Office DOCX import path (mammoth 1.11.0) and is not
-    // reachable from untrusted user input without an explicit DOCX import; the
-    // patched 1.13.1 needs a lockfile bump that the 1 GB pod cannot npm ci.
-    // Review: on the next pod-safe lockfile refresh.
-    "GHSA-fp33-4hh4-xjj5",
-    // GHSA-wp8c-jm64-5g84 - parse5 low-surrogate DoS (7.0.0-8.1.0), transitive
-    // via existing @librechat/agents/cheerio, jsdom and rehype-katex. No new
-    // dependency was added by the India/role-pack work; parse5 8.1.1 needs a
-    // lockfile bump that the 1 GB pod cannot npm ci.
-    // Review: on the next pod-safe lockfile refresh.
-    "GHSA-wp8c-jm64-5g84",
-    // Newly published high advisories in existing transitive dependencies (no
-    // dependency changes in the chat-first all-actions batch). domutils enters
-    // through @librechat/agents/cheerio, sanitize-html/htmlparser2 and
-    // css-select; axios is an existing HTTP client; es-toolkit is existing
-    // utility code. Fixes require lockfile bumps that the 1 GB pod cannot
-    // npm ci. Review: on the next pod-safe lockfile refresh.
+    // GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr - domutils CPU/stack
+    // advisories (<=4.0.2) transitive via @librechat/agents/cheerio and
+    // sanitize-html/htmlparser2. The only offered fix is a major upgrade of
+    // @librechat/agents (4.2.x), which is out of scope for patch remediation.
+    // Review: with the @librechat/agents major upgrade.
     "GHSA-42h4-gpjh-8xhf",
-    "GHSA-6746-99mh-37fc",
     "GHSA-67qx-9g9r-35qr",
-    "GHSA-mc5p-3gj7-h877",
+    // GHSA-wp8c-jm64-5g84 - parse5 low-surrogate DoS (7.0.0-8.1.0), transitive
+    // via @librechat/agents/cheerio, jsdom and rehype-katex. Fixed in parse5
+    // 8.1.1 only by major upgrades of those parents (jsdom 31, rehype-katex
+    // 1.2, @librechat/agents 4.2.49), which are tracked as major upgrades.
+    // Review: at the jsdom / @librechat/agents / rehype-katex major migration.
+    "GHSA-wp8c-jm64-5g84",
   ],
 }

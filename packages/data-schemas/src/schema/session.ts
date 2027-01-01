@@ -31,6 +31,41 @@ const sessionSchema: Schema<ISession> = new Schema({
     type: Date,
     default: Date.now,
   },
+  deviceId: {
+    type: String,
+    trim: true,
+    maxlength: 128,
+  },
+  deviceName: {
+    type: String,
+    trim: true,
+    maxlength: 200,
+  },
+  platform: {
+    type: String,
+    trim: true,
+    maxlength: 32,
+  },
+  os: {
+    type: String,
+    trim: true,
+    maxlength: 100,
+  },
+  browser: {
+    type: String,
+    trim: true,
+    maxlength: 100,
+  },
+  userAgent: {
+    type: String,
+    trim: true,
+    maxlength: 1000,
+  },
+  ipAddress: {
+    type: String,
+    trim: true,
+    maxlength: 64,
+  },
 });
 
 sessionSchema.index({ user: 1, refreshTokenHash: 1 }, { unique: true });

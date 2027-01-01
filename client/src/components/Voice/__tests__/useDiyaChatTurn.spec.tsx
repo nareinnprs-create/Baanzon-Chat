@@ -357,6 +357,38 @@ describe('useDiyaChatTurn', () => {
     await expect(resume).resolves.toBe('Email sent.');
   });
 
+  it('hands off HITL approvals to chat for languages without localized lexicons', async () => {
+    const { wrapper, updateMessages, jotaiStore } = setupChat();
+    const { result } = renderHook(() => useDiyaChatTurn({ replyTimeoutMs: 1000 }), { wrapper });
+    const controller = new AbortController();
+    const pending = result.current('send an email', [], controller.signal, 'te');
+
+    act(() => {
+      updateMessages([
+        {
+          messageId: 'u-1',
+          conversationId: CONVO_ID,
+          isCreatedByUser: true,
+          text: 'send an email',
+          unfinished: false,
+          error: false,
+        } as TMessage,
+        assistantMessage('a-1_', [textPart('', 'final_answer')] as TMessage['content'], {
+          unfinished: true,
+        }),
+      ]);
+      jotaiStore.set(pendingApprovalActionFamily(CONVO_ID), toolApprovalAction);
+    });
+
+    await expect(pending).resolves.toMatch(/Open chat to use approval/);
+    expect(mockApprovalMutate).not.toHaveBeenCalled();
+    await expect(result.current('yes', [], controller.signal, 'te')).resolves.toMatch(
+      /Open chat to use approval/,
+    );
+    expect(mockApprovalMutate).not.toHaveBeenCalled();
+    expect(jotaiStore.get(pendingApprovalActionFamily(CONVO_ID))).toEqual(toolApprovalAction);
+  });
+
   it('answers ask_user_question through the resume mutation', async () => {
     const { wrapper, updateMessages, jotaiStore } = setupChat();
     mockAskMutate.mockImplementation((_params, opts) => {

@@ -291,6 +291,16 @@ export function buildTodayDashboard(input: TodayDashboardInput): TodayDashboard 
       createdAt: toIso(notification.createdAt),
     };
   });
+  const summaryParts = [
+    `${openTasks.length} open task${openTasks.length === 1 ? '' : 's'} (${dueTodayTasks.length} due today)`,
+    `${habitsDoneToday}/${habitItems.length} habits done`,
+    `${studyItems.length} study set${studyItems.length === 1 ? '' : 's'}`,
+    `${invoiceItems.length} invoice${invoiceItems.length === 1 ? '' : 's'} (₹${invoiceOutstanding} outstanding)`,
+    `${documentItems.length} document${documentItems.length === 1 ? '' : 's'}`,
+    `${unreadNotifications} unread notification${unreadNotifications === 1 ? '' : 's'}`,
+  ];
+  const summary = summaryParts.join(', ') + '.';
+
   const proactive = buildProactiveBrief({
     now: date,
     timezone,
@@ -302,17 +312,9 @@ export function buildTodayDashboard(input: TodayDashboardInput): TodayDashboard 
       doneToday: habit.doneToday,
       streak: habit.streak,
     })),
+    today: { greeting, summary },
     schedules: input.schedules ?? [],
   });
-
-  const summaryParts = [
-    `${openTasks.length} open task${openTasks.length === 1 ? '' : 's'} (${dueTodayTasks.length} due today)`,
-    `${habitsDoneToday}/${habitItems.length} habits done`,
-    `${studyItems.length} study set${studyItems.length === 1 ? '' : 's'}`,
-    `${invoiceItems.length} invoice${invoiceItems.length === 1 ? '' : 's'} (₹${invoiceOutstanding} outstanding)`,
-    `${documentItems.length} document${documentItems.length === 1 ? '' : 's'}`,
-    `${unreadNotifications} unread notification${unreadNotifications === 1 ? '' : 's'}`,
-  ];
 
   return {
     dateKey,
@@ -367,6 +369,6 @@ export function buildTodayDashboard(input: TodayDashboardInput): TodayDashboard 
         items: notificationItems,
       },
     },
-    summary: summaryParts.join(', ') + '.',
+    summary,
   };
 }

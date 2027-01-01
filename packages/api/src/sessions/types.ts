@@ -8,6 +8,13 @@ export interface SessionRecord {
   tenantId?: string;
   createdAt?: Date | string;
   lastSeenAt?: Date | string;
+  deviceId?: string;
+  deviceName?: string;
+  platform?: string;
+  os?: string;
+  browser?: string;
+  userAgent?: string;
+  ipAddress?: string;
 }
 
 export interface SessionDTO {
@@ -16,6 +23,14 @@ export interface SessionDTO {
   lastSeenAt?: string;
   expiresAt?: string;
   tenantId?: string;
+  deviceId?: string;
+  deviceName?: string;
+  platform?: string;
+  os?: string;
+  browser?: string;
+  userAgent?: string;
+  ipAddress?: string;
+  current: boolean;
 }
 
 export interface SessionDataSource {
@@ -25,6 +40,8 @@ export interface SessionDataSource {
     userId: string,
     options?: { excludeCurrentSession?: boolean; currentSessionId?: string },
   ): Promise<{ deletedCount?: number }>;
+  /** Bumps the user's token passwordVersion so existing JWTs are rejected. */
+  bumpPasswordVersion?: (userId: string) => Promise<unknown>;
 }
 
 export interface SessionHandlers {

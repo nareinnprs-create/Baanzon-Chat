@@ -28,6 +28,7 @@ jest.mock(
     voiceQuotaRemaining: (...args) => mockVoiceQuotaRemaining(...args),
     chargeTextTurn: (...args) => mockChargeTextTurn(...args),
     signVoiceContextToken: jest.fn(() => ({ token: 'ctx-token', expiresIn: 60 })),
+    mintOrbContextToken: jest.fn(() => 'ctx-token'),
     buildSpokenLanguageHint: (...args) => mockBuildSpokenLanguageHint(...args),
     resolveReplyLanguage: (...args) => mockResolveReplyLanguage(...args),
     ioredisClient: null,

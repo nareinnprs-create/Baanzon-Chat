@@ -1,7 +1,13 @@
 import os from 'os';
 import path from 'path';
 import { promises as fs } from 'fs';
-import { assertSafeUpload, scanUpload, UploadScanError, validateUploadMagicBytes } from './uploads';
+import {
+  assertSafeUpload,
+  scanUpload,
+  UploadScanError,
+  validateUploadMagicBytes,
+  warnUploadScanConfig,
+} from './uploads';
 
 const PNG_HEADER = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -106,5 +112,51 @@ describe('upload scanning seam', () => {
     await expect(
       assertSafeUpload({ buffer: Buffer.from('nope'), mimetype: 'application/pdf' }),
     ).rejects.toMatchObject({ code: 'upload_type_mismatch', statusCode: 400 });
+  });
+
+  it('fails closed when UPLOAD_SCAN_REQUIRED is set without a scanner URL', async () => {
+    const previous = process.env.UPLOAD_SCAN_REQUIRED;
+    process.env.UPLOAD_SCAN_REQUIRED = 'true';
+    try {
+      await expect(
+        assertSafeUpload({ buffer: PNG_HEADER, mimetype: 'image/png', originalname: 'real.png' }),
+      ).rejects.toMatchObject({ code: 'upload_scan_unavailable', statusCode: 503 });
+      await expect(
+        scanUpload(
+          { buffer: PNG_HEADER, mimetype: 'image/png', originalname: 'real.png' },
+          { required: false },
+        ),
+      ).resolves.toEqual({ safe: true, scanner: 'skipped' });
+    } finally {
+      if (previous === undefined) delete process.env.UPLOAD_SCAN_REQUIRED;
+      else process.env.UPLOAD_SCAN_REQUIRED = previous;
+    }
+  });
+
+  it('warns at startup about missing scanner and required-scanner posture', () => {
+    const warn = jest.fn();
+    expect(warnUploadScanConfig({ warn }, {})).toEqual({
+      scannerConfigured: false,
+      required: false,
+      failClosed: false,
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('malware scanning is disabled'));
+
+    warn.mockClear();
+    expect(warnUploadScanConfig({ warn }, { UPLOAD_SCAN_REQUIRED: '1' })).toEqual({
+      scannerConfigured: false,
+      required: true,
+      failClosed: true,
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('rejected with 503'));
+
+    warn.mockClear();
+    expect(
+      warnUploadScanConfig(
+        { warn },
+        { UPLOAD_SCAN_REQUIRED: 'true', UPLOAD_SCAN_URL: 'https://s' },
+      ),
+    ).toEqual({ scannerConfigured: true, required: true, failClosed: false });
+    expect(warn).not.toHaveBeenCalled();
   });
 });

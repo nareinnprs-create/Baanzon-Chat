@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { CreditCard, RefreshCw } from 'lucide-react';
 import { Button, ConfirmDialog, useToastContext } from '@librechat/client';
 import type { TAdminDodoPayment } from 'librechat-data-provider';
@@ -15,6 +16,7 @@ import {
   localizeKey,
   useIsAdmin,
 } from './index';
+import IndiaBillingPanel from './IndiaBillingPanel';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -82,6 +84,7 @@ function PaymentActions({ payment }: { payment: TAdminDodoPayment }) {
 export default function BillingPaymentsManagement() {
   const localize = useLocalize();
   const isAdmin = useIsAdmin();
+  const [tab, setTab] = useState<'dodo' | 'india'>('dodo');
   const { data, isLoading, error, refetch } = useAdminDodoPaymentsQuery(isAdmin);
   const items = data?.items ?? [];
 
@@ -143,43 +146,75 @@ export default function BillingPaymentsManagement() {
   ];
 
   if (!isAdmin) {
-    return null;
+    return <Navigate to="/c/new" replace />;
   }
 
   return (
-    <AdminLayout
-      title={localize('com_ui_billing_payments')}
-      description={localize('com_ui_billing_recent')}
-      icon={CreditCard}
-      isLoading={isLoading}
-      loadingLabel={localize('com_ui_billing_payments')}
-      error={error != null ? localize('com_ui_error_connection') : null}
-      onRetry={typeof refetch === 'function' ? () => void refetch() : undefined}
-      isEmpty={!isLoading && error == null && items.length === 0}
-      empty={<AdminEmptyState icon={CreditCard} description={localize('com_ui_billing_empty')} />}
-      toolbar={
-        <AdminToolbar
-          ariaLabel={localize('com_ui_billing_payments')}
-          actions={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void refetch?.()}
-              disabled={isLoading}
-            >
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              {localize('com_ui_refresh')}
-            </Button>
+    <div className="flex flex-col gap-3">
+      <div
+        role="tablist"
+        className="flex flex-wrap gap-1.5"
+        aria-label={localize('com_ui_billing_payments')}
+      >
+        {(
+          [
+            ['dodo', 'com_ui_admin_billing_tab_dodo'],
+            ['india', 'com_ui_admin_billing_tab_india'],
+          ] as const
+        ).map(([id, key]) => (
+          <Button
+            key={id}
+            type="button"
+            role="tab"
+            size="sm"
+            variant={tab === id ? 'default' : 'outline'}
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+          >
+            {localizeKey(localize, key)}
+          </Button>
+        ))}
+      </div>
+      {tab === 'india' ? (
+        <IndiaBillingPanel />
+      ) : (
+        <AdminLayout
+          title={localize('com_ui_billing_payments')}
+          description={localize('com_ui_billing_recent')}
+          icon={CreditCard}
+          isLoading={isLoading}
+          loadingLabel={localize('com_ui_billing_payments')}
+          error={error != null ? localize('com_ui_error_connection') : null}
+          onRetry={typeof refetch === 'function' ? () => void refetch() : undefined}
+          isEmpty={!isLoading && error == null && items.length === 0}
+          empty={
+            <AdminEmptyState icon={CreditCard} description={localize('com_ui_billing_empty')} />
           }
-        />
-      }
-    >
-      <AdminDataTable
-        rows={items}
-        columns={columns}
-        getRowId={(payment) => payment.paymentId}
-        ariaLabel={localize('com_ui_billing_payments')}
-      />
-    </AdminLayout>
+          toolbar={
+            <AdminToolbar
+              ariaLabel={localize('com_ui_billing_payments')}
+              actions={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void refetch?.()}
+                  disabled={isLoading}
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  {localize('com_ui_refresh')}
+                </Button>
+              }
+            />
+          }
+        >
+          <AdminDataTable
+            rows={items}
+            columns={columns}
+            getRowId={(payment) => payment.paymentId}
+            ariaLabel={localize('com_ui_billing_payments')}
+          />
+        </AdminLayout>
+      )}
+    </div>
   );
 }

@@ -13,6 +13,8 @@ router.use(configMiddleware);
 
 router.get('/', handlers.list);
 router.post('/', handlers.create);
+router.patch('/:id', handlers.update);
+router.delete('/:id', handlers.remove);
 router.get('/runs', handlers.listRuns);
 router.get('/runs/:id', handlers.getRun);
 router.get('/runs/:runId/approvals', handlers.listRunApprovals);

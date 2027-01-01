@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import type { ManagedSandboxExecutor, SandboxResult, SandboxRunOptions } from './sandbox';
 import {
+  createChildProcessSandboxExecutor,
   createSandbox,
+  createSandboxFromConfig,
   DEFAULT_SANDBOX_MODE,
   MANAGED_SANDBOX_ENV_ALLOWLIST,
   resolveSandboxMode,
@@ -189,5 +191,37 @@ describe('sandbox', () => {
     expect(resolveSandboxMode('attached')).toBe('attached');
     expect(resolveSandboxMode('managed')).toBe('managed');
     expect(resolveSandboxMode('nonsense')).toBe(DEFAULT_SANDBOX_MODE);
+  });
+
+  test('createSandboxFromConfig returns null for attached and requires executable for managed', () => {
+    expect(createSandboxFromConfig(undefined)).toBeNull();
+    expect(createSandboxFromConfig({ mode: 'attached' })).toBeNull();
+    expect(() => createSandboxFromConfig({ mode: 'managed' })).toThrow(SandboxConfigurationError);
+    expect(() => createSandboxFromConfig({ mode: 'managed', executable: '   ' })).toThrow(
+      /config\.sandbox\.executable/,
+    );
+  });
+
+  test('createSandboxFromConfig runs managed mode through the real child-process executor', async () => {
+    const sandbox = createSandboxFromConfig(
+      { mode: 'managed', executable: process.execPath },
+      { codeFileName: 'main.js', timeoutMs: 5_000 },
+    );
+    expect(sandbox).not.toBeNull();
+    const result = await sandbox!.run("console.log('sandbox-ok')");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.trim()).toBe('sandbox-ok');
+    expect(result.timedOut).toBe(false);
+  });
+
+  test('child-process executor surfaces non-zero exits without throwing', async () => {
+    const executor = createChildProcessSandboxExecutor();
+    const controller = new AbortController();
+    const result = await executor.run(process.execPath, ['-e', 'process.exit(3)'], {
+      cwd: process.cwd(),
+      env: { PATH: process.env.PATH ?? '' },
+      signal: controller.signal,
+    });
+    expect(result.exitCode).toBe(3);
   });
 });

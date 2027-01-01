@@ -31,7 +31,7 @@ export interface NotificationsDigestResult {
   /** True when the user has `digest: 'daily'` and has not received today's digest. */
   due: boolean;
   digest: NotificationDigest | null;
-  preferences: { digest: 'off' | 'daily'; locale?: string };
+  preferences: { digest: 'off' | 'daily' | 'weekly'; locale?: string };
 }
 
 export interface NotificationsService {
@@ -59,6 +59,15 @@ export interface CreateNotificationsServiceDeps {
   getPreferences?: (userId: string) => Promise<NotificationPrefs | null>;
   /** Injectable clock for quiet-hours checks. */
   now?: () => Date;
+  /**
+   * Optional DB-backed dedupe lookup keyed by `data.dedupeKey`. When wired,
+   * a replayed producer event returns the existing notification instead of
+   * creating a duplicate even across restarts/replicas.
+   */
+  findNotificationByDedupeKey?: (
+    userId: string,
+    dedupeKey: string,
+  ) => Promise<NotificationRecord | null>;
 }
 
 function toIsoString(value: Date | string | null | undefined): string | null {
@@ -140,6 +149,20 @@ export function createNotificationsService(
   }
 
   async function create(userId: string, input: TNotificationCreateRequest): Promise<TNotification> {
+    const dedupeKey =
+      input.data != null && typeof input.data.dedupeKey === 'string'
+        ? input.data.dedupeKey
+        : undefined;
+    if (dedupeKey && deps.findNotificationByDedupeKey) {
+      try {
+        const existing = await deps.findNotificationByDedupeKey(userId, dedupeKey);
+        if (existing != null) {
+          return serializeNotification(existing);
+        }
+      } catch (err) {
+        logger.warn('[notifications] dedupe lookup failed, creating normally:', err);
+      }
+    }
     const created = await notifications.createNotification({
       userId,
       type: input.type,
@@ -197,11 +220,15 @@ export function createNotificationsService(
     const built = buildNotificationDigest(rows.map(serializeNotification), {
       locale: prefs?.locale ?? undefined,
     });
+    const digestPref =
+      prefs?.digest === 'daily' || (prefs?.digest as string | undefined) === 'weekly'
+        ? (prefs?.digest as 'daily' | 'weekly')
+        : 'off';
     return {
       due: isDigestDue(prefs, now),
       digest: built,
       preferences: {
-        digest: prefs?.digest === 'daily' ? 'daily' : 'off',
+        digest: digestPref,
         ...(prefs?.locale != null ? { locale: prefs.locale } : {}),
       },
     };

@@ -21,12 +21,13 @@ jest.mock(
       tierMinutes: { free: 10 },
       scribeTierMultiple: 3,
     }),
-    voiceClientConfig: (config, remaining) => ({
-      enabled: true,
+    voiceClientConfig: (config, remaining, features) => ({
+      enabled: config.enabled !== false,
       voices: [],
       defaultMode: 'hands-free',
       captionsDefault: true,
       remainingSeconds: remaining,
+      features: features || { visual: true, realtime: true, tools: false, webrtc: false },
     }),
     remainingSeconds: () => 600,
     normalizeTier: () => 'free',
@@ -48,6 +49,21 @@ jest.mock(
     verifyVoiceContextToken: (...args) => mockVerifyContext(...args),
     signVoiceSessionToken: (...args) => mockSignSession(...args),
     signVoiceContextToken: (...args) => mockSignContext(...args),
+    mintOrbContextToken: () => 'ctx-token',
+    sessionTokenTtlSeconds: (ms) => Math.max(120, Math.ceil((Number(ms) || 0) / 1000)),
+    voiceFeaturesFromFlags: (flags) => ({
+      visual: flags?.['voice.visual'] !== false,
+      realtime: flags?.['voice.realtime'] !== false,
+      tools: flags?.['voice.tools'] === true,
+      webrtc: flags?.['voice.webrtc'] === true,
+    }),
+    resolveFlagMap: (config, overrides) => {
+      const map = { ...(config || {}) };
+      for (const row of overrides || []) {
+        map[row.key] = row.value;
+      }
+      return map;
+    },
     voiceQuotaRemaining: (...args) => mockVoiceQuota(...args),
     scribeQuotaRemaining: (...args) => mockScribeQuota(...args),
     ttsQuotaRemaining: (...args) => mockTtsQuota(...args),
@@ -106,12 +122,15 @@ const WAV_BASE64 = Buffer.concat([
 ]).toString('base64');
 
 describe('voice route Bhashini wiring', () => {
-  function buildApp() {
+  function buildApp(config) {
     const router = require('../voice');
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
       req.user = { id: 'u1', subscriptionTier: 'free' };
+      if (config !== undefined) {
+        req.config = config;
+      }
       next();
     });
     app.use('/api/voice', router);
@@ -231,6 +250,25 @@ describe('voice route Bhashini wiring', () => {
     const scribe = await request(app).post('/api/voice/session-token').send({ purpose: 'scribe' });
     expect(scribe.body.contextToken).toBe('ctx-token');
     expect(mockSignContext).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'scribe' }));
+  });
+
+  it('extends the session token TTL to cover maxSessionMs', async () => {
+    const app = buildApp({ config: { voice: { maxSessionMs: 1_800_000 } } });
+    const res = await request(app).post('/api/voice/session-token').send({});
+    expect(res.status).toBe(200);
+    expect(mockSignSession).toHaveBeenCalledWith(expect.objectContaining({ ttlSeconds: 1800 }));
+  });
+
+  it('returns resolved voice features and fails open with null remaining quota', async () => {
+    mockVoiceQuota.mockRejectedValue(new Error('redis down'));
+    const app = buildApp({
+      config: { voice: {}, featureFlags: { 'voice.visual': false } },
+    });
+    const res = await request(app).get('/api/voice/config');
+    expect(res.status).toBe(200);
+    expect(res.body.remainingSeconds).toBeNull();
+    expect(res.body.features.visual).toBe(false);
+    expect(res.body.features.realtime).toBe(true);
   });
 
   it('does not trust body purpose=orb without a signed orb context token', async () => {

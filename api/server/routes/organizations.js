@@ -15,5 +15,8 @@ router.get('/:organizationId/members', handlers.listMembers);
 router.post('/:organizationId/members', handlers.addMember);
 router.patch('/:organizationId/members/:userId', handlers.updateMember);
 router.delete('/:organizationId/members/:userId', handlers.removeMember);
+router.post('/:organizationId/invites', handlers.inviteMember);
+router.post('/:organizationId/accept', handlers.acceptInvite);
+router.get('/:organizationId/access-map', handlers.getAccessMap);
 
 module.exports = router;

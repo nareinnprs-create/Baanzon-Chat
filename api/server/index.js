@@ -12,6 +12,17 @@ const compression = require('compression');
 const cookieParser = require('cookie-parser');
 const mongoSanitize = require('express-mongo-sanitize');
 const { logger, runAsSystem } = require('@librechat/data-schemas');
+/** C-4: fail fast on unsupported Node majors before loading the app. */
+const REQUIRED_NODE_MAJOR = Number(
+  /(\d+)/.exec(String(require('../../package.json').engines?.node ?? '>=24'))?.[1] ?? 24,
+);
+const runningNodeMajor = Number(String(process.versions.node).split('.')[0]);
+if (!Number.isFinite(runningNodeMajor) || runningNodeMajor < REQUIRED_NODE_MAJOR) {
+  logger.error(
+    `[startup] Node.js >= ${REQUIRED_NODE_MAJOR} is required (found ${process.versions.node}); refusing to start.`,
+  );
+  process.exit(1);
+}
 const {
   isEnabled,
   issueCsp,
@@ -46,6 +57,8 @@ const {
   CHAT_FIRST_APPROVAL_HOOK_MATCHER,
   maybeInjectQueryDevtoolsBootstrap,
   runBootMigrations,
+  verifyBootMigrations,
+  warnUploadScanConfig,
   preAuthTenantMiddleware,
   requestContextMiddleware,
   registerShutdownTask,
@@ -76,8 +89,8 @@ const { initializeGitHubSkillSync } = require('./services/Skills/sync');
 const { initializeAgentTriggerService } = require('./services/Agents/triggers');
 const { resumeAgentEventDetachedAction } = require('./services/Agents/detachedActionResume');
 const { initializeScheduleEngine, recordExpiredScheduleApproval } = require('./services/Schedules');
-const { startWorkflowScheduler } = require('./services/Workflows/scheduler');
-const { startWorkflowRecovery } = require('./services/Workflows/recovery');
+const { startWorkflowScheduler, stopWorkflowScheduler } = require('./services/Workflows/scheduler');
+const { startWorkflowRecovery, stopWorkflowRecovery } = require('./services/Workflows/recovery');
 const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { startExpiredFileSweep } = require('./services/Files/process');
 const { initializeTaskScheduler } = require('./services/Tasks');
@@ -223,6 +236,12 @@ const startServer = async () => {
 
   logger.info('Connected to MongoDB');
   await runBootMigrations(mongoose.connection);
+  const bootMigrationVerification = await verifyBootMigrations(mongoose.connection);
+  if (!bootMigrationVerification.ok) {
+    throw new Error(
+      `Boot migration verification failed; missing ledger entries: ${bootMigrationVerification.missing.join(', ')}`,
+    );
+  }
   startCodeEnvironmentLifecycleReconciler({ mongoose });
   indexSync().catch((err) => {
     logger.error('[indexSync] Background sync failed:', err);
@@ -260,6 +279,7 @@ const startServer = async () => {
   const appConfig = await getAppConfig({ baseOnly: true });
   configureAgentEventRuntime(appConfig?.endpoints?.agents?.eventDriven);
   warnOnUnreachableDeliveryPaths(appConfig);
+  warnUploadScanConfig({ warn: (message) => logger.warn(message) });
   initializeFileStorage(appConfig);
   const projectRoot = path.resolve(__dirname, '../..');
   // Plugin hooks execute only when the operator opts in via DEPLOYMENT_PLUGIN_HOOKS;
@@ -280,7 +300,19 @@ const startServer = async () => {
     additionalSkills: getDeploymentPluginSkills(),
   });
   initializeGitHubSkillSync(appConfig);
-  startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
+  const expiredFileSweepTimer = startExpiredFileSweep({
+    appConfig,
+    loadAppConfig: getAppConfig,
+  });
+  registerShutdownTask(
+    'expired file sweep timer',
+    () => {
+      if (expiredFileSweepTimer) {
+        clearInterval(expiredFileSweepTimer);
+      }
+    },
+    { priority: 40 },
+  );
   initializeTaskScheduler();
   // Register any programmatic tool-approval policy hooks declared in
   // `endpoints.agents.toolApproval.hooks`. Honor the `enabled` kill switch: when tool
@@ -610,8 +642,22 @@ const startServer = async () => {
   require('~/server/services/Endpoints/gatewayFailover').installGatewayFailover();
 
   /** Student-plan expiry and ID-image retention run on the app's own timers. */
-  require('./services/billing/jobs').startBillingJobs();
-  require('./services/Retention/scheduler').startRetentionScheduler();
+  const billingJobs = require('./services/billing/jobs');
+  billingJobs.startBillingJobs();
+  registerShutdownTask('billing jobs', () => billingJobs.stopBillingJobs(), { priority: 40 });
+  const retentionScheduler = require('./services/Retention/scheduler');
+  retentionScheduler.startRetentionScheduler();
+  registerShutdownTask('retention scheduler', () => retentionScheduler.stopRetentionScheduler(), {
+    priority: 40,
+  });
+  registerShutdownTask(
+    'workflow schedulers',
+    () => {
+      stopWorkflowRecovery();
+      stopWorkflowScheduler();
+    },
+    { priority: 40 },
+  );
 
   configureGenerationStreams();
 

@@ -73,6 +73,12 @@ export type DeleteCollabCommentResult = {
   deletedCount: number;
 };
 
+export type UpdateCollabRoomInput = {
+  name?: string;
+  description?: string;
+  archivedAt?: Date | null;
+};
+
 export type UpsertCollabPresenceInput = {
   displayName?: string | null;
   status?: CollabPresenceStatus | null;
@@ -103,6 +109,12 @@ export interface CollabMethods {
     actorId: string,
     memberId: string,
   ): Promise<ICollabRoom | null>;
+  updateCollabRoom(
+    roomId: string,
+    actorId: string,
+    patch: UpdateCollabRoomInput,
+  ): Promise<ICollabRoom | null>;
+  deleteCollabRoom(roomId: string, actorId: string): Promise<boolean>;
   createCollabComment(
     roomId: string,
     authorId: string,
@@ -438,6 +450,71 @@ export function createCollabMethods(mongoose: typeof import('mongoose')): Collab
     return removed;
   }
 
+  async function updateCollabRoom(
+    roomId: string,
+    actorId: string,
+    patch: UpdateCollabRoomInput,
+  ): Promise<ICollabRoom | null> {
+    if (!isValidObjectIdString(roomId) || !actorId) {
+      return null;
+    }
+    const update: Record<string, unknown> = {};
+    if (patch.name !== undefined) {
+      const name =
+        typeof patch.name === 'string'
+          ? patch.name.trim().slice(0, MAX_COLLAB_ROOM_NAME_LENGTH)
+          : '';
+      if (!name) {
+        throw new Error('Room name is required');
+      }
+      update.name = name;
+    }
+    if (patch.description !== undefined) {
+      update.description =
+        typeof patch.description === 'string'
+          ? patch.description.trim().slice(0, MAX_COLLAB_ROOM_DESCRIPTION_LENGTH)
+          : '';
+    }
+    if (patch.archivedAt !== undefined) {
+      if (patch.archivedAt !== null && !(patch.archivedAt instanceof Date)) {
+        throw new Error('archivedAt must be a Date or null');
+      }
+      update.archivedAt = patch.archivedAt;
+    }
+    if (Object.keys(update).length === 0) {
+      return await Room.findOne({
+        _id: new mongoose.Types.ObjectId(roomId),
+        owner: actorId,
+      }).lean<ICollabRoom>();
+    }
+    return await Room.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(roomId), owner: actorId },
+      { $set: update },
+      { new: true, runValidators: true },
+    ).lean<ICollabRoom>();
+  }
+
+  async function deleteCollabRoom(roomId: string, actorId: string): Promise<boolean> {
+    if (!isValidObjectIdString(roomId) || !actorId) {
+      return false;
+    }
+    const deleted = await Room.findOneAndDelete({
+      _id: new mongoose.Types.ObjectId(roomId),
+      owner: actorId,
+    })
+      .select('_id')
+      .lean<ICollabRoom>();
+    if (!deleted) {
+      return false;
+    }
+    await Promise.all([
+      Comment.deleteMany({ roomId }),
+      Presence.deleteMany({ roomId }),
+      Activity.deleteMany({ roomId }),
+    ]);
+    return true;
+  }
+
   async function createCollabComment(
     roomId: string,
     authorId: string,
@@ -733,6 +810,8 @@ export function createCollabMethods(mongoose: typeof import('mongoose')): Collab
     listCollabRooms,
     addCollabMember,
     removeCollabMember,
+    updateCollabRoom,
+    deleteCollabRoom,
     createCollabComment,
     listCollabComments,
     getCollabComment,

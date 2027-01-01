@@ -238,6 +238,8 @@ export interface ComplianceHandlerDeps {
     options: ComplianceExportDataOptions,
   ) => Promise<ComplianceExportCollectedData>;
   schedule?: (task: () => Promise<void>) => void;
+  /** Durable resume hook: returns exports left pending/processing (e.g. after a restart). */
+  listPendingExports?: () => Promise<ComplianceExport[]>;
   downloadTtlHours?: number;
   maxAuditRows?: number;
   getDownloadTtlHours?: (req: ServerRequest) => number | undefined;
@@ -322,8 +324,16 @@ export function createComplianceExportProcessor(deps: ComplianceHandlerDeps) {
 
 export function createComplianceHandlers(deps: ComplianceHandlerDeps) {
   const logger = deps.logger ?? { error: () => undefined, warn: () => undefined };
-  const schedule = deps.schedule ?? defaultSchedule;
+  const baseSchedule = deps.schedule ?? defaultSchedule;
   const processExport = createComplianceExportProcessor(deps);
+  /** Serialize export processing so a burst cannot exhaust memory/CPU. */
+  let queueTail: Promise<void> = Promise.resolve();
+  const schedule = (task: () => Promise<void>) => {
+    queueTail = queueTail.then(task, task).catch((err) => {
+      logger.error('[enterprise] compliance export queue task failed', err);
+    });
+    baseSchedule(() => queueTail);
+  };
 
   async function emitAudit(
     req: ServerRequest,
@@ -456,11 +466,29 @@ export function createComplianceHandlers(deps: ComplianceHandlerDeps) {
     }
   }
 
+  async function resumePendingExports(): Promise<{ resumed: number }> {
+    if (!deps.listPendingExports) return { resumed: 0 };
+    let resumed = 0;
+    try {
+      const pending = await deps.listPendingExports();
+      for (const record of pending || []) {
+        if (!record?.id) continue;
+        if (record.status !== 'pending' && record.status !== 'processing') continue;
+        schedule(() => processExport(record.tenantId, record.id));
+        resumed += 1;
+      }
+    } catch (err) {
+      logger.error('[enterprise] resume pending compliance exports failed', err);
+    }
+    return { resumed };
+  }
+
   return {
     createComplianceExport,
     listComplianceExports,
     getComplianceExport,
     downloadComplianceExport,
     processExport,
+    resumePendingExports,
   };
 }

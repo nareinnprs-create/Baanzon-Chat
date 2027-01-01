@@ -39,11 +39,11 @@ import {
   createStreamingSpeechBuffer,
 } from '~/hooks/Chat/diyaChatBridge';
 import { normalizeVoiceLang, synthesizeSpeech, transcribeAudio } from '~/components/Voice/audio';
+import { DiyaTurnError, getOrbContextToken, setOrbContextToken } from '~/components/Voice/api';
 import { chunkForSpeech as chunkTextForSpeech } from '~/components/Chat/Input/Voice/speech';
 import { announceDiyaOpen, setDiyaSessionActive } from '~/components/Voice/events';
 import { VoiceQuotaError } from '~/components/Voice/audio';
 import { VOICE_LABELS } from '~/components/Voice/labels';
-import { DiyaTurnError } from '~/components/Voice/api';
 import { mapMicError } from '~/utils/voice/devices';
 
 /** Default turn timeout: aligned with `diya.clientTurnTimeoutMs` / V2 chat bridge (180s). */
@@ -77,6 +77,8 @@ export interface UseDiyaVoiceResult {
   retryTurn: () => void;
   /** Clears the transcript and starts a fresh session. */
   newSession: () => void;
+  /** Ends the current recording segment (push-to-talk release) without ending the session. */
+  endUtterance: () => void;
 }
 
 const DEFAULT_TICK_MS = 100;
@@ -142,6 +144,8 @@ function turnErrorLabel(caught: unknown): string {
         return VOICE_LABELS.turnInvalid;
       case 'quota':
         return VOICE_LABELS.quotaReached;
+      case 'rate':
+        return VOICE_LABELS.turnRateLimited;
       default:
         return VOICE_LABELS.turnUpstream;
     }
@@ -324,9 +328,9 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
     speakingRef.current = false;
     releasePlaybackRef.current = null;
     setOutputLevel(0);
-    if (!stoppedRef.current && !mutedRef.current) {
+    if (!stoppedRef.current) {
       setBargeIn(false);
-      setStatus('listening');
+      setStatus(mutedRef.current ? 'muted' : 'listening');
     }
   }, [setBargeIn, setOutputLevel, setStatus]);
 
@@ -453,7 +457,9 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
           ? await turnFn(
               text,
               transcriptsRef.current
-                .filter((line) => line.final && !line.id.startsWith('chat-tool-'))
+                .filter(
+                  (line) => line.final && !line.id.startsWith('chat-tool-') && !line.hitlPrompt,
+                )
                 .slice(-HISTORY_TURNS)
                 .map((line) => ({ role: line.role, content: line.text })),
               controller.signal,
@@ -464,6 +470,7 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
         clearTimeout(timeout);
         if (controller.signal.aborted || stoppedRef.current) {
           cancelPlayback();
+          clearStreamingAssistant();
           if (timedOut) {
             clearStreamingAssistant();
             setError(VOICE_LABELS.turnTimeout);
@@ -571,6 +578,7 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
         }
         if (voiceContextToken) {
           orbContextTokenRef.current = voiceContextToken;
+          setOrbContextToken(voiceContextToken);
         }
         if (pinnedLanguageRef.current) {
           // A pinned language is the user's answer to Whisper's confusion;
@@ -697,8 +705,8 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
     // cannot tell Marathi from Hindi.
     const lang = pinnedLanguageRef.current || sessionLangRef.current;
     const token = speakTokenRef.current;
-    const cancelled = () =>
-      stoppedRef.current || mutedRef.current || speakTokenRef.current !== token;
+    // Muting the microphone must never cancel Diya's speech playback.
+    const cancelled = () => stoppedRef.current || speakTokenRef.current !== token;
     const player = primePlayer();
     let failed = false;
     let quotaHit = false;
@@ -727,7 +735,7 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
             lang,
             tokenRef.current,
             'orb',
-            orbContextTokenRef.current,
+            getOrbContextToken() ?? orbContextTokenRef.current,
           );
         } catch (caught) {
           // A dead provider must not be retried sentence by sentence, and it
@@ -865,7 +873,7 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
   /** Synthesizes and plays a complete (non-streamed) reply in the fixed voice. */
   const speak = useCallback(
     async (text: string) => {
-      if (stoppedRef.current || mutedRef.current) {
+      if (stoppedRef.current) {
         return;
       }
       speechFailedRef.current = false;
@@ -991,6 +999,7 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
       }
       if (mutedRef.current) {
         setMicLevel(0);
+        setOutputLevel(speakingRef.current ? readOutputLevel() : 0);
         return;
       }
       const level = sampler.sample();
@@ -1132,11 +1141,18 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
     teardown();
     setBargeIn(false);
     setError(null);
+    orbContextTokenRef.current = null;
+    setOrbContextToken(null);
     lastFailedTurnRef.current = null;
     setCanRetryTurn(false);
     reset();
     void startRef.current();
   }, [reset, setBargeIn, setError, teardown]);
+
+  /** Push-to-talk release ends the utterance segment, not the whole session. */
+  const endUtterance = useCallback(() => {
+    stopRecordingRef.current();
+  }, []);
 
   // Keep the page-level flag in sync so chat autoplay yields while Diya talks.
   useEffect(() => {
@@ -1251,6 +1267,7 @@ export function useDiyaVoice(options: DiyaVoiceHookOptions = {}): UseDiyaVoiceRe
     interrupt,
     retryTurn,
     newSession,
+    endUtterance,
   };
 }
 

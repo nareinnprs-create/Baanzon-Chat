@@ -67,6 +67,11 @@ function createOAuthHandler(redirectUri = domains.client) {
         );
         callbackUrl.searchParams.set('code', exchangeCode);
         logger.info(`[OAuth] Admin panel redirect with exchange code for user: ${req.user.email}`);
+        void require('~/server/services/Security/loginAlerts')
+          .notifyNewLogin({ userId: req.user._id, req })
+          .catch((error) => {
+            logger.error('[OAuth] login alert skipped:', error?.message);
+          });
         return res.redirect(callbackUrl.toString());
       }
 
@@ -87,6 +92,11 @@ function createOAuthHandler(redirectUri = domains.client) {
           req,
           res,
         });
+        void require('~/server/services/Security/loginAlerts')
+          .notifyNewLogin({ userId: req.user._id, req })
+          .catch((error) => {
+            logger.error('[OAuth] login alert skipped:', error?.message);
+          });
       } else {
         await setAuthTokens(req.user._id, res, null, req);
         void require('~/server/services/Security/loginAlerts')

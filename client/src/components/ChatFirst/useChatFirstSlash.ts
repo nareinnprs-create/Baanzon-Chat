@@ -67,6 +67,51 @@ function buildApprovalRequest(
   };
 }
 
+/**
+ * Accepts only same-origin absolute paths. Protocol-relative (`//host`),
+ * backslash and control-character paths are rejected so a server/client action
+ * can never navigate off-origin.
+ */
+export function safeClientPath(raw: unknown): string | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const value = raw.trim();
+  if (!value.startsWith('/') || value.startsWith('//')) {
+    return null;
+  }
+  // eslint-disable-next-line no-control-regex -- reject control characters in client paths
+  if (/[\\\u0000-\u001f]/.test(value)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(value, 'http://local.invalid');
+    if (parsed.origin !== 'http://local.invalid') {
+      return null;
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Appends the `/agent ... <prompt>` prompt and auto-submit flag to the chat URL. */
+export function buildAgentRunPath(basePath: string, prompt: string | undefined): string {
+  const safeBase = safeClientPath(basePath) ?? '/c/new';
+  const trimmed = typeof prompt === 'string' ? prompt.trim() : '';
+  if (!trimmed) {
+    return safeBase;
+  }
+  try {
+    const parsed = new URL(safeBase, 'http://local.invalid');
+    parsed.searchParams.set('prompt', trimmed);
+    parsed.searchParams.set('submit', 'true');
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return safeBase;
+  }
+}
+
 /** Splits `/cmd ... && /cmd2 ...` when every segment starts with `/`. */
 export function splitSlashWorkflow(text: string): string[] | null {
   const segments = text
@@ -363,17 +408,32 @@ export default function useChatFirstSlash(
         }
         case 'runAgent': {
           const agentId = typeof action.agentId === 'string' ? action.agentId : undefined;
-          if (typeof result.url === 'string' && result.url.startsWith('/')) {
-            navigate(result.url);
-          } else if (agentId) {
-            navigate(`/c/new?agent_id=${encodeURIComponent(agentId)}`);
+          let prompt: string | undefined;
+          if (typeof action.prompt === 'string') {
+            prompt = action.prompt;
+          } else if (typeof result.data?.prompt === 'string') {
+            prompt = result.data.prompt;
+          }
+          const basePath =
+            safeClientPath(result.url) ??
+            (agentId ? `/c/new?agent_id=${encodeURIComponent(agentId)}` : null);
+          if (basePath) {
+            const target = buildAgentRunPath(basePath, prompt);
+            if (typeof prompt === 'string' && prompt.trim() !== '') {
+              navigate(target, { state: { prompt: prompt.trim(), submit: true } });
+            } else {
+              navigate(target);
+            }
           }
           break;
         }
+        case 'open_mcp': {
+          const target = safeClientPath(action.url) ?? safeClientPath(result.url) ?? '/mcp';
+          navigate(target);
+          break;
+        }
         case 'attachFile': {
-          navigate(
-            typeof result.url === 'string' && result.url.startsWith('/') ? result.url : '/files',
-          );
+          navigate(safeClientPath(result.url) ?? '/files');
           break;
         }
         case 'printConversation': {

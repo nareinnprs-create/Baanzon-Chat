@@ -1,13 +1,15 @@
 import '@testing-library/jest-dom/extend-expect';
 import { Provider, createStore } from 'jotai';
-import { MemoryRouter } from 'react-router-dom';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import DomainVerificationPanel from '../DomainVerificationPanel';
 import RetentionPoliciesPanel from '../RetentionPoliciesPanel';
 import ComplianceExportPanel from '../ComplianceExportPanel';
 import UsageAnalyticsPanel from '../UsageAnalyticsPanel';
+import DataResidencyPanel from '../DataResidencyPanel';
 import SystemStatusPanel from '../SystemStatusPanel';
+import IpAllowlistPanel from '../IpAllowlistPanel';
 import { AuthContext } from '~/hooks/AuthContext';
 import EnterpriseRoute from '../EnterpriseRoute';
 import ScimTokensPanel from '../ScimTokensPanel';
@@ -15,6 +17,39 @@ import AuditLogPanel from '../AuditLogPanel';
 
 const mockShowToast = jest.fn();
 const mockRefetch = jest.fn();
+const mockGetIpAllowlist = jest.fn();
+const mockUpsertIpAllowlist = jest.fn();
+const mockDeleteIpAllowlist = jest.fn();
+const mockGetDataResidency = jest.fn();
+const mockUpsertDataResidency = jest.fn();
+const mockDeleteDataResidency = jest.fn();
+
+jest.mock('../api', () => {
+  class EnterpriseApiError extends Error {
+    status: number;
+    code?: string;
+    enforcement?: unknown;
+    constructor(
+      message: string,
+      status: number,
+      options: { code?: string; enforcement?: unknown } = {},
+    ) {
+      super(message);
+      this.status = status;
+      this.code = options.code;
+      this.enforcement = options.enforcement;
+    }
+  }
+  return {
+    EnterpriseApiError,
+    getIpAllowlist: (...args: unknown[]) => mockGetIpAllowlist(...args),
+    upsertIpAllowlist: (...args: unknown[]) => mockUpsertIpAllowlist(...args),
+    deleteIpAllowlist: (...args: unknown[]) => mockDeleteIpAllowlist(...args),
+    getDataResidency: (...args: unknown[]) => mockGetDataResidency(...args),
+    upsertDataResidency: (...args: unknown[]) => mockUpsertDataResidency(...args),
+    deleteDataResidency: (...args: unknown[]) => mockDeleteDataResidency(...args),
+  };
+});
 
 const mockScimStatusQuery = jest.fn();
 const mockCreateToken = jest.fn();
@@ -136,6 +171,61 @@ const exportRow = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockGetIpAllowlist.mockResolvedValue({
+    policies: [
+      {
+        id: 'ip-1',
+        scope: 'workspace',
+        targetId: 'ws-1',
+        cidrs: ['203.0.113.0/24'],
+        enabled: true,
+      },
+    ],
+    global: { enabled: true, entries: ['192.0.2.0/24'] },
+    enforcementEnabled: true,
+  });
+  mockUpsertIpAllowlist.mockResolvedValue({
+    policy: { id: 'ip-2', scope: 'user', targetId: 'u1', cidrs: ['10.0.0.0/8'], enabled: true },
+  });
+  mockDeleteIpAllowlist.mockResolvedValue({ policy: { id: 'ip-1' } });
+  mockGetDataResidency.mockResolvedValue({
+    policies: [
+      {
+        id: 'res-1',
+        scope: 'workspace',
+        targetId: 'ws-1',
+        enabled: true,
+        residency: { region: 'IN' },
+        enforcement: {
+          satisfied: true,
+          code: 'ok',
+          region: 'IN',
+          checks: [],
+          unavailable: [],
+        },
+      },
+      {
+        id: 'res-2',
+        scope: 'user',
+        targetId: 'u1',
+        enabled: true,
+        residency: { region: 'EU' },
+        enforcement: {
+          satisfied: false,
+          code: 'residency_unavailable',
+          region: 'EU',
+          checks: [],
+          unavailable: ['deployment:EU'],
+        },
+      },
+    ],
+    deployment: { region: 'IN', storageRegion: 'IN' },
+  });
+  mockUpsertDataResidency.mockResolvedValue({
+    policy: { id: 'res-3' },
+    enforcement: { satisfied: true, code: 'ok', region: 'IN', checks: [], unavailable: [] },
+  });
+  mockDeleteDataResidency.mockResolvedValue({ policy: { id: 'res-1' } });
   mockScimStatusQuery.mockReturnValue({
     data: {
       enabled: true,
@@ -221,13 +311,18 @@ beforeEach(() => {
 });
 
 describe('EnterpriseRoute', () => {
-  it('renders nothing for a signed-in non-admin', () => {
-    const { container } = render(
+  it('redirects a signed-in non-admin to a new chat', () => {
+    render(
       <AuthContext.Provider value={{ user: { role: 'USER' } } as never}>
-        <EnterpriseRoute />
+        <MemoryRouter initialEntries={['/admin/enterprise']}>
+          <Routes>
+            <Route path="/admin/enterprise" element={<EnterpriseRoute />} />
+            <Route path="/c/new" element={<div data-testid="new-chat" />} />
+          </Routes>
+        </MemoryRouter>
       </AuthContext.Provider>,
     );
-    expect(container).toBeEmptyDOMElement();
+    expect(screen.getByTestId('new-chat')).toBeInTheDocument();
   });
 
   it('renders tabs and switches panels', () => {
@@ -256,6 +351,152 @@ describe('EnterpriseRoute', () => {
     expect(
       screen.getByRole('heading', { name: 'com_ui_enterprise_status_title' }),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_tab_ip_allowlist' }));
+    expect(screen.getByRole('heading', { name: 'com_ui_enterprise_ip_title' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_tab_residency' }));
+    expect(
+      screen.getByRole('heading', { name: 'com_ui_enterprise_residency_title' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('IpAllowlistPanel', () => {
+  it('renders policies, global entries and creates a policy', async () => {
+    renderWithStore(<IpAllowlistPanel />);
+    expect(await screen.findByText('ws-1')).toBeInTheDocument();
+    expect(screen.getByTestId('enterprise-ip-status')).toHaveTextContent(
+      'com_ui_enterprise_ip_enforcement_enabled',
+    );
+    expect(screen.getByTestId('enterprise-ip-status')).toHaveTextContent('192.0.2.0/24');
+    expect((await screen.findAllByText('203.0.113.0/24')).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_enterprise_ip_add/ }));
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_target'), {
+      target: { value: 'u1' },
+    });
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_ip_cidrs'), {
+      target: { value: '10.0.0.0/8, 10.1.0.0/16' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_save' }));
+    await waitFor(() =>
+      expect(mockUpsertIpAllowlist).toHaveBeenCalledWith({
+        scope: 'workspace',
+        targetId: 'u1',
+        cidrs: ['10.0.0.0/8', '10.1.0.0/16'],
+        enabled: true,
+      }),
+    );
+  });
+
+  it('shows the lockout message and handles delete', async () => {
+    const { EnterpriseApiError } = jest.requireMock('../api');
+    mockUpsertIpAllowlist.mockRejectedValueOnce(
+      new EnterpriseApiError('blocked', 409, { code: 'ip_allowlist_lockout' }),
+    );
+    renderWithStore(<IpAllowlistPanel />);
+    await screen.findByText('ws-1');
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_enterprise_ip_add/ }));
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_target'), {
+      target: { value: 'u1' },
+    });
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_ip_cidrs'), {
+      target: { value: '198.51.100.0/24' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'com_ui_enterprise_ip_lockout_error',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_delete' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'com_ui_enterprise_delete' }));
+    await waitFor(() => expect(mockDeleteIpAllowlist).toHaveBeenCalledWith('ip-1'));
+  });
+
+  it('renders empty and error states', async () => {
+    mockGetIpAllowlist.mockResolvedValueOnce({
+      policies: [],
+      global: { enabled: false, entries: [] },
+      enforcementEnabled: false,
+    });
+    const { unmount } = renderWithStore(<IpAllowlistPanel />);
+    expect((await screen.findAllByText('com_ui_enterprise_ip_empty')).length).toBeGreaterThan(0);
+    unmount();
+
+    mockGetIpAllowlist.mockRejectedValueOnce(new Error('boom'));
+    renderWithStore(<IpAllowlistPanel />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom');
+  });
+});
+
+describe('DataResidencyPanel', () => {
+  it('renders deployment and enforcement, creates a policy and surfaces residency_unavailable', async () => {
+    const { EnterpriseApiError } = jest.requireMock('../api');
+    renderWithStore(<DataResidencyPanel />);
+    expect(await screen.findByText('ws-1')).toBeInTheDocument();
+    expect(screen.getByTestId('enterprise-residency-deployment')).toHaveTextContent('IN');
+    expect(screen.getByText('com_ui_enterprise_residency_unavailable')).toBeInTheDocument();
+    expect(screen.getByText('deployment:EU')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_enterprise_residency_add/ }));
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_target'), {
+      target: { value: 'u2' },
+    });
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_residency_region'), {
+      target: { value: 'in' },
+    });
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_residency_allowed_providers'), {
+      target: { value: 'openai, anthropic' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_save' }));
+    await waitFor(() =>
+      expect(mockUpsertDataResidency).toHaveBeenCalledWith({
+        scope: 'workspace',
+        targetId: 'u2',
+        enabled: true,
+        residency: { region: 'IN', allowedProviders: ['openai', 'anthropic'] },
+      }),
+    );
+
+    mockUpsertDataResidency.mockRejectedValueOnce(
+      new EnterpriseApiError('residency_unavailable', 409, {
+        code: 'residency_unavailable',
+        enforcement: {
+          satisfied: false,
+          code: 'residency_unavailable',
+          region: 'EU',
+          checks: [],
+          unavailable: ['deployment:EU'],
+        },
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_enterprise_residency_add/ }));
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_target'), {
+      target: { value: 'u3' },
+    });
+    fireEvent.change(screen.getByLabelText('com_ui_enterprise_residency_region'), {
+      target: { value: 'EU' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_enterprise_save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'com_ui_enterprise_residency_unavailable_error',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('deployment:EU');
+  });
+
+  it('deletes a policy and renders error state', async () => {
+    renderWithStore(<DataResidencyPanel />);
+    await screen.findByText('ws-1');
+    const deleteButtons = screen.getAllByRole('button', { name: 'com_ui_enterprise_delete' });
+    fireEvent.click(deleteButtons[0]);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'com_ui_enterprise_delete' }));
+    await waitFor(() => expect(mockDeleteDataResidency).toHaveBeenCalledWith('res-1'));
+
+    mockGetDataResidency.mockRejectedValueOnce(new Error('residency down'));
+    const { unmount } = renderWithStore(<DataResidencyPanel />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('residency down');
+    unmount();
   });
 });
 

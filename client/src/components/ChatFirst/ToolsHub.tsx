@@ -212,7 +212,11 @@ export default function ToolsHub() {
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-tertiary">
           {localizeOrFallback(localize, 'com_ui_tools_hub_roles', 'Role modes')}
         </p>
-        <div className="flex flex-col gap-1" role="group" aria-label="Role modes">
+        <div
+          className="flex flex-col gap-1"
+          role="group"
+          aria-label={localizeOrFallback(localize, 'com_ui_tools_hub_roles', 'Role modes')}
+        >
           {CHAT_FIRST_ROLE_PRESETS.map((preset) => {
             const Icon = getChatFirstIcon(preset.icon);
             const selected = role === preset.id;

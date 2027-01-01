@@ -28,9 +28,12 @@ function formatTimestamp(value: string | undefined, unknownLabel: string): strin
 
 /**
  * Account security surface: active sessions and registered devices can be
- * reviewed and revoked here. Login alerts persist on the server; passkeys stay
- * disabled until the server reports WebAuthn support.
+ * reviewed and revoked here. Login alerts persist on the server; passkey
+ * registration stays disabled until both the server and the client build ship
+ * WebAuthn support.
  */
+// shortcut: enable passkey registration when @simplewebauthn/browser is added to client dependencies
+const PASSKEY_BROWSER_PACKAGE_AVAILABLE = false;
 export default function SecurityDevices() {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -363,12 +366,20 @@ export default function SecurityDevices() {
             {localize('com_ui_security_passkeys_unavailable' as TranslationKeys)}
           </p>
         )}
+        {passkeyStatus?.available === true && !PASSKEY_BROWSER_PACKAGE_AVAILABLE && (
+          <p
+            className="mt-2 text-xs text-text-secondary"
+            data-testid="security-passkeys-browser-missing"
+          >
+            {localize('com_ui_security_passkeys_browser_missing' as TranslationKeys)}
+          </p>
+        )}
         <Button
           type="button"
           variant="outline"
           size="sm"
           className="mt-2"
-          disabled={passkeyStatus?.available !== true}
+          disabled={passkeyStatus?.available !== true || !PASSKEY_BROWSER_PACKAGE_AVAILABLE}
         >
           {localize('com_ui_security_passkeys_button' as TranslationKeys)}
         </Button>

@@ -94,6 +94,28 @@ describe('sw-push service worker helper', () => {
     expect(passthrough).toBeUndefined();
   });
 
+  it('localizes the uncached offline fallback from the embedded locale table', async () => {
+    const worker = loadWorker();
+    (worker.cacheMatch as jest.Mock).mockResolvedValueOnce(undefined);
+    const workerSelf = worker.self as unknown as Record<string, unknown>;
+    workerSelf.navigator = { language: 'hi' };
+    workerSelf.__BAANZON_OFFLINE_I18N__ = {
+      hi: { offline: 'आप ऑफ़लाइन हैं', body: 'कनेक्शन जांचें।', retry: 'फिर कोशिश करें' },
+    };
+    let responded: Promise<{ status: number; body: string }> | undefined;
+    dispatch(worker.listeners, 'fetch', {
+      request: { method: 'GET', mode: 'navigate' },
+      respondWith: (p: Promise<{ status: number; body: string }>) => {
+        responded = p;
+      },
+    });
+    const response = await responded;
+    expect(response?.status).toBe(503);
+    expect(response?.body).toContain('आप ऑफ़लाइन हैं');
+    expect(response?.body).toContain('फिर कोशिश करें');
+    expect(response?.body).toContain('lang="hi"');
+  });
+
   it('shows push notifications with title, body and link data', async () => {
     const worker = loadWorker();
     const waits: Promise<unknown>[] = [];

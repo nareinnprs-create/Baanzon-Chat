@@ -25,6 +25,11 @@ function isBhashiniConfigured(env = process.env) {
   return Boolean(env.BHASHINI_USER_ID && env.BHASHINI_ULCA_API_KEY && env.BHASHINI_PIPELINE_ID);
 }
 
+/** The local TTS sidecar is on by default at 127.0.0.1:8471 unless explicitly disabled. */
+function isSidecarConfigured(env = process.env) {
+  return String(env.VOICE_TTS_DISABLED ?? '').toLowerCase() !== 'true';
+}
+
 function getConfiguredTtsProviders(env = process.env) {
   const providers = [];
   if (env.CF_ACCOUNT_ID && env.CF_API_TOKEN) {
@@ -33,7 +38,7 @@ function getConfiguredTtsProviders(env = process.env) {
   if (isBhashiniConfigured(env)) {
     providers.push('bhashini');
   }
-  if (env.VOICE_TTS_URL) {
+  if (isSidecarConfigured(env)) {
     providers.push('sidecar');
   }
   return providers;
@@ -198,18 +203,20 @@ async function synthesize(text, lang, env = process.env, opts = {}) {
       },
     ]);
   }
-  attempts.push([
-    `sidecar:${lang}`,
-    () =>
-      sidecarTts(
-        text,
-        lang,
-        env,
-        opts.timeoutMs != null
-          ? { timeoutMs: opts.timeoutMs, signal: opts.signal }
-          : { signal: opts.signal },
-      ),
-  ]);
+  if (isSidecarConfigured(env)) {
+    attempts.push([
+      `sidecar:${lang}`,
+      () =>
+        sidecarTts(
+          text,
+          lang,
+          env,
+          opts.timeoutMs != null
+            ? { timeoutMs: opts.timeoutMs, signal: opts.signal }
+            : { signal: opts.signal },
+        ),
+    ]);
+  }
 
   for (const [name, attempt] of attempts) {
     if (opts.signal?.aborted) {
@@ -368,6 +375,7 @@ module.exports = {
   sidecarTts,
   synthesize,
   getConfiguredTtsProviders,
+  isSidecarConfigured,
   isBhashiniConfigured,
   createOrderedTtsQueue,
 };

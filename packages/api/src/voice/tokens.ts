@@ -27,6 +27,40 @@ export interface VerifiedVoiceContext {
 
 const ALGORITHM = 'HS256' as const;
 const CONTEXT_PURPOSES = new Set<VoiceContextPurpose>(['orb', 'scribe', 'read-aloud']);
+/** Single orb context TTL shared by /stt, /diya/turn and /voice/live/turn. */
+export const ORB_CONTEXT_TTL_SECONDS = 300;
+/** Minimum realtime session-token TTL; extended to cover maxSessionMs. */
+export const SESSION_TOKEN_MIN_TTL_SECONDS = 120;
+
+/** Session token TTL that survives a full session while revocation stays live. */
+export function sessionTokenTtlSeconds(maxSessionMs?: number | null): number {
+  const ms =
+    typeof maxSessionMs === 'number' && Number.isFinite(maxSessionMs) && maxSessionMs > 0
+      ? maxSessionMs
+      : 0;
+  return Math.max(SESSION_TOKEN_MIN_TTL_SECONDS, Math.ceil(ms / 1000));
+}
+
+/** One helper for minting the signed orb context token (undefined when unconfigured). */
+export function mintOrbContextToken(opts: {
+  userId: string;
+  secret?: string | null;
+  ttlSeconds?: number;
+}): string | undefined {
+  if (!opts.secret) {
+    return undefined;
+  }
+  try {
+    return signVoiceContextToken({
+      userId: opts.userId,
+      purpose: 'orb',
+      secret: opts.secret,
+      ttlSeconds: opts.ttlSeconds ?? ORB_CONTEXT_TTL_SECONDS,
+    }).token;
+  } catch {
+    return undefined;
+  }
+}
 
 function asRecord(payload: string | JwtPayload): Record<string, unknown> | null {
   return payload != null && typeof payload === 'object'

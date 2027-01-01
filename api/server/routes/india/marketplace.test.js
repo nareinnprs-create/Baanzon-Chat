@@ -1,17 +1,19 @@
 const mockApi = {
   listIndiaExpertBookings: jest.fn(),
   updateIndiaExpertBookingStatus: jest.fn(),
+  transitionIndiaExpertBookingAsOwner: jest.fn(),
   rescheduleIndiaExpertBooking: jest.fn(),
   cancelIndiaExpertBooking: jest.fn(),
   initiateIndiaExpertPayment: jest.fn(),
   requestIndiaExpertPayout: jest.fn(),
+  retryIndiaExpertPayout: jest.fn(),
   settleIndiaExpertBookingPayment: jest.fn(),
   refundIndiaExpertBooking: jest.fn(),
   updateIndiaExpertPayoutStatus: jest.fn(),
   getIndiaExpertPayoutLedger: jest.fn(),
 };
 
-jest.mock('@librechat/api', () => mockApi);
+jest.mock('@librechat/api', () => mockApi, { virtual: true });
 jest.mock('~/models', () => ({ __db: true }));
 jest.mock('@librechat/data-schemas', () => ({
   SystemCapabilities: { ACCESS_ADMIN: 'access:admin' },
@@ -307,5 +309,41 @@ describe('india marketplace booking route wiring', () => {
     const res = await request(app).get('/api/india/marketplace/bookings');
     expect(res.status).toBe(401);
     expect(mockApi.listIndiaExpertBookings).not.toHaveBeenCalled();
+  });
+
+  it('wires owner transitions and admin payout retry', async () => {
+    mockApi.transitionIndiaExpertBookingAsOwner.mockResolvedValue({
+      ok: true,
+      booking: { id: 'b1', status: 'completed' },
+    });
+    mockApi.retryIndiaExpertPayout.mockResolvedValue({
+      ok: true,
+      payoutStatus: 'pending',
+    });
+    const userApp = buildApp();
+    let res = await request(userApp)
+      .patch('/api/india/marketplace/bookings/b1/owner-status')
+      .send({ status: 'completed' });
+    expect(res.status).toBe(200);
+    expect(mockApi.transitionIndiaExpertBookingAsOwner).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      bookingId: 'b1',
+      body: { status: 'completed' },
+    });
+
+    res = await request(userApp).post('/api/india/marketplace/bookings/b1/payout/retry').send({});
+    expect(res.status).toBe(403);
+
+    res = await request(buildApp(operator))
+      .post('/api/india/marketplace/bookings/b1/payout/retry')
+      .send({});
+    expect(res.status).toBe(200);
+    expect(mockApi.retryIndiaExpertPayout).toHaveBeenCalledWith({
+      db,
+      userId: 'u1',
+      bookingId: 'b1',
+      body: {},
+    });
   });
 });

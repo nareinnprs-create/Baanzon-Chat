@@ -39,6 +39,12 @@ describe('CanvasRoute artifact wiring', () => {
     localStorage.clear();
     mockUserId = 'user-1';
     window.history.replaceState({}, '', '/canvas');
+    jest
+      .spyOn(dataService, 'listArtifactVersions')
+      .mockRejectedValue(new Error('versions unavailable'));
+    jest
+      .spyOn(dataService, 'getArtifactVersion')
+      .mockRejectedValue(new Error('versions unavailable'));
   });
 
   afterEach(() => {
@@ -74,6 +80,59 @@ describe('CanvasRoute artifact wiring', () => {
     expect(await screen.findByDisplayValue('Remote title')).toBeInTheDocument();
     expect(screen.getByDisplayValue('From the artifact library')).toBeInTheDocument();
     expect(getArtifact).toHaveBeenCalledWith('art-1');
+  });
+
+  it('preloads persisted artifact revisions into the version list', async () => {
+    window.history.replaceState({}, '', '/canvas?artifactId=art-1');
+    jest.spyOn(dataService, 'getArtifact').mockResolvedValue({
+      artifact: {
+        id: 'art-1',
+        title: 'Remote title',
+        type: 'document',
+        conversationId: null,
+        currentVersion: 2,
+        metadata: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+      latestVersion: {
+        id: 'version-2',
+        artifactId: 'art-1',
+        version: 2,
+        content: JSON.stringify({ version: 1, ...remoteDocument }),
+        language: 'canvas',
+        createdBy: 'user-1',
+        createdAt: null,
+      },
+    });
+    jest
+      .spyOn(dataService, 'listArtifactVersions')
+      .mockResolvedValue({ versions: [{ version: 2 }, { version: 1 }] } as never);
+    jest.spyOn(dataService, 'getArtifactVersion').mockImplementation(
+      async (_id: string, version: number) =>
+        ({
+          version: {
+            id: `version-${version}`,
+            artifactId: 'art-1',
+            version,
+            content: JSON.stringify({
+              version: 1,
+              ...remoteDocument,
+              title: version === 1 ? 'First title' : 'Remote title',
+            }),
+            language: 'canvas',
+            createdBy: 'user-1',
+            createdAt: `2026-01-0${version}T00:00:00.000Z`,
+          },
+        }) as never,
+    );
+
+    render(<CanvasRoute />);
+
+    expect(await screen.findByDisplayValue('Remote title')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: L.versionsTab }));
+    expect(screen.getByText('Version 1')).toBeInTheDocument();
+    expect(screen.getByText('Version 2')).toBeInTheDocument();
   });
 
   it('persists a saved version back to the artifact as a new revision', async () => {

@@ -26,10 +26,11 @@ and launch-ready.
 > `nextCursor`), and stub closures (`maxRetries` retries, PDF document artifact,
 > CloudFront signed-URL image mode, BaseClient token usage hooks, storage
 > delete/encode coverage, conversation title fallback, HITL per-agent/skill
-> policy merge). Translation status: 58 locale bundles at 6,160 keys each
-> (parity verified), with English fallbacks still pending human translation
-> review. External items (dependency majors, device QA, native signing, Play
-> Console, human translation review, legal certifications) remain open.
+> policy merge). Translation status: 58 locale bundles at 6,200 keys each at
+> the 2027-01-02 snapshot (parity verified), with English fallbacks still
+> pending human translation review. External items (dependency majors, device
+> QA, native signing, Play Console, human translation review, legal
+> certifications) remain open.
 >
 > **Update 2026-12-19 (branch `b1`).** The body below is the 2026-10-18
 > snapshot; several of its open items have since shipped. Current head at the
@@ -58,6 +59,37 @@ and launch-ready.
 > 45–46 results, Meilisearch `user IN` filter hits 2, digest dry-run with real
 > candidates (`candidates:1 due:1 eligible:1 briefs:1 wouldSend:1`). See
 > [What is still open](#what-is-still-open).
+>
+> **Reconciliation 2027-01-02 (branch `b1`, HEAD `27003addf`).** The body below
+> is the 2026-10-18 snapshot; its per-dimension percentages and "Blocks 100%"
+> lists are historical. Verified in the working tree during the 100% completion
+> docs pass:
+>
+> - **Shipped:** skill-tree backend routes (`/api/skills/:id/tree*`) and client
+>   entry (`SkillsView` renders `SkillTreeWorkspace`); Data Lab Python panel
+>   (`DataLabView` -> `PythonPanel` -> `POST /api/datalab/python`); Canvas
+>   backend restore/compare/export/delete wired in `CanvasRoute`
+>   (`createCanvasArtifactActions`, optimistic `expectedVersion`) plus artifact
+>   library/gallery (`ArtifactLibrary`, `ArtifactsRoute`); file viewer route
+>   `/files?fileId=...` (`FilesRoute` preview/download); memory panel
+>   metadata/expiry UI and temporary-chat exclusion (also wired into agent
+>   memory injection); task-aware model routing for custom endpoint requests
+>   through `gatewayFailover.resolveGatewayRoute`; Deep Research server export
+>   wired in `ReportView`/`DeepResearchHistory`; digest copy localized for 18
+>   locales and cross-replica lock (Redis or shared DB lock); media analysis
+>   panel wired into file preview/chat images; workflow approval gate, step
+>   retries and shared controller store; subagent handoff hook wired in
+>   `agents/run.ts`; locale key parity 58 bundles x 6,200 keys at the snapshot
+>   (i18n sync was still in progress; re-run `--check` after W-05 lands).
+> - **Still external / operator:** dependency majors and audit allowlist,
+>   physical-device and screen-reader QA, native signing/builds, Play Console
+>   products/upload/pre-launch, live Code API sandbox, live SMTP/web-push
+>   (VAPID), live search/crawl and LLM providers, real IdP/SCIM/SAML, human
+>   native translation review, legal certifications, and Redis/multi-replica
+>   soak.
+> - **Still open in code:** organization-level seat billing is not present at
+>   this snapshot (org-scoped plan entitlements and India plan seat allocation
+>   exist; see `docs/enterprise-readiness.md`).
 
 ## How to read the percentages
 
@@ -311,9 +343,9 @@ APK/IPA build).
    disposal), but graph-only behaviors (subagents, HITL, background runs, skills,
    memory, PTC) are not reproduced.
 8. **Human native review of translations** (`I2`) - all 58 locale bundles
-   (including `en`) are key-parity aligned at 6,160 keys, but new keys shipped
-   with English fallback values; human native translation/review remains
-   external (see `docs/translation-status.md`).
+   (including `en`) are key-parity aligned at 6,200 keys at the 2027-01-02
+   snapshot, but new keys shipped with English fallback values; human native
+   translation/review remains external (see `docs/translation-status.md`).
 
 ## What this report could not verify, and why
 

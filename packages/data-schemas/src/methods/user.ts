@@ -64,6 +64,7 @@ export function createUserMethods(
   setTrainingConsent: (userId: string, accepted: boolean) => Promise<IUser | null>;
   setTelemetryOptOut: (userId: string, optedOut: boolean) => Promise<IUser | null>;
   setUserLoginAlerts: (userId: string, loginAlerts: boolean) => Promise<IUser | null>;
+  bumpPasswordVersion: (userId: string) => Promise<IUser | null>;
   setPhone: (userId: string, phone: string) => Promise<IUser | 'taken' | null>;
   searchUsers: ({
     searchPattern,
@@ -137,7 +138,7 @@ export function createUserMethods(
     }[]
   >;
   getUserById: (userId: string, fieldsToSelect?: string | string[] | null) => Promise<IUser | null>;
-  generateToken: (user: IUser, expiresIn?: number) => Promise<string>;
+  generateToken: (user: IUser, expiresIn?: number, sessionId?: string) => Promise<string>;
   beginAgentTriggerUserDeletion: (
     userId: string,
     startedAt: Date,
@@ -468,6 +469,20 @@ export function createUserMethods(
     return updated;
   }
 
+  /** Invalidates existing JWTs by advancing the user's passwordVersion claim. */
+  async function bumpPasswordVersion(userId: string): Promise<IUser | null> {
+    const User = mongoose.models.User;
+    const updated = await User.findByIdAndUpdate(
+      userId,
+      { $inc: { passwordVersion: 1 } },
+      { new: true, runValidators: true },
+    ).lean<IUser>();
+    if (updated) {
+      await invalidateAuthUserDocCache(userId);
+    }
+    return updated;
+  }
+
   /**
    * Sets the phone number for OAuth-created accounts (Google provides no
    * phone). Rejects a number another user already holds. Returns 'taken' on
@@ -687,7 +702,11 @@ export function createUserMethods(
    * @param user - The user object
    * @param expiresIn - Optional expiry time in milliseconds. Default: 15 minutes
    */
-  async function generateToken(user: IUser, expiresIn?: number): Promise<string> {
+  async function generateToken(
+    user: IUser,
+    expiresIn?: number,
+    sessionId?: string,
+  ): Promise<string> {
     if (!user) {
       throw new Error('No user provided');
     }
@@ -701,6 +720,7 @@ export function createUserMethods(
         provider: user.provider,
         email: user.email,
         pv: user.passwordVersion ?? null,
+        ...(sessionId ? { sessionId } : {}),
       },
       secret: process.env.JWT_SECRET,
       expirationTime: expires / 1000,
@@ -1053,6 +1073,7 @@ export function createUserMethods(
     setTrainingConsent,
     setTelemetryOptOut,
     setUserLoginAlerts,
+    bumpPasswordVersion,
     setPhone,
     searchUsers,
     getUserById,

@@ -683,13 +683,56 @@ export const useDeleteConversationTagMutation = (
   });
 };
 
+type DeleteConversationContext = {
+  previousQueries: Array<[readonly unknown[], unknown]>;
+  deletedProjectId?: string;
+};
+
+function findDeletedProjectId(
+  queryClient: QueryClient,
+  conversationId: string,
+): string | undefined {
+  const deletedConversation = queryClient.getQueryData<t.TConversation>([
+    QueryKeys.conversation,
+    conversationId,
+  ]);
+  if (deletedConversation?.chatProjectId) {
+    return deletedConversation.chatProjectId;
+  }
+  for (const cacheKey of [QueryKeys.allConversations, QueryKeys.projectConversations]) {
+    const queries = queryClient.getQueryCache().findAll([cacheKey], { exact: false });
+    for (const query of queries) {
+      const found = findConversationInInfinite(
+        queryClient.getQueryData<InfiniteData<ConversationListResponse>>(query.queryKey),
+        conversationId,
+      );
+      if (found?.chatProjectId) {
+        return found.chatProjectId;
+      }
+    }
+  }
+  const pinnedQueries = queryClient
+    .getQueryCache()
+    .findAll([QueryKeys.pinnedConversations], { exact: false });
+  for (const query of pinnedQueries) {
+    const data = queryClient.getQueryData<{ conversations?: t.TConversation[] }>(query.queryKey);
+    const found = data?.conversations?.find(
+      (conversation) => conversation.conversationId === conversationId,
+    );
+    if (found?.chatProjectId) {
+      return found.chatProjectId;
+    }
+  }
+  return undefined;
+}
+
 export const useDeleteConversationMutation = (
   options?: t.DeleteConversationOptions,
 ): UseMutationResult<
   t.TDeleteConversationResponse,
   unknown,
   t.TDeleteConversationRequest,
-  unknown
+  DeleteConversationContext
 > => {
   const queryClient = useQueryClient();
 
@@ -697,61 +740,76 @@ export const useDeleteConversationMutation = (
     (payload: t.TDeleteConversationRequest) =>
       dataService.deleteConversation(payload) as Promise<t.TDeleteConversationResponse>,
     {
-      onMutate: async () => {
+      onMutate: async (vars) => {
+        const conversationId = vars.conversationId;
         await queryClient.cancelQueries([QueryKeys.allConversations]);
         await queryClient.cancelQueries([QueryKeys.archivedConversations]);
         /** A pinned GET already in flight would otherwise resolve after the row is
          * stripped below and write the deleted conversation back into that cache. */
         await queryClient.cancelQueries([QueryKeys.pinnedConversations]);
-        // could store old state if needed for rollback
-      },
-      onError: () => {
-        // TODO: CHECK THIS, no-op; restore if needed
-      },
-      onSuccess: (data, vars, context) => {
-        const deletedConversation = vars.conversationId
-          ? queryClient.getQueryData<t.TConversation>([QueryKeys.conversation, vars.conversationId])
-          : undefined;
-        let deletedProjectId = deletedConversation?.chatProjectId;
-        if (!deletedProjectId && vars.conversationId) {
-          const cacheKeys = [QueryKeys.allConversations, QueryKeys.projectConversations];
-          for (const cacheKey of cacheKeys) {
-            const queries = queryClient.getQueryCache().findAll([cacheKey], { exact: false });
-            for (const query of queries) {
-              const found = findConversationInInfinite(
-                queryClient.getQueryData<InfiniteData<ConversationListResponse>>(query.queryKey),
-                vars.conversationId,
-              );
-              if (found?.chatProjectId) {
-                deletedProjectId = found.chatProjectId;
-                break;
-              }
-            }
-            if (deletedProjectId) {
-              break;
-            }
-          }
+        await queryClient.cancelQueries([QueryKeys.projectConversations]);
+
+        const previousQueries: Array<[readonly unknown[], unknown]> = [];
+        const snapshotPrefixes: readonly (readonly unknown[])[] = [
+          [QueryKeys.allConversations],
+          [QueryKeys.archivedConversations],
+          [QueryKeys.pinnedConversations],
+          [QueryKeys.projectConversations],
+        ];
+        if (conversationId) {
+          snapshotPrefixes.forEach((prefix) => {
+            queryClient
+              .getQueryCache()
+              .findAll(prefix, { exact: false })
+              .forEach((query) => {
+                previousQueries.push([query.queryKey, queryClient.getQueryData(query.queryKey)]);
+              });
+          });
         }
 
-        /** A project-backed pin can be absent from the loaded chats and
-         * project pages. The pinned cache is the remaining source for
-         * `chatProjectId` so the project workspace can drop its stale count. */
-        if (!deletedProjectId && vars.conversationId) {
-          const pinnedQueries = queryClient
+        const deletedProjectId = conversationId
+          ? findDeletedProjectId(queryClient, conversationId)
+          : undefined;
+
+        if (conversationId) {
+          removeConvoFromAllQueries(queryClient, conversationId);
+          queryClient
             .getQueryCache()
-            .findAll([QueryKeys.pinnedConversations], { exact: false });
-          for (const query of pinnedQueries) {
-            const data = queryClient.getQueryData<{ conversations?: t.TConversation[] }>(
-              query.queryKey,
-            );
-            const found = data?.conversations?.find(
-              (conversation) => conversation.conversationId === vars.conversationId,
-            );
-            if (found?.chatProjectId) {
-              deletedProjectId = found.chatProjectId;
-              break;
-            }
-          }
+            .findAll([QueryKeys.archivedConversations], { exact: false })
+            .forEach((query) => {
+              queryClient.setQueryData<InfiniteData<ConversationListResponse>>(
+                query.queryKey,
+                (oldData) => {
+                  if (!oldData) {
+                    return oldData;
+                  }
+                  return {
+                    ...oldData,
+                    pages: oldData.pages
+                      .map((page) => ({
+                        ...page,
+                        conversations: page.conversations.filter(
+                          (conv) => conv.conversationId !== conversationId,
+                        ),
+                      }))
+                      .filter((page) => page.conversations.length > 0),
+                  };
+                },
+              );
+            });
+        }
+
+        return { previousQueries, deletedProjectId };
+      },
+      onError: (_err, _vars, context) => {
+        context?.previousQueries?.forEach(([queryKey, previousData]) => {
+          queryClient.setQueryData(queryKey, previousData);
+        });
+      },
+      onSuccess: (data, vars, context) => {
+        let deletedProjectId = context?.deletedProjectId;
+        if (!deletedProjectId && vars.conversationId) {
+          deletedProjectId = findDeletedProjectId(queryClient, vars.conversationId);
         }
 
         if (vars.conversationId) {

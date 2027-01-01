@@ -13,6 +13,7 @@ const { BillingPayment } = require('~/db/models');
 const studentService = require('~/server/services/billing/student');
 const { PRODUCTS, PACKS, resolveProductId, isMock } = require('~/server/services/billing/catalog');
 const webhookEvents = require('~/server/services/billing/webhookEvents');
+const indiaInvoices = require('~/server/services/billing/indiaInvoices');
 
 const router = express.Router();
 const authed = requireJwtAuth;
@@ -165,11 +166,30 @@ async function grantAndFinalizeDodoPayment(params) {
       `dodo:${payment.externalId}`,
     );
     await finalizeDodoPayment(payment);
-    return { pack: packKey };
+    const planInvoice = await indiaInvoices.recordPlanInvoice({
+      userId,
+      planId: packKey || productKey,
+      planName: PACKS[packKey]?.label || productKey,
+      amountInr: payment.amount || PACKS[packKey]?.priceInr,
+      referenceId: indiaInvoices.planInvoiceReference('dodo', payment.externalId),
+      now: new Date(),
+    });
+    return { pack: packKey, ...(planInvoice ? { planInvoice } : {}) };
   }
   await usage.setSubscription(userId, tier, 'active', productKey);
   await finalizeDodoPayment(payment);
-  return { tier };
+  const planInvoice = await indiaInvoices.recordPlanInvoice({
+    userId,
+    planId: productKey || tier,
+    planName: PRODUCTS[productKey]?.label || tier,
+    amountInr:
+      payment.amount ||
+      PRODUCTS[productKey]?.inr ||
+      PRODUCTS[String(productKey || '').replace(/^pro_student$/, 'pro')]?.inr,
+    referenceId: indiaInvoices.planInvoiceReference('dodo', payment.externalId),
+    now: new Date(),
+  });
+  return { tier, ...(planInvoice ? { planInvoice } : {}) };
 }
 
 /* products (public) */
@@ -359,7 +379,13 @@ async function handleDodoWebhookEvent({ event, payload, type, userId, raw, req }
       payload?.status === 'expired' ||
       payload?.status === 'on_hold';
     if (ended) {
-      await usage.setSubscription(userId, 'free', 'canceled');
+      let applied = null;
+      if (typeof usage.applyPendingPlanChange === 'function') {
+        applied = await usage.applyPendingPlanChange(userId, { force: true });
+      }
+      if (!applied) {
+        await usage.setSubscription(userId, 'free', 'canceled');
+      }
     } else {
       await usage.setSubscription(userId, resolved.tier, 'active', resolved.product);
     }
@@ -752,7 +778,32 @@ router.post('/change-plan', authed, async (req, res) => {
         { projection: { dodoSubscriptionId: 1 } },
       );
     if (!isMock() && user?.dodoSubscriptionId) {
-      await setProviderCancel(user.dodoSubscriptionId, true);
+      const provider = await setProviderCancel(user.dodoSubscriptionId, true);
+      if (!provider.ok) {
+        return res.status(502).json({
+          message: 'The payment provider rejected the plan change. No changes were applied.',
+        });
+      }
+    }
+    const periodEnd = summary.currentPeriodEnd ? new Date(summary.currentPeriodEnd) : null;
+    const hasFuturePeriodEnd = periodEnd && periodEnd.getTime() > Date.now();
+    if (!isMock() && hasFuturePeriodEnd) {
+      // Downgrades take effect at the end of the current paid period.
+      await usage.setPendingPlanChange(req.user.id, {
+        productKey,
+        tier: product.tier,
+        effectiveAt: periodEnd,
+      });
+      await usage.setCancelAtPeriodEnd(req.user.id, true);
+      return res.json({
+        ok: true,
+        tier: product.tier,
+        pending: true,
+        effectiveAt: periodEnd.toISOString(),
+      });
+    }
+    if (typeof usage.clearPendingPlanChange === 'function') {
+      await usage.clearPendingPlanChange(req.user.id);
     }
     await usage.setSubscription(req.user.id, product.tier, 'active', productKey);
     await usage.setCancelAtPeriodEnd(req.user.id, false);
@@ -762,15 +813,22 @@ router.post('/change-plan', authed, async (req, res) => {
   }
 });
 
-/* the caller's own receipts, newest first */
+/* the caller's own receipts + GST plan invoices, newest first */
 router.get('/invoices', authed, async (req, res) => {
   try {
-    const rows = await BillingPayment.find({ userId: req.user.id })
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .lean();
-    return res.json({
-      invoices: rows.map((row) => ({
+    const [rows, planInvoices] = await Promise.all([
+      BillingPayment.find({ userId: req.user.id }).sort({ createdAt: -1 }).limit(100).lean(),
+      indiaInvoices.listUserPlanInvoices(req.user.id),
+    ]);
+    const planByRef = new Map();
+    for (const invoice of planInvoices) {
+      if (invoice.referenceId) planByRef.set(String(invoice.referenceId), invoice);
+    }
+    const matchedIds = new Set();
+    const paymentInvoices = rows.map((row) => {
+      const matched = planByRef.get(indiaInvoices.planInvoiceReference(row.source, row.externalId));
+      if (matched) matchedIds.add(String(matched.id));
+      return {
         id: String(row._id),
         date: row.createdAt,
         source: row.source,
@@ -782,8 +840,114 @@ router.get('/invoices', authed, async (req, res) => {
         currency: row.currency || 'INR',
         status: row.status || 'paid',
         externalId: row.externalId,
-      })),
+        downloadUrl: `/api/billing/invoices/${String(row._id)}/download`,
+        ...(matched
+          ? {
+              invoiceId: matched.id,
+              invoiceNumber: matched.invoiceNumber,
+              tax: {
+                gstRate: matched.gstRate,
+                taxableValueInr: matched.taxableValueInr,
+                cgst: matched.cgst,
+                sgst: matched.sgst,
+                igst: matched.igst,
+                totalGstInr: matched.totalGstInr,
+                grandTotalInr: matched.grandTotalInr,
+                interState: matched.interState,
+                placeOfSupply: matched.placeOfSupply,
+              },
+              gstin: {
+                seller: matched.sellerGstin || null,
+                buyer: matched.buyerGstin || null,
+              },
+              downloadUrl: `/api/billing/invoices/${matched.id}/download`,
+            }
+          : {}),
+      };
     });
+    const taxInvoices = planInvoices
+      .filter((invoice) => !matchedIds.has(String(invoice.id)))
+      .map((invoice) => ({
+        id: invoice.id,
+        date: invoice.date || invoice.createdAt,
+        source: 'plan_invoice',
+        product: invoice.planId || null,
+        tier: null,
+        pack: null,
+        kind: 'tax_invoice',
+        amount: invoice.grandTotalInr,
+        currency: invoice.currency || 'INR',
+        status: invoice.status || 'issued',
+        externalId: invoice.referenceId || null,
+        invoiceNumber: invoice.invoiceNumber,
+        tax: {
+          gstRate: invoice.gstRate,
+          taxableValueInr: invoice.taxableValueInr,
+          cgst: invoice.cgst,
+          sgst: invoice.sgst,
+          igst: invoice.igst,
+          totalGstInr: invoice.totalGstInr,
+          grandTotalInr: invoice.grandTotalInr,
+          interState: invoice.interState,
+          placeOfSupply: invoice.placeOfSupply,
+        },
+        gstin: {
+          seller: invoice.sellerGstin || null,
+          buyer: invoice.buyerGstin || null,
+        },
+        downloadUrl: `/api/billing/invoices/${invoice.id}/download`,
+      }));
+    return res.json({ invoices: [...paymentInvoices, ...taxInvoices] });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+});
+
+/* downloadable PDF receipt / GST tax invoice for the caller's own rows */
+router.get('/invoices/:id/download', authed, async (req, res) => {
+  try {
+    const { buildInvoicePdf } = require('@librechat/api');
+    const planInvoice = await indiaInvoices.getPlanInvoice(req.user.id, req.params.id);
+    let lines = [];
+    let filename = 'invoice.pdf';
+    if (planInvoice) {
+      filename = `${planInvoice.invoiceNumber || 'plan-invoice'}.pdf`;
+      lines = [
+        `Invoice: ${planInvoice.invoiceNumber || ''}`,
+        `Date: ${planInvoice.date || ''}`,
+        `Plan: ${planInvoice.planName || planInvoice.planId || ''}`,
+        `Amount (INR, incl. GST): ${Number(planInvoice.grandTotalInr ?? planInvoice.amountInr ?? 0).toFixed(2)}`,
+        `Taxable value: ${Number(planInvoice.taxableValueInr ?? 0).toFixed(2)}`,
+        `GST rate: ${planInvoice.gstRate ?? 18}%`,
+        `CGST: ${Number(planInvoice.cgst ?? 0).toFixed(2)}  SGST: ${Number(planInvoice.sgst ?? 0).toFixed(2)}  IGST: ${Number(planInvoice.igst ?? 0).toFixed(2)}`,
+        `Total GST: ${Number(planInvoice.totalGstInr ?? 0).toFixed(2)}`,
+        `Place of supply: ${planInvoice.placeOfSupply || ''}`,
+        `Seller GSTIN: ${planInvoice.sellerGstin || '-'}`,
+        `Buyer GSTIN: ${planInvoice.buyerGstin || '-'}`,
+        `Reference: ${planInvoice.referenceId || '-'}`,
+      ];
+    } else {
+      const row = await BillingPayment.findOne({ _id: req.params.id, userId: req.user.id }).lean();
+      if (!row) return res.status(404).json({ message: 'Invoice not found' });
+      filename = `${row.source}-${row.externalId || row._id}.pdf`;
+      lines = [
+        `Receipt: ${row.source} ${row.externalId || ''}`,
+        `Date: ${row.createdAt ? new Date(row.createdAt).toISOString() : ''}`,
+        `Product: ${row.product || row.productId || ''}`,
+        `Kind: ${row.kind || ''}`,
+        `Amount (INR): ${Number(row.amount || 0).toFixed(2)}`,
+        `Status: ${row.status || 'paid'}`,
+        `Seller GSTIN: ${process.env.SELLER_GSTIN || '-'}`,
+      ];
+    }
+    const pdf = buildInvoicePdf({ title: 'Baanzon Chat - GST Invoice', lines });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '_')}"`,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(pdf);
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }

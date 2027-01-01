@@ -53,6 +53,12 @@ function makeApi(overrides: Partial<DeepResearchHistoryApi> = {}): DeepResearchH
     })),
     remove: jest.fn(async () => true),
     save: jest.fn(),
+    update: jest.fn(async (id, patch) => ({
+      id,
+      topic: 'Fusion',
+      status: patch.status ?? 'paused',
+      ...patch,
+    })),
     exportRun: jest.fn(async () => '# Research report: Fusion\n'),
     ...overrides,
   };
@@ -83,6 +89,47 @@ describe('DeepResearchHistory', () => {
       'research-run-1.md',
       '# Research report: Fusion\n',
       'text/markdown',
+    );
+  });
+
+  it('resumes a saved plan through onResume', async () => {
+    const api = makeApi({
+      get: jest.fn(async () => ({
+        id: 'run-2',
+        topic: 'Fusion',
+        status: 'in_progress',
+        plan: {
+          id: 'plan-2',
+          topic: 'Fusion',
+          steps: [
+            {
+              id: 'step-1',
+              title: 'Demand',
+              query: 'fusion demand',
+              status: 'completed' as const,
+              progress: 1,
+            },
+            {
+              id: 'step-2',
+              title: 'Supply',
+              query: 'fusion supply',
+              status: 'pending' as const,
+              progress: 0,
+            },
+          ],
+        },
+        stepCursor: { activeStepId: 'step-2', completedStepIds: ['step-1'] },
+      })),
+    });
+    const onResume = jest.fn();
+    render(<DeepResearchHistory api={api} initialRunId="run-2" onResume={onResume} />);
+
+    fireEvent.click(await screen.findByTestId('deep-research-history-resume'));
+    expect(onResume).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'run-2',
+        stepCursor: expect.objectContaining({ activeStepId: 'step-2' }),
+      }),
     );
   });
 

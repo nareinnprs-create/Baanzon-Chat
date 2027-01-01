@@ -630,4 +630,69 @@ describe('createAdminUsersHandlers', () => {
       expect(deps.cancelAgentTriggerUserDeletion).not.toHaveBeenCalled();
     });
   });
+
+  describe('updateUser', () => {
+    it('updates role and active status for a target user', async () => {
+      const targetId = new Types.ObjectId().toString();
+      const updateUser = jest
+        .fn()
+        .mockResolvedValue(mockUser({ role: 'EDITOR', scimActive: false }));
+      const deps = createDeps({
+        findUsers: jest.fn().mockResolvedValue([mockUser({ role: 'USER' })]),
+        updateUser,
+        checkRoleExists: jest.fn().mockResolvedValue(true),
+      });
+      const handlers = createAdminUsersHandlers(deps);
+      const { req, res, status, json } = createReqRes({ params: { id: targetId } });
+      (req as unknown as Record<string, unknown>).body = { role: 'EDITOR', banned: true };
+
+      await handlers.updateUser(req, res);
+
+      expect(status).toHaveBeenCalledWith(200);
+      expect(updateUser).toHaveBeenCalledWith(targetId, {
+        role: 'EDITOR',
+        scimActive: false,
+      });
+      expect(json.mock.calls[0][0].user).toMatchObject({
+        role: 'EDITOR',
+        active: false,
+      });
+    });
+
+    it('rejects unknown role, self-modification, and demoting the last admin', async () => {
+      const targetId = new Types.ObjectId().toString();
+      const deps = createDeps({
+        findUsers: jest.fn().mockResolvedValue([mockUser({ role: SystemRoles.ADMIN })]),
+        countUsers: jest.fn().mockResolvedValue(1),
+        updateUser: jest.fn(),
+        checkRoleExists: jest.fn().mockResolvedValue(false),
+      });
+      const handlers = createAdminUsersHandlers(deps);
+      let ctx = createReqRes({ params: { id: targetId } });
+      (ctx.req as unknown as Record<string, unknown>).body = { role: 'GHOST' };
+      await handlers.updateUser(ctx.req, ctx.res);
+      expect(ctx.status).toHaveBeenCalledWith(400);
+
+      ctx = createReqRes({
+        params: { id: targetId },
+        user: { _id: new Types.ObjectId(targetId), role: 'admin' },
+      });
+      (ctx.req as unknown as Record<string, unknown>).body = { role: 'USER' };
+      await handlers.updateUser(ctx.req, ctx.res);
+      expect(ctx.status).toHaveBeenCalledWith(403);
+
+      const depsAdmin = createDeps({
+        findUsers: jest.fn().mockResolvedValue([mockUser({ role: SystemRoles.ADMIN })]),
+        countUsers: jest.fn().mockResolvedValue(1),
+        updateUser: jest.fn(),
+        checkRoleExists: jest.fn().mockResolvedValue(true),
+      });
+      const adminHandlers = createAdminUsersHandlers(depsAdmin);
+      ctx = createReqRes({ params: { id: targetId } });
+      (ctx.req as unknown as Record<string, unknown>).body = { role: 'USER' };
+      await adminHandlers.updateUser(ctx.req, ctx.res);
+      expect(ctx.status).toHaveBeenCalledWith(400);
+      expect(depsAdmin.updateUser).not.toHaveBeenCalled();
+    });
+  });
 });

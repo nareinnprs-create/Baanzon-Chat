@@ -114,6 +114,7 @@ export default defineConfig(({ command }) => ({
           'index.html',
           'sw-heal.js',
           'sw-push.js',
+          'sw-i18n.js',
           'assets/rum.*.js',
           'assets/locale-*.js',
           'assets/query-devtools*.js',
@@ -132,7 +133,7 @@ export default defineConfig(({ command }) => ({
         /** Reloads window clients that cannot answer a ping after activation —
          * pages stuck on a previous build's purged precache (stale index.html)
          * have no working code of their own to recover with. */
-        importScripts: ['sw-heal.js', 'sw-push.js'],
+        importScripts: ['sw-heal.js', 'sw-i18n.js', 'sw-push.js'],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => /\/assets\/locale-[^/]+\.js$/.test(url.pathname),
@@ -609,11 +610,11 @@ export function copyPublicAssets(): Plugin {
         path.join(publicDir, 'sw-push.js'),
         path.join(outDir, 'sw-push.js'),
       );
+      const offlineTranslations = buildOfflineTranslations(localesDir);
+      const swI18n = `self.__BAANZON_OFFLINE_I18N__ = ${JSON.stringify(offlineTranslations).replace(/</g, '\\u003c')};\n`;
+      await fs.promises.writeFile(path.join(outDir, 'sw-i18n.js'), swI18n);
       const offlineHtml = fs.readFileSync(path.join(publicDir, 'offline.html'), 'utf8');
-      const offlineI18n = JSON.stringify(buildOfflineTranslations(localesDir)).replace(
-        /</g,
-        '\\u003c',
-      );
+      const offlineI18n = JSON.stringify(offlineTranslations).replace(/</g, '\\u003c');
       await fs.promises.writeFile(
         path.join(outDir, 'offline.html'),
         offlineHtml.replace('/*__OFFLINE_I18N__*/null', offlineI18n),

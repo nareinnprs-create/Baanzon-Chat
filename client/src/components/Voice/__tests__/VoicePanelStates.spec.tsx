@@ -1,6 +1,6 @@
 import { RecoilRoot } from 'recoil';
 import { Provider as JotaiProvider, createStore } from 'jotai';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { VoicePanelProps } from '../VoicePanel';
 import type { VoiceTranscript } from '../types';
@@ -37,6 +37,7 @@ const mockVoice = {
   canRetryTurn: false,
   retryTurn: jest.fn(),
   newSession: jest.fn(),
+  endUtterance: jest.fn(),
 };
 
 jest.mock('~/hooks/useDiyaVoice', () => ({
@@ -60,6 +61,7 @@ function resetVoice(overrides: Partial<typeof mockVoice> = {}) {
     canRetryTurn: false,
     retryTurn: jest.fn(),
     newSession: jest.fn(),
+    endUtterance: jest.fn(),
     ...overrides,
   });
 }
@@ -159,7 +161,81 @@ describe('VoicePanel unified states', () => {
 
     fireEvent.keyDown(document.body, { key: 'p' });
     fireEvent.keyUp(document.body, { key: 'p' });
-    expect(mockVoice.stop).toHaveBeenCalled();
+    expect(mockVoice.endUtterance).toHaveBeenCalled();
+    expect(mockVoice.stop).not.toHaveBeenCalled();
+  });
+
+  it('ends the utterance rather than the session on push-to-talk release', () => {
+    resetVoice({ status: 'listening' });
+    renderPanel();
+    const ptt = screen.getByTestId('voice-ptt-button');
+    fireEvent.pointerDown(ptt);
+    fireEvent.pointerUp(ptt);
+    expect(mockVoice.endUtterance).toHaveBeenCalledTimes(1);
+    expect(mockVoice.stop).not.toHaveBeenCalled();
+  });
+
+  it('shows the session summary and pending action after a session ends', () => {
+    const getSessionSummary = jest.fn(() => ({
+      conversationId: 'conv-1',
+      summary: 'Voice session: 2 exchanges.',
+      actionItems: ['send the report'],
+      language: 'en',
+    }));
+    const getPendingAction = jest.fn(() => ({
+      actionId: 'a1',
+      streamId: 'conv-1',
+      payload: {
+        type: 'tool_approval',
+        action_requests: [{ tool_call_id: 't1', name: 'send_email' }],
+        review_configs: [],
+      },
+    }));
+    const turn = Object.assign(jest.fn(), { getSessionSummary, getPendingAction });
+    const store = createStore();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <RecoilRoot>
+        <JotaiProvider store={store}>{children}</JotaiProvider>
+      </RecoilRoot>
+    );
+    resetVoice({
+      status: 'listening',
+      transcripts: [
+        { id: 'u1', role: 'user', text: 'send it', final: true, at: 1 },
+        { id: 'a1', role: 'assistant', text: 'Done.', final: true, at: 2 },
+      ],
+    });
+    const lines = [
+      { id: 'u1', role: 'user' as const, text: 'send it', final: true, at: 1 },
+      { id: 'a1', role: 'assistant' as const, text: 'Done.', final: true, at: 2 },
+    ];
+    const { rerender } = render(<VoicePanel turn={turn as never} />, { wrapper });
+    resetVoice({ status: 'idle', transcripts: lines });
+    rerender(<VoicePanel turn={turn as never} />);
+    const panel = screen.getByTestId('voice-session-summary');
+    expect(panel).toHaveTextContent('Voice session: 2 exchanges.');
+    expect(panel).toHaveTextContent('send the report');
+    expect(panel).toHaveTextContent('send email');
+    expect(panel).not.toHaveTextContent('Allow');
+    expect(screen.getByTestId('voice-pending-action-link')).toHaveAttribute('href', '/c/new');
+  });
+
+  it('hides visual controls when the server reports voice.visual disabled', async () => {
+    const { voiceFetch } = jest.requireMock('~/components/Voice/authFetch') as {
+      voiceFetch: jest.Mock;
+    };
+    voiceFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ remainingSeconds: 60, features: { visual: false } }),
+    });
+    resetVoice();
+    renderPanel();
+    await waitFor(() => expect(voiceFetch).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.queryByTestId('voice-live-controls')).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('button', { name: LIVE_LABELS.cameraStart })).not.toBeInTheDocument();
+    voiceFetch.mockImplementation(() => new Promise(() => undefined));
   });
 
   it('offers retry for a failed turn while the session is still live', () => {

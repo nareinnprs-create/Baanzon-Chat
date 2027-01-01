@@ -26,9 +26,9 @@ import {
   voiceToolCallsAtom,
   voiceVoicesAtom,
 } from '~/components/Voice/atoms';
+import { VOICE_LABELS as L, formatVoiceLabel } from '~/components/Voice/labels';
 import { createVoiceActivityDetector } from '~/utils/voice/vad';
 import { adoptPrimedContexts } from '~/utils/voice/primeAudio';
-import { VOICE_LABELS as L } from '~/components/Voice/labels';
 import { VOICE_PROTOCOL } from '~/components/Voice/types';
 import { ChatContext } from '~/Providers/ChatContext';
 import { mapMicError } from '~/utils/voice/devices';
@@ -229,7 +229,11 @@ export interface VoiceRealtimeHandle {
   confirmTool: (callId: string, approved: boolean) => void;
 }
 
-/** Best-effort spoken prompt; visible banner is the authoritative control. */
+/**
+ * Best-effort localized spoken prompt; the visible banner is the authoritative
+ * control. Spoken yes/no parsing is not performed over the WS lane: the user
+ * approves/rejects explicitly with the buttons (or in chat).
+ */
 function announceToolApproval(toolName: string, reason: string): void {
   try {
     if (
@@ -240,7 +244,8 @@ function announceToolApproval(toolName: string, reason: string): void {
       return;
     }
     const readable = toolName.replace(/_/g, ' ');
-    const utterance = new SpeechSynthesisUtterance(`${readable} needs approval. ${reason}`);
+    const text = formatVoiceLabel('toolApprovalSpoken', { tool: readable, reason });
+    const utterance = new SpeechSynthesisUtterance(text);
     window.speechSynthesis.speak(utterance);
   } catch {
     /* optional announcement; never block approval UI */
@@ -287,6 +292,9 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
   const selectedVoiceRef = useRef(selectedVoice);
   selectedVoiceRef.current = selectedVoice;
   const muted = useAtomValue(voiceMutedAtom);
+  const status = useAtomValue(voiceStatusAtom);
+  const statusRef = useRef(status);
+  statusRef.current = status;
 
   const setStatus = useSetAtom(voiceStatusAtom);
   const setMuted = useSetAtom(voiceMutedAtom);
@@ -459,6 +467,10 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
 
   const setHolding = useCallback((holding: boolean) => {
     holdingRef.current = holding;
+    const ws = refs.current.ws;
+    if (!refs.current.ended && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'hold', holding } satisfies RealtimeClientMessage));
+    }
   }, []);
 
   const confirmTool = useCallback(
@@ -778,10 +790,6 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
           holdingRef.current = msg.mode !== 'hold-to-talk';
           return;
         }
-        case 'tts-mode': {
-          // Informational only: the server synthesizes every language.
-          return;
-        }
         case 'pong':
           return;
         case 'error': {
@@ -915,18 +923,16 @@ export function useVoiceRealtime(onEnd: () => void): VoiceRealtimeHandle {
           }
           const level = Math.sqrt(sum / buf.length);
           setMicLevel(Math.min(1, level * 4));
-          // Barge-in: only while the reply is playing.
-          setStatus((prev) => {
-            if (prev === 'speaking') {
-              const event = refs.current.vad?.push(level);
-              if (event === 'speech-start') {
-                send({ type: 'barge-in' });
-                clearPlayback();
-                setBargeIn(true);
-              }
+          // Barge-in side effects stay outside the setStatus updater so React
+          // strict/double invocation can never send duplicate frames.
+          if (statusRef.current === 'speaking') {
+            const event = refs.current.vad?.push(level);
+            if (event === 'speech-start') {
+              send({ type: 'barge-in' });
+              clearPlayback();
+              setBargeIn(true);
             }
-            return prev;
-          });
+          }
         }, LEVEL_TICK_MS);
       } catch (err) {
         const code = mapMicError(err);

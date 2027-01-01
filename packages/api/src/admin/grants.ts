@@ -158,7 +158,14 @@ export function createAdminGrantsHandlers(deps: AdminGrantsDeps): {
     }
   }
 
+  const manageGrantsCapability = ((
+    SystemCapabilities as unknown as Record<string, SystemCapability>
+  ).MANAGE_GRANTS ?? 'manage:grants') as SystemCapability;
   const MANAGE_CAPABILITY_BY_TYPE: Record<GrantPrincipalType, SystemCapability> = {
+    [PrincipalType.ROLE]: manageGrantsCapability,
+  };
+  /** Legacy capability accepted for deployments seeded before MANAGE_GRANTS existed. */
+  const LEGACY_MANAGE_CAPABILITY_BY_TYPE: Record<GrantPrincipalType, SystemCapability> = {
     [PrincipalType.ROLE]: SystemCapabilities.MANAGE_ROLES,
   };
 
@@ -211,6 +218,11 @@ export function createAdminGrantsHandlers(deps: AdminGrantsDeps): {
     }
     if (!principalId) {
       return 'Principal ID is required';
+    }
+    const trimmed = principalId.trim();
+    const hasControlChar = [...trimmed].some((ch) => ch.charCodeAt(0) < 0x20);
+    if (!trimmed || trimmed.length > 100 || /\s/.test(trimmed) || hasControlChar) {
+      return 'Invalid principal ID';
     }
     return null;
   }
@@ -384,12 +396,13 @@ export function createAdminGrantsHandlers(deps: AdminGrantsDeps): {
       const principals = await resolvePrincipals(caller);
 
       const manageCap = MANAGE_CAPABILITY_BY_TYPE[principalType];
+      const legacyManageCap = LEGACY_MANAGE_CAPABILITY_BY_TYPE[principalType];
       const held = await getHeldCapabilities({
         principals,
-        capabilities: [manageCap, capability],
+        capabilities: [manageCap, legacyManageCap, capability],
         tenantId,
       });
-      if (!held.has(manageCap)) {
+      if (!held.has(manageCap) && !held.has(legacyManageCap)) {
         return res.status(403).json({ error: 'Insufficient permissions' });
       }
       if (!held.has(capability)) {
@@ -477,7 +490,16 @@ export function createAdminGrantsHandlers(deps: AdminGrantsDeps): {
       const { tenantId } = caller;
       const principals = await resolvePrincipals(caller);
       const manageCap = MANAGE_CAPABILITY_BY_TYPE[principalType as GrantPrincipalType];
-      if (!(await hasCapabilityForPrincipals({ principals, capability: manageCap, tenantId }))) {
+      const legacyManageCap = LEGACY_MANAGE_CAPABILITY_BY_TYPE[principalType as GrantPrincipalType];
+      const allowed =
+        (await hasCapabilityForPrincipals({ principals, capability: manageCap, tenantId })) ||
+        (legacyManageCap !== manageCap &&
+          (await hasCapabilityForPrincipals({
+            principals,
+            capability: legacyManageCap,
+            tenantId,
+          })));
+      if (!allowed) {
         return res.status(403).json({ error: 'Insufficient permissions' });
       }
 

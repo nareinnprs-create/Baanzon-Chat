@@ -273,7 +273,7 @@ export default function SlidesEditor({ content, onChange }: SlidesEditorProps) {
                   <Input
                     aria-label={t(L.slideImageUrlLabel)}
                     value={activeSlide.image?.url ?? ''}
-                    placeholder="https://... or data:image/..."
+                    placeholder={t(L.blockImageUrlPlaceholder)}
                     onChange={(event) =>
                       onChange(
                         updateSlide(content, activeSlide.id, {

@@ -42,7 +42,11 @@ export interface DeepResearchExecutor {
     onProgress?: StepProgressCallback,
   ): Promise<ResearchStepResult>;
   /** Compile the finished plan into a report. */
-  buildReport(plan: ResearchPlan, signal: AbortSignal): Promise<ResearchReport>;
+  buildReport(
+    plan: ResearchPlan,
+    signal: AbortSignal,
+    context?: { runId?: string | null },
+  ): Promise<ResearchReport>;
   /** Answer a follow-up question from the finished report. */
   askReport(report: ResearchReport, question: string, signal: AbortSignal): Promise<string>;
 }

@@ -8,6 +8,7 @@ import {
   createFileUserExportStorage,
   createMemoryUserExportStore,
   createMongoUserExportCollector,
+  createS3UserExportStorage,
   createUserExportHandlers,
   createUserExportQueue,
 } from './export';
@@ -139,6 +140,93 @@ describe('user export queue', () => {
     await expect(storage.write('../escape.json', '{}')).rejects.toThrow(/Invalid/);
     await expect(storage.read('nested/file.json')).rejects.toThrow(/Invalid/);
     await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('resumes pending jobs and resets interrupted processing jobs at boot', async () => {
+    const store = createMemoryUserExportStore();
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'user-export-test-'));
+    const storage = createFileUserExportStorage(dir);
+    const collect = jest.fn(async (userId: string) => ({ profile: { id: userId } }));
+    store.insert({
+      id: 'exp-pending',
+      userId: 'user-1',
+      status: 'pending',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    store.insert({
+      id: 'exp-processing',
+      userId: 'user-2',
+      status: 'processing',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      startedAt: '2026-01-01T00:00:01.000Z',
+    });
+    const queue = createUserExportQueue({ store, storage, collect });
+    await expect(queue.resumePending()).resolves.toBe(2);
+    await queue.drain();
+    expect(collect).toHaveBeenCalledTimes(2);
+    expect(await queue.getStatus('user-1', 'exp-pending')).toMatchObject({ status: 'completed' });
+    expect(await queue.getStatus('user-2', 'exp-processing')).toMatchObject({
+      status: 'completed',
+    });
+    await expect(queue.resumePending()).resolves.toBe(0);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it('stores exports in object storage with confined keys', async () => {
+    const objects = new Map<string, string>();
+    const commands: Array<{ kind: string; input: Record<string, unknown> }> = [];
+    class PutObjectCommand {
+      kind = 'put';
+      constructor(public input: Record<string, unknown>) {}
+    }
+    class GetObjectCommand {
+      kind = 'get';
+      constructor(public input: Record<string, unknown>) {}
+    }
+    class DeleteObjectCommand {
+      kind = 'delete';
+      constructor(public input: Record<string, unknown>) {}
+    }
+    class S3Client {
+      async send(command: unknown) {
+        const { kind, input } = command as { kind: string; input: Record<string, unknown> };
+        commands.push({ kind, input });
+        const key = String(input.Key);
+        if (kind === 'put') {
+          objects.set(key, String(input.Body));
+          return {};
+        }
+        if (kind === 'get') {
+          const value = objects.get(key);
+          if (value == null) throw new Error('NoSuchKey');
+          return { Body: { transformToString: async () => value } };
+        }
+        objects.delete(key);
+        return {};
+      }
+    }
+    const storage = createS3UserExportStorage({
+      bucket: 'exports-bucket',
+      prefix: 'tenant/exports',
+      client: new S3Client(),
+      sdk: {
+        S3Client: S3Client as never,
+        PutObjectCommand: PutObjectCommand as never,
+        GetObjectCommand: GetObjectCommand as never,
+        DeleteObjectCommand: DeleteObjectCommand as never,
+      },
+    });
+    const written = await storage.write('user-1-exp.json', '{"ok":true}');
+    expect(written).toEqual({ fileName: 'user-1-exp.json', sizeBytes: 11 });
+    expect(objects.get('tenant/exports/user-1-exp.json')).toBe('{"ok":true}');
+    expect(await storage.read('user-1-exp.json')).toBe('{"ok":true}');
+    await storage.remove('user-1-exp.json');
+    expect(objects.size).toBe(0);
+    await storage.remove('missing.json');
+    await expect(storage.write('../escape.json', '{}')).rejects.toThrow(/Invalid/);
+    expect(commands[0].input).toMatchObject({ Bucket: 'exports-bucket' });
   });
 });
 

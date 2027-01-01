@@ -13,6 +13,9 @@ import {
   type VoiceRedisLike,
 } from './metering';
 import {
+  ORB_CONTEXT_TTL_SECONDS,
+  mintOrbContextToken,
+  sessionTokenTtlSeconds,
   signVoiceSessionToken,
   signVoiceContextToken,
   verifyVoiceToken,
@@ -275,6 +278,20 @@ describe('voice tokens (V-19)', () => {
     });
     expect(verifyVoiceContextToken(scribe.token, SECRET, 'orb')).toBeNull();
     expect(verifyVoiceToken(scribe.token, SECRET)).toBeNull();
+  });
+
+  it('extends session-token TTL to cover maxSessionMs and shares one orb mint helper', () => {
+    expect(sessionTokenTtlSeconds()).toBe(120);
+    expect(sessionTokenTtlSeconds(60_000)).toBe(120);
+    expect(sessionTokenTtlSeconds(30 * 60 * 1000)).toBe(1800);
+    expect(sessionTokenTtlSeconds(120_000)).toBe(120);
+    const orb = mintOrbContextToken({ userId: 'u1', secret: SECRET });
+    expect(orb).toBeTruthy();
+    const verified = verifyVoiceContextToken(orb, SECRET, 'orb');
+    expect(verified).toMatchObject({ userId: 'u1', purpose: 'orb' });
+    const decoded = jwt.decode(orb as string) as { exp: number; iat: number };
+    expect(decoded.exp - decoded.iat).toBe(ORB_CONTEXT_TTL_SECONDS);
+    expect(mintOrbContextToken({ userId: 'u1' })).toBeUndefined();
   });
 });
 
@@ -1052,6 +1069,36 @@ describe('voice session hardening (V-19/V-21/V-23/V-27/V-28/V-30)', () => {
       expect(synth).toHaveBeenCalled();
       expect(client.sends.some((s) => Buffer.isBuffer(s))).toBe(true);
     }
+  });
+
+  it('enforces hold-to-talk server-side and honors serverBargeIn=false', async () => {
+    jest.useFakeTimers();
+    const stt = fakeStt();
+    const { deps } = makeDeps({
+      config: { ...DEFAULT_VOICE_CONFIG, serverBargeIn: false },
+      createStt: stt.open,
+    });
+    const gateway = createVoiceGateway(deps);
+    const client = fakeSocket();
+    await gateway.handleConnection(client.ws, { token: 'jwt' });
+    client.emitMessage(JSON.stringify({ type: 'mode', mode: 'hold-to-talk' }));
+    client.emitMessage(Buffer.from('pcm-a'), true);
+    expect(stt.audio).toHaveLength(0);
+    client.emitMessage(JSON.stringify({ type: 'hold', holding: true }));
+    client.emitMessage(Buffer.from('pcm-b'), true);
+    expect(stt.audio).toHaveLength(1);
+    client.emitMessage(JSON.stringify({ type: 'hold', holding: false }));
+    client.emitMessage(Buffer.from('pcm-c'), true);
+    expect(stt.audio).toHaveLength(1);
+
+    // serverBargeIn=false: start-of-turn while speaking must not interrupt.
+    client.emitMessage(JSON.stringify({ type: 'mode', mode: 'hands-free' }));
+    stt.fire({ kind: 'end-of-turn', text: 'hello' });
+    await jest.advanceTimersByTimeAsync(10);
+    stt.fire({ kind: 'start-of-turn' });
+    const msgs = client.json();
+    expect(msgs.some((m) => m.type === 'interrupted')).toBe(false);
+    expect(msgs.some((m) => m.type === 'barge_in')).toBe(false);
   });
 
   it('orders bounded TTS queue emission and cancels pending work', async () => {

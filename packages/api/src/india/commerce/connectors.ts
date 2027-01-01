@@ -213,6 +213,8 @@ export interface ConnectorStatus {
   connected: boolean;
   connectionId: string | null;
   connectedAt: string | null;
+  credentialExpiresAt?: string | null;
+  credentialsExpired?: boolean;
 }
 
 export interface IndiaConnectorConnection {
@@ -223,9 +225,68 @@ export interface IndiaConnectorConnection {
   mode: ConnectorMode;
   accountLabel: string | null;
   connectedAt: string | null;
+  credentialExpiresAt?: string | null;
+  credentialKeys?: string[];
   disconnectedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
+}
+
+const CREDENTIAL_VALUE_MAX = 4096;
+
+function parseCredentialExpiry(body: Record<string, unknown> | undefined): {
+  raw: string | null;
+  date: Date | null;
+} {
+  const candidate = body?.credentialExpiresAt ?? body?.expiresAt ?? body?.tokenExpiresAt;
+  if (candidate === undefined || candidate === null || candidate === '') {
+    return { raw: null, date: null };
+  }
+  if (typeof candidate !== 'string' && typeof candidate !== 'number') {
+    throw new CommerceError(400, 'credentialExpiresAt must be an ISO date');
+  }
+  const parsed = new Date(candidate);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new CommerceError(400, 'credentialExpiresAt must be a valid date');
+  }
+  return { raw: parsed.toISOString(), date: parsed };
+}
+
+function validateConnectorCredentials(body: Record<string, unknown> | undefined): string[] {
+  const raw = body?.credentials ?? body?.credential;
+  if (raw === undefined || raw === null) {
+    return [];
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new CommerceError(400, 'credentials must be an object of credential fields');
+  }
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length === 0) {
+    throw new CommerceError(400, 'credentials must include at least one field');
+  }
+  const keys: string[] = [];
+  for (const [key, value] of entries) {
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(key)) {
+      throw new CommerceError(400, `Invalid credential field name: ${key}`);
+    }
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new CommerceError(400, `Credential field "${key}" must be a non-empty string`);
+    }
+    if (value.length > CREDENTIAL_VALUE_MAX) {
+      throw new CommerceError(400, `Credential field "${key}" is too long`);
+    }
+    keys.push(key);
+  }
+  return keys;
+}
+
+function isConnectionExpired(
+  connection: IndiaConnectorConnection | null,
+  now = new Date(),
+): boolean {
+  if (!connection?.credentialExpiresAt) return false;
+  const expires = new Date(connection.credentialExpiresAt);
+  return !Number.isNaN(expires.getTime()) && expires.getTime() <= now.getTime();
 }
 
 function findConnector(providerId: string): IndiaConnectorDefinition {
@@ -300,9 +361,11 @@ function buildStatus(
     configured: state.configured,
     missingEnvKeys: state.missingEnvKeys,
     mode: state.mode,
-    connected: connection?.status === 'connected',
+    connected: connection?.status === 'connected' && !isConnectionExpired(connection),
     connectionId: connection?.id ?? null,
     connectedAt: connection?.status === 'connected' ? connection.connectedAt : null,
+    credentialExpiresAt: connection?.credentialExpiresAt ?? null,
+    credentialsExpired: isConnectionExpired(connection),
   };
 }
 
@@ -362,6 +425,14 @@ export async function connectIndiaConnector(params: {
       `${connector.name} is not configured. Set ${state.missingEnvKeys.join(', ')} on the server.`,
     );
   }
+  const credentialKeys = validateConnectorCredentials(params.body);
+  const expiry = parseCredentialExpiry(params.body);
+  if (expiry.date && expiry.date.getTime() <= now.getTime()) {
+    throw new CommerceError(400, 'Connector credentials are already expired', {
+      code: 'connector_credentials_expired',
+      credentialExpiresAt: expiry.raw,
+    });
+  }
 
   const accountLabel =
     typeof params.body?.accountLabel === 'string' && params.body.accountLabel.trim()
@@ -377,6 +448,8 @@ export async function connectIndiaConnector(params: {
     mode: state.mode,
     accountLabel,
     connectedAt: now.toISOString(),
+    credentialExpiresAt: expiry.raw,
+    ...(credentialKeys.length > 0 ? { credentialKeys } : {}),
     disconnectedAt: null,
   };
   const record = existing
@@ -1235,6 +1308,16 @@ export async function executeIndiaConnector(params: {
   const connection = await findConnection(params.db, params.userId, connector.id);
   if (!connection || connection.status !== 'connected') {
     throw new CommerceError(409, `${connector.name} is not connected`);
+  }
+  if (isConnectionExpired(connection)) {
+    throw new CommerceError(
+      409,
+      `${connector.name} credentials have expired. Reconnect the connector.`,
+      {
+        code: 'connector_credentials_expired',
+        credentialExpiresAt: connection.credentialExpiresAt ?? null,
+      },
+    );
   }
   const safeParams =
     params.body?.params &&

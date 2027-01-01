@@ -7,6 +7,7 @@
 > **Current status (2026-12-19).** The ledger below is the 2026-10-18 snapshot;
 > later work on `b1` (committed through `29c2228d6`, one final gap-fix batch
 > current batch resolved its remaining engineering gaps:
+>
 > - **CI / validation matrix:** full Validate/Build/Typecheck/Lint/Security matrix
 >   green at `29c2228d6`; coverage gate enforced.
 > - **Tenant link:** project→workspace link shipped (`chatProject.ts` `workspace`
@@ -56,27 +57,66 @@
 > native translation review (`I2`). Details: `docs/launch-readiness.md` §"What is
 > still open".
 
+> **Reconciliation 2027-01-02 (branch `b1`, HEAD `27003addf`).** Historical
+> phase evidence below is kept as written; these previously deferred items were
+> verified shipped in the working tree during the 100% completion docs pass:
+>
+> - **Skill tree:** backend routes `/api/skills/:id/tree*`
+>   (`api/server/routes/skills.js`, `packages/api/src/skills/tree.ts`) and client
+>   entry `SkillsView` rendering `SkillTreeWorkspace`; `dataService` helpers hit
+>   the real endpoints. (Stale source comments in `tree-queries.ts` /
+>   `tree-mutations.ts` still say "stub"; docs no longer repeat that claim.)
+> - **Data Lab Python:** `PythonPanel` rendered in `DataLabView`, calling
+>   `runDataLabPython` (`POST /api/datalab/python`).
+> - **Canvas / Artifacts:** `CanvasRoute` wires backend restore/compare/export/
+>   delete (`createCanvasArtifactActions`, optimistic `expectedVersion`);
+>   `ArtifactLibrary`/`ArtifactsRoute` provide list/gallery/revision UI.
+> - **File viewer:** `/files?fileId=...` (`FilesRoute`) previews/downloads files;
+>   search file hits navigate there.
+> - **Memory:** panel shows/edits source/confidence/expiry/metadata, expiring
+>   soon, project filter and temporary-chat preference; temp-chat exclusion is
+>   wired into agent memory injection (`packages/api/src/agents/memory.ts`).
+> - **Notifications digest:** localized for 18 locales
+>   (`packages/api/src/notifications/digest.ts`) with Redis or shared DB
+>   cross-replica lock (`api/server/services/Notifications/handlers.js`).
+> - **Deep Research:** server export wired in `ReportView` and
+>   `DeepResearchHistory` (local fallback retained).
+> - **Model routing:** custom endpoint requests reaching the gateway route
+>   through `routeRequestModel` in `gatewayFailover.resolveGatewayRoute`.
+> - **Other verified:** media analysis panel (`MediaAnalysisPanel`); workflow
+>   approval gate, step retries and shared controller store; subagent handoff
+>   hook in `agents/run.ts`; locale key parity 58 bundles x 6,200 keys at the
+>   snapshot (i18n sync was still in progress; re-run `--check` after it lands).
+>
+> **Still external / not exercised:** human native translation review, live
+> Code API sandbox, live SMTP/web-push (VAPID), live search/crawl and LLM
+> providers, real IdP/SCIM/SAML, Redis/multi-replica soak, physical-device QA,
+> native signing/builds, Play Console actions, legal certifications, dependency
+> majors. Organization-level seat billing was not found at this snapshot (only
+> org-scoped plan entitlements and India plan seat allocation); see
+> `docs/enterprise-readiness.md`.
+
 ---
 
 ## 0. Owner decisions (locked)
 
-| ID  | Decision                                                       | Resolution                                                                                                                                                                                                                                                             |
-| --- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ID  | Decision                                                       | Resolution                                                                                                                                                                                                                                                                |
+| --- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A1  | Licensing for subscription business (FREE/LITE/PRO/ENTERPRISE) | **MIT** for the Baanzon Chat fork base (attribution required by upstream), **proprietary "Baanzon" terms** for Baanzon-original additions; unify the 4-way conflicting metadata (root `ISC`, MIT `LICENSE`, package `ISC`, data-schemas MIT). Add `NOTICE`/`ATTRIBUTION`. |
-| A2  | `HELP_AND_FAQ_URL`                                             | `https://baanzonchat.opraiz.com`                                                                                                                                                                                                                                       |
-| A3  | `semanticSearch`                                               | **Wire it** (embedder + semantic client injection; keyword fallback guaranteed)                                                                                                                                                                                        |
-| A4  | Data engine for 28 §45 entities                                | **MongoDB primary (existing, mature) + PostgreSQL/pgvector as the durable vector store** for RAG. Lowest migration risk + durable RAG.                                                                                                                                 |
-| A5  | Data Lab sandbox                                               | **Ship `attached` now; build `managed` in Phase 7.**                                                                                                                                                                                                                   |
-| A6  | `bun.lock` + 15 `b:*` scripts                                  | **Delete** (npm is the install of record)                                                                                                                                                                                                                              |
-| A7  | RAG default                                                    | **Enabled by default with keyword fallback + global kill switch + rate limiting**                                                                                                                                                                                      |
-| A8  | Error tracking                                                 | **Self-hosted, OpenTelemetry-first** (Sentry-compatible DSN optional; no vendor lock-in). Errors stay inside the deployment unless a DSN is configured.                                                                                                                |
-| A9  | Skill tree                                                     | **Wire phase-2** (backend endpoints + UI)                                                                                                                                                                                                                              |
-| A10 | Sandbox ruling                                                 | **`attached` now, `managed` later** (matches A5)                                                                                                                                                                                                                       |
-| A11 | Persisted identifiers (MIME types)                             | **Freeze** — do not rename without a migration; record in ADR-002                                                                                                                                                                                                      |
-| A12 | Embeddings provider                                            | **OpenAI-compatible `/embeddings` via injected client** (works with OpenAI, Azure, Ollama, vLLM, LiteLLM); configurable                                                                                                                                                |
-| A13 | Admin panel                                                    | **Vendor/rebrand + pin**; require `ADMIN_PANEL_SESSION_SECRET`                                                                                                                                                                                                         |
-| A14 | Registration                                                   | **Invite/registration policy configurable; email verification required in production**                                                                                                                                                                                 |
-| A15 | Trackers                                                       | **Collapse** `needtodo.md` / `buildscope.md` / `approval-batches.md` / `postgres-decision.md` → single `ROADMAP.md`                                                                                                                                                    |
+| A2  | `HELP_AND_FAQ_URL`                                             | `https://baanzonchat.opraiz.com`                                                                                                                                                                                                                                          |
+| A3  | `semanticSearch`                                               | **Wire it** (embedder + semantic client injection; keyword fallback guaranteed)                                                                                                                                                                                           |
+| A4  | Data engine for 28 §45 entities                                | **MongoDB primary (existing, mature) + PostgreSQL/pgvector as the durable vector store** for RAG. Lowest migration risk + durable RAG.                                                                                                                                    |
+| A5  | Data Lab sandbox                                               | **Ship `attached` now; build `managed` in Phase 7.**                                                                                                                                                                                                                      |
+| A6  | `bun.lock` + 15 `b:*` scripts                                  | **Delete** (npm is the install of record)                                                                                                                                                                                                                                 |
+| A7  | RAG default                                                    | **Enabled by default with keyword fallback + global kill switch + rate limiting**                                                                                                                                                                                         |
+| A8  | Error tracking                                                 | **Self-hosted, OpenTelemetry-first** (Sentry-compatible DSN optional; no vendor lock-in). Errors stay inside the deployment unless a DSN is configured.                                                                                                                   |
+| A9  | Skill tree                                                     | **Wire phase-2** (backend endpoints + UI)                                                                                                                                                                                                                                 |
+| A10 | Sandbox ruling                                                 | **`attached` now, `managed` later** (matches A5)                                                                                                                                                                                                                          |
+| A11 | Persisted identifiers (MIME types)                             | **Freeze** — do not rename without a migration; record in ADR-002                                                                                                                                                                                                         |
+| A12 | Embeddings provider                                            | **OpenAI-compatible `/embeddings` via injected client** (works with OpenAI, Azure, Ollama, vLLM, LiteLLM); configurable                                                                                                                                                   |
+| A13 | Admin panel                                                    | **Vendor/rebrand + pin**; require `ADMIN_PANEL_SESSION_SECRET`                                                                                                                                                                                                            |
+| A14 | Registration                                                   | **Invite/registration policy configurable; email verification required in production**                                                                                                                                                                                    |
+| A15 | Trackers                                                       | **Collapse** `needtodo.md` / `buildscope.md` / `approval-batches.md` / `postgres-decision.md` → single `ROADMAP.md`                                                                                                                                                       |
 
 Also approved: **build all, fix all, wire all** from the audit (sections B–G of the master audit).
 

@@ -11,6 +11,12 @@ export type SavedRunSummary = {
   citationCount?: number;
 };
 
+export type SavedRunStepCursor = {
+  activeStepId?: string | null;
+  completedStepIds?: string[];
+  updatedAt?: string;
+};
+
 export type SavedRunRecord = {
   id: string;
   topic: string;
@@ -18,6 +24,7 @@ export type SavedRunRecord = {
   templateId?: string;
   plan?: ResearchPlan;
   report?: ResearchReport;
+  stepCursor?: SavedRunStepCursor;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -32,7 +39,19 @@ export interface DeepResearchHistoryApi {
     status?: string;
     plan?: ResearchPlan;
     report?: ResearchReport;
+    stepCursor?: SavedRunStepCursor;
   }): Promise<SavedRunRecord>;
+  update(
+    id: string,
+    patch: {
+      topic?: string;
+      templateId?: string;
+      status?: string;
+      plan?: ResearchPlan;
+      report?: ResearchReport;
+      stepCursor?: SavedRunStepCursor;
+    },
+  ): Promise<SavedRunRecord>;
   exportRun(id: string, format: 'markdown' | 'json'): Promise<string>;
 }
 
@@ -103,6 +122,21 @@ export function createDeepResearchHistoryApi(options: {
         method: 'POST',
         headers: headers(),
         body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        throw await readError(response);
+      }
+      const body = (await response.json()) as { run?: SavedRunRecord };
+      if (!body?.run) {
+        throw new Error('Run was not saved');
+      }
+      return body.run;
+    },
+    async update(id, patch) {
+      const response = await doFetch(`${BASE}/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: headers(),
+        body: JSON.stringify(patch),
       });
       if (!response.ok) {
         throw await readError(response);

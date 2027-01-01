@@ -16,6 +16,9 @@ import {
   unwrapResult,
   useAsync,
 } from './shared';
+import { localizeOrFallback } from '~/components/India/shared/localize';
+import AttendanceImportPanel from './AttendanceImportPanel';
+import { useLocalize } from '~/hooks';
 
 interface Course {
   id: string;
@@ -79,6 +82,8 @@ function formFromCourse(course: Course): CourseForm {
 }
 
 export default function SemesterTab() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [form, setForm] = useState<CourseForm>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -112,7 +117,12 @@ export default function SemesterTab() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form.code.trim() || !form.name.trim()) {
-      setFormError('Course code and course name are required.');
+      setFormError(
+        l(
+          'com_ui_india_student_semester_course_required',
+          'Course code and course name are required.',
+        ),
+      );
       return;
     }
     setSaving(true);
@@ -168,7 +178,11 @@ export default function SemesterTab() {
   const examCountdown = asRec(summary.examCountdown);
 
   if (loading && !data) {
-    return <p className="text-sm text-text-secondary">Loading semester…</p>;
+    return (
+      <p className="text-sm text-text-secondary">
+        {l('com_ui_india_student_semester_loading', 'Loading semester…')}
+      </p>
+    );
   }
 
   return (
@@ -176,47 +190,80 @@ export default function SemesterTab() {
       <ErrorAlert message={error ?? actionError} />
 
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Courses" value={num(summary.courseCount, courses.length)} />
         <Stat
-          label="Total credits"
+          label={l('com_ui_india_student_semester_courses', 'Courses')}
+          value={num(summary.courseCount, courses.length)}
+        />
+        <Stat
+          label={l('com_ui_india_student_semester_total_credits', 'Total credits')}
           value={num(
             summary.totalCredits,
             courses.reduce((sum, c) => sum + c.credits, 0),
           )}
         />
-        <Stat label="Attendance" value={`${num(attendance.percent, 0)}%`} />
-        <Stat label="CGPA" value={num(academics.cgpa, 0)} />
-        <Stat label="Backlogs" value={num(academics.backlogCount, 0)} />
-        <Stat label="Safe to skip" value={num(attendance.safeToSkipTotal, 0)} />
+        <Stat
+          label={l('com_ui_india_student_semester_attendance', 'Attendance')}
+          value={`${num(attendance.percent, 0)}%`}
+        />
+        <Stat
+          label={l('com_ui_india_student_semester_cgpa', 'CGPA')}
+          value={num(academics.cgpa, 0)}
+        />
+        <Stat
+          label={l('com_ui_india_student_semester_backlogs', 'Backlogs')}
+          value={num(academics.backlogCount, 0)}
+        />
+        <Stat
+          label={l('com_ui_india_student_semester_safe_to_skip', 'Safe to skip')}
+          value={num(attendance.safeToSkipTotal, 0)}
+        />
       </div>
 
       {num(attendance.belowMinimumCount, 0) > 0 ? (
         <Notice variant="warning">
-          {num(attendance.belowMinimumCount, 0)} course(s) below the{' '}
-          {num(attendance.minimumPercent, 75)}% attendance minimum.
+          {num(attendance.belowMinimumCount, 0)}{' '}
+          {l('com_ui_india_student_semester_courses_below_minimum', 'course(s) below the')}{' '}
+          {num(attendance.minimumPercent, 75)}%{' '}
+          {l('com_ui_india_student_semester_attendance_minimum', 'attendance minimum.')}
         </Notice>
       ) : null}
       {examCountdown.name ? (
         <Notice variant="info">
-          Next exam: {str(examCountdown.name)} in {num(examCountdown.daysLeft, 0)} day(s).
-          {load.level ? ` Study load: ${str(load.level)}.` : ''}
+          {l('com_ui_india_student_semester_next_exam', 'Next exam:')} {str(examCountdown.name)}{' '}
+          {l('com_ui_india_student_semester_in', 'in')} {num(examCountdown.daysLeft, 0)}{' '}
+          {l('com_ui_india_student_semester_days', 'day(s).')}
+          {load.level
+            ? ` ${l('com_ui_india_student_semester_study_load', 'Study load:')} ${str(load.level)}.`
+            : ''}
         </Notice>
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Card title="Courses">
+        <Card title={l('com_ui_india_student_semester_courses', 'Courses')}>
           {courses.length === 0 ? (
-            <p className="text-sm text-text-secondary">No courses added yet.</p>
+            <p className="text-sm text-text-secondary">
+              {l('com_ui_india_student_semester_no_courses', 'No courses added yet.')}
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-border-light text-xs uppercase text-text-secondary">
                   <tr>
-                    <th className="py-2 pr-3">Course</th>
-                    <th className="py-2 pr-3">Credits</th>
-                    <th className="py-2 pr-3">Attendance</th>
-                    <th className="py-2 pr-3">Marks</th>
-                    <th className="py-2 pr-3">Actions</th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_student_semester_course_column', 'Course')}
+                    </th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_student_semester_credits_column', 'Credits')}
+                    </th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_student_semester_attendance', 'Attendance')}
+                    </th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_student_semester_marks_column', 'Marks')}
+                    </th>
+                    <th className="py-2 pr-3">
+                      {l('com_ui_india_student_semester_actions_column', 'Actions')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -237,7 +284,7 @@ export default function SemesterTab() {
                         {course.marks} / {course.internalMarks}
                         {course.backlog ? (
                           <span className="ml-1 rounded bg-status-error-subtle px-1.5 py-0.5 text-xs text-status-error">
-                            Backlog
+                            {l('com_ui_india_student_semester_backlog_badge', 'Backlog')}
                           </span>
                         ) : null}
                       </td>
@@ -249,16 +296,19 @@ export default function SemesterTab() {
                             variant="outline"
                             onClick={() => handleEdit(course)}
                           >
-                            Edit
+                            {l('com_ui_india_student_semester_edit', 'Edit')}
                           </Button>
                           <Button
                             type="button"
                             size="sm"
                             variant="destructive"
                             onClick={() => handleDelete(course)}
-                            aria-label={`Delete ${course.name}`}
+                            aria-label={l(
+                              'com_ui_india_student_semester_delete_course',
+                              `Delete ${course.name}`,
+                            )}
                           >
-                            Delete
+                            {l('com_ui_india_student_semester_delete', 'Delete')}
                           </Button>
                         </div>
                       </td>
@@ -270,29 +320,35 @@ export default function SemesterTab() {
           )}
         </Card>
 
-        <Card title={editingId ? 'Edit course' : 'Add course'}>
+        <Card
+          title={
+            editingId
+              ? l('com_ui_india_student_semester_edit_course', 'Edit course')
+              : l('com_ui_india_student_semester_add_course', 'Add course')
+          }
+        >
           <form className="space-y-3" onSubmit={handleSubmit} noValidate>
             <TextField
-              label="Course code"
+              label={l('com_ui_india_student_semester_course_code_label', 'Course code')}
               value={form.code}
               onChange={(v) => setField('code', v)}
               required
             />
             <TextField
-              label="Course name"
+              label={l('com_ui_india_student_semester_course_name_label', 'Course name')}
               value={form.name}
               onChange={(v) => setField('name', v)}
               required
             />
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="Credits"
+                label={l('com_ui_india_student_semester_credits_label', 'Credits')}
                 type="number"
                 value={form.credits}
                 onChange={(v) => setField('credits', v)}
               />
               <TextField
-                label="Exam date"
+                label={l('com_ui_india_student_semester_exam_date_label', 'Exam date')}
                 type="date"
                 value={form.examDate}
                 onChange={(v) => setField('examDate', v)}
@@ -300,13 +356,16 @@ export default function SemesterTab() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="Classes attended"
+                label={l(
+                  'com_ui_india_student_semester_classes_attended_label',
+                  'Classes attended',
+                )}
                 type="number"
                 value={form.attendancePresent}
                 onChange={(v) => setField('attendancePresent', v)}
               />
               <TextField
-                label="Total classes"
+                label={l('com_ui_india_student_semester_total_classes_label', 'Total classes')}
                 type="number"
                 value={form.attendanceTotal}
                 onChange={(v) => setField('attendanceTotal', v)}
@@ -314,37 +373,46 @@ export default function SemesterTab() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="Marks (%)"
+                label={l('com_ui_india_student_semester_marks_label', 'Marks (%)')}
                 type="number"
                 value={form.marks}
                 onChange={(v) => setField('marks', v)}
               />
               <TextField
-                label="Internal marks (%)"
+                label={l(
+                  'com_ui_india_student_semester_internal_marks_label',
+                  'Internal marks (%)',
+                )}
                 type="number"
                 value={form.internalMarks}
                 onChange={(v) => setField('internalMarks', v)}
               />
             </div>
             <CheckboxField
-              label="Backlog"
+              label={l('com_ui_india_student_semester_backlog_label', 'Backlog')}
               checked={form.backlog}
               onChange={(v) => setField('backlog', v)}
             />
             <ErrorAlert message={formError} />
             <div className="flex gap-2">
               <Button type="submit" disabled={saving}>
-                {saving ? 'Saving…' : editingId ? 'Update course' : 'Add course'}
+                {saving
+                  ? l('com_ui_india_student_saving', 'Saving…')
+                  : editingId
+                    ? l('com_ui_india_student_semester_update_course', 'Update course')
+                    : l('com_ui_india_student_semester_add_course', 'Add course')}
               </Button>
               {editingId ? (
                 <Button type="button" variant="outline" onClick={resetForm}>
-                  Cancel
+                  {l('com_ui_india_student_semester_cancel', 'Cancel')}
                 </Button>
               ) : null}
             </div>
           </form>
         </Card>
       </div>
+
+      <AttendanceImportPanel onImported={reload} />
     </div>
   );
 }

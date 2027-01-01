@@ -107,6 +107,40 @@ describe('collab room methods', () => {
     expect(await methods.getCollabRoomForUser(roomId, MEMBER)).toBeNull();
   });
 
+  it('lets only the owner update or delete a room and cascades room data', async () => {
+    const room = await methods.createCollabRoom(OWNER, {
+      name: 'Rename me',
+      members: [{ userId: MEMBER, role: 'editor' }],
+    });
+    const roomId = String(room._id);
+
+    expect(
+      await methods.updateCollabRoom(roomId, MEMBER, { name: 'Hijacked', description: 'nope' }),
+    ).toBeNull();
+    expect(await methods.deleteCollabRoom(roomId, MEMBER)).toBe(false);
+
+    const updated = await methods.updateCollabRoom(roomId, OWNER, {
+      name: 'Renamed',
+      description: 'Updated',
+    });
+    expect(updated).toMatchObject({ name: 'Renamed', description: 'Updated' });
+
+    const archivedAt = new Date('2026-01-02T00:00:00.000Z');
+    const archived = await methods.updateCollabRoom(roomId, OWNER, { archivedAt });
+    expect(archived?.archivedAt?.getTime()).toBe(archivedAt.getTime());
+
+    await methods.createCollabComment(roomId, OWNER, { body: 'Hello' });
+    await methods.upsertCollabPresence(roomId, OWNER, { displayName: 'Owner' });
+    await methods.appendCollabActivity(roomId, OWNER, 'activity', { kind: 'note' });
+
+    expect(await methods.deleteCollabRoom(roomId, OWNER)).toBe(true);
+    expect(await methods.getCollabRoomForUser(roomId, OWNER)).toBeNull();
+    expect(await Comment.countDocuments({ roomId })).toBe(0);
+    expect(await Presence.countDocuments({ roomId })).toBe(0);
+    expect(await Activity.countDocuments({ roomId })).toBe(0);
+    expect(await methods.deleteCollabRoom(roomId, OWNER)).toBe(false);
+  });
+
   it('isolates rooms by tenant', async () => {
     const room = await runAs(TENANT_A, () =>
       methods.createCollabRoom(OWNER, { name: 'Tenant A room' }),

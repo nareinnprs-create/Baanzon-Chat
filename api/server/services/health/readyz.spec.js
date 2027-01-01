@@ -113,11 +113,36 @@ describe('collectReadinessChecks', () => {
       api,
       fetchImpl,
     });
-    expect(result.httpStatus).toBe(200);
+    // Redis is critical when USE_REDIS is enabled, so a Redis failure returns 503.
+    expect(result.httpStatus).toBe(503);
     expect(result.body.status).toBe('degraded');
     expect(result.body.checks.redis).toBe('down');
     expect(result.body.checks.llm).toBe('down');
     expect(result.body.degraded).toEqual(['redis', 'llm']);
+  });
+
+  it('keeps HTTP 200 when Redis is configured but healthy', async () => {
+    process.env.USE_REDIS = 'true';
+    const api = { ioredisClient: { ping: jest.fn(async () => 'PONG') } };
+    const result = await collectReadinessChecks({
+      mongoose: makeMongoose(true),
+      api,
+      fetchImpl: jest.fn(),
+    });
+    expect(result.httpStatus).toBe(200);
+    expect(result.body.status).toBe('ok');
+    expect(result.body.checks.redis).toBe('ok');
+  });
+
+  it('returns 503 when USE_REDIS is enabled and no Redis client is available', async () => {
+    process.env.USE_REDIS = 'true';
+    const result = await collectReadinessChecks({
+      mongoose: makeMongoose(true),
+      api: {},
+      fetchImpl: jest.fn(),
+    });
+    expect(result.httpStatus).toBe(503);
+    expect(result.body.checks.redis).toBe('down');
   });
 
   it('times out hanging optional checks without failing readiness', async () => {

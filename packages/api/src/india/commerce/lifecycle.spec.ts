@@ -543,4 +543,72 @@ describe('recurring renewal, dunning and refund reversal (G1/G2)', () => {
       reverseIndiaCreditGrant({ db: store, userId: OTHER_USER, grantId: granted.grant.id }),
     ).rejects.toMatchObject({ status: 404 });
   });
+
+  it('supports partial refunds and tracks negative credit balance as debt', async () => {
+    const { store } = makeStore();
+    const env = { NODE_ENV: 'test' } as NodeJS.ProcessEnv;
+    const created = await createIndiaUpiPayment({
+      db: store,
+      userId: USER_ID,
+      body: { planId: 'sme-credit-pack' },
+      env,
+      now: NOW,
+    });
+    await verifyIndiaUpiPayment({
+      db: store,
+      userId: USER_ID,
+      body: { paymentId: created.payment.id },
+      env,
+      now: NOW,
+    });
+    expect(await computeIndiaCreditBalance({ db: store, userId: USER_ID })).toBe(600);
+    await store.createIndiaRecord(USER_ID, 'india_credit_usage', {
+      action: 'invoice.create',
+      credits: 500,
+      status: 'committed',
+      referenceId: null,
+      metadata: {},
+      createdAt: NOW.toISOString(),
+    });
+
+    const partial = await reverseIndiaPaymentCredits({
+      db: store,
+      userId: USER_ID,
+      paymentId: created.payment.id,
+      amountInr: 74.5,
+      reason: 'partial_refund',
+      now: new Date('2026-12-27T10:00:00.000Z'),
+    });
+    expect(partial).toMatchObject({
+      ok: true,
+      partial: true,
+      payment: { status: 'partially_refunded', refundedAmountInr: 74.5 },
+      reversedCredits: 300,
+      balance: -200,
+      debt: true,
+    });
+    await expect(
+      reverseIndiaPaymentCredits({
+        db: store,
+        userId: USER_ID,
+        paymentId: created.payment.id,
+        amountInr: 999,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const rest = await reverseIndiaPaymentCredits({
+      db: store,
+      userId: USER_ID,
+      paymentId: created.payment.id,
+      reason: 'rest',
+      now: new Date('2026-12-28T10:00:00.000Z'),
+    });
+    expect(rest).toMatchObject({
+      ok: true,
+      partial: false,
+      payment: { status: 'refunded' },
+      balance: -500,
+      debt: true,
+    });
+  });
 });

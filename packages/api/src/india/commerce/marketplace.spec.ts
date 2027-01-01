@@ -1235,3 +1235,93 @@ describe('marketplace payment status + payout ledger (D15)', () => {
     ).rejects.toMatchObject({ status: 409, details: { code: 'escrow_release_pending' } });
   });
 });
+
+describe('marketplace owner transitions and payout retry', () => {
+  it('lets the owner cancel or complete only, never confirm or set payment', async () => {
+    const { store } = makeStore();
+    const { transitionIndiaExpertBookingAsOwner } = require('./marketplace');
+    const booked = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'Mock', slot: 'Mon 5 PM' },
+      now: new Date('2026-12-26T10:00:00.000Z'),
+    });
+    await expect(
+      transitionIndiaExpertBookingAsOwner({
+        db: store,
+        userId: 'u1',
+        bookingId: booked.booking.id,
+        body: { status: 'confirmed' },
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    const cancelled = await transitionIndiaExpertBookingAsOwner({
+      db: store,
+      userId: 'u1',
+      bookingId: booked.booking.id,
+      body: { status: 'cancelled', reason: 'Schedule clash' },
+    });
+    expect(cancelled.booking).toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'Schedule clash',
+    });
+
+    const second = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'dsa-coach',
+      body: { topic: 'Second', slot: 'Tue 5 PM' },
+    });
+    await updateIndiaExpertBookingStatus({
+      db: store,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { status: 'confirmed' },
+    });
+    const completed = await transitionIndiaExpertBookingAsOwner({
+      db: store,
+      userId: 'u1',
+      bookingId: second.booking.id,
+      body: { status: 'completed' },
+    });
+    expect(completed.booking).toMatchObject({
+      status: 'completed',
+      paymentStatus: 'unpaid',
+    });
+  });
+
+  it('retries only failed payouts back to pending', async () => {
+    const { store } = makeStore();
+    const { retryIndiaExpertPayout } = require('./marketplace');
+    const booked = await bookIndiaExpert({
+      db: store,
+      userId: 'u1',
+      expertId: 'ca-gst-advisor',
+      body: { topic: 'GST' },
+    });
+    await updateIndiaExpertBookingStatus({
+      db: store,
+      userId: 'u1',
+      bookingId: booked.booking.id,
+      body: { paymentStatus: 'paid' },
+    });
+    const pendingRetry = await retryIndiaExpertPayout({
+      db: store,
+      userId: 'u1',
+      bookingId: booked.booking.id,
+    });
+    expect(pendingRetry).toMatchObject({ ok: true, idempotent: true, payoutStatus: 'pending' });
+    await updateIndiaExpertPayoutStatus({
+      db: store,
+      userId: 'u1',
+      bookingId: booked.booking.id,
+      body: { payoutStatus: 'failed', note: 'bank down' },
+    });
+    const retried = await retryIndiaExpertPayout({
+      db: store,
+      userId: 'u1',
+      bookingId: booked.booking.id,
+    });
+    expect(retried).toMatchObject({ ok: true, idempotent: false, payoutStatus: 'pending' });
+  });
+});

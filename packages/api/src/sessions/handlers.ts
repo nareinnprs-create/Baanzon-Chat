@@ -11,14 +11,31 @@ function toIso(value?: Date | string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-function serializeSession(record: SessionRecord): SessionDTO {
+function serializeSession(record: SessionRecord, currentSessionId?: string): SessionDTO {
+  const id = record._id == null ? '' : String(record._id);
   return {
-    id: record._id == null ? '' : String(record._id),
+    id,
     createdAt: toIso(record.createdAt),
     lastSeenAt: toIso(record.lastSeenAt),
     expiresAt: toIso(record.expiration),
     tenantId: record.tenantId,
+    ...(record.deviceId != null ? { deviceId: record.deviceId } : {}),
+    ...(record.deviceName != null ? { deviceName: record.deviceName } : {}),
+    ...(record.platform != null ? { platform: record.platform } : {}),
+    ...(record.os != null ? { os: record.os } : {}),
+    ...(record.browser != null ? { browser: record.browser } : {}),
+    ...(record.userAgent != null ? { userAgent: record.userAgent } : {}),
+    ...(record.ipAddress != null ? { ipAddress: record.ipAddress } : {}),
+    current: currentSessionId != null && id !== '' && id === currentSessionId,
   };
+}
+
+function resolveCurrentSessionId(req: ServerRequest): string | undefined {
+  const raw =
+    (req as { sessionId?: unknown }).sessionId ??
+    (req.user as { sessionId?: unknown } | undefined)?.sessionId ??
+    (req.authInfo as { sessionId?: unknown } | undefined)?.sessionId;
+  return typeof raw === 'string' && raw !== '' ? raw : undefined;
 }
 
 export function createSessionHandlers(deps: SessionDataSource): SessionHandlers {
@@ -38,7 +55,10 @@ export function createSessionHandlers(deps: SessionDataSource): SessionHandlers 
     }
     try {
       const sessions = await deps.listActiveSessions(userId);
-      return res.status(200).json({ sessions: sessions.map(serializeSession) });
+      const currentSessionId = resolveCurrentSessionId(req);
+      return res
+        .status(200)
+        .json({ sessions: sessions.map((session) => serializeSession(session, currentSessionId)) });
     } catch (error) {
       logger.error('[sessions] Error listing sessions', error);
       return res.status(500).json({ error: 'Error listing sessions' });
@@ -73,6 +93,13 @@ export function createSessionHandlers(deps: SessionDataSource): SessionHandlers 
     }
     try {
       const result = await deps.deleteAllUserSessions(userId);
+      if (typeof deps.bumpPasswordVersion === 'function') {
+        try {
+          await deps.bumpPasswordVersion(userId);
+        } catch (error) {
+          logger.error('[sessions] Error bumping passwordVersion after revokeAll', error);
+        }
+      }
       return res.status(200).json({ revoked: result?.deletedCount ?? 0 });
     } catch (error) {
       logger.error('[sessions] Error revoking all sessions', error);

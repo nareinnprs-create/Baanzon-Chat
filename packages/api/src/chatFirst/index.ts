@@ -25,6 +25,7 @@ export {
   capToolResult,
   createApprovalToken,
   createChatFirstRateLimiter,
+  createRedisChatFirstRateLimiter,
   hashApprovalInput,
   recordChatFirstAudit,
   verifyApprovalToken,
@@ -39,4 +40,6 @@ export type {
   RateLimiter,
   RateLimiterOptions,
   RateLimitDecision,
+  RedisRateLimiter,
+  RedisRateLimiterClient,
 } from './safety';

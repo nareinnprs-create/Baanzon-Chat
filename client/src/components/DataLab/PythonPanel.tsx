@@ -116,6 +116,17 @@ export default function PythonPanel({ table, className }: PythonPanelProps) {
         </Alert>
       ) : null}
 
+      {result == null && error == null ? (
+        <p className="mt-3 text-xs text-text-secondary" data-testid="datalab-python-empty-state">
+          {(() => {
+            const label = localize(DATA_LAB_LABELS.pythonEmptyState);
+            return label === DATA_LAB_LABELS.pythonEmptyState
+              ? 'Run a snippet to see output here.'
+              : label;
+          })()}
+        </p>
+      ) : null}
+
       {result != null ? (
         <div className="mt-3 flex flex-col gap-2" data-testid="datalab-python-output">
           {result.timedOut || result.truncated || result.exitCode !== 0 ? (

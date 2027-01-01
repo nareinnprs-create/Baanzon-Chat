@@ -591,6 +591,22 @@ describe('createAdminGrantsHandlers', () => {
   });
 
   describe('assignGrant', () => {
+    it('rejects a malformed principal ID', async () => {
+      const deps = createDeps();
+      const handlers = createAdminGrantsHandlers(deps);
+      const { req, res, status, json } = createReqRes({
+        body: {
+          principalType: PrincipalType.ROLE,
+          principalId: 'bad role name',
+          capability: SystemCapabilities.READ_USERS,
+        },
+      });
+      await handlers.assignGrant(req, res);
+      expect(status).toHaveBeenCalledWith(400);
+      expect(json).toHaveBeenCalledWith({ error: 'Invalid principal ID' });
+      expect(deps.grantCapability).not.toHaveBeenCalled();
+    });
+
     const validBody = {
       principalType: PrincipalType.ROLE,
       principalId: 'editor',

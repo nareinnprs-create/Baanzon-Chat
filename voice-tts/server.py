@@ -95,9 +95,53 @@ _lock = threading.Lock()
 _kokoro = None
 _kokoro_voices = None
 _mms_cache = {}
+# Actual loaded/warmed state reported by /health (never static claims).
+_state_lock = threading.Lock()
+_warm = {
+    "configured": [],
+    "ready": [],
+    "failed": [],
+    "complete": False,
+}
 # Ordered so the oldest synthesis is evicted first; ~64 short clips of audio.
 _cache = collections.OrderedDict()
 _CACHE_MAX = 64
+
+
+def _warm_languages():
+    raw = os.environ.get("VOICE_TTS_WARM_LANGS", "en,hi,ta,bn,mr,ur")
+    langs = []
+    for entry in raw.split(","):
+        code = entry.strip().lower()
+        if code and (code in KOKORO_VOICES or code in MMS_LANGS) and code not in langs:
+            langs.append(code)
+    return langs
+
+
+def _mark_warm(lang, ok):
+    with _state_lock:
+        if lang not in _warm["configured"]:
+            _warm["configured"].append(lang)
+        if ok:
+            if lang not in _warm["ready"]:
+                _warm["ready"].append(lang)
+            if lang in _warm["failed"]:
+                _warm["failed"].remove(lang)
+        elif lang not in _warm["failed"]:
+            _warm["failed"].append(lang)
+
+
+def loaded_engines():
+    engines = []
+    with _state_lock:
+        if _kokoro is not None:
+            engines.append("kokoro")
+        if _mms_cache:
+            engines.append("mms")
+        mms_langs = [
+            lang for lang, code in MMS_LANGS.items() if code in _mms_cache
+        ]
+        return engines, mms_langs
 
 
 def log(message):
@@ -219,7 +263,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._json(200, {"ok": True, "engines": ["kokoro", "mms"]})
+            engines, mms_langs = loaded_engines()
+            with _state_lock:
+                warm = {
+                    "configured": list(_warm["configured"]),
+                    "ready": list(_warm["ready"]),
+                    "failed": list(_warm["failed"]),
+                    "complete": _warm["complete"],
+                }
+            with _state_lock:
+                kokoro_langs = [
+                    lang for lang in KOKORO_VOICES if _kokoro is not None
+                ]
+            languages = kokoro_langs + mms_langs
+            return self._json(
+                200,
+                {
+                    "ok": bool(engines),
+                    "engines": engines,
+                    "languages": languages,
+                    "loaded": {"kokoro": _kokoro is not None, "mms": mms_langs},
+                    "warm": warm,
+                },
+            )
         return self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -249,26 +315,33 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def warmup():
-    """Load the engines before the first caller arrives.
+    """Load the configured engines/languages before the first caller arrives.
 
     A cold Kokoro or MMS load takes tens of seconds on this pod; doing it on the
     first request made that user wait (and could exceed the API's 60s budget).
-    Runs off the request path and never crashes the server.
+    Runs off the request path and never crashes the server. Configured launch
+    languages come from VOICE_TTS_WARM_LANGS (default en,hi,ta,bn,mr,ur).
     """
     try:
         load_kokoro()
         log("warmup: kokoro ready")
     except Exception as error:  # noqa: BLE001 - a missing model degrades, never crashes
         log(f"warmup: kokoro unavailable ({error})")
-    # The Indic languages Kokoro lacks; the three most common first. Load the
-    # models only: synthesizing a Latin word makes some MMS tokenizers produce
-    # an empty sequence, which is a tokenizer quirk, not a failed load.
-    for lang in ("ta", "te", "bn", "ml", "kn"):
+    for lang in _warm_languages():
         try:
-            load_mms(MMS_LANGS[lang])
-            log(f"warmup: mms {lang} ready")
+            if lang in KOKORO_VOICES:
+                kokoro, voices = load_kokoro()
+                if KOKORO_VOICES[lang] not in voices:
+                    raise RuntimeError(f"kokoro voice {KOKORO_VOICES[lang]} missing")
+            else:
+                load_mms(MMS_LANGS[lang])
+            _mark_warm(lang, True)
+            log(f"warmup: {lang} ready")
         except Exception as error:  # noqa: BLE001
-            log(f"warmup: mms {lang} unavailable ({error})")
+            _mark_warm(lang, False)
+            log(f"warmup: {lang} unavailable ({error})")
+    with _state_lock:
+        _warm["complete"] = True
 
 
 def main():

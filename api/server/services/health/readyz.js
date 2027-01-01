@@ -79,11 +79,13 @@ async function checkLlm(fetchImpl, timeoutMs) {
 }
 
 /**
- * Deeper readiness check (E-05/P2-01). MongoDB remains the only critical
- * dependency: it alone controls the HTTP status (503 when down). Meilisearch,
- * Redis and the LLM gateway are optional and reported as `ok`/`down`/`disabled`;
- * when one is down the body status becomes `degraded` while the HTTP status
- * stays 200 so Cloudflare health monitors keep the slot in rotation.
+ * Deeper readiness check (E-05/P2-01). MongoDB is always critical. Redis is
+ * also critical when USE_REDIS is enabled (shared sessions/rate limits/SSE
+ * state require it); either critical dependency being down returns HTTP 503.
+ * Meilisearch and the LLM gateway are optional and reported as
+ * `ok`/`down`/`disabled`; when only an optional dependency is down the body
+ * status becomes `degraded` while the HTTP status stays 200 so Cloudflare
+ * health monitors keep the slot in rotation.
  */
 async function collectReadinessChecks({
   mongoose,
@@ -97,7 +99,6 @@ async function collectReadinessChecks({
   }
   const apiModule = api ?? require('@librechat/api');
   const checks = { server: 'ok', mongodb: await checkMongo(mongoose, timeoutMs) };
-  const critical = checks.mongodb === 'ok';
   if (!skipOptional) {
     const [meilisearch, redis, llm] = await Promise.all([
       checkMeili(fetchImpl, timeoutMs),
@@ -108,6 +109,8 @@ async function collectReadinessChecks({
     checks.redis = redis;
     checks.llm = llm;
   }
+  const redisCritical = isEnabled(process.env.USE_REDIS) && checks.redis === 'down';
+  const critical = checks.mongodb === 'ok' && !redisCritical;
   const optionalDegraded = !skipOptional
     ? ['meilisearch', 'redis', 'llm'].filter((key) => checks[key] === 'down')
     : [];

@@ -18,16 +18,8 @@ import {
   useAsync,
   type Rec,
 } from './shared';
-
-const STATUS_OPTIONS = [
-  { value: 'saved', label: 'Saved' },
-  { value: 'applied', label: 'Applied' },
-  { value: 'screening', label: 'Screening' },
-  { value: 'interview', label: 'Interview' },
-  { value: 'offer', label: 'Offer' },
-  { value: 'rejected', label: 'Rejected' },
-  { value: 'withdrawn', label: 'Withdrawn' },
-];
+import { localizeOrFallback } from '~/components/India/shared/localize';
+import { useLocalize } from '~/hooks';
 
 const emptyJob = {
   company: '',
@@ -40,6 +32,26 @@ const emptyJob = {
 };
 
 export default function PlacementTab() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
+  const STATUS_OPTIONS = [
+    { value: 'saved', label: l('com_ui_india_student_placement_status_saved', 'Saved') },
+    { value: 'applied', label: l('com_ui_india_student_placement_status_applied', 'Applied') },
+    {
+      value: 'screening',
+      label: l('com_ui_india_student_placement_status_screening', 'Screening'),
+    },
+    {
+      value: 'interview',
+      label: l('com_ui_india_student_placement_status_interview', 'Interview'),
+    },
+    { value: 'offer', label: l('com_ui_india_student_placement_status_offer', 'Offer') },
+    { value: 'rejected', label: l('com_ui_india_student_placement_status_rejected', 'Rejected') },
+    {
+      value: 'withdrawn',
+      label: l('com_ui_india_student_placement_status_withdrawn', 'Withdrawn'),
+    },
+  ];
   const [jobForm, setJobForm] = useState(emptyJob);
   const [jobError, setJobError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -75,7 +87,9 @@ export default function PlacementTab() {
   const handleJobSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!jobForm.company.trim() || !jobForm.role.trim()) {
-      setJobError('Company and role are required.');
+      setJobError(
+        l('com_ui_india_student_placement_job_required', 'Company and role are required.'),
+      );
       return;
     }
     setSavingJob(true);
@@ -113,7 +127,7 @@ export default function PlacementTab() {
   const handleResumeSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!resumeForm.name.trim()) {
-      setResumeError('Name is required.');
+      setResumeError(l('com_ui_india_student_placement_name_required', 'Name is required.'));
       return;
     }
     setBuildingResume(true);
@@ -141,7 +155,7 @@ export default function PlacementTab() {
   const handleInterviewSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!interviewRole.trim()) {
-      setInterviewError('Role is required.');
+      setInterviewError(l('com_ui_india_student_placement_role_required', 'Role is required.'));
       return;
     }
     setGeneratingInterview(true);
@@ -173,11 +187,15 @@ export default function PlacementTab() {
       <ErrorAlert message={error ?? actionError} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Card title="Job tracker">
+        <Card title={l('com_ui_india_student_placement_job_tracker_title', 'Job tracker')}>
           {loading && jobs.length === 0 ? (
-            <p className="text-sm text-text-secondary">Loading jobs…</p>
+            <p className="text-sm text-text-secondary">
+              {l('com_ui_india_student_placement_loading_jobs', 'Loading jobs…')}
+            </p>
           ) : jobs.length === 0 ? (
-            <p className="text-sm text-text-secondary">No jobs tracked yet.</p>
+            <p className="text-sm text-text-secondary">
+              {l('com_ui_india_student_placement_no_jobs', 'No jobs tracked yet.')}
+            </p>
           ) : (
             <ul className="space-y-2">
               {jobs.map((job, index) => (
@@ -190,7 +208,7 @@ export default function PlacementTab() {
                       {str(job.role)} · {str(job.company)}
                     </div>
                     <div className="text-xs text-text-secondary">
-                      {str(job.type, 'job')}
+                      {str(job.type, l('com_ui_india_student_placement_type_job_lower', 'job'))}
                       {job.location ? ` · ${str(job.location)}` : ''}
                       {job.ctc ? ` · ${str(job.ctc)}` : ''}
                       {job.stipend ? ` · ${str(job.stipend)}` : ''}
@@ -198,9 +216,17 @@ export default function PlacementTab() {
                     </div>
                   </div>
                   <label className="flex items-center gap-2 text-xs text-text-secondary">
-                    <span className="sr-only">Status for {str(job.role)}</span>
+                    <span className="sr-only">
+                      {l(
+                        'com_ui_india_student_placement_status_for',
+                        `Status for ${str(job.role)}`,
+                      )}
+                    </span>
                     <select
-                      aria-label={`Status for ${str(job.role)}`}
+                      aria-label={l(
+                        'com_ui_india_student_placement_status_for',
+                        `Status for ${str(job.role)}`,
+                      )}
                       value={str(job.status, 'saved')}
                       onChange={(event) => updateJobStatus(job, event.target.value)}
                       className="h-8 rounded-lg border border-border-light bg-surface-secondary px-2 text-xs text-text-primary"
@@ -218,32 +244,35 @@ export default function PlacementTab() {
           )}
         </Card>
 
-        <Card title="Add job">
+        <Card title={l('com_ui_india_student_placement_add_job_title', 'Add job')}>
           <form className="space-y-3" onSubmit={handleJobSubmit} noValidate>
             <TextField
-              label="Company"
+              label={l('com_ui_india_student_placement_company_label', 'Company')}
               value={jobForm.company}
               onChange={(v) => setJobForm((prev) => ({ ...prev, company: v }))}
               required
             />
             <TextField
-              label="Role"
+              label={l('com_ui_india_student_placement_role_label', 'Role')}
               value={jobForm.role}
               onChange={(v) => setJobForm((prev) => ({ ...prev, role: v }))}
               required
             />
             <div className="grid grid-cols-2 gap-3">
               <SelectField
-                label="Type"
+                label={l('com_ui_india_student_placement_type_label', 'Type')}
                 value={jobForm.type}
                 onChange={(v) => setJobForm((prev) => ({ ...prev, type: v }))}
                 options={[
-                  { value: 'job', label: 'Job' },
-                  { value: 'internship', label: 'Internship' },
+                  { value: 'job', label: l('com_ui_india_student_placement_type_job', 'Job') },
+                  {
+                    value: 'internship',
+                    label: l('com_ui_india_student_placement_type_internship', 'Internship'),
+                  },
                 ]}
               />
               <SelectField
-                label="Status"
+                label={l('com_ui_india_student_placement_status_label', 'Status')}
                 value={jobForm.status}
                 onChange={(v) => setJobForm((prev) => ({ ...prev, status: v }))}
                 options={STATUS_OPTIONS}
@@ -251,90 +280,112 @@ export default function PlacementTab() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="Location"
+                label={l('com_ui_india_student_placement_location_label', 'Location')}
                 value={jobForm.location}
                 onChange={(v) => setJobForm((prev) => ({ ...prev, location: v }))}
               />
               <TextField
-                label="CTC / stipend"
+                label={l('com_ui_india_student_placement_ctc_label', 'CTC / stipend')}
                 value={jobForm.ctc}
                 onChange={(v) => setJobForm((prev) => ({ ...prev, ctc: v }))}
               />
             </div>
             <TextField
-              label="Notes"
+              label={l('com_ui_india_student_placement_notes_label', 'Notes')}
               value={jobForm.notes}
               onChange={(v) => setJobForm((prev) => ({ ...prev, notes: v }))}
             />
             <ErrorAlert message={jobError} />
             <Button type="submit" disabled={savingJob}>
-              {savingJob ? 'Saving…' : 'Add job'}
+              {savingJob
+                ? l('com_ui_india_student_saving', 'Saving…')
+                : l('com_ui_india_student_placement_add_job', 'Add job')}
             </Button>
           </form>
         </Card>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="ATS resume builder">
+        <Card title={l('com_ui_india_student_placement_ats_title', 'ATS resume builder')}>
           <form className="space-y-3" onSubmit={handleResumeSubmit} noValidate>
             <div className="grid gap-3 sm:grid-cols-2">
               <TextField
-                label="Full name"
+                label={l('com_ui_india_student_placement_full_name_label', 'Full name')}
                 value={resumeForm.name}
                 onChange={(v) => setResumeForm((prev) => ({ ...prev, name: v }))}
                 required
               />
               <TextField
-                label="Target role"
+                label={l('com_ui_india_student_placement_target_role_label', 'Target role')}
                 value={resumeForm.targetRole}
                 onChange={(v) => setResumeForm((prev) => ({ ...prev, targetRole: v }))}
               />
               <TextField
-                label="Email"
+                label={l('com_ui_india_student_placement_email_label', 'Email')}
                 value={resumeForm.email}
                 onChange={(v) => setResumeForm((prev) => ({ ...prev, email: v }))}
               />
               <TextField
-                label="Phone"
+                label={l('com_ui_india_student_placement_phone_label', 'Phone')}
                 value={resumeForm.phone}
                 onChange={(v) => setResumeForm((prev) => ({ ...prev, phone: v }))}
               />
             </div>
             <TextAreaField
-              label="Skills (comma separated)"
+              label={l(
+                'com_ui_india_student_placement_skills_label',
+                'Skills (comma separated)',
+              )}
               value={resumeForm.skills}
               onChange={(v) => setResumeForm((prev) => ({ ...prev, skills: v }))}
               rows={2}
             />
             <TextAreaField
-              label="Projects (one per line)"
+              label={l('com_ui_india_student_placement_projects_label', 'Projects (one per line)')}
               value={resumeForm.projects}
               onChange={(v) => setResumeForm((prev) => ({ ...prev, projects: v }))}
               rows={3}
             />
             <TextAreaField
-              label="Experience (one per line)"
+              label={l(
+                'com_ui_india_student_placement_experience_label',
+                'Experience (one per line)',
+              )}
               value={resumeForm.experience}
               onChange={(v) => setResumeForm((prev) => ({ ...prev, experience: v }))}
               rows={2}
             />
             <TextAreaField
-              label="Education (one per line)"
+              label={l(
+                'com_ui_india_student_placement_education_label',
+                'Education (one per line)',
+              )}
               value={resumeForm.education}
               onChange={(v) => setResumeForm((prev) => ({ ...prev, education: v }))}
               rows={2}
             />
             <ErrorAlert message={resumeError} />
             <Button type="submit" disabled={buildingResume}>
-              {buildingResume ? 'Building…' : 'Build ATS resume'}
+              {buildingResume
+                ? l('com_ui_india_student_placement_building', 'Building…')
+                : l('com_ui_india_student_placement_build_resume', 'Build ATS resume')}
             </Button>
           </form>
           {resumeResult ? (
             <div className="mt-4 space-y-3 border-t border-border-light pt-4">
               <div className="grid gap-3 sm:grid-cols-3">
-                <Stat label="ATS score" value={num(ats.score, 0)} />
-                <Stat label="Grade" value={str(ats.grade, '—')} />
-                <Stat label="Keyword match" value={`${num(ats.keywordMatchPercent, 0)}%`} />
+                <Stat
+                  label={l('com_ui_india_student_placement_ats_score_label', 'ATS score')}
+                  value={num(ats.score, 0)}
+                />
+                <Stat
+                  label={l('com_ui_india_student_placement_grade_label', 'Grade')}
+                  value={str(ats.grade, '—')}
+                />
+                <Stat
+                  label={l('com_ui_india_student_placement_keyword_match_label', 'Keyword match')}
+                  value={`${num(ats.keywordMatchPercent, 0)}%`}
+                />
               </div>
               {resumeResult.summary ? (
                 <p className="text-sm text-text-primary">{str(resumeResult.summary)}</p>
@@ -344,37 +395,52 @@ export default function PlacementTab() {
           ) : null}
         </Card>
 
-        <Card title="Mock interview">
+        <Card title={l('com_ui_india_student_placement_mock_interview_title', 'Mock interview')}>
           <form className="space-y-3" onSubmit={handleInterviewSubmit} noValidate>
             <div className="grid gap-3 sm:grid-cols-2">
               <TextField
-                label="Role"
+                label={l('com_ui_india_student_placement_role_label', 'Role')}
                 value={interviewRole}
                 onChange={setInterviewRole}
-                placeholder="e.g. Software Engineer"
+                placeholder={l(
+                  'com_ui_india_student_placement_role_placeholder',
+                  'e.g. Software Engineer',
+                )}
                 required
               />
               <SelectField
-                label="Mode"
+                label={l('com_ui_india_student_placement_mode_label', 'Mode')}
                 value={interviewMode}
                 onChange={setInterviewMode}
                 options={[
-                  { value: 'mixed', label: 'Mixed' },
-                  { value: 'hr', label: 'HR' },
-                  { value: 'technical', label: 'Technical' },
+                  {
+                    value: 'mixed',
+                    label: l('com_ui_india_student_placement_mode_mixed', 'Mixed'),
+                  },
+                  { value: 'hr', label: l('com_ui_india_student_placement_mode_hr', 'HR') },
+                  {
+                    value: 'technical',
+                    label: l('com_ui_india_student_placement_mode_technical', 'Technical'),
+                  },
                 ]}
               />
             </div>
             <ErrorAlert message={interviewError} />
             <Button type="submit" disabled={generatingInterview}>
-              {generatingInterview ? 'Preparing…' : 'Generate mock interview'}
+              {generatingInterview
+                ? l('com_ui_india_student_placement_preparing', 'Preparing…')
+                : l(
+                    'com_ui_india_student_placement_generate_interview',
+                    'Generate mock interview',
+                  )}
             </Button>
           </form>
           {interviewResult ? (
             <div className="mt-4 space-y-3 border-t border-border-light pt-4">
               <div className="text-sm text-text-secondary">
                 {str(interviewResult.role)} · {str(interviewResult.mode)} ·{' '}
-                {interviewQuestions.length} questions
+                {interviewQuestions.length}{' '}
+                {l('com_ui_india_student_placement_questions_suffix', 'questions')}
               </div>
               <ol className="space-y-3">
                 {interviewQuestions.map((question, index) => (
@@ -383,7 +449,10 @@ export default function PlacementTab() {
                     className="rounded-lg border border-border-light p-3"
                   >
                     <div className="text-xs uppercase text-text-secondary">
-                      {str(question.type, 'question')}
+                      {str(
+                        question.type,
+                        l('com_ui_india_student_placement_question_fallback', 'question'),
+                      )}
                     </div>
                     <div className="text-sm font-medium text-text-primary">
                       {index + 1}. {str(question.question)}
@@ -397,7 +466,9 @@ export default function PlacementTab() {
                     ) : null}
                     {question.modelAnswer ? (
                       <details className="mt-2 text-xs text-text-secondary">
-                        <summary className="cursor-pointer text-text-primary">Model answer</summary>
+                        <summary className="cursor-pointer text-text-primary">
+                          {l('com_ui_india_student_placement_model_answer', 'Model answer')}
+                        </summary>
                         <p className="mt-1 whitespace-pre-wrap">{str(question.modelAnswer)}</p>
                       </details>
                     ) : null}
@@ -407,7 +478,7 @@ export default function PlacementTab() {
               {prepTips.length > 0 ? (
                 <div>
                   <h3 className="text-xs font-semibold uppercase text-text-secondary">
-                    Preparation tips
+                    {l('com_ui_india_student_placement_preparation_tips', 'Preparation tips')}
                   </h3>
                   <ul className="mt-1 list-disc pl-5 text-sm text-text-primary">
                     {prepTips.map((tip, index) => (

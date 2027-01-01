@@ -284,4 +284,47 @@ describe('retention handlers', () => {
     await handlers.runAdHoc(createReq({ body: { scope: 'user' } }), missing.res);
     expect(missing.status).toHaveBeenCalledWith(400);
   });
+
+  it('persists per-policy cadence, lastRun and nextRun metadata', async () => {
+    const meta: Record<string, Record<string, unknown>> = {};
+    const scheduleStore = {
+      list: jest.fn(async () => meta),
+      get: jest.fn(async (_tenant: string | undefined, id: string) => meta[id] ?? null),
+      set: jest.fn(async (_tenant: string | undefined, id: string, patch: object) => {
+        meta[id] = { ...(meta[id] ?? {}), ...patch };
+      }),
+      delete: jest.fn(async (_tenant: string | undefined, id: string) => {
+        delete meta[id];
+      }),
+    };
+    const deps = createDeps({ scheduleStore });
+    const handlers = createRetentionHandlers(deps);
+    const created = createRes();
+    await handlers.createPolicy(
+      createReq({ body: { scope: 'user', targetId: 'u1', cadenceDays: 7 } }),
+      created.res,
+    );
+    expect(created.json.mock.calls[0][0].policy).toMatchObject({
+      cadenceDays: 7,
+      nextRunAt: expect.any(String),
+    });
+
+    const run = createRes();
+    await handlers.runPolicyById(
+      createReq({ params: { id: policy.id }, body: { dryRun: false } }),
+      run.res,
+    );
+    expect(run.json.mock.calls[0][0].schedule).toMatchObject({
+      cadenceDays: 7,
+      lastRunAt: expect.any(String),
+      nextRunAt: expect.any(String),
+    });
+    const listed = createRes();
+    await handlers.listPolicies(createReq(), listed.res);
+    expect(listed.json.mock.calls[0][0].policies[0]).toMatchObject({
+      cadenceDays: 7,
+      lastRunAt: expect.any(String),
+      nextRunAt: expect.any(String),
+    });
+  });
 });

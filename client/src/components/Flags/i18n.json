@@ -1,0 +1,16 @@
+{
+  "com_ui_feature_flags_title": "Feature flags",
+  "com_ui_feature_flags_description": "Enable or disable shipped capabilities for an organization.",
+  "com_ui_feature_flags_no_org": "No organizations available.",
+  "com_ui_flag": "Flag",
+  "com_ui_override": "Override",
+  "com_ui_organization": "Organization",
+  "com_ui_enabled": "Enabled",
+  "com_ui_disabled": "Disabled",
+  "com_ui_enable": "Enable",
+  "com_ui_disable": "Disable",
+  "com_ui_saved": "Saved!",
+  "com_ui_error": "Error",
+  "com_ui_status": "Status",
+  "com_ui_refresh": "Refresh"
+}

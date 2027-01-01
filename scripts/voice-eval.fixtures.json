@@ -10,6 +10,21 @@
       "drainMs": 800,
       "bargeInMs": 200
     },
+    "budgetsByNetwork": {
+      "mobile-4g": {
+        "firstAudioMs": 1400,
+        "bargeInMs": 300
+      },
+      "weak-3g": {
+        "sttMs": 900,
+        "eotMs": 700,
+        "llmMs": 1200,
+        "ttsMs": 900,
+        "firstAudioMs": 3000,
+        "drainMs": 2000,
+        "bargeInMs": 600
+      }
+    },
     "cases": [
       {
         "id": "en-wifi-happy",

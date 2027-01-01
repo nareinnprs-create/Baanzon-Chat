@@ -53,8 +53,59 @@ export interface RetentionHandlerDeps {
   getDefaults?: (req: ServerRequest) => RetentionHandlerDeps['defaults'];
   /** Best-effort search-index cleanup hook, forwarded to live purges. */
   meiliDelete?: (conversationIds: string[]) => Promise<number> | number;
+  /** Optional durable per-policy schedule metadata (cadence/lastRun/nextRun). */
+  scheduleStore?: RetentionScheduleStore;
   audit?: (entry: RetentionAuditEntry) => Promise<void> | void;
   logger?: { error: (...args: unknown[]) => void; warn: (...args: unknown[]) => void };
+}
+
+export interface RetentionScheduleMeta {
+  cadenceDays?: number | null;
+  lastRunAt?: string | null;
+  nextRunAt?: string | null;
+}
+
+export interface RetentionScheduleStore {
+  list?: (tenantId: string | undefined) => Promise<Record<string, RetentionScheduleMeta>>;
+  get?: (tenantId: string | undefined, policyId: string) => Promise<RetentionScheduleMeta | null>;
+  set: (
+    tenantId: string | undefined,
+    policyId: string,
+    patch: RetentionScheduleMeta,
+  ) => Promise<void> | void;
+  delete?: (tenantId: string | undefined, policyId: string) => Promise<void> | void;
+}
+
+function parseCadenceDays(
+  value: unknown,
+): { ok: true; value: number | null | undefined } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null || value === '') return { ok: true, value: null };
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 3650) {
+    return { ok: false, error: 'cadenceDays must be an integer between 1 and 3650 days' };
+  }
+  return { ok: true, value: n };
+}
+
+function computeNextRun(
+  cadenceDays: number | null | undefined,
+  lastRunAt: string | null | undefined,
+): string | null {
+  if (!cadenceDays || cadenceDays <= 0) return null;
+  const base = lastRunAt ? new Date(lastRunAt) : new Date();
+  if (Number.isNaN(base.getTime())) return null;
+  return new Date(base.getTime() + cadenceDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function withSchedule<T extends { id: string }>(policy: T, meta: RetentionScheduleMeta | null): T {
+  if (!meta) return policy;
+  const enriched: T & RetentionScheduleMeta = { ...policy };
+  if (meta.cadenceDays !== undefined) enriched.cadenceDays = meta.cadenceDays;
+  if (meta.lastRunAt !== undefined) enriched.lastRunAt = meta.lastRunAt;
+  if (meta.nextRunAt !== undefined) enriched.nextRunAt = meta.nextRunAt;
+  else if (meta.cadenceDays) enriched.nextRunAt = computeNextRun(meta.cadenceDays, meta.lastRunAt);
+  return enriched;
 }
 
 export interface RetentionPurgeJobDeps {
@@ -127,8 +178,14 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       const caller = resolveCaller(req);
       if (!caller) return res.status(401).json({ error: 'Authentication required' });
       const policies = await deps.listPolicies(caller.tenantId);
+      const schedules = deps.scheduleStore?.list
+        ? await deps.scheduleStore.list(caller.tenantId)
+        : null;
+      const enriched = schedules
+        ? policies.map((policy) => withSchedule(policy, schedules[policy.id] ?? null))
+        : policies;
       const defaults = { ...(deps.defaults ?? {}), ...(deps.getDefaults?.(req) ?? {}) };
-      return res.status(200).json({ policies, defaults });
+      return res.status(200).json({ policies: enriched, defaults });
     } catch (err) {
       logger.error('[enterprise] list retention policies error', err);
       return res.status(500).json({ error: 'Failed to list retention policies' });
@@ -143,7 +200,10 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       if (!id) return res.status(400).json({ error: 'Policy id is required' });
       const policy = await deps.getPolicy(caller.tenantId, id);
       if (!policy) return res.status(404).json({ error: 'Retention policy not found' });
-      return res.status(200).json({ policy });
+      const meta = deps.scheduleStore?.get
+        ? await deps.scheduleStore.get(caller.tenantId, id)
+        : null;
+      return res.status(200).json({ policy: withSchedule(policy, meta) });
     } catch (err) {
       logger.error('[enterprise] get retention policy error', err);
       return res.status(500).json({ error: 'Failed to load retention policy' });
@@ -190,6 +250,8 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
         return res.status(400).json({ error: 'enabled must be a boolean' });
       }
+      const cadence = parseCadenceDays(body.cadenceDays);
+      if (!cadence.ok) return res.status(400).json({ error: cadence.error });
       const input: CreateRetentionPolicyInput = {
         scope,
         targetId,
@@ -200,7 +262,17 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
         enabled: body.enabled !== false,
         updatedBy: caller.userId,
       };
-      const policy = await deps.createPolicy(caller.tenantId, input);
+      const created = await deps.createPolicy(caller.tenantId, input);
+      let policy = created;
+      if (cadence.value !== undefined && deps.scheduleStore) {
+        const meta: RetentionScheduleMeta = {
+          cadenceDays: cadence.value,
+          lastRunAt: null,
+          nextRunAt: computeNextRun(cadence.value, null),
+        };
+        await deps.scheduleStore.set(caller.tenantId, created.id, meta);
+        policy = withSchedule(created, meta);
+      }
       await emitAudit(req, caller, {
         action: 'enterprise.retention_created',
         target: {
@@ -264,8 +336,23 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
         }
         patch.enabled = body.enabled;
       }
-      const policy = await deps.updatePolicy(caller.tenantId, id, patch);
-      if (!policy) return res.status(404).json({ error: 'Retention policy not found' });
+      const cadence = parseCadenceDays(body.cadenceDays);
+      if (!cadence.ok) return res.status(400).json({ error: cadence.error });
+      const updated = await deps.updatePolicy(caller.tenantId, id, patch);
+      if (!updated) return res.status(404).json({ error: 'Retention policy not found' });
+      let policy = updated;
+      if (cadence.value !== undefined && deps.scheduleStore) {
+        const existing = deps.scheduleStore.get
+          ? await deps.scheduleStore.get(caller.tenantId, id)
+          : null;
+        const meta: RetentionScheduleMeta = {
+          cadenceDays: cadence.value,
+          lastRunAt: existing?.lastRunAt ?? null,
+          nextRunAt: computeNextRun(cadence.value, existing?.lastRunAt ?? null),
+        };
+        await deps.scheduleStore.set(caller.tenantId, id, meta);
+        policy = withSchedule(updated, meta);
+      }
       await emitAudit(req, caller, {
         action: 'enterprise.retention_updated',
         target: {
@@ -298,6 +385,9 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
       if (!id) return res.status(400).json({ error: 'Policy id is required' });
       const policy = await deps.deletePolicy(caller.tenantId, id);
       if (!policy) return res.status(404).json({ error: 'Retention policy not found' });
+      if (deps.scheduleStore?.delete) {
+        await deps.scheduleStore.delete(caller.tenantId, id);
+      }
       await emitAudit(req, caller, {
         action: 'enterprise.retention_deleted',
         target: {
@@ -392,6 +482,20 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
     const report = dryRun
       ? await job.dryRun(caller.tenantId, input)
       : await job.run(caller.tenantId, input);
+    let schedule: RetentionScheduleMeta | null = null;
+    if (!dryRun && policy && deps.scheduleStore) {
+      const existing = deps.scheduleStore.get
+        ? await deps.scheduleStore.get(caller.tenantId, policy.id)
+        : null;
+      const lastRunAt = new Date().toISOString();
+      const cadenceDays = existing?.cadenceDays ?? null;
+      schedule = {
+        cadenceDays,
+        lastRunAt,
+        nextRunAt: computeNextRun(cadenceDays, lastRunAt),
+      };
+      await deps.scheduleStore.set(caller.tenantId, policy.id, schedule);
+    }
     await emitAudit(req, caller, {
       action: 'enterprise.retention_run',
       target: {
@@ -407,7 +511,7 @@ export function createRetentionHandlers(deps: RetentionHandlerDeps) {
         auditEntries: report.counts.auditEntries,
       },
     });
-    return res.status(200).json({ report });
+    return res.status(200).json({ report, ...(schedule ? { schedule } : {}) });
   }
 
   async function runPolicyById(req: ServerRequest, res: Response) {

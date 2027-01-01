@@ -2213,8 +2213,7 @@ describe('RedisJobStore Integration Tests', () => {
       await store.destroy();
     });
 
-    // TODO: Debug consumer group timing with Redis Streams
-    test.skip('should resume from where client left off', async () => {
+    test('should resume from where client left off', async () => {
       if (!ioredisClient) {
         return;
       }

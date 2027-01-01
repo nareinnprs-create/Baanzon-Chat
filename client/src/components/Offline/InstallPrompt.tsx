@@ -11,6 +11,18 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform?: string }>;
 };
 
+export const isIosDevice = (): boolean => {
+  if (typeof navigator === 'undefined') {
+    return false;
+  }
+  const ua = navigator.userAgent || '';
+  const ipadOs =
+    navigator.platform === 'MacIntel' &&
+    typeof navigator.maxTouchPoints === 'number' &&
+    navigator.maxTouchPoints > 1;
+  return /iPad|iPhone|iPod/.test(ua) || ipadOs;
+};
+
 export const isStandalone = (): boolean => {
   if (typeof window === 'undefined') {
     return false;
@@ -87,8 +99,46 @@ export default function InstallPrompt({ className }: { className?: string }) {
     }
   };
 
-  if (installed || dismissed || promptEvent == null) {
+  if (installed || dismissed) {
     return null;
+  }
+
+  if (promptEvent == null) {
+    if (!isIosDevice()) {
+      return null;
+    }
+    return (
+      <div
+        data-testid="install-prompt"
+        role="region"
+        aria-label={copy('com_ui_install_app', 'Install app')}
+        className={cn(
+          'flex flex-wrap items-center gap-2 border-b border-border-light bg-surface-secondary px-3 py-2 text-xs text-text-secondary',
+          className,
+        )}
+      >
+        <Download className="size-3.5 shrink-0" aria-hidden="true" />
+        <span className="flex-1">
+          {copy(
+            'com_ui_install_ios_body',
+            'Tap Share, then "Add to Home Screen" to install Baanzon.',
+          )}
+        </span>
+        <button
+          type="button"
+          data-testid="install-prompt-dismiss"
+          aria-label={copy('com_ui_dismiss', 'Dismiss')}
+          onClick={dismiss}
+          className={cn(
+            'inline-flex size-11 items-center justify-center rounded-lg text-text-secondary',
+            'transition-colors hover:bg-surface-hover',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary',
+          )}
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+    );
   }
 
   return (

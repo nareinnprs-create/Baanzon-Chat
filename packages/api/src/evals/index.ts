@@ -1,4 +1,4 @@
-export { createNoTransportEvalInvokers, createEvalService } from './service';
+export { createEvalService } from './service';
 export { createEvalHandlers, serializeEvalRun } from './handlers';
 export {
   buildEvalModel,

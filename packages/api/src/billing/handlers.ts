@@ -115,33 +115,44 @@ export function createEntitlementHandlers(deps: EntitlementHandlersDeps): Entitl
     }
     const { limit, scope, scopeId } = parsed.data;
 
-    let organization: OrganizationRecord | null = null;
-    let membership: MembershipRecord | null = null;
-    try {
-      [organization, membership] = await Promise.all([
-        access.getOrganization(scopeId),
-        access.getMembership(scopeId, actor.userId),
-      ]);
-    } catch (error) {
-      logger.error('[billing] Error loading organization for entitlement write', error);
-      return res.status(500).json({ error: 'Error loading organization' });
+    let deploymentAdmin = false;
+    if (scope === 'global' && deps.isDeploymentAdmin) {
+      try {
+        deploymentAdmin = Boolean(await deps.isDeploymentAdmin(req));
+      } catch (error) {
+        logger.error('[billing] Error checking deployment admin for entitlement write', error);
+        return res.status(500).json({ error: 'Error checking entitlement permissions' });
+      }
     }
+    if (!deploymentAdmin) {
+      let organization: OrganizationRecord | null = null;
+      let membership: MembershipRecord | null = null;
+      try {
+        [organization, membership] = await Promise.all([
+          access.getOrganization(scopeId),
+          access.getMembership(scopeId, actor.userId),
+        ]);
+      } catch (error) {
+        logger.error('[billing] Error loading organization for entitlement write', error);
+        return res.status(500).json({ error: 'Error loading organization' });
+      }
 
-    /**
-     * A missing organization means the scopeId names nothing real, so there is
-     * nothing to rank the caller against — fail closed with 403 either way so
-     * an outsider cannot distinguish "empty" from "insufficient".
-     */
-    const role = organization
-      ? resolveOrganizationRole({ organization, membership, userId: actor.userId })
-      : null;
-    const minimum = scope === 'global' ? 'owner' : 'admin';
-    if (
-      role === null ||
-      !meetsRole(role, minimum) ||
-      !matchesTenant(organization?.tenantId, actor.tenantId)
-    ) {
-      return res.status(403).json({ error: WRITE_FORBIDDEN });
+      /**
+       * A missing organization means the scopeId names nothing real, so there is
+       * nothing to rank the caller against - fail closed with 403 either way so
+       * an outsider cannot distinguish "empty" from "insufficient".
+       */
+      const role = organization
+        ? resolveOrganizationRole({ organization, membership, userId: actor.userId })
+        : null;
+      const minimum = scope === 'global' ? 'owner' : 'admin';
+      if (
+        role === null ||
+        !meetsRole(role, minimum) ||
+        !matchesTenant(organization?.tenantId, actor.tenantId)
+      ) {
+        return res.status(403).json({ error: WRITE_FORBIDDEN });
+      }
     }
 
     try {

@@ -24,6 +24,7 @@ import {
   latestAssistantDraft,
   parseSpokenApproval,
   repromptApproval,
+  resolveSpokenLanguage,
   resolveVoiceFeatureHandoff,
   selectFinalReply,
   sendFailedPrompt,
@@ -68,6 +69,14 @@ type WaitResult =
 type PendingRef = { action: Agents.PendingAction; conversationKey: string } | null;
 
 const NEW_CONVO_KEY = String(Constants.NEW_CONVO);
+
+/** Languages with localized HITL approval prompts and spoken yes/no lexicons. */
+const HITL_LANGUAGES = new Set(['en', 'hi', 'ta', 'ur', 'bn']);
+
+function hitlLanguageSupported(language?: string | null): boolean {
+  const code = resolveSpokenLanguage(language);
+  return code == null || HITL_LANGUAGES.has(code);
+}
 
 const isConcreteConversationId = (value?: string | null): value is string =>
   typeof value === 'string' && value.length > 0 && value !== NEW_CONVO_KEY;
@@ -346,6 +355,14 @@ export default function useDiyaChatTurn(options: DiyaChatTurnOptions = {}): Diya
           if (live != null) {
             subscribePendingKey(live.conversationKey);
             if (!handledActionIdsRef.current.has(live.action.actionId)) {
+              if (!hitlLanguageSupported(language)) {
+                // No localized approval prompt/lexicon for this language:
+                // hand the pending action off to chat instead of guessing.
+                const prompt = handoffPrompt('approval', language);
+                emit({ type: 'pending-action', action: live.action, prompt });
+                finish({ kind: 'pending', text: prompt, action: live.action });
+                return;
+              }
               if (pendingRef.current?.action.actionId !== live.action.actionId) {
                 pendingRef.current = live;
                 const prompt = buildPendingActionPrompt(live.action, language);
@@ -470,6 +487,11 @@ export default function useDiyaChatTurn(options: DiyaChatTurnOptions = {}): Diya
       language: string | undefined,
       signal: AbortSignal,
     ): Promise<string> => {
+      if (!hitlLanguageSupported(language)) {
+        const prompt = handoffPrompt('approval', language);
+        emit({ type: 'pending-action', action, prompt });
+        return prompt;
+      }
       pendingRef.current = { action, conversationKey };
       const actionId = action.actionId;
 
@@ -629,6 +651,9 @@ export default function useDiyaChatTurn(options: DiyaChatTurnOptions = {}): Diya
 
       const livePending = readPendingAction();
       if (livePending != null && !handledActionIdsRef.current.has(livePending.action.actionId)) {
+        if (!hitlLanguageSupported(language)) {
+          return handoffPrompt('approval', language);
+        }
         return submitPendingAnswer(
           livePending.action,
           livePending.conversationKey,

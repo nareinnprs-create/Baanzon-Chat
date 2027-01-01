@@ -27,5 +27,6 @@
   "com_ui_security_passkeys_description": "Sign in without a password using a device passkey or security key.",
   "com_ui_security_passkeys_unavailable": "Passkeys are not configured on this deployment yet.",
   "com_ui_security_passkeys_button": "Add passkey (coming soon)",
+  "com_ui_security_passkeys_browser_missing": "Passkey setup needs the @simplewebauthn/browser package in this client build.",
   "com_ui_security_load_error": "Could not load sessions and devices."
 }

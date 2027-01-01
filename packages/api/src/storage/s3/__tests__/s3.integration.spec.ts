@@ -59,13 +59,9 @@ async function deleteAllWithPrefix(s3: S3Client, bucket: string, prefix: string)
   } while (continuationToken);
 }
 
-describe('S3 Integration Tests', () => {
-  if (!TEST_BUCKET) {
-    // eslint-disable-next-line jest/expect-expect
-    it.skip('Skipped: AWS_TEST_BUCKET_NAME not configured', () => {});
-    return;
-  }
+const describeWithS3 = TEST_BUCKET ? describe : describe.skip;
 
+describeWithS3('S3 Integration Tests (requires AWS_TEST_BUCKET_NAME)', () => {
   let originalEnv: NodeJS.ProcessEnv;
   let tempDir: string;
   let s3Client: S3Client | null = null;

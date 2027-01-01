@@ -323,6 +323,25 @@ describe('entitlement handlers — PUT /api/billing/entitlements/:plan/:resource
     expect(deps.service.setEntitlement).not.toHaveBeenCalled();
   });
 
+  it('lets a deployment admin write a global entitlement without any organization', async () => {
+    const deps = { service: service(), access: access() };
+    const handlers = createEntitlementHandlers({
+      service: deps.service,
+      access: deps.access,
+      isDeploymentAdmin: () => true,
+    });
+    const state = mockResponse();
+    const req = putRequest({ body: { limit: 500, scope: 'global', scopeId: 'platform' } });
+
+    await handlers.setEntitlement(req, state.res);
+
+    expect(state.statusCode).toBe(200);
+    expect(deps.access.getOrganization).not.toHaveBeenCalled();
+    expect(deps.service.setEntitlement).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'global', scopeId: undefined, limit: 500 }),
+    );
+  });
+
   it('forbids a scopeId that names no organization (non-member answers 403 too)', async () => {
     const { handlers, deps } = make({
       access: access({

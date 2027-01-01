@@ -46,6 +46,27 @@ describe('voice audio transport', () => {
     ).rejects.toBeInstanceOf(VoiceQuotaError);
   });
 
+  it('routes pinned Urdu to the dedicated /stt/urdu endpoint', async () => {
+    voiceFetch.mockResolvedValue(jsonResponse(200, { text: 'سلام', language: 'ur' }));
+    await transcribeAudio(new Blob(['x']), 'token', 'ur', 'orb');
+    expect(voiceFetch.mock.calls[0][0]).toBe('/api/voice/stt/urdu');
+    const body = JSON.parse(voiceFetch.mock.calls[0][1].body);
+    expect(body).toMatchObject({ purpose: 'orb' });
+    expect(body.language).toBeUndefined();
+  });
+
+  it('falls back to /stt with a pinned Urdu hint when /stt/urdu is unconfigured', async () => {
+    voiceFetch
+      .mockResolvedValueOnce(jsonResponse(503, { code: 'unconfigured' }))
+      .mockResolvedValueOnce(jsonResponse(200, { text: 'سلام', language: 'ur' }));
+    const result = await transcribeAudio(new Blob(['x']), 'token', 'ur', 'orb');
+    expect(result).toMatchObject({ text: 'سلام', language: 'ur' });
+    expect(voiceFetch.mock.calls[0][0]).toBe('/api/voice/stt/urdu');
+    expect(voiceFetch.mock.calls[1][0]).toBe('/api/voice/stt');
+    const body = JSON.parse(voiceFetch.mock.calls[1][1].body);
+    expect(body).toMatchObject({ language: 'ur' });
+  });
+
   it('marks orb speech as orb so it does not spend the read-aloud budget', async () => {
     voiceFetch.mockResolvedValue(jsonResponse(200, {}));
 

@@ -34,6 +34,10 @@ const oauthClientSchema: Schema<IOAuthClientDocument> = new Schema<IOAuthClientD
       type: [String],
       default: [],
     },
+    redirectUris: {
+      type: [String],
+      default: [],
+    },
     revokedAt: {
       type: Date,
     },

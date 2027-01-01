@@ -65,6 +65,7 @@ function toRunNotification(
       eventType: type,
       state: event.state,
       at: event.at,
+      dedupeKey: `workflow_run:${event.runId}:${type}`,
     },
   };
 }

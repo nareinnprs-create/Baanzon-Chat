@@ -513,4 +513,68 @@ describe('createLocalWorkflowExecutor', () => {
     expect(customResult.status).toBe('failed');
     expect(customResult.error).toBe('handler exploded');
   });
+
+  it('blocks SSRF targets (private IPs, localhost, credentials, redirects) for http steps and tools', async () => {
+    let called = 0;
+    const fetchMock = async () => {
+      called += 1;
+      return okFetch({ secret: true })();
+    };
+    const executor = createLocalWorkflowExecutor({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    for (const url of [
+      'http://127.0.0.1/admin',
+      'http://169.254.169.254/latest/meta-data',
+      'http://[::1]/',
+      'http://localhost:8080/',
+      'http://user:pass@example.com/',
+    ]) {
+      const result = await executor.execute(
+        makeContext({ id: 'fetch', type: 'http', input: { url } }),
+      );
+      expect(result.status).toBe('failed');
+      expect(result.error).toContain('blocked URL');
+    }
+    expect(called).toBe(0);
+
+    const redirectExecutor = createLocalWorkflowExecutor({
+      fetchImpl: (async () =>
+        ({
+          ok: false,
+          status: 302,
+          statusText: 'Found',
+          type: 'basic',
+          headers: { get: () => null },
+          text: async () => '',
+        }) as unknown as Response) as unknown as typeof fetch,
+    });
+    const redirected = await redirectExecutor.execute(
+      makeContext({ id: 'fetch', type: 'http', input: { url: 'https://example.com/start' } }),
+    );
+    expect(redirected.status).toBe('failed');
+    expect(redirected.error).toContain('blocked redirect');
+
+    const toolContext = makeContext(
+      {
+        id: 'tool',
+        type: 'tool',
+        input: { name: 'custom_http', args: { path: '/x' } },
+      },
+      { base: 'https://example.com' },
+    );
+    toolContext.tools = [
+      {
+        name: 'custom_http',
+        type: 'http',
+        url: 'http://10.0.0.5/{{path}}',
+        method: 'GET',
+      },
+    ];
+    const toolResult = await executor.execute(toolContext);
+    expect(toolResult.status).toBe('failed');
+    expect(toolResult.error).toContain('blocked URL');
+    expect(called).toBe(0);
+  });
 });

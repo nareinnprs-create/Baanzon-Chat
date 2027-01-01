@@ -7,6 +7,7 @@ import {
   visualChatRateLimitKey,
 } from './visualChat';
 import { buildSpokenLanguageHint, resolveReplyLanguage } from './visualContext';
+import { VOICE_ASSISTANT_SENDER, VOICE_CONVERSATION_MODEL } from './types';
 
 const USER_ID = 'user-1';
 const CONVO_ID = '11111111-1111-4111-8111-111111111111';
@@ -195,6 +196,7 @@ describe('persistVisualTurn', () => {
       assistantMessageId: 'id-2',
       persisted: true,
     });
+    expect(VOICE_ASSISTANT_SENDER).toBe(VOICE_CONVERSATION_MODEL);
     expect(db.saveMessage).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({ userId: USER_ID }),
@@ -214,6 +216,7 @@ describe('persistVisualTurn', () => {
         messageId: 'id-2',
         parentMessageId: 'id-1',
         isCreatedByUser: false,
+        sender: VOICE_ASSISTANT_SENDER,
         text: 'A chart.',
       }),
       expect.any(Object),

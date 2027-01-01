@@ -23,7 +23,9 @@ import {
   withQuery,
   type Rec,
 } from '../student/shared';
+import { localizeOrFallback } from '~/components/India/shared/localize';
 import { WorkspaceShell } from '~/components/Workspace';
+import { useLocalize } from '~/hooks';
 
 const emptyPaper = {
   title: '',
@@ -43,6 +45,8 @@ function asArray(value: unknown): unknown[] {
 }
 
 function LiteraturePanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [form, setForm] = useState(emptyPaper);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -87,7 +91,7 @@ function LiteraturePanel() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form.title.trim()) {
-      setFormError('Paper title is required.');
+      setFormError(l('com_ui_india_research_paper_title_required', 'Paper title is required.'));
       return;
     }
     setSaving(true);
@@ -154,7 +158,12 @@ function LiteraturePanel() {
   const handleImport = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!importContent.trim()) {
-      setImportError('Paste BibTeX or RIS content to import.');
+      setImportError(
+        l(
+          'com_ui_india_research_import_content_required',
+          'Paste BibTeX or RIS content to import.',
+        ),
+      );
       return;
     }
     setImporting(true);
@@ -167,7 +176,9 @@ function LiteraturePanel() {
           content: importContent,
         }),
       );
-      setImportMessage(`Imported ${num(res.imported, 0)} paper(s).`);
+      setImportMessage(
+        l('com_ui_india_research_imported_count', `Imported ${num(res.imported, 0)} paper(s).`),
+      );
       setImportContent('');
       reload();
     } catch (err) {
@@ -198,14 +209,23 @@ function LiteraturePanel() {
       <ErrorAlert message={error ?? actionError} />
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <Stat label="Papers" value={num(matrix.totalPapers, papers.length)} />
-        <Stat label="Themes" value={themes.length} />
-        <Stat label="With findings" value={num(coverage.withFindings, 0)} />
-        <Stat label="With limitations" value={num(coverage.withLimitations, 0)} />
+        <Stat
+          label={l('com_ui_india_research_papers', 'Papers')}
+          value={num(matrix.totalPapers, papers.length)}
+        />
+        <Stat label={l('com_ui_india_research_themes', 'Themes')} value={themes.length} />
+        <Stat
+          label={l('com_ui_india_research_with_findings', 'With findings')}
+          value={num(coverage.withFindings, 0)}
+        />
+        <Stat
+          label={l('com_ui_india_research_with_limitations', 'With limitations')}
+          value={num(coverage.withLimitations, 0)}
+        />
       </div>
 
       <Card
-        title="Literature matrix"
+        title={l('com_ui_india_research_literature_matrix', 'Literature matrix')}
         actions={
           <div className="flex gap-2">
             <Button
@@ -214,17 +234,19 @@ function LiteraturePanel() {
               variant="outline"
               onClick={() => handleExport('bibtex')}
             >
-              Export BibTeX
+              {l('com_ui_india_research_export_bibtex', 'Export BibTeX')}
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => handleExport('ris')}>
-              Export RIS
+              {l('com_ui_india_research_export_ris', 'Export RIS')}
             </Button>
           </div>
         }
       >
         <ErrorAlert message={exportError} />
         {themes.length === 0 && gaps.length === 0 ? (
-          <p className="text-sm text-text-secondary">Add papers to build the review matrix.</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_research_matrix_empty', 'Add papers to build the review matrix.')}
+          </p>
         ) : (
           <div className="space-y-4">
             {themes.length > 0 ? (
@@ -235,11 +257,14 @@ function LiteraturePanel() {
                     className="rounded-lg border border-border-light p-3"
                   >
                     <div className="text-sm font-medium text-text-primary">
-                      {str(theme.theme)} · {num(theme.count, 0)} paper(s)
+                      {l(
+                        'com_ui_india_research_theme_summary',
+                        `${str(theme.theme)} · ${num(theme.count, 0)} paper(s)`,
+                      )}
                     </div>
                     {asArray(theme.methodologies).length > 0 ? (
                       <p className="mt-1 text-xs text-text-secondary">
-                        Methods:{' '}
+                        {l('com_ui_india_research_methods_label', 'Methods:')}{' '}
                         {asArray(theme.methodologies)
                           .map((m) => str(m))
                           .join('; ')}
@@ -247,7 +272,7 @@ function LiteraturePanel() {
                     ) : null}
                     {asArray(theme.findings).length > 0 ? (
                       <p className="mt-1 text-xs text-text-secondary">
-                        Findings:{' '}
+                        {l('com_ui_india_research_findings_label', 'Findings:')}{' '}
                         {asArray(theme.findings)
                           .map((f) => str(f))
                           .join('; ')}
@@ -260,7 +285,7 @@ function LiteraturePanel() {
             {gaps.length > 0 ? (
               <div>
                 <h3 className="text-xs font-semibold uppercase text-text-secondary">
-                  Research gaps
+                  {l('com_ui_india_research_gaps_heading', 'Research gaps')}
                 </h3>
                 <ul className="mt-1 list-disc pl-5 text-sm text-text-primary">
                   {gaps.map((gap, index) => (
@@ -274,7 +299,10 @@ function LiteraturePanel() {
         {exportOutput ? (
           <div className="mt-4 space-y-1 border-t border-border-light pt-3">
             <h3 className="text-xs font-semibold uppercase text-text-secondary">
-              Exported {exportOutput.format}
+              {l(
+                'com_ui_india_research_exported_format',
+                `Exported ${exportOutput.format}`,
+              )}
             </h3>
             <pre className="max-h-48 overflow-auto rounded-lg bg-surface-secondary p-3 text-xs text-text-primary">
               {exportOutput.content}
@@ -283,23 +311,27 @@ function LiteraturePanel() {
         ) : null}
       </Card>
 
-      <Card title="Papers">
+      <Card title={l('com_ui_india_research_papers', 'Papers')}>
         {loading && papers.length === 0 ? (
-          <p className="text-sm text-text-secondary">Loading papers…</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_research_loading_papers', 'Loading papers…')}
+          </p>
         ) : papers.length === 0 ? (
-          <p className="text-sm text-text-secondary">No papers added yet.</p>
+          <p className="text-sm text-text-secondary">
+            {l('com_ui_india_research_no_papers', 'No papers added yet.')}
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border-light text-xs uppercase text-text-secondary">
                 <tr>
-                  <th className="py-2 pr-3">Title</th>
-                  <th className="py-2 pr-3">Authors</th>
-                  <th className="py-2 pr-3">Year</th>
-                  <th className="py-2 pr-3">Venue</th>
-                  <th className="py-2 pr-3">Method</th>
-                  <th className="py-2 pr-3">Findings</th>
-                  <th className="py-2 pr-3">Actions</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_research_title', 'Title')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_research_authors', 'Authors')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_research_year', 'Year')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_research_venue', 'Venue')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_research_method', 'Method')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_research_findings', 'Findings')}</th>
+                  <th className="py-2 pr-3">{l('com_ui_india_research_actions', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -326,16 +358,19 @@ function LiteraturePanel() {
                           variant="outline"
                           onClick={() => handleEdit(paper)}
                         >
-                          Edit
+                          {l('com_ui_india_research_edit', 'Edit')}
                         </Button>
                         <Button
                           type="button"
                           size="sm"
                           variant="destructive"
-                          aria-label={`Delete ${str(paper.title)}`}
+                          aria-label={l(
+                            'com_ui_india_research_delete_paper_label',
+                            `Delete ${str(paper.title)}`,
+                          )}
                           onClick={() => handleDelete(paper)}
                         >
-                          Delete
+                          {l('com_ui_india_research_delete', 'Delete')}
                         </Button>
                       </div>
                     </td>
@@ -348,67 +383,83 @@ function LiteraturePanel() {
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title={editingId ? 'Edit paper' : 'Add paper'}>
+        <Card
+          title={
+            editingId
+              ? l('com_ui_india_research_edit_paper', 'Edit paper')
+              : l('com_ui_india_research_add_paper', 'Add paper')
+          }
+        >
           <form className="space-y-3" onSubmit={handleSubmit} noValidate>
             <TextField
-              label="Title"
+              label={l('com_ui_india_research_title', 'Title')}
               value={form.title}
               onChange={(v) => setField('title', v)}
               required
             />
             <TextField
-              label="Authors"
+              label={l('com_ui_india_research_authors', 'Authors')}
               value={form.authors}
               onChange={(v) => setField('authors', v)}
-              placeholder="Separate with commas or 'and'"
+              placeholder={l(
+                'com_ui_india_research_authors_placeholder',
+                "Separate with commas or 'and'",
+              )}
             />
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="Year"
+                label={l('com_ui_india_research_year', 'Year')}
                 type="number"
                 value={form.year}
                 onChange={(v) => setField('year', v)}
               />
               <SelectField
-                label="Status"
+                label={l('com_ui_india_research_status', 'Status')}
                 value={form.status}
                 onChange={(v) => setField('status', v)}
                 options={[
-                  { value: 'to_read', label: 'To read' },
-                  { value: 'reading', label: 'Reading' },
-                  { value: 'read', label: 'Read' },
-                  { value: 'cited', label: 'Cited' },
-                  { value: 'excluded', label: 'Excluded' },
+                  { value: 'to_read', label: l('com_ui_india_research_status_to_read', 'To read') },
+                  { value: 'reading', label: l('com_ui_india_research_status_reading', 'Reading') },
+                  { value: 'read', label: l('com_ui_india_research_status_read', 'Read') },
+                  { value: 'cited', label: l('com_ui_india_research_status_cited', 'Cited') },
+                  {
+                    value: 'excluded',
+                    label: l('com_ui_india_research_status_excluded', 'Excluded'),
+                  },
                 ]}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="Journal / venue"
+                label={l('com_ui_india_research_journal_venue', 'Journal / venue')}
                 value={form.journal}
                 onChange={(v) => setField('journal', v)}
               />
-              <TextField label="DOI" value={form.doi} onChange={(v) => setField('doi', v)} />
+              <TextField
+                label={l('com_ui_india_research_doi', 'DOI')}
+                value={form.doi}
+                onChange={(v) => setField('doi', v)}
+              />
             </div>
             <TextField
-              label="Tags (comma separated)"
+              label={l('com_ui_india_research_tags', 'Tags (comma separated)')}
               value={form.tags}
               onChange={(v) => setField('tags', v)}
             />
             <TextAreaField
-              label="Methodology"
+              label={l('com_ui_india_research_methodology', 'Methodology')}
               value={form.methodology}
               onChange={(v) => setField('methodology', v)}
               rows={2}
             />
             <TextAreaField
-              label="Key findings"
+              label={l('com_ui_india_research_key_findings', 'Key findings')}
               value={form.findings}
               onChange={(v) => setField('findings', v)}
               rows={2}
             />
             <TextAreaField
-              label="Limitations"
+              label={l('com_ui_india_research_limitations', 'Limitations')}
               value={form.limitations}
               onChange={(v) => setField('limitations', v)}
               rows={2}
@@ -416,39 +467,48 @@ function LiteraturePanel() {
             <ErrorAlert message={formError} />
             <div className="flex gap-2">
               <Button type="submit" disabled={saving}>
-                {saving ? 'Saving…' : editingId ? 'Update paper' : 'Add paper'}
+                {saving
+                  ? l('com_ui_india_research_saving', 'Saving…')
+                  : editingId
+                    ? l('com_ui_india_research_update_paper', 'Update paper')
+                    : l('com_ui_india_research_add_paper', 'Add paper')}
               </Button>
               {editingId ? (
                 <Button type="button" variant="outline" onClick={resetForm}>
-                  Cancel
+                  {l('com_ui_india_research_cancel', 'Cancel')}
                 </Button>
               ) : null}
             </div>
           </form>
         </Card>
 
-        <Card title="Import references">
+        <Card title={l('com_ui_india_research_import_references', 'Import references')}>
           <form className="space-y-3" onSubmit={handleImport} noValidate>
             <SelectField
-              label="Format"
+              label={l('com_ui_india_research_format', 'Format')}
               value={importFormat}
               onChange={setImportFormat}
               options={[
-                { value: 'bibtex', label: 'BibTeX' },
-                { value: 'ris', label: 'RIS' },
+                { value: 'bibtex', label: l('com_ui_india_research_format_bibtex', 'BibTeX') },
+                { value: 'ris', label: l('com_ui_india_research_format_ris', 'RIS') },
               ]}
             />
             <TextAreaField
-              label="Reference file content"
+              label={l('com_ui_india_research_reference_content', 'Reference file content')}
               value={importContent}
               onChange={setImportContent}
               rows={10}
-              placeholder="@article{key, title={...}, ...} or TY  - JOUR ..."
+              placeholder={l(
+                'com_ui_india_research_reference_content_placeholder',
+                '@article{key, title={...}, ...} or TY  - JOUR ...',
+              )}
             />
             <ErrorAlert message={importError} />
             {importMessage ? <Notice variant="success">{importMessage}</Notice> : null}
             <Button type="submit" disabled={importing}>
-              {importing ? 'Importing…' : 'Import papers'}
+              {importing
+                ? l('com_ui_india_research_importing', 'Importing…')
+                : l('com_ui_india_research_import_papers', 'Import papers')}
             </Button>
           </form>
         </Card>
@@ -460,6 +520,8 @@ function LiteraturePanel() {
 const emptyChapter = { chapterNo: '1', title: '', status: 'draft', content: '' };
 
 function ThesisPanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [form, setForm] = useState(emptyChapter);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -505,7 +567,7 @@ function ThesisPanel() {
   const handleChapterSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form.title.trim()) {
-      setFormError('Chapter title is required.');
+      setFormError(l('com_ui_india_research_chapter_title_required', 'Chapter title is required.'));
       return;
     }
     setSaving(true);
@@ -559,7 +621,7 @@ function ThesisPanel() {
     event.preventDefault();
     if (!selected) return;
     if (!commentText.trim()) {
-      setCommentError('Comment text is required.');
+      setCommentError(l('com_ui_india_research_comment_required', 'Comment text is required.'));
       return;
     }
     setCommentError(null);
@@ -586,7 +648,9 @@ function ThesisPanel() {
   const handleOriginality = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!originalityText.trim()) {
-      setOriginalityError('Paste text to check originality.');
+      setOriginalityError(
+        l('com_ui_india_research_originality_text_required', 'Paste text to check originality.'),
+      );
       return;
     }
     setChecking(true);
@@ -604,7 +668,9 @@ function ThesisPanel() {
   const handleFormat = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!formatText.trim()) {
-      setFormatError('Paste thesis content to format.');
+      setFormatError(
+        l('com_ui_india_research_format_text_required', 'Paste thesis content to format.'),
+      );
       return;
     }
     setFormatting(true);
@@ -636,11 +702,18 @@ function ThesisPanel() {
       <ErrorAlert message={error ?? actionError} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Card title="Chapters">
+        <Card title={l('com_ui_india_research_chapters', 'Chapters')}>
           {loading && chapters.length === 0 ? (
-            <p className="text-sm text-text-secondary">Loading chapters…</p>
+            <p className="text-sm text-text-secondary">
+              {l('com_ui_india_research_loading_chapters', 'Loading chapters…')}
+            </p>
           ) : chapters.length === 0 ? (
-            <p className="text-sm text-text-secondary">No chapters yet. Add your first chapter.</p>
+            <p className="text-sm text-text-secondary">
+              {l(
+                'com_ui_india_research_no_chapters',
+                'No chapters yet. Add your first chapter.',
+              )}
+            </p>
           ) : (
             <ul className="space-y-2">
               {chapters.map((chapter, index) => (
@@ -650,10 +723,16 @@ function ThesisPanel() {
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-text-primary">
-                      Chapter {str(chapter.chapterNo, '1')}: {str(chapter.title)}
+                      {l(
+                        'com_ui_india_research_chapter_heading',
+                        `Chapter ${str(chapter.chapterNo, '1')}: ${str(chapter.title)}`,
+                      )}
                     </div>
                     <div className="text-xs text-text-secondary">
-                      {str(chapter.status, 'draft')} · {num(chapter.wordCount, 0)} words
+                      {l(
+                        'com_ui_india_research_chapter_meta',
+                        `${str(chapter.status, 'draft')} · ${num(chapter.wordCount, 0)} words`,
+                      )}
                     </div>
                   </div>
                   <div className="flex gap-1">
@@ -666,7 +745,9 @@ function ThesisPanel() {
                         setCommentError(null);
                       }}
                     >
-                      {selectedId === str(chapter.id) ? 'Open' : 'View'}
+                      {selectedId === str(chapter.id)
+                        ? l('com_ui_india_research_open', 'Open')
+                        : l('com_ui_india_research_view', 'View')}
                     </Button>
                     <Button
                       type="button"
@@ -674,16 +755,19 @@ function ThesisPanel() {
                       variant="outline"
                       onClick={() => handleChapterEdit(chapter)}
                     >
-                      Edit
+                      {l('com_ui_india_research_edit', 'Edit')}
                     </Button>
                     <Button
                       type="button"
                       size="sm"
                       variant="destructive"
-                      aria-label={`Delete chapter ${str(chapter.title)}`}
+                      aria-label={l(
+                        'com_ui_india_research_delete_chapter_label',
+                        `Delete chapter ${str(chapter.title)}`,
+                      )}
                       onClick={() => handleChapterDelete(chapter)}
                     >
-                      Delete
+                      {l('com_ui_india_research_delete', 'Delete')}
                     </Button>
                   </div>
                 </li>
@@ -692,36 +776,51 @@ function ThesisPanel() {
           )}
         </Card>
 
-        <Card title={editingId ? 'Edit chapter' : 'Add chapter'}>
+        <Card
+          title={
+            editingId
+              ? l('com_ui_india_research_edit_chapter', 'Edit chapter')
+              : l('com_ui_india_research_add_chapter', 'Add chapter')
+          }
+        >
           <form className="space-y-3" onSubmit={handleChapterSubmit} noValidate>
             <div className="grid grid-cols-2 gap-3">
               <TextField
-                label="Chapter number"
+                label={l('com_ui_india_research_chapter_number', 'Chapter number')}
                 type="number"
                 value={form.chapterNo}
                 onChange={(v) => setForm((prev) => ({ ...prev, chapterNo: v }))}
               />
               <SelectField
-                label="Status"
+                label={l('com_ui_india_research_status', 'Status')}
                 value={form.status}
                 onChange={(v) => setForm((prev) => ({ ...prev, status: v }))}
                 options={[
-                  { value: 'draft', label: 'Draft' },
-                  { value: 'in_progress', label: 'In progress' },
-                  { value: 'review', label: 'Review' },
-                  { value: 'approved', label: 'Approved' },
-                  { value: 'done', label: 'Done' },
+                  { value: 'draft', label: l('com_ui_india_research_chapter_status_draft', 'Draft') },
+                  {
+                    value: 'in_progress',
+                    label: l('com_ui_india_research_chapter_status_in_progress', 'In progress'),
+                  },
+                  {
+                    value: 'review',
+                    label: l('com_ui_india_research_chapter_status_review', 'Review'),
+                  },
+                  {
+                    value: 'approved',
+                    label: l('com_ui_india_research_chapter_status_approved', 'Approved'),
+                  },
+                  { value: 'done', label: l('com_ui_india_research_chapter_status_done', 'Done') },
                 ]}
               />
             </div>
             <TextField
-              label="Chapter title"
+              label={l('com_ui_india_research_chapter_title', 'Chapter title')}
               value={form.title}
               onChange={(v) => setForm((prev) => ({ ...prev, title: v }))}
               required
             />
             <TextAreaField
-              label="Content"
+              label={l('com_ui_india_research_content', 'Content')}
               value={form.content}
               onChange={(v) => setForm((prev) => ({ ...prev, content: v }))}
               rows={6}
@@ -729,11 +828,15 @@ function ThesisPanel() {
             <ErrorAlert message={formError} />
             <div className="flex gap-2">
               <Button type="submit" disabled={saving}>
-                {saving ? 'Saving…' : editingId ? 'Update chapter' : 'Add chapter'}
+                {saving
+                  ? l('com_ui_india_research_saving', 'Saving…')
+                  : editingId
+                    ? l('com_ui_india_research_update_chapter', 'Update chapter')
+                    : l('com_ui_india_research_add_chapter', 'Add chapter')}
               </Button>
               {editingId ? (
                 <Button type="button" variant="outline" onClick={resetForm}>
-                  Cancel
+                  {l('com_ui_india_research_cancel', 'Cancel')}
                 </Button>
               ) : null}
             </div>
@@ -742,12 +845,21 @@ function ThesisPanel() {
       </div>
 
       {selected ? (
-        <Card title={`Chapter ${str(selected.chapterNo, '1')}: ${str(selected.title)}`}>
+        <Card
+          title={l(
+            'com_ui_india_research_chapter_heading',
+            `Chapter ${str(selected.chapterNo, '1')}: ${str(selected.title)}`,
+          )}
+        >
           <p className="whitespace-pre-wrap text-sm text-text-primary">{str(selected.content)}</p>
           <div className="mt-4 space-y-3 border-t border-border-light pt-4">
-            <h3 className="text-sm font-semibold text-text-primary">Supervisor comments</h3>
+            <h3 className="text-sm font-semibold text-text-primary">
+              {l('com_ui_india_research_supervisor_comments', 'Supervisor comments')}
+            </h3>
             {selectedComments.length === 0 ? (
-              <p className="text-xs text-text-secondary">No comments yet.</p>
+              <p className="text-xs text-text-secondary">
+                {l('com_ui_india_research_no_comments', 'No comments yet.')}
+              </p>
             ) : (
               <ul className="space-y-2">
                 {selectedComments.map((comment, index) => (
@@ -756,7 +868,8 @@ function ThesisPanel() {
                     className="rounded-lg border border-border-light p-2 text-sm"
                   >
                     <div className="text-xs text-text-secondary">
-                      {str(comment.author, 'Supervisor')} · {str(comment.status, 'open')}
+                      {str(comment.author, l('com_ui_india_research_supervisor', 'Supervisor'))} ·{' '}
+                      {str(comment.status, 'open')}
                     </div>
                     <p className="mt-1 text-text-primary">{str(comment.text)}</p>
                   </li>
@@ -765,16 +878,20 @@ function ThesisPanel() {
             )}
             <form className="space-y-2" onSubmit={handleComment} noValidate>
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
-                <TextField label="Add comment" value={commentText} onChange={setCommentText} />
                 <TextField
-                  label="Author (optional)"
+                  label={l('com_ui_india_research_add_comment', 'Add comment')}
+                  value={commentText}
+                  onChange={setCommentText}
+                />
+                <TextField
+                  label={l('com_ui_india_research_author_optional', 'Author (optional)')}
                   value={commentAuthor}
                   onChange={setCommentAuthor}
                 />
               </div>
               <ErrorAlert message={commentError} />
               <Button type="submit" size="sm">
-                Post comment
+                {l('com_ui_india_research_post_comment', 'Post comment')}
               </Button>
             </form>
           </div>
@@ -782,17 +899,19 @@ function ThesisPanel() {
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Originality self-check">
+        <Card title={l('com_ui_india_research_originality_title', 'Originality self-check')}>
           <form className="space-y-3" onSubmit={handleOriginality} noValidate>
             <TextAreaField
-              label="Text to check"
+              label={l('com_ui_india_research_text_to_check', 'Text to check')}
               value={originalityText}
               onChange={setOriginalityText}
               rows={5}
             />
             <ErrorAlert message={originalityError} />
             <Button type="submit" disabled={checking}>
-              {checking ? 'Checking…' : 'Check originality'}
+              {checking
+                ? l('com_ui_india_research_checking', 'Checking…')
+                : l('com_ui_india_research_check_originality', 'Check originality')}
             </Button>
           </form>
           {originalityResult ? (
@@ -800,15 +919,21 @@ function ThesisPanel() {
               <Notice variant="warning">
                 {str(
                   originalityResult.disclaimer,
-                  'Self-check heuristic only; not a plagiarism database.',
+                  l(
+                    'com_ui_india_research_originality_disclaimer',
+                    'Self-check heuristic only; not a plagiarism database.',
+                  ),
                 )}
               </Notice>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Stat
-                  label="Similarity risk"
+                  label={l('com_ui_india_research_similarity_risk', 'Similarity risk')}
                   value={`${num(originalityResult.similarityRisk, 0)}%`}
                 />
-                <Stat label="Words" value={num(asRec(originalityResult.metrics).words, 0)} />
+                <Stat
+                  label={l('com_ui_india_research_words', 'Words')}
+                  value={num(asRec(originalityResult.metrics).words, 0)}
+                />
               </div>
               {flags.length > 0 ? (
                 <ul className="space-y-1 text-xs text-text-secondary">
@@ -825,48 +950,72 @@ function ThesisPanel() {
           ) : null}
         </Card>
 
-        <Card title="Thesis formatting">
+        <Card title={l('com_ui_india_research_formatting_title', 'Thesis formatting')}>
           <form className="space-y-3" onSubmit={handleFormat} noValidate>
             <div className="grid gap-3 sm:grid-cols-3">
               <SelectField
-                label="Style"
+                label={l('com_ui_india_research_style', 'Style')}
                 value={formatStyle}
                 onChange={setFormatStyle}
                 options={[
-                  { value: 'apa', label: 'APA' },
-                  { value: 'mla', label: 'MLA' },
-                  { value: 'ieee', label: 'IEEE' },
-                  { value: 'chicago', label: 'Chicago' },
-                  { value: 'vancouver', label: 'Vancouver' },
-                  { value: 'phd', label: 'PhD thesis' },
-                  { value: 'pg', label: "Master's thesis" },
-                  { value: 'ug', label: "Bachelor's project" },
+                  { value: 'apa', label: l('com_ui_india_research_style_apa', 'APA') },
+                  { value: 'mla', label: l('com_ui_india_research_style_mla', 'MLA') },
+                  { value: 'ieee', label: l('com_ui_india_research_style_ieee', 'IEEE') },
+                  {
+                    value: 'chicago',
+                    label: l('com_ui_india_research_style_chicago', 'Chicago'),
+                  },
+                  {
+                    value: 'vancouver',
+                    label: l('com_ui_india_research_style_vancouver', 'Vancouver'),
+                  },
+                  { value: 'phd', label: l('com_ui_india_research_style_phd', 'PhD thesis') },
+                  { value: 'pg', label: l('com_ui_india_research_style_pg', "Master's thesis") },
+                  {
+                    value: 'ug',
+                    label: l('com_ui_india_research_style_ug', "Bachelor's project"),
+                  },
                 ]}
               />
-              <TextField label="Title (optional)" value={formatTitle} onChange={setFormatTitle} />
               <TextField
-                label="Author (optional)"
+                label={l('com_ui_india_research_title_optional', 'Title (optional)')}
+                value={formatTitle}
+                onChange={setFormatTitle}
+              />
+              <TextField
+                label={l('com_ui_india_research_author_optional', 'Author (optional)')}
                 value={formatAuthor}
                 onChange={setFormatAuthor}
               />
             </div>
             <TextAreaField
-              label="Thesis content"
+              label={l('com_ui_india_research_thesis_content', 'Thesis content')}
               value={formatText}
               onChange={setFormatText}
               rows={5}
             />
             <ErrorAlert message={formatError} />
             <Button type="submit" disabled={formatting}>
-              {formatting ? 'Formatting…' : 'Format thesis'}
+              {formatting
+                ? l('com_ui_india_research_formatting', 'Formatting…')
+                : l('com_ui_india_research_format_thesis', 'Format thesis')}
             </Button>
           </form>
           {formatResult ? (
             <div className="mt-4 space-y-3 border-t border-border-light pt-4">
               <div className="grid gap-3 sm:grid-cols-3">
-                <Stat label="Style" value={str(formatResult.style)} />
-                <Stat label="Words" value={num(asRec(formatResult.stats).wordCount, 0)} />
-                <Stat label="Chapters" value={num(asRec(formatResult.stats).chapterCount, 0)} />
+                <Stat
+                  label={l('com_ui_india_research_style', 'Style')}
+                  value={str(formatResult.style)}
+                />
+                <Stat
+                  label={l('com_ui_india_research_words', 'Words')}
+                  value={num(asRec(formatResult.stats).wordCount, 0)}
+                />
+                <Stat
+                  label={l('com_ui_india_research_chapters', 'Chapters')}
+                  value={num(asRec(formatResult.stats).chapterCount, 0)}
+                />
               </div>
               {checklist.length > 0 ? (
                 <ul className="space-y-1 text-xs">
@@ -892,7 +1041,7 @@ function ThesisPanel() {
                     downloadText('thesis-formatted.md', formattedText, 'text/markdown')
                   }
                 >
-                  Download markdown
+                  {l('com_ui_india_research_download_markdown', 'Download markdown')}
                 </Button>
               ) : null}
             </div>
@@ -904,24 +1053,29 @@ function ThesisPanel() {
 }
 
 export default function ResearchWorkspace() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [activeTab, setActiveTab] = useState('literature');
   const tabs: WorkspaceTab[] = [
     {
       id: 'literature',
-      label: 'Literature Matrix',
+      label: l('com_ui_india_research_tab_literature', 'Literature Matrix'),
       icon: <Library className="size-3.5" aria-hidden="true" />,
     },
     {
       id: 'thesis',
-      label: 'Thesis Studio',
+      label: l('com_ui_india_research_tab_thesis', 'Thesis Studio'),
       icon: <FileText className="size-3.5" aria-hidden="true" />,
     },
   ];
 
   return (
     <WorkspaceShell
-      title="Research workspace"
-      description="Reference manager, literature review matrix and thesis writing studio."
+      title={l('com_ui_india_research_workspace_title', 'Research workspace')}
+      description={l(
+        'com_ui_india_research_description',
+        'Reference manager, literature review matrix and thesis writing studio.',
+      )}
       icon={<BookMarked className="size-4" aria-hidden="true" />}
       tabs={tabs}
       activeTab={activeTab}

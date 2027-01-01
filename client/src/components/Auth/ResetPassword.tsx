@@ -60,7 +60,7 @@ function ResetPassword() {
   return (
     <form
       className="mt-6"
-      aria-label="Password reset form"
+      aria-label={localize('com_auth_password_reset_form')}
       method="POST"
       onSubmit={handleSubmit(onSubmit)}
     >
@@ -70,13 +70,13 @@ function ResetPassword() {
             type="hidden"
             id="token"
             value={params.get('token') ?? ''}
-            {...register('token', { required: 'Unable to process: No valid reset token' })}
+            {...register('token', { required: localize('com_auth_reset_token_missing') })}
           />
           <input
             type="hidden"
             id="userId"
             value={params.get('userId') ?? ''}
-            {...register('userId', { required: 'Unable to process: No valid user id' })}
+            {...register('userId', { required: localize('com_auth_reset_user_missing') })}
           />
           <SecretInput
             id="password"

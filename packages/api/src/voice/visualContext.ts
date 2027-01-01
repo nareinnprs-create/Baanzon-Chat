@@ -7,6 +7,7 @@
  * model returns a spoken-style reply. Model identities never reach the client.
  */
 import { logger } from '@librechat/data-schemas';
+import type { VoiceRedisLike } from './metering';
 import { normalizeVoiceLang, resolveVoiceLang } from './transcript';
 
 export type VisualFrameSource = 'camera' | 'screen';
@@ -608,9 +609,17 @@ export interface VisualRateLimiter {
   reset(key?: string): void;
 }
 
+/** Shared (Redis-backed) limiter; resolves asynchronously per turn. */
+export interface AsyncVisualRateLimiter {
+  check(key: string): Promise<VisualRateLimitResult>;
+  reset(key?: string): void;
+}
+
+export const VISUAL_RATE_KEY_PREFIX = 'voice:visual:';
+
 /**
- * Sliding-window per-tenant visual turn limiter.
- * shortcut: in-memory per pod; swap for a shared Redis limiter when voice-live scales across pods.
+ * Sliding-window per-tenant visual turn limiter. Single-pod fallback; use
+ * createRedisVisualRateLimiter for cross-replica enforcement.
  */
 export function createVisualRateLimiter(
   opts: { maxTurns?: number; windowMs?: number; now?: () => number } = {},
@@ -638,6 +647,51 @@ export function createVisualRateLimiter(
       } else {
         hits.delete(key);
       }
+    },
+  };
+}
+
+/**
+ * Shared Redis visual limiter: fixed-window counter across replicas with the
+ * in-process limiter as fallback when Redis is unavailable or errors.
+ */
+export function createRedisVisualRateLimiter(opts: {
+  redis: VoiceRedisLike | null | undefined;
+  maxTurns?: number;
+  windowMs?: number;
+  now?: () => number;
+}): AsyncVisualRateLimiter {
+  const maxTurns = opts.maxTurns ?? VISUAL_LIMITS.maxRateTurns;
+  const windowMs = opts.windowMs ?? VISUAL_LIMITS.rateWindowMs;
+  const now = opts.now ?? Date.now;
+  const redis = opts.redis ?? null;
+  const fallback = createVisualRateLimiter({ maxTurns, windowMs, now });
+  return {
+    async check(key: string): Promise<VisualRateLimitResult> {
+      if (!redis) {
+        return fallback.check(key);
+      }
+      const at = now();
+      const bucket = Math.floor(at / windowMs);
+      const redisKey = `${VISUAL_RATE_KEY_PREFIX}${key}:${bucket}`;
+      try {
+        const count = Number(await redis.incrby(redisKey, 1));
+        if (count === 1) {
+          await redis.expire(redisKey, Math.ceil(windowMs / 1000) + 60);
+        }
+        if (count > maxTurns) {
+          return {
+            allowed: false,
+            retryAfterMs: Math.max(1, (bucket + 1) * windowMs - at),
+          };
+        }
+        return { allowed: true, retryAfterMs: 0 };
+      } catch {
+        return fallback.check(key);
+      }
+    },
+    reset(key?: string): void {
+      fallback.reset(key);
     },
   };
 }
@@ -687,7 +741,7 @@ export interface RunVisualTurnInput {
   userId?: string | null;
   /** Optional rate-limit bucket (tenant:user); falls back to userId. */
   rateLimitKey?: string | null;
-  rateLimiter?: VisualRateLimiter;
+  rateLimiter?: VisualRateLimiter | AsyncVisualRateLimiter;
   retention?: 'none' | 'session';
   /** Extra system context from chat memory/personalization (never client-supplied). */
   additionalInstructions?: string | null;
@@ -738,7 +792,9 @@ export async function runVisualTurn(input: RunVisualTurnInput): Promise<RunVisua
   };
 
   if (input.rateLimiter) {
-    const verdict = input.rateLimiter.check(input.rateLimitKey || input.userId || 'anonymous');
+    const verdict = await input.rateLimiter.check(
+      input.rateLimitKey || input.userId || 'anonymous',
+    );
     if (!verdict.allowed) {
       audit('rate_limited');
       return {

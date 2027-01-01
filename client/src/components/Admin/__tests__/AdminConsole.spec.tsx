@@ -1,5 +1,5 @@
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import AdminConsole from '../AdminConsole';
@@ -17,6 +17,41 @@ const mockCreateWorkspace = jest.fn();
 const mockDeleteWorkspace = jest.fn();
 const mockGetAdminSsoStatus = jest.fn();
 const mockShowToast = jest.fn();
+const mockListRoleGrants = jest.fn();
+const mockAssignRoleGrant = jest.fn();
+const mockRevokeRoleGrant = jest.fn();
+const mockUpdateAdminRole = jest.fn();
+const mockCreateAdminRole = jest.fn();
+const mockDeleteAdminRole = jest.fn();
+const mockAddRoleMember = jest.fn();
+const mockRemoveRoleMember = jest.fn();
+const mockListOrganizationMembers = jest.fn();
+const mockAddOrganizationMember = jest.fn();
+const mockUpdateOrganizationMember = jest.fn();
+const mockRemoveOrganizationMember = jest.fn();
+const mockGetOrganizationAccessMap = jest.fn();
+const mockInviteOrganizationMember = jest.fn();
+const mockGetSsoConfig = jest.fn();
+const mockSetSsoRoleMapping = jest.fn();
+
+jest.mock('../adminApi', () => ({
+  listRoleGrants: (...args: unknown[]) => mockListRoleGrants(...args),
+  assignRoleGrant: (...args: unknown[]) => mockAssignRoleGrant(...args),
+  revokeRoleGrant: (...args: unknown[]) => mockRevokeRoleGrant(...args),
+  updateAdminRole: (...args: unknown[]) => mockUpdateAdminRole(...args),
+  createAdminRole: (...args: unknown[]) => mockCreateAdminRole(...args),
+  deleteAdminRole: (...args: unknown[]) => mockDeleteAdminRole(...args),
+  addRoleMember: (...args: unknown[]) => mockAddRoleMember(...args),
+  removeRoleMember: (...args: unknown[]) => mockRemoveRoleMember(...args),
+  listOrganizationMembers: (...args: unknown[]) => mockListOrganizationMembers(...args),
+  addOrganizationMember: (...args: unknown[]) => mockAddOrganizationMember(...args),
+  updateOrganizationMember: (...args: unknown[]) => mockUpdateOrganizationMember(...args),
+  removeOrganizationMember: (...args: unknown[]) => mockRemoveOrganizationMember(...args),
+  getOrganizationAccessMap: (...args: unknown[]) => mockGetOrganizationAccessMap(...args),
+  inviteOrganizationMember: (...args: unknown[]) => mockInviteOrganizationMember(...args),
+  getSsoConfig: (...args: unknown[]) => mockGetSsoConfig(...args),
+  setSsoRoleMapping: (...args: unknown[]) => mockSetSsoRoleMapping(...args),
+}));
 
 jest.mock('~/data-provider/Admin/Console', () => ({
   listAdminGroups: (...args: unknown[]) => mockListGroups(...args),
@@ -39,9 +74,12 @@ jest.mock('~/data-provider', () => ({
   }),
 }));
 
+let mockIsAdmin = true;
+
 jest.mock('../index', () => ({
   __esModule: true,
-  useIsAdmin: () => true,
+  useIsAdmin: () => mockIsAdmin,
+  localizeKey: (_localize: (key: string) => string, key: string) => key,
   AdminLayout: ({ title, children }: { title: string; children?: React.ReactNode }) => (
     <section>
       <h1>{title}</h1>
@@ -71,6 +109,7 @@ function renderConsole() {
 
 describe('AdminConsole', () => {
   beforeEach(() => {
+    mockIsAdmin = true;
     mockListGroups.mockReset().mockResolvedValue({
       groups: [{ id: 'g1', name: 'Support', description: 'Support team' }],
       total: 1,
@@ -103,7 +142,91 @@ describe('AdminConsole', () => {
         { id: 'openid', enabled: false },
       ],
     });
+    mockListRoleGrants
+      .mockReset()
+      .mockResolvedValue([
+        { principalType: 'ROLE', principalId: 'ADMIN', capability: 'manage:roles' },
+      ]);
+    mockAssignRoleGrant.mockReset().mockResolvedValue({
+      principalType: 'ROLE',
+      principalId: 'ADMIN',
+      capability: 'read:users',
+    });
+    mockRevokeRoleGrant.mockReset().mockResolvedValue(undefined);
+    mockUpdateAdminRole.mockReset().mockResolvedValue({ name: 'ADMIN' });
+    mockCreateAdminRole.mockReset().mockResolvedValue({ name: 'SUPPORT' });
+    mockDeleteAdminRole.mockReset().mockResolvedValue(undefined);
+    mockAddRoleMember.mockReset().mockResolvedValue(undefined);
+    mockRemoveRoleMember.mockReset().mockResolvedValue(undefined);
+    mockListOrganizationMembers
+      .mockReset()
+      .mockResolvedValue([
+        { organizationId: 'o1', userId: 'u1', role: 'member', status: 'active' },
+      ]);
+    mockAddOrganizationMember.mockReset().mockResolvedValue({
+      organizationId: 'o1',
+      userId: 'u2',
+      role: 'member',
+      status: 'invited',
+    });
+    mockUpdateOrganizationMember.mockReset().mockResolvedValue({
+      organizationId: 'o1',
+      userId: 'u1',
+      role: 'admin',
+      status: 'active',
+    });
+    mockRemoveOrganizationMember.mockReset().mockResolvedValue(undefined);
+    mockGetOrganizationAccessMap.mockReset().mockResolvedValue({
+      organizationId: 'o1',
+      role: 'owner',
+      seatCount: 1,
+      roles: {
+        member: {
+          workspaceRole: 'member',
+          seats: 1,
+          canManageMembers: false,
+          canManageBilling: false,
+          canManageOrganization: false,
+          canCreateWorkspaces: false,
+        },
+        owner: {
+          workspaceRole: 'owner',
+          seats: 1,
+          canManageMembers: true,
+          canManageBilling: true,
+          canManageOrganization: true,
+          canCreateWorkspaces: true,
+        },
+      },
+    });
+    mockInviteOrganizationMember.mockReset().mockResolvedValue({
+      organizationId: 'o1',
+      userId: 'u3',
+      role: 'member',
+      status: 'invited',
+    });
+    mockGetSsoConfig.mockReset().mockResolvedValue({
+      providers: [{ id: 'google', enabled: true }],
+      roleMapping: { defaultRole: 'USER', mappings: { admin: 'ADMIN' } },
+    });
+    mockSetSsoRoleMapping.mockReset().mockResolvedValue({
+      defaultRole: 'USER',
+      mappings: { admin: 'ADMIN' },
+    });
     mockShowToast.mockReset();
+  });
+
+  it('redirects non-admin users to a new chat', () => {
+    mockIsAdmin = false;
+    render(
+      <MemoryRouter initialEntries={['/admin/console']}>
+        <Routes>
+          <Route path="/admin/console" element={<AdminConsole />} />
+          <Route path="/c/new" element={<div data-testid="new-chat" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('new-chat')).toBeInTheDocument();
   });
 
   it('lists groups, creates one and deletes one', async () => {
@@ -170,9 +293,96 @@ describe('AdminConsole', () => {
     expect(screen.getByTestId('admin-console-sso-provider-openid')).toHaveTextContent(
       'com_ui_admin_console_sso_disabled',
     );
-    expect(screen.getByText('com_ui_admin_console_sso_gap')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_admin_console_sso_readonly')).toBeInTheDocument();
+    expect(screen.getByLabelText('com_ui_admin_console_sso_default_role')).toHaveValue('USER');
+    expect(screen.getByLabelText('com_ui_admin_console_sso_mappings')).toHaveValue('admin=ADMIN');
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_sso_save_mapping' }));
+    await waitFor(() =>
+      expect(mockSetSsoRoleMapping).toHaveBeenCalledWith({
+        defaultRole: 'USER',
+        mappings: { admin: 'ADMIN' },
+      }),
+    );
     expect(
       screen.getByRole('link', { name: 'com_ui_admin_console_sso_open_enterprise' }),
     ).toHaveAttribute('href', '/admin/enterprise');
+  });
+
+  it('reads, assigns and revokes role capability grants and edits roles', async () => {
+    renderConsole();
+    fireEvent.click(screen.getByTestId('admin-console-tab-roles'));
+    expect(await screen.findByText('ADMIN')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_role_capabilities' }));
+    await waitFor(() => expect(mockListRoleGrants).toHaveBeenCalledWith('ADMIN'));
+    expect((await screen.findAllByText('manage:roles')).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_assign_grant' }));
+    await waitFor(() => expect(mockAssignRoleGrant).toHaveBeenCalledWith('ADMIN', 'access:admin'));
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'com_ui_admin_console_revoke_grant manage:roles' }),
+    );
+    await waitFor(() => expect(mockRevokeRoleGrant).toHaveBeenCalledWith('ADMIN', 'manage:roles'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_edit_role' }));
+    fireEvent.change(
+      screen.getAllByLabelText('com_ui_admin_console_role_description').at(-1) as HTMLElement,
+      {
+        target: { value: 'Updated description' },
+      },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_save' }));
+    await waitFor(() =>
+      expect(mockUpdateAdminRole).toHaveBeenCalledWith('ADMIN', {
+        name: 'ADMIN',
+        description: 'Updated description',
+      }),
+    );
+  });
+
+  it('manages organization memberships including invited status', async () => {
+    renderConsole();
+    fireEvent.click(screen.getByTestId('admin-console-tab-organizations'));
+    expect(await screen.findByText('Acme')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_org_members' }));
+    await waitFor(() => expect(mockListOrganizationMembers).toHaveBeenCalledWith('o1'));
+    expect(await screen.findByText('u1')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-console-org-access-map-o1')).toHaveTextContent(
+      'com_ui_admin_console_billing_yes',
+    );
+
+    fireEvent.change(screen.getByLabelText('com_ui_admin_console_invite_email'), {
+      target: { value: 'new@example.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_invite_send' }));
+    await waitFor(() =>
+      expect(mockInviteOrganizationMember).toHaveBeenCalledWith('o1', {
+        email: 'new@example.com',
+        role: 'member',
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText('com_ui_admin_console_member_user_id'), {
+      target: { value: 'u2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_console_add_member' }));
+    await waitFor(() =>
+      expect(mockAddOrganizationMember).toHaveBeenCalledWith('o1', {
+        userId: 'u2',
+        role: 'member',
+        status: 'active',
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText('com_ui_admin_console_member_status u1'), {
+      target: { value: 'suspended' },
+    });
+    await waitFor(() =>
+      expect(mockUpdateOrganizationMember).toHaveBeenCalledWith('o1', 'u1', {
+        status: 'suspended',
+      }),
+    );
   });
 });

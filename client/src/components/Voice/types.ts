@@ -34,6 +34,8 @@ export interface VoiceTranscript {
   interrupted?: boolean;
   /** Camera/screen context attached when this turn was sent. */
   visual?: { sources: LiveVisualSource[]; frames: number; thumbnail?: string };
+  /** HITL/handoff prompt line; excluded from model conversation history. */
+  hitlPrompt?: boolean;
 }
 
 /** One prior turn sent to the backend so replies keep their context. */
@@ -179,7 +181,6 @@ export type RealtimeServerMessage =
   | { type: 'playback-drained'; turnId?: string; seq?: number }
   | { type: 'voice-change'; voice: VoiceCatalogEntry; seq?: number }
   | { type: 'mode'; mode: VoiceMode; seq?: number }
-  | { type: 'tts-mode'; engine: 'server' | 'client'; lang: string; seq?: number }
   | {
       type: 'tool-call';
       callId: string;
@@ -204,5 +205,6 @@ export type RealtimeClientMessage =
   | { type: 'resume'; sessionId?: string; lastSeq?: number }
   | { type: 'voice-change'; voice: string }
   | { type: 'mode'; mode: VoiceMode }
+  | { type: 'hold'; holding: boolean }
   | { type: 'playback-drained'; turnId?: string }
   | { type: 'tool-confirm'; callId: string; approved: boolean };

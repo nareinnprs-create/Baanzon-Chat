@@ -1,5 +1,7 @@
 jest.mock('~/models', () => ({
   createWorkflow: jest.fn(),
+  updateWorkflow: jest.fn(),
+  deleteWorkflow: jest.fn(),
   getWorkflowRun: jest.fn(),
   listWorkflows: jest.fn(),
   getWorkflow: jest.fn(),
@@ -123,6 +125,9 @@ jest.mock('@librechat/api', () => {
 
 const {
   getWorkflow,
+  updateWorkflow,
+  deleteWorkflow,
+  listWorkflows,
   getWorkflowRun,
   listWorkflowApprovalAudits,
   listWorkflowRunsForUser,
@@ -148,9 +153,10 @@ const {
 const { handlers } = require('./handlers');
 
 function mockRes() {
-  const res = { status: jest.fn(), json: jest.fn() };
+  const res = { status: jest.fn(), json: jest.fn(), setHeader: jest.fn() };
   res.status.mockReturnValue(res);
   res.json.mockReturnValue(res);
+  res.setHeader.mockReturnValue(res);
   return res;
 }
 
@@ -790,5 +796,179 @@ describe('workflow pause/resume handlers', () => {
     );
     expect(wrongTenant.status).toHaveBeenCalledWith(404);
     expect(startDetachedRun).not.toHaveBeenCalled();
+  });
+});
+
+describe('workflow ownership, listing and editing (SEC-01/WF-02/WF-03/WF-04/WF-07)', () => {
+  const userId = '507f1f77bcf86cd799439011';
+  const otherId = '507f1f77bcf86cd799439012';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    enforcer.check.mockResolvedValue({ allowed: true });
+    enforcer.record.mockResolvedValue(undefined);
+    configForRequest.mockReturnValue({});
+    newRunId.mockReturnValue('run-1');
+  });
+
+  it('refuses startRun for a workflow owned by another user or tenant', async () => {
+    getWorkflow.mockResolvedValueOnce({
+      _id: 'wf-1',
+      enabled: true,
+      createdBy: otherId,
+    });
+    const foreign = mockRes();
+    await handlers.startRun({ user: { _id: userId }, params: { id: 'wf-1' }, body: {} }, foreign);
+    expect(foreign.status).toHaveBeenCalledWith(404);
+    expect(startDetachedRun).not.toHaveBeenCalled();
+
+    getWorkflow.mockResolvedValueOnce({
+      _id: 'wf-1',
+      enabled: true,
+      tenantId: 'tenant-b',
+      createdBy: userId,
+    });
+    const tenant = mockRes();
+    await handlers.startRun(
+      { user: { _id: userId, tenantId: 'tenant-a' }, params: { id: 'wf-1' }, body: {} },
+      tenant,
+    );
+    expect(tenant.status).toHaveBeenCalledWith(404);
+    expect(startDetachedRun).not.toHaveBeenCalled();
+  });
+
+  it('lists only workflows visible to the caller (owner + tenant)', async () => {
+    listWorkflows.mockResolvedValueOnce([
+      { _id: 'wf-1', createdBy: userId },
+      { _id: 'wf-2', createdBy: otherId },
+      { _id: 'wf-3', createdBy: userId, tenantId: 'tenant-b' },
+    ]);
+    const res = mockRes();
+    await handlers.list({ user: { _id: userId, tenantId: 'tenant-a' } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({ workflows: [{ _id: 'wf-1', createdBy: userId }] });
+
+    const unauth = mockRes();
+    await handlers.list({}, unauth);
+    expect(unauth.status).toHaveBeenCalledWith(401);
+  });
+
+  it('updates and deletes an owned workflow and rejects foreign ones', async () => {
+    getWorkflow.mockResolvedValue({
+      _id: 'wf-1',
+      createdBy: userId,
+      definition: { steps: [] },
+    });
+    updateWorkflow.mockResolvedValueOnce({ _id: 'wf-1', name: 'Renamed', enabled: false });
+    const updated = mockRes();
+    await handlers.update(
+      {
+        user: { _id: userId },
+        params: { id: 'wf-1' },
+        body: { name: ' Renamed ', enabled: false, definition: { steps: [] } },
+      },
+      updated,
+    );
+    expect(updateWorkflow).toHaveBeenCalledWith('wf-1', {
+      name: 'Renamed',
+      enabled: false,
+      definition: { steps: [] },
+    });
+    expect(updated.status).toHaveBeenCalledWith(200);
+
+    const invalid = mockRes();
+    await handlers.update(
+      { user: { _id: userId }, params: { id: 'wf-1' }, body: { enabled: 'yes' } },
+      invalid,
+    );
+    expect(invalid.status).toHaveBeenCalledWith(400);
+
+    getWorkflow.mockResolvedValueOnce({ _id: 'wf-2', createdBy: otherId });
+    const foreign = mockRes();
+    await handlers.update(
+      { user: { _id: userId }, params: { id: 'wf-2' }, body: { name: 'x' } },
+      foreign,
+    );
+    expect(foreign.status).toHaveBeenCalledWith(404);
+    expect(updateWorkflow).toHaveBeenCalledTimes(1);
+
+    deleteWorkflow.mockResolvedValueOnce(true);
+    const removed = mockRes();
+    await handlers.remove({ user: { _id: userId }, params: { id: 'wf-1' } }, removed);
+    expect(deleteWorkflow).toHaveBeenCalledWith('wf-1');
+    expect(removed.status).toHaveBeenCalledWith(200);
+    expect(removed.json).toHaveBeenCalledWith({ deleted: true });
+
+    getWorkflow.mockResolvedValueOnce({ _id: 'wf-2', createdBy: otherId });
+    const foreignDelete = mockRes();
+    await handlers.remove({ user: { _id: userId }, params: { id: 'wf-2' } }, foreignDelete);
+    expect(foreignDelete.status).toHaveBeenCalledWith(404);
+    expect(deleteWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns run steps and trigger linkage on getRun', async () => {
+    getWorkflowRun.mockResolvedValueOnce({
+      runId: 'run-1',
+      workflowId: 'wf-1',
+      status: 'succeeded',
+      steps: { s1: { status: 'succeeded' } },
+      metadata: { triggeredBy: 'webhook', triggerId: 'trg-1' },
+    });
+    const res = mockRes();
+    await handlers.getRun({ user: { _id: userId }, params: { id: 'run-1' } }, res);
+    expect(res.json).toHaveBeenCalledWith({
+      run: expect.objectContaining({
+        runId: 'run-1',
+        steps: { s1: { status: 'succeeded' } },
+        workflowId: 'wf-1',
+        triggeredBy: 'webhook',
+        triggerId: 'trg-1',
+      }),
+    });
+  });
+
+  it('filters listRuns by workflowId only for accessible workflows', async () => {
+    listWorkflowRunsForUser.mockResolvedValueOnce([
+      { runId: 'run-1', workflowId: 'wf-1' },
+      { runId: 'run-2', workflowId: 'wf-2' },
+    ]);
+    getWorkflow.mockResolvedValueOnce({ _id: 'wf-1', createdBy: userId });
+    const res = mockRes();
+    await handlers.listRuns({ user: { _id: userId }, query: { workflowId: 'wf-1' } }, res);
+    expect(res.json).toHaveBeenCalledWith({ runs: [{ runId: 'run-1', workflowId: 'wf-1' }] });
+
+    getWorkflow.mockResolvedValueOnce({ _id: 'wf-2', createdBy: otherId });
+    const foreign = mockRes();
+    await handlers.listRuns({ user: { _id: userId }, query: { workflowId: 'wf-2' } }, foreign);
+    expect(foreign.json).toHaveBeenCalledWith({ runs: [] });
+  });
+
+  it('validates and limits approval reject reasons', async () => {
+    const bad = mockRes();
+    await handlers.rejectRun(
+      { user: { _id: userId }, params: { runId: 'run-1' }, body: { reason: 'x'.repeat(1001) } },
+      bad,
+    );
+    expect(bad.status).toHaveBeenCalledWith(400);
+    expect(rejectDetachedRun).not.toHaveBeenCalled();
+
+    const nonString = mockRes();
+    await handlers.rejectRun(
+      { user: { _id: userId }, params: { runId: 'run-1' }, body: { reason: 42 } },
+      nonString,
+    );
+    expect(nonString.status).toHaveBeenCalledWith(400);
+
+    rejectDetachedRun.mockResolvedValue(true);
+    let last;
+    for (let i = 0; i < 25; i++) {
+      last = mockRes();
+      await handlers.rejectRun(
+        { user: { _id: 'rate-user' }, params: { runId: `run-${i}` }, body: { reason: 'no' } },
+        last,
+      );
+    }
+    expect(last.status).toHaveBeenCalledWith(429);
+    expect(last.setHeader).toHaveBeenCalledWith('Retry-After', expect.any(String));
   });
 });

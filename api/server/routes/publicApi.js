@@ -1,8 +1,15 @@
+const { randomUUID } = require('crypto');
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
-const { preAuthTenantMiddleware, restoreTenantContextFromReq } = require('@librechat/api');
+const {
+  cacheConfig,
+  ioredisClient,
+  preAuthTenantMiddleware,
+  restoreTenantContextFromReq,
+} = require('@librechat/api');
 const {
   createPublicApiAuth,
+  createRedisRateLimitConsumer,
   requirePublicApiScope,
   createWebhookHandlers,
   createWebhookDispatcher,
@@ -11,6 +18,8 @@ const {
   createUsageHandlers,
   createRequestLogHandlers,
   createOAuthClientHandlers,
+  createOAuthServer,
+  createMemoryOAuthTokenStore,
   createFileHandlers,
   createCaptureRequest,
   createCaptureResponse,
@@ -56,9 +65,30 @@ const recordUsage = async (input) => {
   }
 };
 
+/**
+ * OAuth 2.0 authorization-code + PKCE server for public API clients. Requires
+ * `db.verifyOAuthClient(clientId, clientSecret?)` (registered clients with
+ * redirect URIs); until that data-schemas method exists the endpoints fail
+ * closed (invalid_client). Token store is process-local; swap for Redis when
+ * running multiple replicas.
+ */
+const oauthServer = createOAuthServer({
+  verifyClient: async (clientId, clientSecret) =>
+    typeof db.verifyOAuthClient === 'function'
+      ? db.verifyOAuthClient(clientId, clientSecret)
+      : null,
+  store: createMemoryOAuthTokenStore(),
+});
+
 const publicApiAuth = createPublicApiAuth(
   {
-    validateAgentApiKey: db.validateAgentApiKey,
+    validateAgentApiKey: async (apiKey) => {
+      const apiKeyValidation = await db.validateAgentApiKey(apiKey);
+      if (apiKeyValidation) {
+        return apiKeyValidation;
+      }
+      return await oauthServer.verifyAccessToken(apiKey);
+    },
     findUser: db.findUser,
     isPrincipalActive: db.isAgentTriggerPrincipalActive,
     recordUsage,
@@ -66,8 +96,50 @@ const publicApiAuth = createPublicApiAuth(
   {
     windowMs: Number(process.env.PUBLIC_API_RATE_LIMIT_WINDOW_MS) || 60_000,
     maxRequests: Number(process.env.PUBLIC_API_RATE_LIMIT_MAX) || 120,
+    ...(cacheConfig?.USE_REDIS && ioredisClient
+      ? { consume: createRedisRateLimitConsumer(ioredisClient) }
+      : {}),
   },
 );
+
+/**
+ * Per-request audit log for the public API: one usage record per completed
+ * request with method/path/status/latency/requestId, correlated via
+ * `X-Request-Id`. Written after auth so anonymous probes are not recorded.
+ */
+const recordPublicApiRequestLog = (req, res, next) => {
+  const requestId =
+    (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id'].trim()) ||
+    randomUUID();
+  req.requestId = requestId;
+  res.setHeader('X-Request-Id', requestId);
+  const startedAt = Date.now();
+  res.on('finish', () => {
+    const userId = req.user?.id;
+    if (!userId) {
+      return;
+    }
+    void Promise.resolve(
+      db.createUsageRecord({
+        scope: 'user',
+        userId,
+        key: 'public_api.request_log',
+        value: 1,
+        unit: 'request',
+        ...(req.user.tenantId ? { tenantId: req.user.tenantId } : {}),
+        metadata: {
+          method: req.method,
+          path: (req.originalUrl || req.url || req.path || '').split('?')[0],
+          status: res.statusCode,
+          latencyMs: Date.now() - startedAt,
+          requestId,
+          ...(req.apiKeyId ? { apiKeyId: req.apiKeyId } : {}),
+        },
+      }),
+    ).catch((error) => logger.error('[publicApi] Failed to record request log:', error));
+  });
+  next();
+};
 
 const webhookStore = {
   createWebhook: db.createWebhook,
@@ -166,7 +238,11 @@ const usageHandlers = createUsageHandlers({
 });
 
 const requestLogHandlers = createRequestLogHandlers({
-  listUsageRecords: db.listUsageRecords,
+  listUsageRecords: (options) =>
+    db.listUsageRecords({
+      ...options,
+      key: options.key ?? 'public_api.request_log',
+    }),
 });
 
 const oauthClientHandlers = createOAuthClientHandlers({
@@ -253,8 +329,12 @@ function attachChatWebhookEvents(req, res, emit) {
 /* Public API (/api/v1) — authenticated with Bearer API keys           */
 /* ------------------------------------------------------------------ */
 
+/** OAuth token endpoint is client-authenticated (no API key / session). */
+router.post('/oauth/token', oauthServer.token);
+
 router.use(preAuthTenantMiddleware);
 router.use(publicApiAuth);
+router.use(recordPublicApiRequestLog);
 router.use(syncTenantFromRequest);
 // API-key routes do not pass through requireJwtAuth, so enforce the enterprise IP allowlist here too.
 router.use(checkIpAllowlist);
@@ -375,6 +455,33 @@ usageRouter.use(requirePublicApiScope('usage'));
 usageRouter.get('/', usageHandlers.getUsage);
 router.use('/usage', usageRouter);
 
+/**
+ * Known OpenAI-compatible endpoints this deployment does not implement. They
+ * answer 501 with an explicit message instead of a misleading 404 so SDK
+ * clients can distinguish "unsupported" from "wrong path".
+ */
+const UNSUPPORTED_PUBLIC_ENDPOINTS = [
+  '/responses',
+  '/embeddings',
+  '/images/generations',
+  '/images/edits',
+  '/audio/speech',
+  '/audio/transcriptions',
+  '/moderations',
+];
+for (const endpoint of UNSUPPORTED_PUBLIC_ENDPOINTS) {
+  router.use(endpoint, (_req, res) => {
+    res.status(501).json({
+      error: {
+        message: `Endpoint ${endpoint} is not supported by this public API. Supported: /models, /chat/completions, /files, /webhooks, /batches, /usage.`,
+        type: 'invalid_request_error',
+        param: null,
+        code: 'not_implemented',
+      },
+    });
+  });
+}
+
 router.use((_req, res) => {
   res.status(404).json({
     error: {
@@ -391,6 +498,9 @@ router.use((_req, res) => {
 /* ------------------------------------------------------------------ */
 
 developerRouter.use(requireJwtAuth);
+
+developerRouter.post('/oauth/authorize', oauthServer.authorize);
+developerRouter.get('/oauth/authorize', oauthServer.authorize);
 
 const developerWebhooks = express.Router();
 developerWebhooks.get('/', webhookHandlers.list);

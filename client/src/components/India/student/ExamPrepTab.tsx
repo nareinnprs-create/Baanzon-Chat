@@ -18,6 +18,8 @@ import {
   useAsync,
   type Rec,
 } from './shared';
+import { localizeOrFallback } from '~/components/India/shared/localize';
+import { useLocalize } from '~/hooks';
 
 function optionsOf(question: Rec): string[] {
   const raw = question.options ?? question.choices ?? question.opts;
@@ -31,11 +33,8 @@ function optionsOf(question: Rec): string[] {
   });
 }
 
-function promptOf(question: Rec, index: number): string {
-  return str(
-    question.question ?? question.prompt ?? question.text ?? question.title,
-    `Question ${index + 1}`,
-  );
+function promptOf(question: Rec, index: number, fallback: string): string {
+  return str(question.question ?? question.prompt ?? question.text ?? question.title, fallback);
 }
 
 function correctAnswerOf(question: Rec): string {
@@ -64,6 +63,8 @@ function questionsOf(set: Rec): Rec[] {
 }
 
 export default function ExamPrepTab() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [exam, setExam] = useState('JEE');
   const [subject, setSubject] = useState('');
   const [topic, setTopic] = useState('');
@@ -100,7 +101,7 @@ export default function ExamPrepTab() {
   const handleGenerate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!subject.trim()) {
-      setFormError('Subject is required.');
+      setFormError(l('com_ui_india_student_exam_subject_required', 'Subject is required.'));
       return;
     }
     setGenerating(true);
@@ -138,7 +139,12 @@ export default function ExamPrepTab() {
   const handleSubmitAttempt = async () => {
     if (!activeSet) return;
     if (Object.keys(answers).length === 0) {
-      setAttemptError('Select at least one answer before submitting.');
+      setAttemptError(
+        l(
+          'com_ui_india_student_exam_select_answer_required',
+          'Select at least one answer before submitting.',
+        ),
+      );
       return;
     }
     setSubmitting(true);
@@ -163,12 +169,17 @@ export default function ExamPrepTab() {
       <ErrorAlert message={error} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Card title="Generated exam sets">
+        <Card title={l('com_ui_india_student_exam_generated_sets_title', 'Generated exam sets')}>
           {loading && sets.length === 0 ? (
-            <p className="text-sm text-text-secondary">Loading exam sets…</p>
+            <p className="text-sm text-text-secondary">
+              {l('com_ui_india_student_exam_loading_sets', 'Loading exam sets…')}
+            </p>
           ) : sets.length === 0 ? (
             <p className="text-sm text-text-secondary">
-              No exam sets yet. Generate one from the form.
+              {l(
+                'com_ui_india_student_exam_no_sets',
+                'No exam sets yet. Generate one from the form.',
+              )}
             </p>
           ) : (
             <ul className="space-y-2">
@@ -188,14 +199,17 @@ export default function ExamPrepTab() {
                         {set.topic ? ` · ${str(set.topic)}` : ''}
                       </div>
                       <div className="text-xs text-text-secondary">
-                        {questionsOf(set).length} questions
+                        {questionsOf(set).length}{' '}
+                        {l('com_ui_india_student_exam_questions_suffix', 'questions')}
                         {num(set.negativeMarking, 0) > 0
-                          ? ` · negative marking ${num(set.negativeMarking, 0)}`
+                          ? ` · ${l('com_ui_india_student_exam_negative_marking', 'negative marking')} ${num(set.negativeMarking, 0)}`
                           : ''}
                       </div>
                     </div>
                     <Button type="button" size="sm" variant="outline" onClick={() => openSet(set)}>
-                      {selected ? 'Selected' : 'Open'}
+                      {selected
+                        ? l('com_ui_india_student_exam_selected', 'Selected')
+                        : l('com_ui_india_student_exam_open', 'Open')}
                     </Button>
                   </li>
                 );
@@ -204,39 +218,70 @@ export default function ExamPrepTab() {
           )}
         </Card>
 
-        <Card title="Generate exam">
+        <Card title={l('com_ui_india_student_exam_generate_title', 'Generate exam')}>
           <form className="space-y-3" onSubmit={handleGenerate} noValidate>
             <SelectField
-              label="Exam"
+              label={l('com_ui_india_student_exam_exam_label', 'Exam')}
               value={exam}
               onChange={setExam}
               options={[
-                { value: 'JEE', label: 'JEE' },
-                { value: 'NEET', label: 'NEET' },
-                { value: 'UPSC', label: 'UPSC' },
-                { value: 'GATE', label: 'GATE' },
-                { value: 'CAT', label: 'CAT' },
-                { value: 'CA', label: 'CA (ICAI)' },
-                { value: 'finals', label: 'University Finals' },
-                { value: 'state_pcs', label: 'State PCS' },
+                { value: 'JEE', label: l('com_ui_india_student_exam_option_jee', 'JEE') },
+                { value: 'NEET', label: l('com_ui_india_student_exam_option_neet', 'NEET') },
+                { value: 'UPSC', label: l('com_ui_india_student_exam_option_upsc', 'UPSC') },
+                { value: 'GATE', label: l('com_ui_india_student_exam_option_gate', 'GATE') },
+                { value: 'CAT', label: l('com_ui_india_student_exam_option_cat', 'CAT') },
+                { value: 'CA', label: l('com_ui_india_student_exam_option_ca', 'CA (ICAI)') },
+                {
+                  value: 'finals',
+                  label: l('com_ui_india_student_exam_option_finals', 'University Finals'),
+                },
+                {
+                  value: 'state_pcs',
+                  label: l('com_ui_india_student_exam_option_state_pcs', 'State PCS'),
+                },
               ]}
             />
-            <TextField label="Subject" value={subject} onChange={setSubject} required />
-            <TextField label="Topic (optional)" value={topic} onChange={setTopic} />
-            <TextField label="Question count" type="number" value={count} onChange={setCount} />
+            <TextField
+              label={l('com_ui_india_student_exam_subject_label', 'Subject')}
+              value={subject}
+              onChange={setSubject}
+              required
+            />
+            <TextField
+              label={l('com_ui_india_student_exam_topic_optional_label', 'Topic (optional)')}
+              value={topic}
+              onChange={setTopic}
+            />
+            <TextField
+              label={l('com_ui_india_student_exam_question_count_label', 'Question count')}
+              type="number"
+              value={count}
+              onChange={setCount}
+            />
             <SelectField
-              label="Negative marking per wrong answer"
+              label={l(
+                'com_ui_india_student_exam_negative_marking_label',
+                'Negative marking per wrong answer',
+              )}
               value={negativeMarking}
               onChange={setNegativeMarking}
               options={[
-                { value: '0', label: 'None' },
-                { value: '0.25', label: '1/4 (0.25)' },
-                { value: '0.33', label: '1/3 (0.33)' },
+                { value: '0', label: l('com_ui_india_student_exam_marking_none', 'None') },
+                {
+                  value: '0.25',
+                  label: l('com_ui_india_student_exam_marking_quarter', '1/4 (0.25)'),
+                },
+                {
+                  value: '0.33',
+                  label: l('com_ui_india_student_exam_marking_third', '1/3 (0.33)'),
+                },
               ]}
             />
             <ErrorAlert message={formError} />
             <Button type="submit" disabled={generating}>
-              {generating ? 'Generating…' : 'Generate exam'}
+              {generating
+                ? l('com_ui_india_student_generating', 'Generating…')
+                : l('com_ui_india_student_exam_generate', 'Generate exam')}
             </Button>
           </form>
         </Card>
@@ -247,7 +292,9 @@ export default function ExamPrepTab() {
           title={`${str(activeSet.exam)} · ${str(activeSet.subject)}`}
           actions={
             <Button type="button" onClick={handleSubmitAttempt} disabled={submitting}>
-              {submitting ? 'Submitting…' : 'Submit attempt'}
+              {submitting
+                ? l('com_ui_india_student_exam_submitting', 'Submitting…')
+                : l('com_ui_india_student_exam_submit_attempt', 'Submit attempt')}
             </Button>
           }
         >
@@ -262,7 +309,12 @@ export default function ExamPrepTab() {
                 <li key={qid} className="rounded-lg border border-border-light p-3">
                   <fieldset>
                     <legend className="mb-2 text-sm font-medium text-text-primary">
-                      {index + 1}. {promptOf(question, index)}
+                      {index + 1}.{' '}
+                      {promptOf(
+                        question,
+                        index,
+                        l('com_ui_india_student_exam_question_fallback', `Question ${index + 1}`),
+                      )}
                     </legend>
                     <div className="space-y-1.5">
                       {options.map((option, optionIndex) => (
@@ -284,7 +336,9 @@ export default function ExamPrepTab() {
                   </fieldset>
                   {attemptResult && correct ? (
                     <div className="mt-2 space-y-1 border-t border-border-light pt-2 text-xs text-text-secondary">
-                      <p className="text-status-success">Correct answer: {correct}</p>
+                      <p className="text-status-success">
+                        {l('com_ui_india_student_exam_correct_answer', 'Correct answer')}: {correct}
+                      </p>
                       {explanation ? <p>{explanation}</p> : null}
                     </div>
                   ) : null}
@@ -296,10 +350,10 @@ export default function ExamPrepTab() {
       ) : null}
 
       {attemptResult ? (
-        <Card title="Attempt result">
+        <Card title={l('com_ui_india_student_exam_attempt_result_title', 'Attempt result')}>
           <div className="mb-3 grid gap-3 sm:grid-cols-3">
             <Stat
-              label="Score"
+              label={l('com_ui_india_student_exam_score_label', 'Score')}
               value={`${num(attemptResult.score ?? attemptResult.marks, 0)}${
                 attemptResult.total != null || attemptResult.maxScore != null
                   ? ` / ${num(attemptResult.total ?? attemptResult.maxScore, 0)}`
@@ -307,11 +361,11 @@ export default function ExamPrepTab() {
               }`}
             />
             <Stat
-              label="Accuracy"
+              label={l('com_ui_india_student_exam_accuracy_label', 'Accuracy')}
               value={`${num(attemptResult.accuracy ?? attemptResult.percent ?? attemptResult.percentage, 0)}%`}
             />
             <Stat
-              label="Correct"
+              label={l('com_ui_india_student_exam_correct_label', 'Correct')}
               value={num(attemptResult.correct ?? attemptResult.correctCount, 0)}
             />
           </div>
@@ -320,7 +374,7 @@ export default function ExamPrepTab() {
       ) : null}
 
       {Object.keys(analytics).length > 0 ? (
-        <Card title="Analytics">
+        <Card title={l('com_ui_india_student_exam_analytics_title', 'Analytics')}>
           <DataView data={analytics} />
         </Card>
       ) : null}
@@ -330,7 +384,9 @@ export default function ExamPrepTab() {
       !loading &&
       analytics &&
       Object.keys(analytics).length === 0 ? (
-        <Notice variant="neutral">Generate a set to start practising.</Notice>
+        <Notice variant="neutral">
+          {l('com_ui_india_student_exam_practice_notice', 'Generate a set to start practising.')}
+        </Notice>
       ) : null}
     </div>
   );

@@ -296,19 +296,20 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
       if (state.status === 'ready' && state.document === action.document) {
         return state;
       }
+      const loadedComments = action.comments ?? action.document.comments ?? [];
       return {
         status: 'ready',
         document: action.document,
         selection: null,
         versions: action.versions ?? [],
-        comments: action.comments ?? [],
+        comments: loadedComments,
         past: [],
         future: [],
         error: null,
         dirty: false,
         nextBlockNumber: action.document.blocks.length,
         nextVersionNumber: (action.versions ?? []).length,
-        nextCommentNumber: (action.comments ?? []).length,
+        nextCommentNumber: loadedComments.length,
       };
     }
 
@@ -469,7 +470,10 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
         id: action.versionId ?? `version-${state.nextVersionNumber + 1}`,
         label: action.label,
         createdAt: action.at,
-        document: state.document,
+        document:
+          state.comments.length > 0
+            ? { ...state.document, comments: state.comments }
+            : state.document,
       };
       return {
         ...state,
@@ -499,7 +503,10 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
       if (!version) {
         return state;
       }
-      return commit(state, version.document, { selection: null });
+      return commit(state, version.document, {
+        selection: null,
+        ...(version.document.comments !== undefined ? { comments: version.document.comments } : {}),
+      });
     }
 
     case 'delete_version': {

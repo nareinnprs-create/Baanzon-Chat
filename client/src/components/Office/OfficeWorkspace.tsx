@@ -57,6 +57,9 @@ import SlidesEditor from './SlidesEditor';
 import DocsEditor from './DocsEditor';
 import { cn } from '~/utils';
 
+/** Mirrors the server-side Office import cap (10 MB) for an early UI error. */
+const OFFICE_IMPORT_MAX_BYTES = 10 * 1024 * 1024;
+
 export interface OfficeWorkspaceProps {
   api?: OfficeApi;
   /** Debounce before autosaving edits; tests can set a small value. */
@@ -472,6 +475,10 @@ export default function OfficeWorkspace({
   const handleImportFile = useCallback(
     async (file: File) => {
       clearTransientErrors();
+      if (file.size > OFFICE_IMPORT_MAX_BYTES) {
+        setActionError(localizeRef.current(L.importTooLarge));
+        return;
+      }
       setImporting(true);
       try {
         await persistActive();
@@ -688,8 +695,9 @@ export default function OfficeWorkspace({
         } catch {
           // Export succeeded; metadata refresh is best effort.
         }
-      } catch {
-        setExportError(localizeRef.current(L.exportFailed));
+      } catch (caught) {
+        const status = (caught as { response?: { status?: number } } | null)?.response?.status;
+        setExportError(localizeRef.current(status === 413 ? L.exportTooLarge : L.exportFailed));
       } finally {
         setExporting(null);
       }
@@ -939,6 +947,9 @@ export default function OfficeWorkspace({
         ) : null}
         {actionError ? <Alert variant="error">{actionError}</Alert> : null}
         {exportError ? <Alert variant="error">{exportError}</Alert> : null}
+        <p className="text-xs text-text-secondary" data-testid="office-limits-help">
+          {t(L.limitsHelp)}
+        </p>
 
         {assistOpen ? (
           <AiAssistPanel

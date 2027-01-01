@@ -72,6 +72,7 @@ const mockVoice = {
   interrupt: jest.fn(),
   retryTurn: jest.fn(),
   newSession: jest.fn(),
+  endUtterance: jest.fn(),
 };
 
 function renderPanel(conversationId?: string) {

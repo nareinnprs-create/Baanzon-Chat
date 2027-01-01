@@ -129,5 +129,10 @@
   "com_ui_office_comment_delete": "Delete comment",
   "com_ui_office_comment_save": "Save comment",
   "com_ui_office_comment_cancel": "Cancel edit",
-  "com_ui_office_comment_update_failed": "Could not update the comment. Please try again."
+  "com_ui_office_comment_update_failed": "Could not update the comment. Please try again.",
+  "com_ui_office_block_url_placeholder": "https://...",
+  "com_ui_office_block_image_url_placeholder": "https://... or data:image/...",
+  "com_ui_office_limits_help": "Changes save automatically. Real-time co-editing isn't available yet: if another tab or device saves first, you'll be asked to reload instead of overwriting. Imports are limited to 10 MB; PDF export is limited to 300 pages.",
+  "com_ui_office_import_too_large": "File is too large to import (10 MB limit).",
+  "com_ui_office_export_too_large": "This document is too large to export as PDF."
 }

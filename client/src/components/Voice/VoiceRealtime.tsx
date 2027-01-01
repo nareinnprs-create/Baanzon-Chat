@@ -31,7 +31,9 @@ import { VOICE_CONTROL_BUTTON_CLASSES } from './controlStyles';
 import { isQuotaError, isVoiceActive } from './status';
 import { inertBackground, trapTabKey } from './focus';
 import { primeAudio } from '~/utils/voice/primeAudio';
+import { useAuthToken } from '~/hooks/AuthContext';
 import useWakeLock from '~/hooks/useWakeLock';
+import { voiceFetch } from './authFetch';
 import i18n from '~/locales/i18n';
 import { cn } from '~/utils';
 
@@ -110,6 +112,9 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
   const [captions, setCaptions] = useAtom(voiceCaptionsAtom);
   const [selectedVoice, setSelectedVoice] = useAtom(voiceSelectedVoiceAtom);
   const setRemaining = useSetAtom(voiceRemainingSecondsAtom);
+  const token = useAuthToken();
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [remainingAt, setRemainingAt] = useState(() => Date.now());
   useWakeLock(isVoiceActive(status));
 
   useEffect(() => {
@@ -118,20 +123,46 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
   }, [status]);
 
   const showCaptions = captions && transcripts.length > 0;
-  const remainingText = remainingLabel(remaining);
+  const displayedRemaining = Math.max(0, remaining - Math.floor((nowTick - remainingAt) / 1000));
+  const remainingText = remainingLabel(displayedRemaining);
   const pendingApproval = session.pendingToolApproval;
   const toolCalls = session.toolCalls ?? [];
 
-  const hasRemaining = remaining > 0;
+  // Server is the quota source: refresh from /api/voice/config while live.
   useEffect(() => {
-    if (!isVoiceActive(status) || !hasRemaining) {
+    if (!isVoiceActive(status)) {
       return undefined;
     }
+    setRemainingAt(Date.now());
+    setNowTick(Date.now());
+    let alive = true;
+    const load = () => {
+      void voiceFetch('/api/voice/config', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (!alive || data == null) {
+            return;
+          }
+          if (typeof data.remainingSeconds === 'number') {
+            setRemaining(data.remainingSeconds);
+            setRemainingAt(Date.now());
+            setNowTick(Date.now());
+          }
+        })
+        .catch(() => undefined);
+    };
     const id = setInterval(() => {
-      setRemaining((prev) => (prev <= 0 ? 0 : prev - 1));
+      setNowTick(Date.now());
     }, 1000);
-    return () => clearInterval(id);
-  }, [status, hasRemaining, setRemaining]);
+    const poll = setInterval(load, 15_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+      clearInterval(poll);
+    };
+  }, [status, token, setRemaining]);
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -206,7 +237,7 @@ function SessionAttempt({ onClose, onRetry }: { onClose: () => void; onRetry: ()
       <div className="flex max-h-full w-full max-w-md flex-col gap-4 overflow-y-auto rounded-2xl border border-border-light bg-surface-primary p-5 text-text-primary shadow-lg sm:p-6">
         <div className="flex items-center justify-between gap-2">
           <span className="min-h-5 text-sm font-medium text-text-secondary">
-            {status === 'connecting' && remaining === 0 ? '' : remainingText}
+            {status === 'connecting' && displayedRemaining === 0 ? '' : remainingText}
           </span>
           <Button
             type="button"

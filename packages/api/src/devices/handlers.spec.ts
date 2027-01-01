@@ -282,4 +282,25 @@ describe('createDevicesHandlers', () => {
 
     expect(response.statusCode).toBe(500);
   });
+
+  it('revokes sessions bound to a revoked device (AUTH-03)', async () => {
+    const getDevice = jest.fn().mockResolvedValue(record());
+    const updateDevice = jest.fn().mockResolvedValue(record({ isActive: false }));
+    const revokeSessionsForDevice = jest.fn().mockResolvedValue(undefined);
+    const local = createDevicesHandlers({
+      ...dataSource(),
+      getDevice,
+      updateDevice,
+      revokeSessionsForDevice,
+    });
+    const response = mockResponse();
+
+    await local.revoke(request({ params: { id: DEVICE_ID } }), response.res);
+
+    expect(response.statusCode).toBe(200);
+    expect(revokeSessionsForDevice).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: DEVICE_ID, isActive: false }),
+      { userId: 'user-1', tenantId: 'tenant-a' },
+    );
+  });
 });

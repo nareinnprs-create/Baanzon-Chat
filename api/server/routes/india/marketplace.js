@@ -7,10 +7,12 @@ const db = require('~/models');
 const {
   listIndiaExpertBookings,
   updateIndiaExpertBookingStatus,
+  transitionIndiaExpertBookingAsOwner,
   rescheduleIndiaExpertBooking,
   cancelIndiaExpertBooking,
   initiateIndiaExpertPayment,
   requestIndiaExpertPayout,
+  retryIndiaExpertPayout,
   settleIndiaExpertBookingPayment,
   refundIndiaExpertBooking,
   updateIndiaExpertPayoutStatus,
@@ -78,6 +80,19 @@ router.patch(
   ),
 );
 
+/* Booking owner self-service transitions: cancel or mark confirmed session completed. */
+router.patch(
+  '/marketplace/bookings/:id/owner-status',
+  route(async (req) =>
+    transitionIndiaExpertBookingAsOwner({
+      db,
+      userId: req.indiaUserId,
+      bookingId: req.params.id,
+      body: req.body || {},
+    }),
+  ),
+);
+
 router.post(
   '/marketplace/bookings/:id/reschedule',
   route(async (req) =>
@@ -126,6 +141,20 @@ router.post(
       db,
       userId: req.indiaUserId,
       bookingId: req.params.id,
+    }),
+  ),
+);
+
+router.post(
+  '/marketplace/bookings/:id/payout/retry',
+  requireAdminAccess,
+  requireAdminMfa,
+  route(async (req) =>
+    retryIndiaExpertPayout({
+      db,
+      userId: req.indiaUserId,
+      bookingId: req.params.id,
+      body: req.body || {},
     }),
   ),
 );

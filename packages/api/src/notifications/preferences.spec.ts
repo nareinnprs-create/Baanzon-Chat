@@ -44,4 +44,15 @@ describe('notification preferences', () => {
       isDigestDue({ digest: 'daily', digestLastSentAt: new Date('2025-12-31T23:00:00Z') }, now),
     ).toBe(true);
   });
+
+  it('marks a weekly digest due after seven local calendar days', () => {
+    const now = new Date('2026-01-08T10:00:00Z');
+    expect(isDigestDue({ digest: 'weekly' }, now)).toBe(true);
+    expect(
+      isDigestDue({ digest: 'weekly', digestLastSentAt: new Date('2026-01-01T09:00:00Z') }, now),
+    ).toBe(true);
+    expect(
+      isDigestDue({ digest: 'weekly', digestLastSentAt: new Date('2026-01-02T09:00:00Z') }, now),
+    ).toBe(false);
+  });
 });

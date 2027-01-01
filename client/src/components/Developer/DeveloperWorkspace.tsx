@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary, i18next/no-literal-string -- API endpoint labels and state branches are literal protocol strings */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import copyToClipboard from 'copy-to-clipboard';
 import {
   Alert,
   Button,
@@ -44,6 +45,14 @@ type UsageResponse = {
   totals?: Array<{ key: string; value: number; unit?: string }>;
   daily?: Array<{ date: string; values: Record<string, number> }>;
   records?: UsageRecord[];
+  has_more?: boolean;
+  next_cursor?: string | null;
+};
+
+type RequestLogsResponse = {
+  data?: RequestLogRecord[];
+  has_more?: boolean;
+  next_cursor?: string | null;
 };
 
 type ApiKey = {
@@ -92,6 +101,7 @@ type OAuthClientRecord = {
   clientId: string;
   secretPrefix: string;
   scopes: string[];
+  redirectUris?: string[];
   revokedAt?: string;
   createdAt?: string;
 };
@@ -104,12 +114,55 @@ type CreatedOAuthClient = {
 
 type RequestLogRecord = {
   id?: string;
-  key: string;
-  value: number;
+  requestId?: string;
+  method?: string;
+  path?: string;
+  status?: number;
+  statusCode?: number;
+  latencyMs?: number;
+  durationMs?: number;
+  timestamp?: string;
+  createdAt?: string;
+  key?: string;
+  value?: number;
   unit?: string;
   recorded_at?: string;
   metadata?: Record<string, unknown>;
 };
+
+function logFields(record: RequestLogRecord): {
+  method?: string;
+  path?: string;
+  status?: number;
+  latencyMs?: number;
+  requestId?: string;
+  timestamp?: string;
+} {
+  const metadata = (record.metadata ?? {}) as Record<string, unknown>;
+  const str = (value: unknown): string | undefined =>
+    typeof value === 'string' && value !== '' ? value : undefined;
+  const num = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return {
+    method: str(record.method) ?? str(metadata.method),
+    path: str(record.path) ?? str(metadata.path),
+    status: num(record.status) ?? num(record.statusCode) ?? num(metadata.status),
+    latencyMs: num(record.latencyMs) ?? num(record.durationMs) ?? num(metadata.latencyMs),
+    requestId: str(record.requestId) ?? str(metadata.requestId),
+    timestamp: str(record.timestamp) ?? str(record.createdAt) ?? str(record.recorded_at),
+  };
+}
+
+function isStructuredRequestLog(record: RequestLogRecord): boolean {
+  const fields = logFields(record);
+  return (
+    fields.path != null ||
+    fields.status != null ||
+    fields.requestId != null ||
+    fields.method != null ||
+    fields.latencyMs != null
+  );
+}
 
 const SCOPES = ['chat', 'models', 'files', 'webhooks', 'batches', 'usage'];
 const WEBHOOK_EVENTS = [
@@ -162,6 +215,9 @@ export default function DeveloperWorkspace() {
 
   const [usage, setUsage] = useState<UsageResponse | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
+  const [usageLoadingMore, setUsageLoadingMore] = useState(false);
+  const [usageHasMore, setUsageHasMore] = useState(false);
+  const [usageNextCursor, setUsageNextCursor] = useState<string | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
   const [playgroundKey, setPlaygroundKey] = useState('');
   const [playgroundModel, setPlaygroundModel] = useState('gpt-4o-mini');
@@ -174,6 +230,7 @@ export default function DeveloperWorkspace() {
   const [oauthLoading, setOauthLoading] = useState(false);
   const [oauthError, setOauthError] = useState<string | null>(null);
   const [oauthName, setOauthName] = useState('');
+  const [oauthRedirectUris, setOauthRedirectUris] = useState('');
   const [oauthScopes, setOauthScopes] = useState<string[]>(['chat', 'models']);
   const [creatingOAuth, setCreatingOAuth] = useState(false);
   const [createdOAuth, setCreatedOAuth] = useState<CreatedOAuthClient | null>(null);
@@ -181,17 +238,21 @@ export default function DeveloperWorkspace() {
 
   const [requestLogs, setRequestLogs] = useState<RequestLogRecord[] | null>(null);
   const [logsLoading, setLogsLoading] = useState(false);
+  const [logsLoadingMore, setLogsLoadingMore] = useState(false);
+  const [logsHasMore, setLogsHasMore] = useState(false);
+  const [logsNextCursor, setLogsNextCursor] = useState<string | null>(null);
   const [logsError, setLogsError] = useState<string | null>(null);
 
   const copy = useCallback(
-    async (value: string, id: string) => {
-      try {
-        await navigator.clipboard.writeText(value);
-        setCopied(id);
-        setTimeout(() => setCopied((current) => (current === id ? null : current)), 1800);
-      } catch {
+    (value: string, id: string) => {
+      // `navigator.clipboard` is undefined on insecure origins; copy-to-clipboard
+      // falls back to a selection copy so LAN/http deployments still work.
+      if (!copyToClipboard(value, { format: 'text/plain' })) {
         showToast({ message: localize('com_ui_developer_copy_failed'), status: 'error' });
+        return;
       }
+      setCopied(id);
+      setTimeout(() => setCopied((current) => (current === id ? null : current)), 1800);
     },
     [localize, showToast],
   );
@@ -235,31 +296,65 @@ export default function DeveloperWorkspace() {
     }
   }, []);
 
-  const loadUsage = useCallback(async () => {
-    setUsageLoading(true);
-    setUsageError(null);
+  const loadUsage = useCallback(async (cursor?: string) => {
+    if (cursor) {
+      setUsageLoadingMore(true);
+    } else {
+      setUsageLoading(true);
+      setUsageError(null);
+    }
     try {
-      const data = await developerRequest<UsageResponse>('/api/developer/usage');
-      setUsage(data);
+      const path = cursor
+        ? `/api/developer/usage?cursor=${encodeURIComponent(cursor)}`
+        : '/api/developer/usage';
+      const data = await developerRequest<UsageResponse>(path);
+      setUsage((current) => {
+        if (!cursor || current == null) {
+          return data;
+        }
+        return {
+          ...current,
+          ...data,
+          totals: data.totals ?? current.totals,
+          daily: data.daily ?? current.daily,
+          records: [...(current.records ?? []), ...(data.records ?? [])],
+        };
+      });
+      setUsageHasMore(
+        data.has_more === true && typeof data.next_cursor === 'string' && data.next_cursor !== '',
+      );
+      setUsageNextCursor(typeof data.next_cursor === 'string' ? data.next_cursor : null);
     } catch (error) {
       setUsageError((error as Error).message);
     } finally {
       setUsageLoading(false);
+      setUsageLoadingMore(false);
     }
   }, []);
 
-  const loadRequestLogs = useCallback(async () => {
-    setLogsLoading(true);
-    setLogsError(null);
+  const loadRequestLogs = useCallback(async (cursor?: string) => {
+    if (cursor) {
+      setLogsLoadingMore(true);
+    } else {
+      setLogsLoading(true);
+      setLogsError(null);
+    }
     try {
-      const data = await developerRequest<{ data: RequestLogRecord[] }>(
-        '/api/developer/request-logs?limit=50',
+      const path = cursor
+        ? `/api/developer/request-logs?limit=50&cursor=${encodeURIComponent(cursor)}`
+        : '/api/developer/request-logs?limit=50';
+      const data = await developerRequest<RequestLogsResponse>(path);
+      const rows = data.data ?? [];
+      setRequestLogs((current) => (cursor ? [...(current ?? []), ...rows] : rows));
+      setLogsHasMore(
+        data.has_more === true && typeof data.next_cursor === 'string' && data.next_cursor !== '',
       );
-      setRequestLogs(data.data ?? []);
+      setLogsNextCursor(typeof data.next_cursor === 'string' ? data.next_cursor : null);
     } catch (error) {
       setLogsError((error as Error).message);
     } finally {
       setLogsLoading(false);
+      setLogsLoadingMore(false);
     }
   }, []);
 
@@ -523,11 +618,19 @@ export default function DeveloperWorkspace() {
     }
     setCreatingOAuth(true);
     try {
+      const redirectUris = oauthRedirectUris
+        .split(/[\s,]+/)
+        .map((uri) => uri.trim())
+        .filter(Boolean);
       const result = await developerRequest<{
         client: OAuthClientRecord & { clientSecret: string };
       }>('/api/developer/oauth-clients', {
         method: 'POST',
-        body: JSON.stringify({ name: oauthName.trim(), scopes: oauthScopes }),
+        body: JSON.stringify({
+          name: oauthName.trim(),
+          scopes: oauthScopes,
+          ...(redirectUris.length > 0 ? { redirectUris } : {}),
+        }),
       });
       setCreatedOAuth({
         name: result.client.name,
@@ -535,6 +638,7 @@ export default function DeveloperWorkspace() {
         clientSecret: result.client.clientSecret,
       });
       setOauthName('');
+      setOauthRedirectUris('');
       await loadOAuthClients();
     } catch (error) {
       showToast({ message: (error as Error).message, status: 'error' });
@@ -570,6 +674,9 @@ export default function DeveloperWorkspace() {
     ],
     [localize],
   );
+
+  const structuredLogs = (requestLogs ?? []).filter(isStructuredRequestLog);
+  const usageLogRows = (requestLogs ?? []).filter((record) => !isStructuredRequestLog(record));
 
   const curlExample = `curl https://baanzonchat.opraiz.com/api/v1/chat/completions \\
   -H "Authorization: Bearer $BAANZON_API_KEY" \\
@@ -785,7 +892,7 @@ export default function DeveloperWorkspace() {
                   id="developer-hook-url"
                   value={hookUrl}
                   onChange={(event) => setHookUrl(event.target.value)}
-                  placeholder="https://example.com/webhook"
+                  placeholder={localize('com_ui_developer_webhook_url_placeholder')}
                 />
               </div>
             </div>
@@ -1106,7 +1213,9 @@ export default function DeveloperWorkspace() {
               <Alert variant="error" className="mt-3">
                 {usageError}
               </Alert>
-            ) : (usage?.totals?.length ?? 0) === 0 ? (
+            ) : (usage?.totals?.length ?? 0) === 0 &&
+              (usage?.daily?.length ?? 0) === 0 &&
+              (usage?.records?.length ?? 0) === 0 ? (
               <EmptyState
                 icon={BarChart3}
                 title={localize('com_ui_developer_usage_empty')}
@@ -1114,23 +1223,27 @@ export default function DeveloperWorkspace() {
               />
             ) : (
               <>
-                <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
-                  {localize('com_ui_developer_usage_totals')}
-                </h3>
-                <ul className="mt-2 divide-y divide-border-light">
-                  {(usage?.totals ?? []).map((total) => (
-                    <li
-                      key={total.key}
-                      className="flex items-center justify-between gap-2 py-2 text-sm"
-                    >
-                      <span className="font-mono text-xs text-text-primary">{total.key}</span>
-                      <span className="tabular-nums text-text-primary">
-                        {total.value}
-                        {total.unit ? ` ${total.unit}` : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                {(usage?.totals?.length ?? 0) > 0 && (
+                  <>
+                    <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
+                      {localize('com_ui_developer_usage_totals')}
+                    </h3>
+                    <ul className="mt-2 divide-y divide-border-light">
+                      {(usage?.totals ?? []).map((total) => (
+                        <li
+                          key={total.key}
+                          className="flex items-center justify-between gap-2 py-2 text-sm"
+                        >
+                          <span className="font-mono text-xs text-text-primary">{total.key}</span>
+                          <span className="tabular-nums text-text-primary">
+                            {total.value}
+                            {total.unit ? ` ${total.unit}` : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
                 {(usage?.daily?.length ?? 0) > 0 && (
                   <>
                     <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
@@ -1169,6 +1282,57 @@ export default function DeveloperWorkspace() {
                       </table>
                     </div>
                   </>
+                )}
+                {(usage?.records?.length ?? 0) > 0 && (
+                  <div className="mt-4 overflow-x-auto">
+                    <table
+                      className="w-full min-w-[420px] text-left text-sm"
+                      data-testid="developer-usage-records"
+                    >
+                      <thead className="border-b border-border-medium text-xs text-text-secondary">
+                        <tr>
+                          <th className="px-2 py-2 font-medium">
+                            {localize('com_ui_developer_usage_date')}
+                          </th>
+                          <th className="px-2 py-2 font-medium">
+                            {localize('com_ui_developer_usage_metric')}
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            {localize('com_ui_developer_usage_value')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-light">
+                        {(usage?.records ?? []).map((record, index) => (
+                          <tr key={record.id ?? `${record.recorded_at ?? ''}-${index}`}>
+                            <td className="px-2 py-2 text-xs text-text-secondary">
+                              {formatDate(record.recorded_at)}
+                            </td>
+                            <td className="px-2 py-2 font-mono text-xs text-text-primary">
+                              {record.key || '—'}
+                            </td>
+                            <td className="px-2 py-2 text-right tabular-nums text-text-primary">
+                              {record.value != null ? record.value : '—'}
+                              {record.unit ? ` ${record.unit}` : ''}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {usageHasMore && usageNextCursor != null && (
+                  <div className="mt-3 flex justify-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={usageLoadingMore}
+                      onClick={() => void loadUsage(usageNextCursor)}
+                    >
+                      {usageLoadingMore ? localize('com_ui_loading') : localize('com_ui_load_more')}
+                    </Button>
+                  </div>
                 )}
               </>
             )}
@@ -1214,45 +1378,122 @@ export default function DeveloperWorkspace() {
                 description={localize('com_ui_developer_logs_empty_desc')}
               />
             ) : (
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[560px] text-left text-sm">
-                  <thead className="border-b border-border-medium text-xs text-text-secondary">
-                    <tr>
-                      <th className="px-2 py-2 font-medium">
-                        {localize('com_ui_developer_logs_time')}
-                      </th>
-                      <th className="px-2 py-2 font-medium">
-                        {localize('com_ui_developer_logs_key')}
-                      </th>
-                      <th className="px-2 py-2 text-right font-medium">
-                        {localize('com_ui_developer_usage_value')}
-                      </th>
-                      <th className="px-2 py-2 font-medium">
-                        {localize('com_ui_developer_logs_metadata')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border-light">
-                    {(requestLogs ?? []).map((record, index) => (
-                      <tr key={record.id ?? `${record.key}-${record.recorded_at ?? index}`}>
-                        <td className="whitespace-nowrap px-2 py-2 text-xs text-text-secondary">
-                          {formatDate(record.recorded_at)}
-                        </td>
-                        <td className="px-2 py-2 font-mono text-xs text-text-primary">
-                          {record.key}
-                        </td>
-                        <td className="px-2 py-2 text-right tabular-nums text-text-primary">
-                          {record.value}
-                          {record.unit ? ` ${record.unit}` : ''}
-                        </td>
-                        <td className="max-w-xs truncate px-2 py-2 font-mono text-[11px] text-text-secondary">
-                          {record.metadata ? JSON.stringify(record.metadata) : '-'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                {structuredLogs.length > 0 && (
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full min-w-[680px] text-left text-sm">
+                      <thead className="border-b border-border-medium text-xs text-text-secondary">
+                        <tr>
+                          <th className="px-2 py-2 font-medium">
+                            {localize('com_ui_developer_logs_time')}
+                          </th>
+                          <th className="px-2 py-2 font-medium">
+                            {localize('com_ui_developer_logs_method')}
+                          </th>
+                          <th className="px-2 py-2 font-medium">
+                            {localize('com_ui_developer_logs_path')}
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            {localize('com_ui_developer_logs_status')}
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            {localize('com_ui_developer_logs_latency')}
+                          </th>
+                          <th className="px-2 py-2 font-medium">
+                            {localize('com_ui_developer_logs_request_id')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-light">
+                        {structuredLogs.map((record, index) => {
+                          const fields = logFields(record);
+                          return (
+                            <tr
+                              key={
+                                record.id ??
+                                fields.requestId ??
+                                `${fields.method ?? 'GET'}-${fields.path ?? ''}-${index}`
+                              }
+                            >
+                              <td className="whitespace-nowrap px-2 py-2 text-xs text-text-secondary">
+                                {formatDate(fields.timestamp)}
+                              </td>
+                              <td className="px-2 py-2 font-mono text-xs text-text-primary">
+                                {fields.method ?? '—'}
+                              </td>
+                              <td className="max-w-xs truncate px-2 py-2 font-mono text-xs text-text-primary">
+                                {fields.path ?? '—'}
+                              </td>
+                              <td className="px-2 py-2 text-right tabular-nums text-text-primary">
+                                {fields.status ?? '—'}
+                              </td>
+                              <td className="px-2 py-2 text-right tabular-nums text-text-primary">
+                                {fields.latencyMs != null ? `${fields.latencyMs} ms` : '—'}
+                              </td>
+                              <td className="max-w-[12rem] truncate px-2 py-2 font-mono text-[11px] text-text-secondary">
+                                {fields.requestId ?? '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {usageLogRows.length > 0 && (
+                  <div className="mt-3 overflow-x-auto">
+                    <table
+                      className="w-full min-w-[420px] text-left text-sm"
+                      data-testid="developer-logs-usage-rows"
+                    >
+                      <thead className="border-b border-border-medium text-xs text-text-secondary">
+                        <tr>
+                          <th className="px-2 py-2 font-medium">
+                            {localize('com_ui_developer_usage_date')}
+                          </th>
+                          <th className="px-2 py-2 font-medium">
+                            {localize('com_ui_developer_usage_metric')}
+                          </th>
+                          <th className="px-2 py-2 text-right font-medium">
+                            {localize('com_ui_developer_usage_value')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-light">
+                        {usageLogRows.map((record, index) => (
+                          <tr key={record.id ?? `${record.recorded_at ?? ''}-${index}`}>
+                            <td className="px-2 py-2 text-xs text-text-secondary">
+                              {formatDate(
+                                record.recorded_at ?? record.timestamp ?? record.createdAt,
+                              )}
+                            </td>
+                            <td className="px-2 py-2 font-mono text-xs text-text-primary">
+                              {record.key || '—'}
+                            </td>
+                            <td className="px-2 py-2 text-right tabular-nums text-text-primary">
+                              {record.value != null ? record.value : '—'}
+                              {record.unit ? ` ${record.unit}` : ''}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {logsHasMore && logsNextCursor != null && (
+                  <div className="mt-3 flex justify-center">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={logsLoadingMore}
+                      onClick={() => void loadRequestLogs(logsNextCursor)}
+                    >
+                      {logsLoadingMore ? localize('com_ui_loading') : localize('com_ui_load_more')}
+                    </Button>
+                  </div>
+                )}
+              </>
             )}
           </section>
         </div>
@@ -1355,6 +1596,10 @@ export default function DeveloperWorkspace() {
             <p className="mt-1 text-xs text-text-secondary">
               {localize('com_ui_developer_oauth_description')}
             </p>
+            <ul className="mt-2 space-y-0.5 font-mono text-[11px] text-text-secondary">
+              <li>GET /api/developer/oauth/authorize (PKCE S256)</li>
+              <li>POST /api/v1/oauth/token</li>
+            </ul>
             <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <Label htmlFor="developer-oauth-name">
@@ -1380,6 +1625,17 @@ export default function DeveloperWorkspace() {
                 )}
                 {localize('com_ui_developer_oauth_create')}
               </Button>
+            </div>
+            <div className="mt-3">
+              <Label htmlFor="developer-oauth-redirects">
+                {localize('com_ui_developer_oauth_redirect_uris')}
+              </Label>
+              <Input
+                id="developer-oauth-redirects"
+                value={oauthRedirectUris}
+                onChange={(event) => setOauthRedirectUris(event.target.value)}
+                placeholder={localize('com_ui_developer_oauth_redirect_uris_placeholder')}
+              />
             </div>
             <fieldset className="mt-3">
               <legend className="text-xs font-medium text-text-secondary">
@@ -1525,6 +1781,11 @@ export default function DeveloperWorkspace() {
                             })}
                         {client.scopes?.length ? ` · ${client.scopes.join(', ')}` : ''}
                       </p>
+                      {(client.redirectUris?.length ?? 0) > 0 && (
+                        <p className="break-all text-[11px] text-text-secondary">
+                          {client.redirectUris!.join(', ')}
+                        </p>
+                      )}
                     </div>
                     {client.revokedAt == null && (
                       <Button

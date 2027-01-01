@@ -57,6 +57,7 @@ export interface ICollabRoom {
   draft?: ICollabDraft;
   eventSeq?: number;
   lastActivityAt?: Date | null;
+  archivedAt?: Date | null;
   tenantId?: string;
   createdAt?: Date;
   updatedAt?: Date;

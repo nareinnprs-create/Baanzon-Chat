@@ -50,6 +50,9 @@ const handlerNames = [
   'residencyListPolicies',
   'residencyUpsertPolicy',
   'residencyDeletePolicy',
+  'getSso',
+  'getSsoRoleMapping',
+  'setSsoRoleMapping',
 ];
 const mockHandlers = Object.fromEntries(
   handlerNames.map((name) => [
@@ -128,6 +131,11 @@ jest.mock('@librechat/api', () => ({
     upsertPolicy: mockHandlers.residencyUpsertPolicy,
     deletePolicy: mockHandlers.residencyDeletePolicy,
   })),
+  createSsoHandlers: jest.fn(() => ({
+    getSso: mockHandlers.getSso,
+    getRoleMapping: mockHandlers.getSsoRoleMapping,
+    setRoleMapping: mockHandlers.setSsoRoleMapping,
+  })),
   resolveResidencyDeployment: jest.fn(() => ({ region: 'IN', storageRegion: null })),
   createSystemDnsTxtResolver: jest.fn(() => jest.fn()),
   DEFAULT_DOMAIN_TXT_LABEL: '_baanzon-challenge',
@@ -160,16 +168,26 @@ describe('admin enterprise routes', () => {
     Object.values(mockHandlers).forEach((handler) => handler.mockClear());
   });
 
-  it('wires handlers to database methods and audit emitter', () => {
+  it('wires handlers to database methods and audit emitter', async () => {
     createApp();
     const api = require('@librechat/api');
     expect(api.createScimTokenHandlers).toHaveBeenCalledWith(
       expect.objectContaining({
         listTokens: mockDb.listScimTokens,
-        createToken: mockDb.createScimToken,
+        createToken: expect.any(Function),
         revokeToken: mockDb.revokeScimToken,
         audit: expect.any(Function),
       }),
+    );
+    const scimDeps = api.createScimTokenHandlers.mock.calls[0][0];
+    await scimDeps.createToken('tenant-a', {
+      name: 'okta',
+      tokenHash: 'h',
+      tokenPrefix: 'scim_',
+      createdBy: 'admin-1',
+    });
+    expect(mockDb.createScimToken).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'okta', tokenHash: 'h', tenantId: 'tenant-a' }),
     );
     expect(api.createRetentionHandlers).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -239,6 +257,9 @@ describe('admin enterprise routes', () => {
       'residencyDeletePolicy',
       'manage:configs',
     ],
+    ['get', '/api/admin/enterprise/sso', 'getSso', 'read:configs'],
+    ['get', '/api/admin/enterprise/sso/role-mapping', 'getSsoRoleMapping', 'read:configs'],
+    ['put', '/api/admin/enterprise/sso/role-mapping', 'setSsoRoleMapping', 'manage:configs'],
   ])('protects and delegates %s %s to %s', async (method, path, handler, capability) => {
     const app = createApp();
     const response = await request(app)[method](path).expect(200);

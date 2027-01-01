@@ -15,22 +15,29 @@ import {
   unwrapResult,
   type Rec,
 } from '../student/shared';
-
-const INTENTS = [
-  { value: 'reply', label: 'Reply to customer' },
-  { value: 'product', label: 'Product description' },
-  { value: 'campaign', label: 'Campaign message' },
-  { value: 'review', label: 'Review response' },
-  { value: 'order_status', label: 'Order status update' },
-];
-
-const LANGUAGES = [
-  { value: 'en', label: 'English' },
-  { value: 'hi', label: 'Hindi' },
-  { value: 'hinglish', label: 'Hinglish' },
-];
+import { localizeOrFallback } from '~/components/India/shared/localize';
+import { useLocalize } from '~/hooks';
 
 export default function WhatsAppTab() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
+  const INTENTS = [
+    { value: 'reply', label: l('com_ui_india_business_intent_reply', 'Reply to customer') },
+    { value: 'product', label: l('com_ui_india_business_intent_product', 'Product description') },
+    { value: 'campaign', label: l('com_ui_india_business_intent_campaign', 'Campaign message') },
+    { value: 'review', label: l('com_ui_india_business_intent_review', 'Review response') },
+    {
+      value: 'order_status',
+      label: l('com_ui_india_business_intent_order_status', 'Order status update'),
+    },
+  ];
+
+  const LANGUAGES = [
+    { value: 'en', label: l('com_ui_india_business_language_english', 'English') },
+    { value: 'hi', label: l('com_ui_india_business_language_hindi', 'Hindi') },
+    { value: 'hinglish', label: l('com_ui_india_business_language_hinglish', 'Hinglish') },
+  ];
+
   const [intent, setIntent] = useState('reply');
   const [message, setMessage] = useState('');
   const [context, setContext] = useState('');
@@ -62,40 +69,55 @@ export default function WhatsAppTab() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="WhatsApp copilot">
+      <Card title={l('com_ui_india_business_whatsapp_copilot_card_title', 'WhatsApp copilot')}>
         <form className="space-y-3" onSubmit={handleSubmit} noValidate>
-          <SelectField label="Intent" value={intent} onChange={setIntent} options={INTENTS} />
           <SelectField
-            label="Language"
+            label={l('com_ui_india_business_intent_label', 'Intent')}
+            value={intent}
+            onChange={setIntent}
+            options={INTENTS}
+          />
+          <SelectField
+            label={l('com_ui_india_business_language_label', 'Language')}
             value={language}
             onChange={setLanguage}
             options={LANGUAGES}
           />
           <TextAreaField
-            label="Customer message or brief"
+            label={l('com_ui_india_business_customer_message_label', 'Customer message or brief')}
             value={message}
             onChange={setMessage}
             rows={4}
-            placeholder="e.g. Is this available in blue? When will it deliver?"
+            placeholder={l(
+              'com_ui_india_business_customer_message_placeholder',
+              'e.g. Is this available in blue? When will it deliver?',
+            )}
           />
           <TextField
-            label="Context (optional)"
+            label={l('com_ui_india_business_context_label', 'Context (optional)')}
             value={context}
             onChange={setContext}
-            placeholder="e.g. Product: cotton kurta, price ₹899, delivery 3 days"
+            placeholder={l(
+              'com_ui_india_business_context_placeholder',
+              'e.g. Product: cotton kurta, price ₹899, delivery 3 days',
+            )}
           />
           <ErrorAlert message={error} />
           <Button type="submit" disabled={busy}>
-            {busy ? 'Generating…' : 'Generate message'}
+            {busy
+              ? l('com_ui_india_business_generating', 'Generating…')
+              : l('com_ui_india_business_generate_message', 'Generate message')}
           </Button>
         </form>
       </Card>
 
-      <Card title="Generated message">
+      <Card title={l('com_ui_india_business_generated_message_title', 'Generated message')}>
         {!result ? (
           <p className="text-sm text-text-secondary">
-            Draft customer replies, product descriptions, campaigns and order updates in your
-            customer's language.
+            {l(
+              'com_ui_india_business_generated_message_empty',
+              "Draft customer replies, product descriptions, campaigns and order updates in your customer's language.",
+            )}
           </p>
         ) : (
           <div className="space-y-3">
@@ -106,8 +128,10 @@ export default function WhatsAppTab() {
             ) : null}
             {result.safety ? (
               <Notice variant={asRec(result.safety).safe === false ? 'warning' : 'success'}>
-                Safety check:{' '}
-                {asRec(result.safety).safe === false ? 'flagged and replaced' : 'passed'}
+                {l('com_ui_india_business_safety_check_label', 'Safety check:')}{' '}
+                {asRec(result.safety).safe === false
+                  ? l('com_ui_india_business_safety_flagged', 'flagged and replaced')
+                  : l('com_ui_india_business_safety_passed', 'passed')}
                 {Array.isArray(asRec(result.safety).flags) &&
                 (asRec(result.safety).flags as unknown[]).length > 0
                   ? ` (${(asRec(result.safety).flags as unknown[]).join(', ')})`

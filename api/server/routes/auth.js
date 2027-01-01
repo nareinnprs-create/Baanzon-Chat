@@ -134,7 +134,21 @@ router.post('/2fa/backup/regenerate', middleware.requireJwtAuth, regenerateBacku
 router.get('/graph-token', middleware.requireJwtAuth, graphTokenController);
 
 /** Passkeys fail closed until a WebAuthn library is installed (see @librechat/api passkeys). */
-const passkeyHandlers = createPasskeyHandlers();
+const passkeyHandlers = createPasskeyHandlers({
+  onLoginVerified: async (req, user, res) => {
+    const { setAuthTokens } = require('~/server/services/AuthService');
+    const token = await setAuthTokens(user.id, res, null, req);
+    return res.status(200).json({
+      token,
+      user: {
+        id: user.id,
+        ...(user.email ? { email: user.email } : {}),
+        ...(user.username ? { username: user.username } : {}),
+        ...(user.name ? { name: user.name } : {}),
+      },
+    });
+  },
+});
 router.get('/passkeys/status', passkeyHandlers.getStatus);
 router.post(
   '/passkeys/register/options',

@@ -138,11 +138,30 @@ export async function transcribeAudio(
   purpose: 'orb' | 'scribe' = 'orb',
 ): Promise<TranscriptionResult> {
   const audio = await blobToBase64(blob);
-  const response = await voiceFetch('/api/voice/stt', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
-    body: JSON.stringify({ audio, purpose, ...(language ? { language } : {}) }),
-  });
+  const normalized = normalizeVoiceLang(language);
+  let response: Response;
+  if (normalized === 'ur') {
+    // Pinned Urdu uses the dedicated Bhashini route; fall back to /stt when
+    // Bhashini is unconfigured on this deployment.
+    response = await voiceFetch('/api/voice/stt/urdu', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+      body: JSON.stringify({ audio, purpose }),
+    });
+    if (response.status === 503) {
+      response = await voiceFetch('/api/voice/stt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+        body: JSON.stringify({ audio, purpose, language: 'ur' }),
+      });
+    }
+  } else {
+    response = await voiceFetch('/api/voice/stt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+      body: JSON.stringify({ audio, purpose, ...(language ? { language } : {}) }),
+    });
+  }
   if (response.status === 429) {
     const scope = await quotaScopeFor(response);
     if (scope) {

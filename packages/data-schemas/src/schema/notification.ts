@@ -40,6 +40,10 @@ const notificationSchema: Schema<INotificationDocument> = new Schema<INotificati
       type: Schema.Types.Mixed,
       default: undefined,
     },
+    dedupeKey: {
+      type: String,
+      trim: true,
+    },
     tenantId: {
       type: String,
       index: true,
@@ -50,5 +54,10 @@ const notificationSchema: Schema<INotificationDocument> = new Schema<INotificati
 
 /** The unread inbox for a user, newest first. */
 notificationSchema.index({ userId: 1, read: 1, createdAt: -1, _id: -1 });
+/** Producer idempotency: one notification per user + dedupe key. */
+notificationSchema.index(
+  { userId: 1, dedupeKey: 1 },
+  { unique: true, partialFilterExpression: { dedupeKey: { $exists: true } } },
+);
 
 export default notificationSchema;

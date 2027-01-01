@@ -17,7 +17,7 @@ const router = express.Router();
 
 const requireAdminAccess = requireCapability(SystemCapabilities.ACCESS_ADMIN);
 const requireReadUsers = requireCapability(SystemCapabilities.READ_USERS);
-// const requireManageUsers = requireCapability(SystemCapabilities.MANAGE_USERS);
+const requireManageUsers = requireCapability(SystemCapabilities.MANAGE_USERS);
 
 const handlers = createAdminUsersHandlers({
   findUsers: db.findUsers,
@@ -39,12 +39,15 @@ const handlers = createAdminUsersHandlers({
   invalidateCodeEnvironmentConfigCache,
   deleteConfig: db.deleteConfig,
   deleteAclEntries: db.deleteAclEntries,
+  updateUser: db.updateUser,
+  checkRoleExists: async (name) => (await db.getRoleByName?.(name)) != null,
 });
 
 router.use(requireJwtAuth, requireAdminMfa, requireAdminAccess);
 
 router.get('/', requireReadUsers, handlers.listUsers);
 router.get('/search', requireReadUsers, handlers.searchUsers);
-// router.delete('/:id', requireManageUsers, handlers.deleteUser);
+router.patch('/:id', requireManageUsers, handlers.updateUser);
+router.delete('/:id', requireManageUsers, handlers.deleteUser);
 
 module.exports = router;

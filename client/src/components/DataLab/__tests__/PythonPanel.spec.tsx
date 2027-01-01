@@ -39,6 +39,7 @@ describe('PythonPanel', () => {
     });
     render(<PythonPanel table={table} />);
 
+    expect(screen.getByTestId('datalab-python-empty-state')).toHaveTextContent(L.pythonEmptyState);
     const button = screen.getByTestId('datalab-python-run');
     expect(button).toBeDisabled();
 

@@ -5,9 +5,15 @@ import DeveloperWorkspace from '../DeveloperWorkspace';
 
 const mockRequest = jest.fn();
 const mockShowToast = jest.fn();
+const mockCopy = jest.fn();
 
 jest.mock('../api', () => ({
   developerRequest: (path: string, options?: RequestInit) => mockRequest(path, options),
+}));
+
+jest.mock('copy-to-clipboard', () => ({
+  __esModule: true,
+  default: (...args: unknown[]) => mockCopy(...args),
 }));
 
 jest.mock('~/components/Workspace/WorkspaceShell', () => ({
@@ -74,6 +80,7 @@ describe('DeveloperWorkspace new tabs', () => {
       return Promise.resolve({});
     });
     mockShowToast.mockReset();
+    mockCopy.mockReset().mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -90,14 +97,211 @@ describe('DeveloperWorkspace new tabs', () => {
     expect(screen.getByTestId('developer-usage')).toHaveTextContent('2026-01-02');
   });
 
-  it('loads recent request logs from the dedicated endpoint in the logs tab', async () => {
+  it('loads structured request logs and renders path, status, latency and request id', async () => {
+    mockRequest.mockImplementation((path: string) => {
+      if (path === '/api/api-keys') return Promise.resolve({ keys: [] });
+      if (path === '/api/developer/webhooks') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/batches') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/request-logs?limit=50') {
+        return Promise.resolve({
+          data: [
+            {
+              id: 'log-1',
+              requestId: 'req_abc123',
+              method: 'POST',
+              path: '/api/v1/chat/completions',
+              status: 200,
+              latencyMs: 142,
+              timestamp: '2026-01-02T10:00:00.000Z',
+            },
+          ],
+          limit: 50,
+        });
+      }
+      return Promise.resolve({});
+    });
     render(<DeveloperWorkspace />);
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_logs' }));
     await waitFor(() =>
       expect(mockRequest).toHaveBeenCalledWith('/api/developer/request-logs?limit=50', undefined),
     );
-    expect(await screen.findByTestId('developer-logs')).toHaveTextContent('gpt-4o-mini');
-    expect(screen.getByTestId('developer-logs')).toHaveTextContent('public_api.requests');
+    const logs = await screen.findByTestId('developer-logs');
+    expect(logs).toHaveTextContent('POST');
+    expect(logs).toHaveTextContent('/api/v1/chat/completions');
+    expect(logs).toHaveTextContent('200');
+    expect(logs).toHaveTextContent('142 ms');
+    expect(logs).toHaveTextContent('req_abc123');
+  });
+
+  it('extracts structured request log fields from usage record metadata', async () => {
+    mockRequest.mockImplementation((path: string) => {
+      if (path === '/api/api-keys') return Promise.resolve({ keys: [] });
+      if (path === '/api/developer/webhooks') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/batches') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/request-logs?limit=50') {
+        return Promise.resolve({
+          data: [
+            {
+              id: 'log-2',
+              key: 'public_api.request_log',
+              value: 1,
+              unit: 'request',
+              recorded_at: '2026-01-02T10:00:00.000Z',
+              metadata: {
+                method: 'GET',
+                path: '/api/v1/models',
+                status: 200,
+                latencyMs: 12,
+                requestId: 'req_meta_1',
+              },
+            },
+          ],
+          limit: 50,
+        });
+      }
+      return Promise.resolve({});
+    });
+    render(<DeveloperWorkspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_logs' }));
+    const logs = await screen.findByTestId('developer-logs');
+    expect(logs).toHaveTextContent('GET');
+    expect(logs).toHaveTextContent('/api/v1/models');
+    expect(logs).toHaveTextContent('12 ms');
+    expect(logs).toHaveTextContent('req_meta_1');
+  });
+
+  it('renders legacy usage rows gracefully when the logs endpoint returns usage records', async () => {
+    render(<DeveloperWorkspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_logs' }));
+    const rows = await screen.findByTestId('developer-logs-usage-rows');
+    expect(rows).toHaveTextContent('public_api.requests');
+    expect(rows).toHaveTextContent('4 requests');
+  });
+
+  it('loads more request logs with the cursor fields', async () => {
+    mockRequest.mockImplementation((path: string) => {
+      if (path === '/api/api-keys') return Promise.resolve({ keys: [] });
+      if (path === '/api/developer/webhooks') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/batches') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/request-logs?limit=50') {
+        return Promise.resolve({
+          data: [
+            {
+              id: 'log-1',
+              method: 'GET',
+              path: '/api/v1/models',
+              status: 200,
+              latencyMs: 5,
+              requestId: 'req_1',
+              timestamp: '2026-01-02T10:00:00.000Z',
+            },
+          ],
+          limit: 50,
+          has_more: true,
+          next_cursor: 'cursor-1',
+        });
+      }
+      if (path === '/api/developer/request-logs?limit=50&cursor=cursor-1') {
+        return Promise.resolve({
+          data: [
+            {
+              id: 'log-2',
+              method: 'POST',
+              path: '/api/v1/chat/completions',
+              status: 201,
+              latencyMs: 10,
+              requestId: 'req_2',
+              timestamp: '2026-01-02T11:00:00.000Z',
+            },
+          ],
+          limit: 50,
+          has_more: false,
+          next_cursor: null,
+        });
+      }
+      return Promise.resolve({});
+    });
+    render(<DeveloperWorkspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_logs' }));
+    expect(await screen.findByText('/api/v1/models')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_load_more' }));
+    await waitFor(() =>
+      expect(mockRequest).toHaveBeenCalledWith(
+        '/api/developer/request-logs?limit=50&cursor=cursor-1',
+        undefined,
+      ),
+    );
+    expect(await screen.findByText('/api/v1/chat/completions')).toBeInTheDocument();
+    expect(screen.getByText('/api/v1/models')).toBeInTheDocument();
+  });
+
+  it('renders usage records and paginates them with the cursor fields', async () => {
+    mockRequest.mockImplementation((path: string) => {
+      if (path === '/api/api-keys') return Promise.resolve({ keys: [] });
+      if (path === '/api/developer/webhooks') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/batches') return Promise.resolve({ data: [] });
+      if (path === '/api/developer/usage') {
+        return Promise.resolve({
+          totals: [{ key: 'k1', value: 2, unit: 'requests' }],
+          daily: [],
+          records: [
+            {
+              id: 'u1',
+              key: 'k1',
+              value: 2,
+              unit: 'requests',
+              recorded_at: '2026-01-02T10:00:00.000Z',
+            },
+          ],
+          has_more: true,
+          next_cursor: 'uc1',
+        });
+      }
+      if (path === '/api/developer/usage?cursor=uc1') {
+        return Promise.resolve({
+          totals: [{ key: 'k1', value: 2, unit: 'requests' }],
+          daily: [],
+          records: [
+            {
+              id: 'u2',
+              key: 'k2',
+              value: 3,
+              unit: 'requests',
+              recorded_at: '2026-01-03T10:00:00.000Z',
+            },
+          ],
+          has_more: false,
+          next_cursor: null,
+        });
+      }
+      return Promise.resolve({});
+    });
+    render(<DeveloperWorkspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_usage' }));
+    const records = await screen.findByTestId('developer-usage-records');
+    expect(records).toHaveTextContent('k1');
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_load_more' }));
+    await waitFor(() =>
+      expect(mockRequest).toHaveBeenCalledWith('/api/developer/usage?cursor=uc1', undefined),
+    );
+    await waitFor(() => expect(records).toHaveTextContent('k2'));
+    expect(records).toHaveTextContent('k1');
+  });
+
+  it('copies through copy-to-clipboard and reports failures', async () => {
+    render(<DeveloperWorkspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_tab_docs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_copy' }));
+    expect(mockCopy).toHaveBeenCalledWith(
+      expect.stringContaining('curl https://baanzonchat.opraiz.com/api/v1/chat/completions'),
+      { format: 'text/plain' },
+    );
+    mockCopy.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_developer_copy' }));
+    expect(mockShowToast).toHaveBeenCalledWith({
+      message: 'com_ui_developer_copy_failed',
+      status: 'error',
+    });
   });
 
   it('sends a playground request with the pasted API key', async () => {

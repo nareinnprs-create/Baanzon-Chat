@@ -19,11 +19,15 @@ import {
   useAsync,
   type Rec,
 } from './shared';
+import { localizeOrFallback } from '~/components/India/shared/localize';
 import { WorkspaceShell } from '~/components/Workspace';
+import { useLocalize } from '~/hooks';
 
 // listOf is used by flattenPractice for both single-set and list responses.
 
 function LabReportPanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [form, setForm] = useState({
     title: '',
     aim: '',
@@ -52,7 +56,12 @@ function LabReportPanel() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form.title.trim() || !form.aim.trim()) {
-      setError('Experiment title and aim are required.');
+      setError(
+        l(
+          'com_ui_india_student_engineering_lab_required',
+          'Experiment title and aim are required.',
+        ),
+      );
       return;
     }
     setBusy(true);
@@ -82,81 +91,103 @@ function LabReportPanel() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="Lab report details">
+      <Card title={l('com_ui_india_student_engineering_lab_details_title', 'Lab report details')}>
         <form className="space-y-3" onSubmit={handleSubmit} noValidate>
           <TextField
-            label="Experiment title"
+            label={l('com_ui_india_student_engineering_experiment_title_label', 'Experiment title')}
             value={form.title}
             onChange={(v) => set('title', v)}
             required
           />
           <TextField
-            label="Branch (optional)"
+            label={l('com_ui_india_student_engineering_branch_optional_label', 'Branch (optional)')}
             value={branch}
             onChange={setBranch}
-            placeholder="e.g. CSE, ECE, Civil"
+            placeholder={l(
+              'com_ui_india_student_engineering_branch_placeholder',
+              'e.g. CSE, ECE, Civil',
+            )}
           />
           <SelectField
-            label="Template (optional)"
+            label={l(
+              'com_ui_india_student_engineering_template_optional_label',
+              'Template (optional)',
+            )}
             value={templateId}
             onChange={setTemplateId}
             options={[
-              { value: '', label: 'Auto-detect from experiment' },
+              {
+                value: '',
+                label: l(
+                  'com_ui_india_student_engineering_template_auto_detect',
+                  'Auto-detect from experiment',
+                ),
+              },
               ...templates.map((template) => ({
                 value: str(template.id),
                 label: str(template.title, str(template.id)),
               })),
             ]}
           />
-          <TextAreaField label="Aim" value={form.aim} onChange={(v) => set('aim', v)} rows={2} />
           <TextAreaField
-            label="Apparatus"
+            label={l('com_ui_india_student_engineering_aim_label', 'Aim')}
+            value={form.aim}
+            onChange={(v) => set('aim', v)}
+            rows={2}
+          />
+          <TextAreaField
+            label={l('com_ui_india_student_engineering_apparatus_label', 'Apparatus')}
             value={form.apparatus}
             onChange={(v) => set('apparatus', v)}
             rows={2}
           />
           <TextAreaField
-            label="Theory"
+            label={l('com_ui_india_student_engineering_theory_label', 'Theory')}
             value={form.theory}
             onChange={(v) => set('theory', v)}
             rows={3}
           />
           <TextAreaField
-            label="Procedure"
+            label={l('com_ui_india_student_engineering_procedure_label', 'Procedure')}
             value={form.procedure}
             onChange={(v) => set('procedure', v)}
             rows={3}
           />
           <TextAreaField
-            label="Observations"
+            label={l('com_ui_india_student_engineering_observations_label', 'Observations')}
             value={form.observations}
             onChange={(v) => set('observations', v)}
             rows={3}
           />
           <TextAreaField
-            label="Calculations"
+            label={l('com_ui_india_student_engineering_calculations_label', 'Calculations')}
             value={form.calculations}
             onChange={(v) => set('calculations', v)}
             rows={2}
           />
           <TextAreaField
-            label="Result"
+            label={l('com_ui_india_student_engineering_result_label', 'Result')}
             value={form.result}
             onChange={(v) => set('result', v)}
             rows={2}
           />
           <ErrorAlert message={error} />
           <Button type="submit" disabled={busy}>
-            {busy ? 'Generating…' : 'Generate lab report'}
+            {busy
+              ? l('com_ui_india_student_generating', 'Generating…')
+              : l('com_ui_india_student_engineering_generate_lab_report', 'Generate lab report')}
           </Button>
         </form>
       </Card>
-      <Card title="Report result">
+      <Card title={l('com_ui_india_student_engineering_report_result_title', 'Report result')}>
         {result ? (
           <DataView data={result} />
         ) : (
           <p className="text-sm text-text-secondary">
-            Fill the form to generate a structured lab report.
+            {l(
+              'com_ui_india_student_engineering_report_result_empty',
+              'Fill the form to generate a structured lab report.',
+            )}
           </p>
         )}
       </Card>
@@ -165,6 +196,8 @@ function LabReportPanel() {
 }
 
 function VivaPanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [subject, setSubject] = useState('');
   const [topic, setTopic] = useState('');
   const [count, setCount] = useState('5');
@@ -175,7 +208,7 @@ function VivaPanel() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!subject.trim()) {
-      setError('Subject is required.');
+      setError(l('com_ui_india_student_engineering_subject_required', 'Subject is required.'));
       return;
     }
     setBusy(true);
@@ -199,21 +232,43 @@ function VivaPanel() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-      <Card title="Viva generator">
+      <Card title={l('com_ui_india_student_engineering_viva_generator_title', 'Viva generator')}>
         <form className="space-y-3" onSubmit={handleSubmit} noValidate>
-          <TextField label="Subject" value={subject} onChange={setSubject} required />
-          <TextField label="Topic (optional)" value={topic} onChange={setTopic} />
-          <TextField label="Question count" type="number" value={count} onChange={setCount} />
+          <TextField
+            label={l('com_ui_india_student_engineering_subject_label', 'Subject')}
+            value={subject}
+            onChange={setSubject}
+            required
+          />
+          <TextField
+            label={l('com_ui_india_student_engineering_topic_optional_label', 'Topic (optional)')}
+            value={topic}
+            onChange={setTopic}
+          />
+          <TextField
+            label={l('com_ui_india_student_engineering_question_count_label', 'Question count')}
+            type="number"
+            value={count}
+            onChange={setCount}
+          />
           <ErrorAlert message={error} />
           <Button type="submit" disabled={busy}>
-            {busy ? 'Generating…' : 'Generate viva questions'}
+            {busy
+              ? l('com_ui_india_student_generating', 'Generating…')
+              : l(
+                  'com_ui_india_student_engineering_generate_viva_questions',
+                  'Generate viva questions',
+                )}
           </Button>
         </form>
       </Card>
-      <Card title="Viva questions">
+      <Card title={l('com_ui_india_student_engineering_viva_questions_title', 'Viva questions')}>
         {!result ? (
           <p className="text-sm text-text-secondary">
-            Generate questions to practise viva answers.
+            {l(
+              'com_ui_india_student_engineering_viva_questions_empty',
+              'Generate questions to practise viva answers.',
+            )}
           </p>
         ) : questions.length === 0 ? (
           <DataView data={result} />
@@ -229,7 +284,9 @@ function VivaPanel() {
                 </div>
                 {question.answer ? (
                   <details className="mt-2 text-xs text-text-secondary">
-                    <summary className="cursor-pointer text-text-primary">Expected answer</summary>
+                    <summary className="cursor-pointer text-text-primary">
+                      {l('com_ui_india_student_engineering_expected_answer', 'Expected answer')}
+                    </summary>
                     <p className="mt-1 whitespace-pre-wrap">{str(question.answer)}</p>
                   </details>
                 ) : null}
@@ -246,6 +303,8 @@ function VivaPanel() {
 }
 
 function SolverPanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [problem, setProblem] = useState('');
   const [subject, setSubject] = useState('auto');
   const [error, setError] = useState<string | null>(null);
@@ -255,7 +314,7 @@ function SolverPanel() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!problem.trim()) {
-      setError('Enter a problem to solve.');
+      setError(l('com_ui_india_student_engineering_problem_required', 'Enter a problem to solve.'));
       return;
     }
     setBusy(true);
@@ -276,38 +335,63 @@ function SolverPanel() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card title="STEM solver">
+      <Card title={l('com_ui_india_student_engineering_stem_solver_title', 'STEM solver')}>
         <form className="space-y-3" onSubmit={handleSubmit} noValidate>
           <SelectField
-            label="Subject"
+            label={l('com_ui_india_student_engineering_subject_label', 'Subject')}
             value={subject}
             onChange={setSubject}
             options={[
-              { value: 'auto', label: 'Auto-detect' },
-              { value: 'mathematics', label: 'Mathematics' },
-              { value: 'physics', label: 'Physics' },
-              { value: 'chemistry', label: 'Chemistry' },
-              { value: 'unit_conversion', label: 'Unit conversion' },
+              { value: 'auto', label: l('com_ui_india_student_engineering_subject_auto', 'Auto-detect') },
+              {
+                value: 'mathematics',
+                label: l('com_ui_india_student_engineering_subject_mathematics', 'Mathematics'),
+              },
+              {
+                value: 'physics',
+                label: l('com_ui_india_student_engineering_subject_physics', 'Physics'),
+              },
+              {
+                value: 'chemistry',
+                label: l('com_ui_india_student_engineering_subject_chemistry', 'Chemistry'),
+              },
+              {
+                value: 'unit_conversion',
+                label: l(
+                  'com_ui_india_student_engineering_subject_unit_conversion',
+                  'Unit conversion',
+                ),
+              },
             ]}
           />
           <TextAreaField
-            label="Problem"
+            label={l('com_ui_india_student_engineering_problem_label', 'Problem')}
             value={problem}
             onChange={setProblem}
             rows={5}
-            placeholder="e.g. Solve 2x + 5 = 17, integrate x^2 dx, or 5 km to m"
+            placeholder={l(
+              'com_ui_india_student_engineering_problem_placeholder',
+              'e.g. Solve 2x + 5 = 17, integrate x^2 dx, or 5 km to m',
+            )}
           />
           <ErrorAlert message={error} />
           <Button type="submit" disabled={busy}>
-            {busy ? 'Solving…' : 'Solve problem'}
+            {busy
+              ? l('com_ui_india_student_solving', 'Solving…')
+              : l('com_ui_india_student_engineering_solve_problem', 'Solve problem')}
           </Button>
         </form>
       </Card>
-      <Card title="Solution">
+      <Card title={l('com_ui_india_student_engineering_solution_title', 'Solution')}>
         {result ? (
           <DataView data={result} />
         ) : (
-          <p className="text-sm text-text-secondary">Step-by-step working will appear here.</p>
+          <p className="text-sm text-text-secondary">
+            {l(
+              'com_ui_india_student_engineering_solution_empty',
+              'Step-by-step working will appear here.',
+            )}
+          </p>
         )}
       </Card>
     </div>
@@ -334,6 +418,8 @@ function flattenPractice(res: unknown): Rec[] {
 }
 
 function PracticeJudge({ title, track }: { title: string; track?: string }) {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [output, setOutput] = useState('');
   const [result, setResult] = useState<Rec | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -363,19 +449,23 @@ function PracticeJudge({ title, track }: { title: string; track?: string }) {
     <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={handleCheck} noValidate>
       <div className="min-w-[10rem] flex-1">
         <TextField
-          label="Your output"
+          label={l('com_ui_india_student_engineering_your_output_label', 'Your output')}
           value={output}
           onChange={setOutput}
-          placeholder="e.g. [0,1]"
+          placeholder={l('com_ui_india_student_engineering_output_placeholder', 'e.g. [0,1]')}
         />
       </div>
       <Button type="submit" size="sm" variant="outline" disabled={busy}>
-        {busy ? 'Checking…' : 'Check output'}
+        {busy
+          ? l('com_ui_india_student_checking', 'Checking…')
+          : l('com_ui_india_student_engineering_check_output', 'Check output')}
       </Button>
       {error ? <p className="text-xs text-text-secondary">{error}</p> : null}
       {result ? (
         <p className="text-xs text-text-primary">
-          {result.passed === true ? 'Passed' : 'Not yet'}
+          {result.passed === true
+            ? l('com_ui_india_student_engineering_passed', 'Passed')
+            : l('com_ui_india_student_engineering_not_yet', 'Not yet')}
           {typeof result.reason === 'string' && result.reason !== '' ? `: ${result.reason}` : ''}
         </p>
       ) : null}
@@ -384,6 +474,8 @@ function PracticeJudge({ title, track }: { title: string; track?: string }) {
 }
 
 function PracticePanel() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [topic, setTopic] = useState('');
   const [track, setTrack] = useState('dsa');
   const [difficulty, setDifficulty] = useState('medium');
@@ -427,47 +519,72 @@ function PracticePanel() {
     <div className="space-y-4">
       <ErrorAlert message={loadError ?? actionError} />
       <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-        <Card title="New practice problem">
+        <Card
+          title={l('com_ui_india_student_engineering_new_practice_title', 'New practice problem')}
+        >
           <form className="space-y-3" onSubmit={handleSubmit} noValidate>
             <TextField
-              label="Topic (optional)"
+              label={l('com_ui_india_student_engineering_topic_optional_label', 'Topic (optional)')}
               value={topic}
               onChange={setTopic}
-              placeholder="e.g. Arrays, SQL joins"
+              placeholder={l(
+                'com_ui_india_student_engineering_topic_placeholder',
+                'e.g. Arrays, SQL joins',
+              )}
             />
             <SelectField
-              label="Track"
+              label={l('com_ui_india_student_engineering_track_label', 'Track')}
               value={track}
               onChange={setTrack}
               options={[
-                { value: 'dsa', label: 'DSA / Coding' },
-                { value: 'sql', label: 'SQL' },
-                { value: 'dbms', label: 'DBMS' },
-                { value: 'gate', label: 'GATE' },
-                { value: 'placement', label: 'Placement / Aptitude' },
+                { value: 'dsa', label: l('com_ui_india_student_engineering_track_dsa', 'DSA / Coding') },
+                { value: 'sql', label: l('com_ui_india_student_engineering_track_sql', 'SQL') },
+                { value: 'dbms', label: l('com_ui_india_student_engineering_track_dbms', 'DBMS') },
+                { value: 'gate', label: l('com_ui_india_student_engineering_track_gate', 'GATE') },
+                {
+                  value: 'placement',
+                  label: l(
+                    'com_ui_india_student_engineering_track_placement',
+                    'Placement / Aptitude',
+                  ),
+                },
               ]}
             />
             <SelectField
-              label="Difficulty"
+              label={l('com_ui_india_student_engineering_difficulty_label', 'Difficulty')}
               value={difficulty}
               onChange={setDifficulty}
               options={[
-                { value: 'easy', label: 'Easy' },
-                { value: 'medium', label: 'Medium' },
-                { value: 'hard', label: 'Hard' },
+                { value: 'easy', label: l('com_ui_india_student_engineering_difficulty_easy', 'Easy') },
+                {
+                  value: 'medium',
+                  label: l('com_ui_india_student_engineering_difficulty_medium', 'Medium'),
+                },
+                { value: 'hard', label: l('com_ui_india_student_engineering_difficulty_hard', 'Hard') },
               ]}
             />
             <ErrorAlert message={error} />
             <Button type="submit" disabled={busy}>
-              {busy ? 'Generating…' : 'Generate practice'}
+              {busy
+                ? l('com_ui_india_student_generating', 'Generating…')
+                : l('com_ui_india_student_engineering_generate_practice', 'Generate practice')}
             </Button>
           </form>
         </Card>
-        <Card title="Practice problems">
+        <Card
+          title={l('com_ui_india_student_engineering_practice_problems_title', 'Practice problems')}
+        >
           {loading && problems.length === 0 ? (
-            <p className="text-sm text-text-secondary">Loading practice problems…</p>
+            <p className="text-sm text-text-secondary">
+              {l(
+                'com_ui_india_student_engineering_loading_practice',
+                'Loading practice problems…',
+              )}
+            </p>
           ) : problems.length === 0 ? (
-            <p className="text-sm text-text-secondary">No practice problems yet.</p>
+            <p className="text-sm text-text-secondary">
+              {l('com_ui_india_student_engineering_no_practice', 'No practice problems yet.')}
+            </p>
           ) : (
             <ul className="space-y-3">
               {problems.map((problem, index) => (
@@ -477,7 +594,10 @@ function PracticePanel() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-sm font-medium text-text-primary">
-                      {str(problem.title ?? problem.topic ?? problem.name, `Problem ${index + 1}`)}
+                      {str(
+                        problem.title ?? problem.topic ?? problem.name,
+                        l('com_ui_india_student_engineering_problem_fallback', `Problem ${index + 1}`),
+                      )}
                     </div>
                     <div className="text-xs text-text-secondary">
                       {[str(problem.exam), str(problem.difficulty), str(problem.topic)]
@@ -492,7 +612,8 @@ function PracticePanel() {
                   ) : null}
                   {problem.sampleInput ? (
                     <p className="mt-1 text-xs text-text-secondary">
-                      Input: {str(problem.sampleInput)}
+                      {l('com_ui_india_student_engineering_input_label', 'Input')}:{' '}
+                      {str(problem.sampleInput)}
                       {problem.sampleOutput ? ` → ${str(problem.sampleOutput)}` : ''}
                     </p>
                   ) : null}
@@ -501,7 +622,9 @@ function PracticePanel() {
                   ) : null}
                   {problem.hint || problem.hints ? (
                     <details className="mt-2 text-xs text-text-secondary">
-                      <summary className="cursor-pointer text-text-primary">Hint</summary>
+                      <summary className="cursor-pointer text-text-primary">
+                        {l('com_ui_india_student_engineering_hint', 'Hint')}
+                      </summary>
                       <div className="mt-1">
                         <DataView data={problem.hints ?? problem.hint} />
                       </div>
@@ -512,7 +635,9 @@ function PracticePanel() {
                   problem.solution ||
                   problem.answer ? (
                     <details className="mt-1 text-xs text-text-secondary">
-                      <summary className="cursor-pointer text-text-primary">Solution</summary>
+                      <summary className="cursor-pointer text-text-primary">
+                        {l('com_ui_india_student_engineering_solution_title', 'Solution')}
+                      </summary>
                       <div className="mt-1 space-y-2">
                         {problem.approach ? <DataView data={problem.approach} /> : null}
                         {problem.solutionOutline ? (
@@ -541,26 +666,39 @@ function PracticePanel() {
 }
 
 export default function EngineeringWorkspace() {
+  const localize = useLocalize();
+  const l = (key: string, fallback: string) => localizeOrFallback(localize, key, fallback);
   const [activeTab, setActiveTab] = useState('lab-report');
   const tabs: WorkspaceTab[] = [
     {
       id: 'lab-report',
-      label: 'Lab Report',
+      label: l('com_ui_india_student_tab_lab_report', 'Lab Report'),
       icon: <FlaskConical className="size-3.5" aria-hidden="true" />,
     },
-    { id: 'viva', label: 'Viva', icon: <Mic className="size-3.5" aria-hidden="true" /> },
+    {
+      id: 'viva',
+      label: l('com_ui_india_student_tab_viva', 'Viva'),
+      icon: <Mic className="size-3.5" aria-hidden="true" />,
+    },
     {
       id: 'solver',
-      label: 'STEM Solver',
+      label: l('com_ui_india_student_tab_stem_solver', 'STEM Solver'),
       icon: <Calculator className="size-3.5" aria-hidden="true" />,
     },
-    { id: 'practice', label: 'Practice', icon: <Code2 className="size-3.5" aria-hidden="true" /> },
+    {
+      id: 'practice',
+      label: l('com_ui_india_student_tab_practice', 'Practice'),
+      icon: <Code2 className="size-3.5" aria-hidden="true" />,
+    },
   ];
 
   return (
     <WorkspaceShell
-      title="Engineering toolkit"
-      description="Lab reports, viva practice, STEM problem solving and coding/DSA/GATE practice."
+      title={l('com_ui_india_student_engineering_title', 'Engineering toolkit')}
+      description={l(
+        'com_ui_india_student_engineering_description',
+        'Lab reports, viva practice, STEM problem solving and coding/DSA/GATE practice.',
+      )}
       icon={<ClipboardList className="size-4" aria-hidden="true" />}
       tabs={tabs}
       activeTab={activeTab}

@@ -1,4 +1,4 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, getTenantId, tenantStorage } = require('@librechat/data-schemas');
 const {
   createSafeUser,
   normalizeServerName,
@@ -56,18 +56,39 @@ function fakeMcpResponse() {
  */
 function createWorkflowMcpRuntime() {
   return {
-    async resolveUser(userId) {
+    async resolveUser(userId, tenantId) {
       const db = require('~/models');
       if (typeof db.getUserById !== 'function') {
         return null;
       }
-      const user = await db.getUserById(userId);
+      const expectedTenant =
+        typeof tenantId === 'string' && tenantId.trim() !== '' ? tenantId.trim() : getTenantId();
+      const load = () => db.getUserById(userId);
+      const user = expectedTenant
+        ? await tenantStorage.run({ tenantId: expectedTenant }, load)
+        : await load();
       if (!user) {
+        return null;
+      }
+      // Detached runs execute outside the HTTP request; refuse a user that belongs
+      // to a different tenant than the run context rather than crossing tenants.
+      if (
+        expectedTenant &&
+        typeof user.tenantId === 'string' &&
+        user.tenantId !== '' &&
+        user.tenantId !== expectedTenant
+      ) {
+        logger.warn('[Workflows] Refused MCP user resolution across tenants', {
+          userId,
+        });
         return null;
       }
       const safeUser = createSafeUser(user);
       if (!safeUser.id) {
         safeUser.id = userId;
+      }
+      if (expectedTenant && safeUser.tenantId == null) {
+        safeUser.tenantId = expectedTenant;
       }
       return safeUser;
     },

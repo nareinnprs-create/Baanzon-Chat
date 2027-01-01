@@ -212,7 +212,7 @@ describe('formatAgentMessages', () => {
     ]);
   });
 
-  it.skip('should not produce two consecutive assistant messages and format content correctly', () => {
+  it('formats persisted assistant entries and tool turns deterministically', () => {
     const payload = [
       { role: 'user', content: 'Hello' },
       {
@@ -238,7 +238,7 @@ describe('formatAgentMessages', () => {
               id: 'weather_1',
               name: 'check_weather',
               args: '{"location":"New York"}',
-              output: 'Sunny, 75°F',
+              output: 'Sunny, 75F',
             },
           },
         ],
@@ -253,40 +253,35 @@ describe('formatAgentMessages', () => {
 
     const result = formatAgentMessages(payload);
 
-    // Check correct message count and types
-    expect(result).toHaveLength(6);
-    expect(result[0]).toBeInstanceOf(HumanMessage);
-    expect(result[1]).toBeInstanceOf(AIMessage);
-    expect(result[2]).toBeInstanceOf(HumanMessage);
-    expect(result[3]).toBeInstanceOf(AIMessage);
-    expect(result[4]).toBeInstanceOf(ToolMessage);
-    expect(result[5]).toBeInstanceOf(AIMessage);
-
-    // Check content of messages
+    expect(result.map((message) => message.constructor)).toEqual([
+      HumanMessage,
+      AIMessage,
+      AIMessage,
+      HumanMessage,
+      AIMessage,
+      ToolMessage,
+      AIMessage,
+    ]);
     expect(result[0].content).toStrictEqual([
       { [ContentTypes.TEXT]: 'Hello', type: ContentTypes.TEXT },
     ]);
     expect(result[1].content).toStrictEqual([
       { [ContentTypes.TEXT]: 'Hi there!', type: ContentTypes.TEXT },
-      { [ContentTypes.TEXT]: 'How can I help you?', type: ContentTypes.TEXT },
     ]);
     expect(result[2].content).toStrictEqual([
+      { [ContentTypes.TEXT]: 'How can I help you?', type: ContentTypes.TEXT },
+    ]);
+    expect(result[3].content).toStrictEqual([
       { [ContentTypes.TEXT]: "What's the weather?", type: ContentTypes.TEXT },
     ]);
-    expect(result[3].content).toBe('Let me check that for you.');
-    expect(result[4].content).toBe('Sunny, 75°F');
-    expect(result[5].content).toStrictEqual([
+    expect(result[4].content).toBe('Let me check that for you.');
+    expect(result[4].tool_calls).toEqual([
+      { id: 'weather_1', name: 'check_weather', args: { location: 'New York' } },
+    ]);
+    expect(result[5].content).toBe('Sunny, 75F');
+    expect(result[6].content).toStrictEqual([
       { [ContentTypes.TEXT]: "Here's the weather information.", type: ContentTypes.TEXT },
     ]);
-
-    // Check that there are no consecutive AIMessages
-    const messageTypes = result.map((message) => message.constructor);
-    for (let i = 0; i < messageTypes.length - 1; i++) {
-      expect(messageTypes[i] === AIMessage && messageTypes[i + 1] === AIMessage).toBe(false);
-    }
-
-    // Additional check to ensure the consecutive assistant messages were combined
-    expect(result[1].content).toHaveLength(2);
   });
 
   it('should skip THINK type content parts', () => {

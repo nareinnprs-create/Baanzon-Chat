@@ -204,6 +204,84 @@ const INDEX_MIGRATION_SPECS: IndexMigrationSpec[] = [
     collection: 'user_exports',
     indexes: [{ keys: { userId: 1, createdAt: -1 } }, { keys: { status: 1, expiresAt: 1 } }],
   },
+  {
+    id: '015-user-exports-tenant-index',
+    name: 'user export tenant index',
+    collection: 'user_exports',
+    indexes: [{ keys: { tenantId: 1, userId: 1, createdAt: -1 } }, { keys: { tenantId: 1 } }],
+  },
+  {
+    id: '016-usage-counters-indexes',
+    name: 'usage counter lookup indexes',
+    collection: 'usage_counters',
+    indexes: [{ keys: { key: 1 } }, { keys: { tenantId: 1 } }],
+  },
+  {
+    id: '017-ops-audit-indexes',
+    name: 'ops audit trail indexes',
+    collection: 'ops_audit',
+    indexes: [
+      { keys: { at: -1 } },
+      { keys: { action: 1, at: -1 } },
+      { keys: { actor: 1, at: -1 } },
+      { keys: { tenantId: 1 } },
+    ],
+  },
+  {
+    id: '018-ops-settings-indexes',
+    name: 'ops settings tenant index',
+    collection: 'ops_settings',
+    indexes: [{ keys: { tenantId: 1 } }],
+  },
+  {
+    id: '019-student-verifications-indexes',
+    name: 'student verification lookup indexes',
+    collection: 'student_verifications',
+    indexes: [
+      { keys: { userId: 1, status: 1, createdAt: -1 } },
+      { keys: { hash: 1, status: 1 } },
+      { keys: { tenantId: 1 } },
+    ],
+  },
+  {
+    id: '020-rag-chunks-indexes',
+    name: 'RAG chunk vector/token indexes',
+    collection: 'rag_chunks',
+    indexes: [
+      {
+        keys: { collectionId: 1, documentId: 1, chunkIndex: 1 },
+        options: { unique: true, name: 'rag_chunk_identity' },
+      },
+      { keys: { collectionId: 1 }, options: { name: 'rag_chunk_collection' } },
+      { keys: { collectionId: 1, tokens: 1 }, options: { name: 'rag_chunk_tokens' } },
+      {
+        keys: { tenantId: 1, collectionId: 1, tokens: 1 },
+        options: { name: 'rag_chunk_tenant_tokens' },
+      },
+      {
+        keys: { tenantId: 1, collectionId: 1 },
+        options: { name: 'rag_chunk_tenant_collection' },
+      },
+      { keys: { tenantId: 1 }, options: { name: 'rag_chunk_tenant' } },
+    ],
+  },
+  {
+    id: '021-datalab-dashboards-indexes',
+    name: 'DataLab dashboard indexes',
+    collection: 'datalab_dashboards',
+    indexes: [
+      { keys: { userId: 1, createdAt: -1 } },
+      {
+        keys: { shareToken: 1 },
+        options: {
+          unique: true,
+          name: 'datalab_share_token_unique',
+          partialFilterExpression: { shareToken: { $type: 'string' } },
+        },
+      },
+      { keys: { tenantId: 1 } },
+    ],
+  },
 ];
 
 function createIndexMigration(spec: IndexMigrationSpec): Migration {
@@ -227,14 +305,101 @@ function createIndexMigration(spec: IndexMigrationSpec): Migration {
 
 export const INDEX_MIGRATIONS: Migration[] = INDEX_MIGRATION_SPECS.map(createIndexMigration);
 
+interface LegacyRagChunkDb {
+  collection(name: string): {
+    distinct?(field: string, filter?: Record<string, unknown>): Promise<unknown[]>;
+    find?(
+      filter: Record<string, unknown>,
+      options?: Record<string, unknown>,
+    ): { toArray(): Promise<Array<Record<string, unknown>>> };
+    updateMany?(
+      filter: Record<string, unknown>,
+      update: Record<string, unknown>,
+    ): Promise<{ modifiedCount?: number }>;
+  };
+}
+
+/**
+ * Tags legacy `rag_chunks` rows that predate tenant tagging. Rows inherit the
+ * `tenantId` of their owning KnowledgeCollection when it has one; otherwise
+ * they fall back to `RAG_LEGACY_TENANT_ID` / `DEFAULT_TENANT_ID` / `default`.
+ * Idempotent: only rows with no `tenantId` are touched.
+ */
+export const ragLegacyTenantBackfillMigration: Migration = {
+  id: '022-rag-legacy-tenant-backfill',
+  name: 'RAG legacy chunk tenant tagging',
+  engine: 'mongo',
+  async up(context: MigrationContext): Promise<void> {
+    const db = context.connection?.db as LegacyRagChunkDb | undefined | null;
+    if (db == null) {
+      throw new Error('022-rag-legacy-tenant-backfill: an injected connection is required');
+    }
+    const chunks = db.collection('rag_chunks');
+    const updateMany = chunks.updateMany;
+    if (typeof updateMany !== 'function') {
+      throw new Error('022-rag-legacy-tenant-backfill: collection.updateMany is required');
+    }
+    const legacyFilter = { tenantId: { $exists: false } };
+    const fallbackTenant =
+      process.env.RAG_LEGACY_TENANT_ID?.trim() ||
+      process.env.DEFAULT_TENANT_ID?.trim() ||
+      'default';
+
+    const rawCollectionIds =
+      typeof chunks.distinct === 'function'
+        ? await chunks.distinct('collectionId', legacyFilter)
+        : [];
+    const collectionIds = (Array.isArray(rawCollectionIds) ? rawCollectionIds : []).filter(
+      (id): id is string => typeof id === 'string' && id.length > 0,
+    );
+
+    const tenantByCollection = new Map<string, string>();
+    if (collectionIds.length > 0) {
+      const knowledge = db.collection('knowledgecollections');
+      if (typeof knowledge.find === 'function') {
+        const rows = await knowledge
+          .find({ id: { $in: collectionIds } }, { projection: { id: 1, tenantId: 1 } })
+          .toArray();
+        for (const row of rows) {
+          if (typeof row.id === 'string' && typeof row.tenantId === 'string' && row.tenantId) {
+            tenantByCollection.set(row.id, row.tenantId);
+          }
+        }
+      }
+    }
+
+    for (const [collectionId, tenantId] of tenantByCollection) {
+      await updateMany({ ...legacyFilter, collectionId }, { $set: { tenantId } });
+    }
+    const remaining = collectionIds.filter((id) => !tenantByCollection.has(id));
+    if (fallbackTenant) {
+      if (remaining.length > 0) {
+        await updateMany(
+          { ...legacyFilter, collectionId: { $in: remaining } },
+          { $set: { tenantId: fallbackTenant } },
+        );
+      }
+      // Legacy rows with no collectionId (or an unknown one) still get a tag.
+      await updateMany(
+        { ...legacyFilter, collectionId: { $nin: collectionIds } },
+        { $set: { tenantId: fallbackTenant } },
+      );
+    }
+  },
+};
+
 /**
  * Boot-time Mongo migrations, applied once per deployment through the ledger
  * runner. `chatProjectWorkspaceMigration` builds the workspace-scoped project
  * index; the remaining entries build the workflow/notification/India/artifact
- * indexes, which a deployment running with `MONGO_AUTO_INDEX=false` would
- * otherwise never receive.
+ * indexes and tag legacy RAG chunks, which a deployment running with
+ * `MONGO_AUTO_INDEX=false` would otherwise never receive.
  */
-export const BOOT_MIGRATIONS: Migration[] = [chatProjectWorkspaceMigration, ...INDEX_MIGRATIONS];
+export const BOOT_MIGRATIONS: Migration[] = [
+  chatProjectWorkspaceMigration,
+  ...INDEX_MIGRATIONS,
+  ragLegacyTenantBackfillMigration,
+];
 
 export async function runBootMigrations(
   connection: MigrationConnection,
@@ -257,6 +422,13 @@ export const TENANT_VERIFY_COLLECTIONS = [
   'files',
   'groups',
   'skillsyncstatuses',
+  'user_exports',
+  'usage_counters',
+  'ops_audit',
+  'ops_settings',
+  'student_verifications',
+  'rag_chunks',
+  'datalab_dashboards',
 ] as const;
 
 interface IndexInfo {
@@ -313,6 +485,44 @@ export async function verifyTenantIndexes(
     }
   }
   return result;
+}
+
+export interface BootMigrationVerification {
+  ok: boolean;
+  expected: string[];
+  missing: string[];
+}
+
+/**
+ * Startup/deploy gate: every BOOT_MIGRATIONS id must be recorded in the
+ * `_baanzon_migrations` ledger. Deploy scripts run `run-migrations.js` first;
+ * the server calls this after `runBootMigrations` to fail closed if a
+ * migration was skipped or the ledger write did not land.
+ */
+export async function verifyBootMigrations(
+  connection: MigrationConnection,
+): Promise<BootMigrationVerification> {
+  const db = (connection as unknown as { db?: unknown }).db as
+    | {
+        collection(name: string): {
+          findOne(filter: Record<string, unknown>): Promise<Record<string, unknown> | null>;
+        };
+      }
+    | undefined
+    | null;
+  if (db == null) {
+    throw new Error('verifyBootMigrations: an injected connection is required');
+  }
+  const ledger = db.collection('_baanzon_migrations');
+  const expected = BOOT_MIGRATIONS.map((migration) => migration.id);
+  const missing: string[] = [];
+  for (const id of expected) {
+    const row = await ledger.findOne({ id });
+    if (row == null) {
+      missing.push(id);
+    }
+  }
+  return { ok: missing.length === 0, expected, missing };
 }
 
 export interface UpiReferenceIndexVerification {

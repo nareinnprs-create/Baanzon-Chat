@@ -195,6 +195,14 @@ export interface CollabDataSource {
     actorId: string,
     memberId: string,
   ): Promise<CollabRoomRecord | null>;
+  /** Owner-only metadata update (name/description). */
+  updateCollabRoom?: (
+    roomId: string,
+    actorId: string,
+    patch: { name?: string; description?: string },
+  ) => Promise<CollabRoomRecord | null>;
+  /** Owner-only room deletion (cascades comments/activity/presence). */
+  deleteCollabRoom?: (roomId: string, actorId: string) => Promise<boolean>;
   createCollabComment(
     roomId: string,
     authorId: string,
@@ -229,7 +237,10 @@ export interface CollabDataSource {
     userId: string,
     input: UpsertCollabPresenceRequest,
   ): Promise<CollabPresenceRecord>;
-  listCollabPresence(roomId: string): Promise<CollabPresenceRecord[]>;
+  listCollabPresence(
+    roomId: string,
+    options?: { staleAfterMs?: number },
+  ): Promise<CollabPresenceRecord[]>;
   deleteCollabPresence(roomId: string, userId: string): Promise<boolean>;
   appendCollabActivity(
     roomId: string,
@@ -251,8 +262,11 @@ export interface CollabUserLookup {
 
 export interface CollabHandlerDeps extends CollabDataSource {
   hub: CollabStreamHub;
-  findUserByEmailOrUsername?: (query: string) => Promise<CollabUserLookup | null>;
-  findUserById?: (userId: string) => Promise<CollabUserLookup | null>;
+  findUserByEmailOrUsername?: (
+    query: string,
+    tenantId?: string,
+  ) => Promise<CollabUserLookup | null>;
+  findUserById?: (userId: string, tenantId?: string) => Promise<CollabUserLookup | null>;
   assertProjectAccess?: (projectId: string, userId: string) => Promise<void>;
   assertConversationAccess?: (conversationId: string, userId: string) => Promise<void>;
   assertWorkspaceAccess?: WorkspaceAccessGuard;
@@ -287,5 +301,7 @@ export interface CollabHandlers {
   leaveRoom: (req: CollabRequest, res: Response) => Promise<Response>;
   inviteMember: (req: CollabRequest, res: Response) => Promise<Response>;
   removeMember: (req: CollabRequest, res: Response) => Promise<Response>;
+  updateRoom: (req: CollabRequest, res: Response) => Promise<Response>;
+  deleteRoom: (req: CollabRequest, res: Response) => Promise<Response>;
   streamEvents: (req: CollabRequest, res: Response) => Promise<Response | void>;
 }

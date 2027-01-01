@@ -1,6 +1,6 @@
 /* eslint-disable no-nested-ternary */
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Alert, Button, Input, Label, Spinner, useToastContext } from '@librechat/client';
 import { Building2, FolderKanban, KeyRound, ShieldCheck, Users, UsersRound } from 'lucide-react';
 import type {
@@ -11,7 +11,26 @@ import type {
   AdminSsoStatus,
   AdminWorkspace,
 } from '~/data-provider/Admin/Console';
+import type { AdminGrant, OrgAccessMap, OrgMember, SsoConfig } from './adminApi';
 import type { TranslationKeys } from '~/hooks';
+import {
+  addOrganizationMember,
+  addRoleMember,
+  assignRoleGrant,
+  createAdminRole,
+  deleteAdminRole,
+  getOrganizationAccessMap,
+  getSsoConfig,
+  inviteOrganizationMember,
+  listOrganizationMembers,
+  listRoleGrants,
+  removeOrganizationMember,
+  removeRoleMember,
+  revokeRoleGrant,
+  setSsoRoleMapping,
+  updateAdminRole,
+  updateOrganizationMember,
+} from './adminApi';
 import {
   createAdminGroup,
   createOrganization,
@@ -26,11 +45,40 @@ import {
   listOrganizations,
   listWorkspaces,
 } from '~/data-provider/Admin/Console';
-import { AdminEmptyState, AdminLayout, AdminToolbar, useIsAdmin } from './index';
+import { AdminEmptyState, AdminLayout, AdminToolbar, localizeKey, useIsAdmin } from './index';
 import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 
 type ConsoleTab = 'groups' | 'roles' | 'workspaces' | 'organizations' | 'sso';
+
+const CAPABILITY_OPTIONS = [
+  'access:admin',
+  'read:users',
+  'manage:users',
+  'read:groups',
+  'manage:groups',
+  'read:roles',
+  'manage:roles',
+  'read:configs',
+  'manage:configs',
+  'assign:configs',
+  'read:usage',
+  'read:insights',
+  'read:agents',
+  'manage:agents',
+  'manage:mcpservers',
+  'manage:code_environments',
+  'read:prompts',
+  'manage:prompts',
+  'read:skills',
+  'manage:skills',
+  'read:sharedlinks',
+  'manage:sharedlinks',
+  'read:audit_log',
+];
+
+const ORG_ROLES = ['admin', 'member', 'viewer'];
+const ORG_STATUSES = ['active', 'invited', 'suspended'];
 
 const TABS: ReadonlyArray<{ id: ConsoleTab; labelKey: string; icon: typeof Users }> = [
   { id: 'groups', labelKey: 'com_ui_admin_console_tab_groups', icon: Users },
@@ -72,6 +120,34 @@ export default function AdminConsole() {
   const [groupDescription, setGroupDescription] = useState('');
   const [orgName, setOrgName] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
+
+  const [roleGrants, setRoleGrants] = useState<Record<string, AdminGrant[]>>({});
+  const [grantsRole, setGrantsRole] = useState<string | null>(null);
+  const [grantsLoading, setGrantsLoading] = useState(false);
+  const [grantsError, setGrantsError] = useState<string | null>(null);
+  const [capabilityToAssign, setCapabilityToAssign] = useState(CAPABILITY_OPTIONS[0]);
+  const [roleMemberInput, setRoleMemberInput] = useState('');
+  const [editingRole, setEditingRole] = useState<string | null>(null);
+  const [roleEditName, setRoleEditName] = useState('');
+  const [roleEditDescription, setRoleEditDescription] = useState('');
+  const [newRoleName, setNewRoleName] = useState('');
+  const [newRoleDescription, setNewRoleDescription] = useState('');
+  const [orgMembers, setOrgMembers] = useState<Record<string, OrgMember[]>>({});
+  const [membersOrgId, setMembersOrgId] = useState<string | null>(null);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState<string | null>(null);
+  const [memberUserId, setMemberUserId] = useState('');
+  const [memberRole, setMemberRole] = useState('member');
+  const [memberStatus, setMemberStatus] = useState('active');
+  const [orgAccessMaps, setOrgAccessMaps] = useState<Record<string, OrgAccessMap>>({});
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('member');
+
+  const [ssoConfig, setSsoConfig] = useState<SsoConfig | null>(null);
+  const [ssoDefaultRole, setSsoDefaultRole] = useState('USER');
+  const [ssoMappingsText, setSsoMappingsText] = useState('');
+  const [ssoConfigError, setSsoConfigError] = useState<string | null>(null);
+  const [ssoSaving, setSsoSaving] = useState(false);
 
   const reportError = useCallback(() => {
     showToast({ message: localize('com_ui_admin_console_action_error'), status: 'error' });
@@ -120,14 +196,66 @@ export default function AdminConsole() {
   const loadSso = useCallback(async () => {
     setSsoLoading(true);
     setSsoError(null);
-    try {
-      setSsoStatus(await getAdminSsoStatus());
-    } catch (err) {
-      setSsoError((err as Error).message);
-    } finally {
-      setSsoLoading(false);
+    setSsoConfigError(null);
+    const [statusResult, configResult] = await Promise.allSettled([
+      getAdminSsoStatus(),
+      getSsoConfig(),
+    ]);
+    if (statusResult.status === 'fulfilled') {
+      setSsoStatus(statusResult.value);
+    } else {
+      setSsoError((statusResult.reason as Error).message);
     }
+    if (configResult.status === 'fulfilled') {
+      const config = configResult.value;
+      setSsoConfig(config);
+      setSsoDefaultRole(config.roleMapping?.defaultRole ?? 'USER');
+      setSsoMappingsText(
+        Object.entries(config.roleMapping?.mappings ?? {})
+          .map(([idpRole, appRole]) => `${idpRole}=${appRole}`)
+          .join('\n'),
+      );
+    } else {
+      setSsoConfigError((configResult.reason as Error).message);
+    }
+    setSsoLoading(false);
   }, []);
+
+  const handleSaveSsoMapping = async () => {
+    setSsoSaving(true);
+    setSsoConfigError(null);
+    const mappings: Record<string, string> = {};
+    for (const line of ssoMappingsText.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const separator = trimmed.indexOf('=');
+      if (separator <= 0) {
+        setSsoConfigError(localizeKey(localize, 'com_ui_admin_console_sso_mapping_invalid'));
+        setSsoSaving(false);
+        return;
+      }
+      mappings[trimmed.slice(0, separator).trim()] = trimmed.slice(separator + 1).trim();
+    }
+    try {
+      const saved = await setSsoRoleMapping({
+        defaultRole: ssoDefaultRole.trim() || 'USER',
+        mappings,
+      });
+      setSsoConfig((current) => (current ? { ...current, roleMapping: saved } : current));
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_sso_mapping_saved'),
+        status: 'success',
+      });
+    } catch (err) {
+      setSsoConfigError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    } finally {
+      setSsoSaving(false);
+    }
+  };
 
   const loadWorkspaces = useCallback(async (organizationId: string) => {
     if (!organizationId) {
@@ -242,8 +370,290 @@ export default function AdminConsole() {
     }
   };
 
+  const handleToggleGrants = async (role: string) => {
+    if (grantsRole === role) {
+      setGrantsRole(null);
+      return;
+    }
+    setGrantsRole(role);
+    setGrantsError(null);
+    setGrantsLoading(true);
+    try {
+      const grants = await listRoleGrants(role);
+      setRoleGrants((current) => ({ ...current, [role]: grants }));
+    } catch (err) {
+      setGrantsError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    } finally {
+      setGrantsLoading(false);
+    }
+  };
+
+  const handleAssignGrant = async (role: string) => {
+    try {
+      await assignRoleGrant(role, capabilityToAssign);
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_grant_assigned'),
+        status: 'success',
+      });
+      const grants = await listRoleGrants(role);
+      setRoleGrants((current) => ({ ...current, [role]: grants }));
+    } catch (err) {
+      setGrantsError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    }
+  };
+
+  const handleRevokeGrant = async (role: string, capability: string) => {
+    try {
+      await revokeRoleGrant(role, capability);
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_grant_revoked'),
+        status: 'success',
+      });
+      const grants = await listRoleGrants(role);
+      setRoleGrants((current) => ({ ...current, [role]: grants }));
+    } catch (err) {
+      setGrantsError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    }
+  };
+
+  const handleAddRoleMember = async (role: string) => {
+    const userId = roleMemberInput.trim();
+    if (!userId) return;
+    try {
+      await addRoleMember(role, userId);
+      setRoleMemberInput('');
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_member_added'),
+        status: 'success',
+      });
+      const result = await listAdminRoleMembers(role);
+      setRoleMembers((current) => ({ ...current, [role]: result.members }));
+    } catch (err) {
+      showToast({
+        message:
+          err instanceof Error
+            ? err.message
+            : localizeKey(localize, 'com_ui_admin_console_action_error'),
+        status: 'error',
+      });
+    }
+  };
+
+  const handleRemoveRoleMember = async (role: string, userId: string) => {
+    try {
+      await removeRoleMember(role, userId);
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_member_removed'),
+        status: 'success',
+      });
+      const result = await listAdminRoleMembers(role);
+      setRoleMembers((current) => ({ ...current, [role]: result.members }));
+    } catch (err) {
+      showToast({
+        message:
+          err instanceof Error
+            ? err.message
+            : localizeKey(localize, 'com_ui_admin_console_action_error'),
+        status: 'error',
+      });
+    }
+  };
+
+  const startEditRole = (name: string, description?: string) => {
+    setEditingRole(name);
+    setRoleEditName(name);
+    setRoleEditDescription(description ?? '');
+  };
+
+  const handleSaveRole = async (originalName: string) => {
+    if (!roleEditName.trim()) return;
+    try {
+      await updateAdminRole(originalName, {
+        name: roleEditName.trim(),
+        description: roleEditDescription.trim(),
+      });
+      setEditingRole(null);
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_role_updated'),
+        status: 'success',
+      });
+      await loadRoles();
+    } catch (err) {
+      showToast({
+        message:
+          err instanceof Error
+            ? err.message
+            : localizeKey(localize, 'com_ui_admin_console_action_error'),
+        status: 'error',
+      });
+    }
+  };
+
+  const handleCreateRole = async () => {
+    if (!newRoleName.trim()) return;
+    try {
+      await createAdminRole({
+        name: newRoleName.trim(),
+        description: newRoleDescription.trim() || undefined,
+      });
+      setNewRoleName('');
+      setNewRoleDescription('');
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_role_created'),
+        status: 'success',
+      });
+      await loadRoles();
+    } catch (err) {
+      showToast({
+        message:
+          err instanceof Error
+            ? err.message
+            : localizeKey(localize, 'com_ui_admin_console_action_error'),
+        status: 'error',
+      });
+    }
+  };
+
+  const handleDeleteRole = async (name: string) => {
+    try {
+      await deleteAdminRole(name);
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_deleted'),
+        status: 'success',
+      });
+      await loadRoles();
+    } catch (err) {
+      showToast({
+        message:
+          err instanceof Error
+            ? err.message
+            : localizeKey(localize, 'com_ui_admin_console_action_error'),
+        status: 'error',
+      });
+    }
+  };
+
+  const handleToggleOrgMembers = async (orgId: string) => {
+    if (membersOrgId === orgId) {
+      setMembersOrgId(null);
+      return;
+    }
+    setMembersOrgId(orgId);
+    setMembersError(null);
+    setMembersLoading(true);
+    try {
+      const [members, accessMap] = await Promise.all([
+        listOrganizationMembers(orgId),
+        getOrganizationAccessMap(orgId).catch(() => null),
+      ]);
+      setOrgMembers((current) => ({ ...current, [orgId]: members }));
+      if (accessMap) {
+        setOrgAccessMaps((current) => ({ ...current, [orgId]: accessMap }));
+      }
+    } catch (err) {
+      setMembersError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    } finally {
+      setMembersLoading(false);
+    }
+  };
+
+  const handleAddOrgMember = async (orgId: string) => {
+    const userId = memberUserId.trim();
+    if (!userId) return;
+    try {
+      await addOrganizationMember(orgId, {
+        userId,
+        role: memberRole,
+        status: memberStatus,
+      });
+      setMemberUserId('');
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_member_added'),
+        status: 'success',
+      });
+      setOrgMembers((current) => ({ ...current, [orgId]: [] }));
+      const members = await listOrganizationMembers(orgId);
+      setOrgMembers((current) => ({ ...current, [orgId]: members }));
+    } catch (err) {
+      setMembersError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    }
+  };
+
+  const handleUpdateOrgMember = async (
+    orgId: string,
+    userId: string,
+    patch: { role?: string; status?: string },
+  ) => {
+    try {
+      await updateOrganizationMember(orgId, userId, patch);
+      const members = await listOrganizationMembers(orgId);
+      setOrgMembers((current) => ({ ...current, [orgId]: members }));
+    } catch (err) {
+      setMembersError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    }
+  };
+
+  const handleRemoveOrgMember = async (orgId: string, userId: string) => {
+    try {
+      await removeOrganizationMember(orgId, userId);
+      const members = await listOrganizationMembers(orgId);
+      setOrgMembers((current) => ({ ...current, [orgId]: members }));
+    } catch (err) {
+      setMembersError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    }
+  };
+
+  const handleInviteOrgMember = async (orgId: string) => {
+    const email = inviteEmail.trim();
+    if (!email) return;
+    try {
+      await inviteOrganizationMember(orgId, { email, role: inviteRole });
+      setInviteEmail('');
+      showToast({
+        message: localizeKey(localize, 'com_ui_admin_console_invite_sent'),
+        status: 'success',
+      });
+      const members = await listOrganizationMembers(orgId);
+      setOrgMembers((current) => ({ ...current, [orgId]: members }));
+    } catch (err) {
+      setMembersError(
+        err instanceof Error
+          ? err.message
+          : localizeKey(localize, 'com_ui_admin_console_action_error'),
+      );
+    }
+  };
+
   if (!isAdmin) {
-    return null;
+    return <Navigate to="/c/new" replace />;
   }
 
   const activeTab = TABS.find((item) => item.id === tab);
@@ -389,10 +799,61 @@ export default function AdminConsole() {
                       </ul>
                     </>
                   )}
+                  <h3 className="mt-4 text-xs font-medium uppercase tracking-wide text-text-secondary">
+                    {localizeKey(localize, 'com_ui_admin_console_sso_role_mapping')}
+                  </h3>
+                  {ssoConfigError != null && (
+                    <Alert variant="error" role="alert" className="mt-2">
+                      {ssoConfigError}
+                    </Alert>
+                  )}
+                  <div className="mt-2 grid gap-2 sm:grid-cols-[12rem_1fr]">
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="admin-console-sso-default-role">
+                        {localizeKey(localize, 'com_ui_admin_console_sso_default_role')}
+                      </Label>
+                      <Input
+                        id="admin-console-sso-default-role"
+                        value={ssoDefaultRole}
+                        onChange={(event) => setSsoDefaultRole(event.target.value)}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="admin-console-sso-mappings">
+                        {localizeKey(localize, 'com_ui_admin_console_sso_mappings')}
+                      </Label>
+                      <textarea
+                        id="admin-console-sso-mappings"
+                        rows={3}
+                        value={ssoMappingsText}
+                        onChange={(event) => setSsoMappingsText(event.target.value)}
+                        placeholder={localizeKey(
+                          localize,
+                          'com_ui_admin_console_sso_mappings_placeholder',
+                        )}
+                        className="w-full rounded-lg border border-border-light bg-surface-primary p-2 font-mono text-xs text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+                      />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={ssoSaving}
+                      onClick={() => void handleSaveSsoMapping()}
+                    >
+                      {localizeKey(localize, 'com_ui_admin_console_sso_save_mapping')}
+                    </Button>
+                    {ssoConfig?.externalIdpBoundary && (
+                      <span className="text-xs text-text-secondary">
+                        {ssoConfig.externalIdpBoundary}
+                      </span>
+                    )}
+                  </div>
                 </>
               )}
               <Alert variant="info" className="mt-3">
-                {localize('com_ui_admin_console_sso_gap')}
+                {localize('com_ui_admin_console_sso_readonly')}
               </Alert>
               <Link
                 to="/admin/enterprise"
@@ -417,6 +878,9 @@ export default function AdminConsole() {
 
               {tab === 'groups' && !isLoading && (
                 <>
+                  <p className="text-xs text-text-secondary">
+                    {localizeKey(localize, 'com_ui_admin_console_grants_role_only')}
+                  </p>
                   <AdminToolbar ariaLabel={localize('com_ui_admin_console_groups_heading')}>
                     <div className="grid w-full gap-2 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
                       <div>
@@ -488,6 +952,41 @@ export default function AdminConsole() {
 
               {tab === 'roles' && !isLoading && (
                 <>
+                  <AdminToolbar ariaLabel={localize('com_ui_admin_console_tab_roles')}>
+                    <div className="flex w-full flex-wrap items-end gap-2">
+                      <div className="min-w-40 flex-1">
+                        <Label htmlFor="admin-console-role-name">
+                          {localizeKey(localize, 'com_ui_admin_console_role_name')}
+                        </Label>
+                        <Input
+                          id="admin-console-role-name"
+                          value={newRoleName}
+                          onChange={(event) => setNewRoleName(event.target.value)}
+                        />
+                      </div>
+                      <div className="min-w-48 flex-1">
+                        <Label htmlFor="admin-console-role-description">
+                          {localizeKey(localize, 'com_ui_admin_console_role_description')}
+                        </Label>
+                        <Input
+                          id="admin-console-role-description"
+                          value={newRoleDescription}
+                          onChange={(event) => setNewRoleDescription(event.target.value)}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="submit"
+                        onClick={() => void handleCreateRole()}
+                        disabled={!newRoleName.trim()}
+                      >
+                        {localizeKey(localize, 'com_ui_admin_console_create_role')}
+                      </Button>
+                    </div>
+                  </AdminToolbar>
+                  <p className="text-xs text-text-secondary">
+                    {localizeKey(localize, 'com_ui_admin_console_grants_role_only')}
+                  </p>
                   {roles.length === 0 ? (
                     <AdminEmptyState description={localize('com_ui_admin_console_roles_empty')} />
                   ) : (
@@ -504,16 +1003,82 @@ export default function AdminConsole() {
                                 <p className="text-xs text-text-secondary">{role.description}</p>
                               )}
                             </div>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              aria-expanded={selectedRole === role.name}
-                              onClick={() => void handleShowRoleMembers(role.name)}
-                            >
-                              {localize('com_ui_admin_console_role_members')}
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-expanded={selectedRole === role.name}
+                                onClick={() => void handleShowRoleMembers(role.name)}
+                              >
+                                {localize('com_ui_admin_console_role_members')}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-expanded={grantsRole === role.name}
+                                onClick={() => void handleToggleGrants(role.name)}
+                              >
+                                {localizeKey(localize, 'com_ui_admin_console_role_capabilities')}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => startEditRole(role.name, role.description)}
+                              >
+                                {localizeKey(localize, 'com_ui_admin_console_edit_role')}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void handleDeleteRole(role.name)}
+                              >
+                                {localizeKey(localize, 'com_ui_admin_console_delete')}
+                              </Button>
+                            </div>
                           </div>
+                          {editingRole === role.name && (
+                            <div className="mt-2 flex flex-wrap items-end gap-2 rounded-lg bg-surface-secondary p-2">
+                              <div className="min-w-36 flex-1">
+                                <Label htmlFor={`admin-console-edit-role-name-${role.name}`}>
+                                  {localizeKey(localize, 'com_ui_admin_console_role_name')}
+                                </Label>
+                                <Input
+                                  id={`admin-console-edit-role-name-${role.name}`}
+                                  value={roleEditName}
+                                  onChange={(event) => setRoleEditName(event.target.value)}
+                                />
+                              </div>
+                              <div className="min-w-44 flex-1">
+                                <Label htmlFor={`admin-console-edit-role-desc-${role.name}`}>
+                                  {localizeKey(localize, 'com_ui_admin_console_role_description')}
+                                </Label>
+                                <Input
+                                  id={`admin-console-edit-role-desc-${role.name}`}
+                                  value={roleEditDescription}
+                                  onChange={(event) => setRoleEditDescription(event.target.value)}
+                                />
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => void handleSaveRole(role.name)}
+                              >
+                                {localizeKey(localize, 'com_ui_admin_console_save')}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setEditingRole(null)}
+                              >
+                                {localizeKey(localize, 'com_ui_admin_console_cancel')}
+                              </Button>
+                            </div>
+                          )}
                           {selectedRole === role.name && (
                             <div className="mt-2 rounded-lg bg-surface-secondary p-2 text-xs">
                               {roleMembers[role.name] == null ? (
@@ -524,16 +1089,120 @@ export default function AdminConsole() {
                                 </p>
                               ) : (
                                 <ul className="flex flex-wrap gap-1.5">
-                                  {roleMembers[role.name].map((member) => (
+                                  {roleMembers[role.name].map((member) => {
+                                    const memberId =
+                                      (member as AdminMember & { userId?: string }).userId ??
+                                      member.id ??
+                                      member._id ??
+                                      '';
+                                    return (
+                                      <li
+                                        key={memberId || memberLabel(member)}
+                                        className="inline-flex items-center gap-1 rounded-full border border-border-light px-2 py-0.5 text-text-primary"
+                                      >
+                                        {memberLabel(member)}
+                                        {memberId && (
+                                          <button
+                                            type="button"
+                                            className="text-text-secondary hover:text-text-primary"
+                                            aria-label={`${localizeKey(localize, 'com_ui_admin_console_remove_member')} ${memberLabel(member)}`}
+                                            onClick={() =>
+                                              void handleRemoveRoleMember(role.name, memberId)
+                                            }
+                                          >
+                                            ×
+                                          </button>
+                                        )}
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                              <div className="mt-2 flex flex-wrap items-end gap-2">
+                                <div className="min-w-40 flex-1">
+                                  <Label htmlFor={`admin-console-role-member-${role.name}`}>
+                                    {localizeKey(localize, 'com_ui_admin_console_member_user_id')}
+                                  </Label>
+                                  <Input
+                                    id={`admin-console-role-member-${role.name}`}
+                                    value={roleMemberInput}
+                                    onChange={(event) => setRoleMemberInput(event.target.value)}
+                                  />
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void handleAddRoleMember(role.name)}
+                                  disabled={!roleMemberInput.trim()}
+                                >
+                                  {localizeKey(localize, 'com_ui_admin_console_add_member')}
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                          {grantsRole === role.name && (
+                            <div className="mt-2 rounded-lg bg-surface-secondary p-2 text-xs">
+                              {grantsError != null && (
+                                <Alert variant="error" role="alert" className="mb-2">
+                                  {grantsError}
+                                </Alert>
+                              )}
+                              {grantsLoading ? (
+                                <Spinner className="size-4" />
+                              ) : (roleGrants[role.name]?.length ?? 0) === 0 ? (
+                                <p className="text-text-secondary">
+                                  {localizeKey(localize, 'com_ui_admin_console_grants_empty')}
+                                </p>
+                              ) : (
+                                <ul className="flex flex-wrap gap-1.5">
+                                  {(roleGrants[role.name] ?? []).map((grant) => (
                                     <li
-                                      key={member.id ?? member._id ?? memberLabel(member)}
-                                      className="rounded-full border border-border-light px-2 py-0.5 text-text-primary"
+                                      key={grant.capability}
+                                      className="inline-flex items-center gap-1 rounded-full border border-border-light px-2 py-0.5 font-mono text-text-primary"
                                     >
-                                      {memberLabel(member)}
+                                      {grant.capability}
+                                      <button
+                                        type="button"
+                                        className="text-text-secondary hover:text-text-primary"
+                                        aria-label={`${localizeKey(localize, 'com_ui_admin_console_revoke_grant')} ${grant.capability}`}
+                                        onClick={() =>
+                                          void handleRevokeGrant(role.name, grant.capability)
+                                        }
+                                      >
+                                        ×
+                                      </button>
                                     </li>
                                   ))}
                                 </ul>
                               )}
+                              <div className="mt-2 flex flex-wrap items-end gap-2">
+                                <div className="min-w-44 flex-1">
+                                  <Label htmlFor={`admin-console-role-grant-${role.name}`}>
+                                    {localizeKey(localize, 'com_ui_admin_console_grant_capability')}
+                                  </Label>
+                                  <select
+                                    id={`admin-console-role-grant-${role.name}`}
+                                    value={capabilityToAssign}
+                                    onChange={(event) => setCapabilityToAssign(event.target.value)}
+                                    className="mt-1 h-9 w-full rounded-lg border border-border-light bg-surface-primary px-2 font-mono text-xs text-text-primary"
+                                  >
+                                    {CAPABILITY_OPTIONS.map((capability) => (
+                                      <option key={capability} value={capability}>
+                                        {capability}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void handleAssignGrant(role.name)}
+                                >
+                                  {localizeKey(localize, 'com_ui_admin_console_assign_grant')}
+                                </Button>
+                              </div>
                             </div>
                           )}
                         </li>
@@ -577,25 +1246,239 @@ export default function AdminConsole() {
                       className="divide-y divide-border-light rounded-xl border border-border-light"
                     >
                       {organizations.map((org) => (
-                        <li
-                          key={org.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
-                        >
-                          <div>
-                            <p className="text-sm font-medium text-text-primary">{org.name}</p>
-                            <p className="text-xs text-text-secondary">
-                              {org.slug ?? org.id} · {org.status ?? 'active'}
-                            </p>
+                        <li key={org.id} className="px-3 py-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-medium text-text-primary">{org.name}</p>
+                              <p className="text-xs text-text-secondary">
+                                {org.slug ?? org.id} · {org.status ?? 'active'}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-expanded={membersOrgId === org.id}
+                                onClick={() => void handleToggleOrgMembers(org.id)}
+                              >
+                                {localizeKey(localize, 'com_ui_admin_console_org_members')}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void handleDeleteOrganization(org.id)}
+                                aria-label={`${localize('com_ui_admin_console_delete')} ${org.name}`}
+                              >
+                                {localize('com_ui_admin_console_delete')}
+                              </Button>
+                            </div>
                           </div>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleDeleteOrganization(org.id)}
-                            aria-label={`${localize('com_ui_admin_console_delete')} ${org.name}`}
-                          >
-                            {localize('com_ui_admin_console_delete')}
-                          </Button>
+                          {membersOrgId === org.id && (
+                            <div className="mt-2 rounded-lg bg-surface-secondary p-2 text-xs">
+                              {membersError != null && (
+                                <Alert variant="error" role="alert" className="mb-2">
+                                  {membersError}
+                                </Alert>
+                              )}
+                              {membersLoading ? (
+                                <Spinner className="size-4" />
+                              ) : (orgMembers[org.id]?.length ?? 0) === 0 ? (
+                                <p className="text-text-secondary">
+                                  {localizeKey(localize, 'com_ui_admin_console_org_members_empty')}
+                                </p>
+                              ) : (
+                                <ul className="flex flex-col gap-1.5">
+                                  {(orgMembers[org.id] ?? []).map((member) => (
+                                    <li
+                                      key={member.userId}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-light px-2 py-1.5"
+                                    >
+                                      <span className="font-mono text-text-primary">
+                                        {member.userId}
+                                      </span>
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <select
+                                          aria-label={`${localizeKey(localize, 'com_ui_admin_console_member_role')} ${member.userId}`}
+                                          value={member.role}
+                                          disabled={member.role === 'owner'}
+                                          onChange={(event) =>
+                                            void handleUpdateOrgMember(org.id, member.userId, {
+                                              role: event.target.value,
+                                            })
+                                          }
+                                          className="h-8 rounded-md border border-border-light bg-surface-primary px-1.5 text-xs text-text-primary"
+                                        >
+                                          {member.role === 'owner' && (
+                                            <option value="owner">{member.role}</option>
+                                          )}
+                                          {ORG_ROLES.map((role) => (
+                                            <option key={role} value={role}>
+                                              {role}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <select
+                                          aria-label={`${localizeKey(localize, 'com_ui_admin_console_member_status')} ${member.userId}`}
+                                          value={member.status}
+                                          onChange={(event) =>
+                                            void handleUpdateOrgMember(org.id, member.userId, {
+                                              status: event.target.value,
+                                            })
+                                          }
+                                          className="h-8 rounded-md border border-border-light bg-surface-primary px-1.5 text-xs text-text-primary"
+                                        >
+                                          {ORG_STATUSES.map((status) => (
+                                            <option key={status} value={status}>
+                                              {status}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() =>
+                                            void handleRemoveOrgMember(org.id, member.userId)
+                                          }
+                                        >
+                                          {localizeKey(
+                                            localize,
+                                            'com_ui_admin_console_remove_member',
+                                          )}
+                                        </Button>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              <div className="mt-2 flex flex-wrap items-end gap-2">
+                                <div className="min-w-36 flex-1">
+                                  <Label htmlFor={`admin-console-org-member-${org.id}`}>
+                                    {localizeKey(localize, 'com_ui_admin_console_member_user_id')}
+                                  </Label>
+                                  <Input
+                                    id={`admin-console-org-member-${org.id}`}
+                                    value={memberUserId}
+                                    onChange={(event) => setMemberUserId(event.target.value)}
+                                  />
+                                </div>
+                                <select
+                                  aria-label={localizeKey(
+                                    localize,
+                                    'com_ui_admin_console_member_role',
+                                  )}
+                                  value={memberRole}
+                                  onChange={(event) => setMemberRole(event.target.value)}
+                                  className="h-9 rounded-lg border border-border-light bg-surface-primary px-2 text-xs text-text-primary"
+                                >
+                                  {ORG_ROLES.map((role) => (
+                                    <option key={role} value={role}>
+                                      {role}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  aria-label={localizeKey(
+                                    localize,
+                                    'com_ui_admin_console_member_status',
+                                  )}
+                                  value={memberStatus}
+                                  onChange={(event) => setMemberStatus(event.target.value)}
+                                  className="h-9 rounded-lg border border-border-light bg-surface-primary px-2 text-xs text-text-primary"
+                                >
+                                  {ORG_STATUSES.map((status) => (
+                                    <option key={status} value={status}>
+                                      {status}
+                                    </option>
+                                  ))}
+                                </select>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void handleAddOrgMember(org.id)}
+                                  disabled={!memberUserId.trim()}
+                                >
+                                  {localizeKey(localize, 'com_ui_admin_console_add_member')}
+                                </Button>
+                              </div>
+                              <div className="mt-2 flex flex-wrap items-end gap-2 border-t border-border-light pt-2">
+                                <div className="min-w-40 flex-1">
+                                  <Label htmlFor={`admin-console-org-invite-${org.id}`}>
+                                    {localizeKey(localize, 'com_ui_admin_console_invite_email')}
+                                  </Label>
+                                  <Input
+                                    id={`admin-console-org-invite-${org.id}`}
+                                    type="email"
+                                    value={inviteEmail}
+                                    onChange={(event) => setInviteEmail(event.target.value)}
+                                  />
+                                </div>
+                                <select
+                                  aria-label={localizeKey(
+                                    localize,
+                                    'com_ui_admin_console_invite_role',
+                                  )}
+                                  value={inviteRole}
+                                  onChange={(event) => setInviteRole(event.target.value)}
+                                  className="h-9 rounded-lg border border-border-light bg-surface-primary px-2 text-xs text-text-primary"
+                                >
+                                  {ORG_ROLES.map((role) => (
+                                    <option key={role} value={role}>
+                                      {role}
+                                    </option>
+                                  ))}
+                                </select>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void handleInviteOrgMember(org.id)}
+                                  disabled={!inviteEmail.trim()}
+                                >
+                                  {localizeKey(localize, 'com_ui_admin_console_invite_send')}
+                                </Button>
+                              </div>
+                              {orgAccessMaps[org.id] != null && (
+                                <div
+                                  data-testid={`admin-console-org-access-map-${org.id}`}
+                                  className="mt-2 flex flex-col gap-1 border-t border-border-light pt-2"
+                                >
+                                  <span className="font-medium text-text-primary">
+                                    {localizeKey(localize, 'com_ui_admin_console_access_map')}
+                                  </span>
+                                  <ul className="flex flex-wrap gap-1.5">
+                                    {Object.entries(orgAccessMaps[org.id].roles).map(
+                                      ([roleName, mapping]) => (
+                                        <li
+                                          key={roleName}
+                                          className="rounded-md border border-border-light px-2 py-1 text-text-secondary"
+                                        >
+                                          {roleName} → {mapping.workspaceRole} ·{' '}
+                                          {localizeKey(localize, 'com_ui_admin_console_seats')}:{' '}
+                                          {mapping.seats} ·{' '}
+                                          {mapping.canManageBilling
+                                            ? localizeKey(
+                                                localize,
+                                                'com_ui_admin_console_billing_yes',
+                                              )
+                                            : localizeKey(
+                                                localize,
+                                                'com_ui_admin_console_billing_no',
+                                              )}
+                                        </li>
+                                      ),
+                                    )}
+                                  </ul>
+                                </div>
+                              )}
+                              <p className="mt-2 text-text-secondary">
+                                {localizeKey(localize, 'com_ui_admin_console_org_billing_note')}
+                              </p>
+                            </div>
+                          )}
                         </li>
                       ))}
                     </ul>

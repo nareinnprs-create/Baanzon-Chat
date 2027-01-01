@@ -290,7 +290,7 @@ function BlockBody({ block, onChange }: { block: DocBlock; onChange: (next: DocB
           <Input
             aria-label={t(L.blockUrlLabel)}
             value={block.url ?? ''}
-            placeholder="https://... or data:image/..."
+            placeholder={t(L.blockImageUrlPlaceholder)}
             onChange={(event) => onChange({ ...block, url: event.target.value })}
           />
         </label>
@@ -338,7 +338,7 @@ function BlockBody({ block, onChange }: { block: DocBlock; onChange: (next: DocB
         <Input
           aria-label={t(L.blockUrlLabel)}
           value={block.url ?? ''}
-          placeholder="https://..."
+          placeholder={t(L.blockUrlPlaceholder)}
           onChange={(event) => onChange({ ...block, url: event.target.value })}
         />
       </label>

@@ -483,11 +483,11 @@ describe('office handlers', () => {
       expect(html).toContain('window.print()');
       expect(html).toContain('Hello world');
       expect(html).toContain('Project brief');
-      expect(repo.recordOfficeExport).not.toHaveBeenCalled();
+      expect(repo.recordOfficeExport).toHaveBeenCalledWith('user-1', 'doc-1', 'html');
     });
 
     it('exports a binary PDF for docs, slides and sheets while HTML stays printable', async () => {
-      const { handlers } = createHandlers();
+      const { handlers, repo } = createHandlers();
       await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
       await handlers.createDocument(
         mockReq({
@@ -555,6 +555,32 @@ describe('office handlers', () => {
       expect(sheetPdf.statusCode).toBe(200);
       expect(sheetPdf.headers['content-type']).toBe('application/pdf');
       expect((sheetPdf.buffer as Buffer).toString('latin1')).toContain('Cost');
+      expect(repo.recordOfficeExport).toHaveBeenCalledWith('user-1', 'doc-1', 'pdf');
+    });
+
+    it('returns 413 when a PDF export exceeds the page limit', async () => {
+      const { handlers, repo } = createHandlers();
+      await handlers.createDocument(mockReq({ body: sampleDoc }), mockRes());
+      const current = await repo.getOfficeDocument('user-1', 'doc-1');
+      const huge = {
+        blocks: Array.from({ length: 120 }, (_, index) => ({
+          id: `b${index}`,
+          type: 'paragraph',
+          text: `${index}: ${'long line of text '.repeat(700)}`,
+        })),
+      };
+      await handlers.updateDocument(
+        mockReq({ params: { documentId: 'doc-1' }, body: { content: huge } }),
+        mockRes(),
+      );
+      expect(current).not.toBeNull();
+      const res = mockRes();
+      await handlers.exportDocument(
+        mockReq({ params: { documentId: 'doc-1' }, query: { format: 'pdf' } }),
+        res,
+      );
+      expect(res.statusCode).toBe(413);
+      expect(res.body).toMatchObject({ code: 'OFFICE_PDF_TOO_LARGE' });
     });
   });
 

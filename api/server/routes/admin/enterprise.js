@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const {
   createScimTokenHandlers,
   createEnterpriseAuditHandlers,
@@ -10,6 +11,7 @@ const {
   DEFAULT_DOMAIN_TXT_PREFIX,
   createIpAllowlistHandlers,
   createDataResidencyHandlers,
+  createSsoHandlers,
   resolveResidencyDeployment,
 } = require('@librechat/api');
 const { SystemCapabilities, logger } = require('@librechat/data-schemas');
@@ -45,9 +47,16 @@ function auditEntry(entry) {
   });
 }
 
+function rawCollection(name) {
+  const conn = mongoose.connection;
+  if (!conn || !conn.db) return null;
+  return conn.db.collection(name);
+}
+
 const scimTokenHandlers = createScimTokenHandlers({
   listTokens: db.listScimTokens,
-  createToken: db.createScimToken,
+  createToken: (tenantId, input) =>
+    db.createScimToken({ ...input, ...(tenantId ? { tenantId } : {}) }),
   revokeToken: db.revokeScimToken,
   audit: auditEntry,
   isEnabled: (req) => req.config?.enterprise?.scim?.enabled !== false,
@@ -63,6 +72,61 @@ const auditHandlers = createEnterpriseAuditHandlers({
     db.getEnterpriseAuditRetention(tenantId, req?.config?.enterprise?.retention?.defaultAuditDays),
 });
 
+function scheduleKey(tenantId, policyId) {
+  return `${tenantId || ''}:${policyId}`;
+}
+
+const retentionScheduleStore = {
+  list: async (tenantId) => {
+    const col = rawCollection('retention_schedules');
+    if (!col) return {};
+    const docs = await col.find(tenantId ? { tenantId } : {}).toArray();
+    return Object.fromEntries(
+      docs.map((doc) => [
+        doc.policyId,
+        {
+          cadenceDays: doc.cadenceDays ?? null,
+          lastRunAt: doc.lastRunAt ?? null,
+          nextRunAt: doc.nextRunAt ?? null,
+        },
+      ]),
+    );
+  },
+  get: async (tenantId, policyId) => {
+    const col = rawCollection('retention_schedules');
+    if (!col) return null;
+    const doc = await col.findOne({ key: scheduleKey(tenantId, policyId) });
+    if (!doc) return null;
+    return {
+      cadenceDays: doc.cadenceDays ?? null,
+      lastRunAt: doc.lastRunAt ?? null,
+      nextRunAt: doc.nextRunAt ?? null,
+    };
+  },
+  set: async (tenantId, policyId, patch) => {
+    const col = rawCollection('retention_schedules');
+    if (!col) return;
+    await col.updateOne(
+      { key: scheduleKey(tenantId, policyId) },
+      {
+        $set: {
+          key: scheduleKey(tenantId, policyId),
+          tenantId: tenantId || null,
+          policyId,
+          ...patch,
+          updatedAt: new Date(),
+        },
+      },
+      { upsert: true },
+    );
+  },
+  delete: async (tenantId, policyId) => {
+    const col = rawCollection('retention_schedules');
+    if (!col) return;
+    await col.deleteOne({ key: scheduleKey(tenantId, policyId) });
+  },
+};
+
 const retentionHandlers = createRetentionHandlers({
   listPolicies: db.listRetentionPolicies,
   getPolicy: db.getRetentionPolicy,
@@ -71,6 +135,7 @@ const retentionHandlers = createRetentionHandlers({
   deletePolicy: db.deleteRetentionPolicy,
   runPurge: db.runRetentionPurge,
   meiliDelete: deleteMeiliConversations,
+  scheduleStore: retentionScheduleStore,
   getDefaults: (req) => {
     const retention = req.config?.enterprise?.retention;
     return {
@@ -115,11 +180,42 @@ const complianceHandlers = createComplianceHandlers({
   getExportWithData: db.getComplianceExportWithData,
   updateExport: db.updateComplianceExport,
   collectData: db.collectComplianceData,
+  listPendingExports: async () => {
+    const col = rawCollection('complianceexports');
+    if (!col) return [];
+    const docs = await col
+      .find({ status: { $in: ['pending', 'processing'] } })
+      .project({ tenantId: 1, status: 1 })
+      .limit(100)
+      .toArray();
+    return docs.map((doc) => ({
+      id: String(doc._id),
+      tenantId: doc.tenantId,
+      status: doc.status,
+    }));
+  },
   getDownloadTtlHours: (req) => req.config?.enterprise?.compliance?.downloadTtlHours,
   getMaxAuditRows: (req) => req.config?.enterprise?.compliance?.maxAuditRows,
   audit: auditEntry,
   logger,
 });
+
+if (process.env.NODE_ENV !== 'test') {
+  setImmediate(() => {
+    void complianceHandlers.resumePendingExports?.();
+  });
+  const dbRef = mongoose.connection?.db;
+  if (dbRef) {
+    Promise.allSettled([
+      dbRef
+        .collection('retention_schedules')
+        .createIndex({ key: 1 }, { unique: true, name: 'retention_schedule_key_unique' }),
+      dbRef
+        .collection('enterprise_sso_settings')
+        .createIndex({ key: 1 }, { unique: true, name: 'enterprise_sso_settings_key_unique' }),
+    ]).catch(() => undefined);
+  }
+}
 
 const ipAllowlistHandlers = createIpAllowlistHandlers({
   listPolicies: (tenantId) => db.listEnterprisePolicies('ip_allowlist', tenantId),
@@ -148,6 +244,39 @@ const dataResidencyHandlers = createDataResidencyHandlers({
     db.upsertEnterprisePolicy(tenantId, { ...input, kind: 'data_residency' }),
   deletePolicy: (tenantId, id) => db.deleteEnterprisePolicy(tenantId, 'data_residency', id),
   getDeployment: (req) => resolveResidencyDeployment(req.config, process.env),
+  audit: auditEntry,
+  logger,
+});
+
+const ssoHandlers = createSsoHandlers({
+  getRoleMapping: async (tenantId) => {
+    const col = rawCollection('enterprise_sso_settings');
+    if (!col) return null;
+    const doc = await col.findOne({ key: tenantId || 'platform' });
+    if (!doc) return null;
+    return {
+      defaultRole: doc.defaultRole || 'USER',
+      mappings: doc.mappings || {},
+      updatedBy: doc.updatedBy,
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
+    };
+  },
+  setRoleMapping: async (tenantId, mapping) => {
+    const col = rawCollection('enterprise_sso_settings');
+    const saved = {
+      ...mapping,
+      updatedAt: new Date(),
+    };
+    if (col) {
+      await col.updateOne(
+        { key: tenantId || 'platform' },
+        { $set: { key: tenantId || 'platform', tenantId: tenantId || null, ...saved } },
+        { upsert: true },
+      );
+    }
+    return { ...mapping, updatedAt: saved.updatedAt.toISOString() };
+  },
+  checkRoleExists: async (name) => (await db.getRoleByName?.(name)) != null,
   audit: auditEntry,
   logger,
 });
@@ -231,5 +360,10 @@ router.delete(
 router.get('/data-residency', requireReadConfigs, dataResidencyHandlers.listPolicies);
 router.post('/data-residency', requireManageConfigs, dataResidencyHandlers.upsertPolicy);
 router.delete('/data-residency/:id', requireManageConfigs, dataResidencyHandlers.deletePolicy);
+
+/* SSO configuration summary & IdP-role mapping */
+router.get('/sso', requireReadConfigs, ssoHandlers.getSso);
+router.get('/sso/role-mapping', requireReadConfigs, ssoHandlers.getRoleMapping);
+router.put('/sso/role-mapping', requireManageConfigs, ssoHandlers.setRoleMapping);
 
 module.exports = router;

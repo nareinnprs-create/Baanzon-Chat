@@ -741,6 +741,37 @@ const setCloudFrontAuthCookies = (req, res, user, options = {}) => {
   return cookiesSet;
 };
 
+const pickSessionText = (value, maxLength) =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, maxLength) : undefined;
+
+const getSessionDeviceMetadata = (req) => {
+  if (!req) {
+    return {};
+  }
+  const headers = req.headers ?? {};
+  const body = req.body ?? {};
+  const forwarded = headers['x-forwarded-for'];
+  const rawForwarded = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  const forwardedIp =
+    typeof rawForwarded === 'string' ? rawForwarded.split(',')[0].trim() : undefined;
+  const ipAddress = pickSessionText(forwardedIp || req.ip || req.socket?.remoteAddress, 64);
+  const deviceId = pickSessionText(body.deviceId ?? headers['x-device-id'], 128);
+  const deviceName = pickSessionText(body.deviceName, 200);
+  const platform = pickSessionText(body.platform, 32);
+  const os = pickSessionText(body.os, 100);
+  const browser = pickSessionText(body.browser, 100);
+  const userAgent = pickSessionText(headers['user-agent'], 1000);
+  return {
+    ...(deviceId ? { deviceId } : {}),
+    ...(deviceName ? { deviceName } : {}),
+    ...(platform ? { platform } : {}),
+    ...(os ? { os } : {}),
+    ...(browser ? { browser } : {}),
+    ...(userAgent ? { userAgent } : {}),
+    ...(ipAddress ? { ipAddress } : {}),
+  };
+};
+
 /**
  * Set Auth Tokens
  * @param {String | ObjectId} userId
@@ -756,12 +787,20 @@ const setAuthTokens = async (userId, res, _session = null, req = null) => {
     let refreshTokenExpires;
     let isNewSession = false;
     const expiresIn = math(process.env.REFRESH_TOKEN_EXPIRY, DEFAULT_REFRESH_TOKEN_EXPIRY);
+    const deviceMetadata = getSessionDeviceMetadata(req);
 
     if (session && session._id && session.expiration != null) {
       refreshTokenExpires = session.expiration.getTime();
+      if (Object.keys(deviceMetadata).length > 0) {
+        try {
+          Object.assign(session, deviceMetadata);
+        } catch {
+          // A frozen/plain session object still gets a valid refresh token.
+        }
+      }
       refreshToken = await generateRefreshToken(session);
     } else {
-      const result = await createSession(userId, { expiresIn });
+      const result = await createSession(userId, { expiresIn, ...deviceMetadata });
       session = result.session;
       refreshToken = result.refreshToken;
       refreshTokenExpires = session.expiration.getTime();
@@ -792,7 +831,9 @@ const setAuthTokens = async (userId, res, _session = null, req = null) => {
     }
 
     const sessionExpiry = math(process.env.SESSION_EXPIRY, DEFAULT_SESSION_EXPIRY);
-    const token = await generateToken(user, sessionExpiry);
+    const token = session?._id
+      ? await generateToken(user, sessionExpiry, String(session._id))
+      : await generateToken(user, sessionExpiry);
 
     res.cookie('refreshToken', refreshToken, {
       expires: new Date(refreshTokenExpires),

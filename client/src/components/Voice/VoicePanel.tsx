@@ -3,6 +3,7 @@ import { useSetAtom } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import { CircleSlash2, Mic, Shield, Waves, X } from 'lucide-react';
 import { Button, EmptyState, TooltipAnchor } from '@librechat/client';
+import type { Agents } from 'librechat-data-provider';
 import type {
   VoiceHistoryTurn,
   VoiceOptions,
@@ -10,6 +11,7 @@ import type {
   VoiceTranscriptRole,
   VoiceTurnAttachment,
 } from './types';
+import type { VoiceSessionSummary } from '~/hooks/Chat/diyaChatBridge';
 import type { AudioInputDevice } from '~/utils/voice/devices';
 import type { LiveVisualSource } from './live/types';
 import {
@@ -113,8 +115,13 @@ export default function VoicePanel({
   const languageSelectId = useId();
   const deviceSelectId = useId();
   const [language, setLanguage] = useState(readVoiceLanguage);
-  /** Seconds left today, so the orb's limit is visible before it is hit. */
+  /** Seconds left today from the server, so the orb's limit is visible before it is hit. */
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [remainingAt, setRemainingAt] = useState(() => Date.now());
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [visualEnabled, setVisualEnabled] = useState(true);
+  const [sessionSummary, setSessionSummary] = useState<VoiceSessionSummary | null>(null);
+  const [pendingActionLabel, setPendingActionLabel] = useState<string | null>(null);
   const [devices, setDevices] = useState<AudioInputDevice[]>([]);
   const [selectedDevice, setSelectedDevice] = useState('');
   const [consentSource, setConsentSource] = useState<LiveVisualSource | null>(null);
@@ -135,7 +142,7 @@ export default function VoicePanel({
       languageHint?: string,
       attachment?: VoiceTurnAttachment,
     ) => {
-      if (attachment != null && attachment.frames.length > 0) {
+      if (visualEnabled && attachment != null && attachment.frames.length > 0) {
         const result = await requestVisualTurnDetailed(
           text,
           history,
@@ -149,7 +156,7 @@ export default function VoicePanel({
       }
       return requestDiyaTurn(text, history, signal, token ?? undefined, languageHint);
     },
-    [token, visualConversationId],
+    [token, visualConversationId, visualEnabled],
   );
 
   const voice = useDiyaVoice({
@@ -161,7 +168,7 @@ export default function VoicePanel({
     autoStart,
     onTranscript,
     token,
-    captureTurnAttachment: live.getAttachment,
+    captureTurnAttachment: () => (visualEnabled ? live.getAttachment() : null),
     audioDeviceId: selectedDevice || undefined,
     turnTimeoutMs,
   });
@@ -170,17 +177,50 @@ export default function VoicePanel({
   const active = isVoiceActive(status);
   useWakeLock(active);
 
-  // Live remaining-minutes countdown while a session is active.
-  const hasRemaining = remainingSeconds != null;
+  // Server is the quota source: poll /api/voice/config while live and on
+  // settle; local ticks only interpolate the displayed countdown.
+  const settled = status === 'idle' || status === 'error' || status === 'offline';
   useEffect(() => {
-    if (!active || !hasRemaining) {
+    let alive = true;
+    const load = () => {
+      void voiceFetch('/api/voice/config', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (!alive || data == null) {
+            return;
+          }
+          if (typeof data.remainingSeconds === 'number') {
+            setRemainingSeconds(data.remainingSeconds);
+            setRemainingAt(Date.now());
+            setNowTick(Date.now());
+          }
+          if (typeof data.features?.visual === 'boolean') {
+            setVisualEnabled(data.features.visual);
+          }
+        })
+        .catch(() => {
+          /* the limit line is informational; a failed read hides it */
+        });
+    };
+    load();
+    const id = active ? setInterval(load, 15_000) : undefined;
+    return () => {
+      alive = false;
+      if (id != null) {
+        clearInterval(id);
+      }
+    };
+  }, [token, active, settled]);
+
+  useEffect(() => {
+    if (!active || remainingSeconds == null) {
       return undefined;
     }
-    const id = setInterval(() => {
-      setRemainingSeconds((prev) => (prev == null ? prev : Math.max(0, prev - 1)));
-    }, 1000);
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [active, hasRemaining]);
+  }, [active, remainingSeconds]);
 
   useEffect(() => {
     if (active && remainingSeconds === 0) {
@@ -188,31 +228,6 @@ export default function VoicePanel({
       setVoiceError(L.quotaReached);
     }
   }, [active, remainingSeconds, setVoiceError, voice]);
-
-  // Refresh the remaining-minutes line whenever a session settles (mount, end
-  // of call, error) so it reflects the minutes the call just spent.
-  const settled = status === 'idle' || status === 'error' || status === 'offline';
-  useEffect(() => {
-    if (!settled) {
-      return;
-    }
-    let alive = true;
-    void voiceFetch('/api/voice/config', {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (alive && typeof data?.remainingSeconds === 'number') {
-          setRemainingSeconds(data.remainingSeconds);
-        }
-      })
-      .catch(() => {
-        /* the limit line is informational; a failed read hides it */
-      });
-    return () => {
-      alive = false;
-    };
-  }, [token, settled]);
 
   // Microphone picker: list inputs and react to devicechange (hot-plug).
   useEffect(() => {
@@ -245,15 +260,53 @@ export default function VoicePanel({
     if (wasActiveRef.current && !active) {
       stopLiveVisual();
       setConsentSource(null);
+      const turnBridge = turn as
+        | {
+            getSessionSummary?: (
+              turns: Array<{ role: 'user' | 'assistant'; text: string }>,
+              lang?: string,
+            ) => VoiceSessionSummary;
+            getPendingAction?: () => Agents.PendingAction | null;
+          }
+        | undefined;
+      if (typeof turnBridge?.getSessionSummary === 'function') {
+        const turns = voice.transcripts
+          .filter((line) => line.final && !line.hitlPrompt && !line.id.startsWith('chat-tool-'))
+          .map((line) => ({ role: line.role, text: line.text }));
+        setSessionSummary(turnBridge.getSessionSummary(turns, language));
+      }
+      if (typeof turnBridge?.getPendingAction === 'function') {
+        const action = turnBridge.getPendingAction();
+        if (action == null) {
+          setPendingActionLabel(null);
+        } else if (action.payload.type === 'tool_approval') {
+          const names = action.payload.action_requests
+            .map((request) => request.name)
+            .filter(Boolean)
+            .slice(0, 3)
+            .join(', ');
+          setPendingActionLabel((names || 'tool').replace(/_/g, ' '));
+        } else {
+          setPendingActionLabel(action.payload.question?.question ?? '');
+        }
+      }
+    }
+    if (active) {
+      setSessionSummary(null);
+      setPendingActionLabel(null);
     }
     wasActiveRef.current = active;
-  }, [active, stopLiveVisual]);
+  }, [active, language, stopLiveVisual, turn, voice.transcripts]);
 
   const overlay = variant === 'overlay';
   const heading = title ?? L.title;
+  const displayedRemaining =
+    remainingSeconds == null
+      ? null
+      : Math.max(0, remainingSeconds - Math.floor((nowTick - remainingAt) / 1000));
   const remainingLabel =
-    remainingSeconds != null
-      ? formatVoiceLabel('remaining', { time: formatVoiceDuration(remainingSeconds) })
+    displayedRemaining != null
+      ? formatVoiceLabel('remaining', { time: formatVoiceDuration(displayedRemaining) })
       : null;
 
   const pttHeldRef = useRef(false);
@@ -294,7 +347,7 @@ export default function VoicePanel({
         if (pttHeldRef.current) {
           pttHeldRef.current = false;
           if (isVoiceActive(voice.status)) {
-            voice.stop();
+            voice.endUtterance();
           }
         }
       }
@@ -357,24 +410,27 @@ export default function VoicePanel({
       aria-label={active ? L.releaseToStop : L.pressToTalk}
       onPointerDown={(event) => {
         event.preventDefault();
+        pttHeldRef.current = true;
         if (!isVoiceActive(voice.status)) {
           void voice.start();
         }
       }}
       onPointerUp={() => {
+        pttHeldRef.current = false;
         if (isVoiceActive(voice.status)) {
-          voice.stop();
+          voice.endUtterance();
         }
       }}
       onPointerLeave={() => {
         if (pttHeldRef.current && isVoiceActive(voice.status)) {
           pttHeldRef.current = false;
-          voice.stop();
+          voice.endUtterance();
         }
       }}
       onPointerCancel={() => {
+        pttHeldRef.current = false;
         if (isVoiceActive(voice.status)) {
-          voice.stop();
+          voice.endUtterance();
         }
       }}
     >
@@ -505,6 +561,47 @@ export default function VoicePanel({
     </div>
   );
 
+  const sessionEndPanel =
+    !active && (sessionSummary != null || pendingActionLabel != null) ? (
+      <section
+        data-testid="voice-session-summary"
+        className="w-full max-w-md rounded-xl border border-border-light bg-surface-secondary p-3 text-sm text-text-primary"
+      >
+        {sessionSummary != null ? (
+          <>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              {L.sessionSummary}
+            </h3>
+            <p className="mt-1">{sessionSummary.summary}</p>
+            {sessionSummary.actionItems.length > 0 ? (
+              <>
+                <h4 className="mt-2 text-xs font-semibold text-text-secondary">{L.actionItems}</h4>
+                <ul className="mt-1 list-disc space-y-0.5 ps-4 text-xs">
+                  {sessionSummary.actionItems.map((item, index) => (
+                    <li key={`${index}-${item}`}>{item}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </>
+        ) : null}
+        {pendingActionLabel != null ? (
+          <div className="mt-2 rounded-lg border border-status-warning-border bg-status-warning-subtle p-2 text-xs">
+            <p className="font-medium">
+              {L.pendingAction}: {pendingActionLabel}
+            </p>
+            <a
+              href={chatHref}
+              data-testid="voice-pending-action-link"
+              className="mt-1 inline-flex min-h-11 items-center font-medium text-text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary"
+            >
+              {L.pendingActionCta}
+            </a>
+          </div>
+        ) : null}
+      </section>
+    ) : null;
+
   const statusBar = (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <VoiceStatusPill status={status} hint={statusAnnouncement(status, voice.bargeIn)} />
@@ -563,8 +660,11 @@ export default function VoicePanel({
                     />
                   ) : null}
                   {languageSelect}
-                  {consentSheet}
-                  <LiveVisualControls live={consentLive} className="w-full" />
+                  {visualEnabled ? consentSheet : null}
+                  {visualEnabled ? (
+                    <LiveVisualControls live={consentLive} className="w-full" />
+                  ) : null}
+                  {sessionEndPanel}
                   <VoiceActionBar
                     status={status}
                     muted={voice.muted}
@@ -694,7 +794,7 @@ export default function VoicePanel({
               />
             ) : null}
             {languageSelect}
-            {consentSheet}
+            {visualEnabled ? consentSheet : null}
           </div>
           <div className="flex shrink-0 flex-col gap-3">
             <VoiceTranscript
@@ -704,7 +804,8 @@ export default function VoicePanel({
               className="max-h-40 overflow-hidden rounded-xl border border-border-light bg-surface-secondary-alt p-3"
               listClassName="max-h-28"
             />
-            <LiveVisualControls live={consentLive} className="w-full" />
+            {sessionEndPanel}
+            {visualEnabled ? <LiveVisualControls live={consentLive} className="w-full" /> : null}
             <VoiceActionBar
               status={status}
               muted={voice.muted}

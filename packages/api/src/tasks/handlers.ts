@@ -88,6 +88,8 @@ export function toWireBrief(brief: DailyBriefRecord) {
     timezone: brief.timezone,
     summary: brief.summary,
     source: brief.source,
+    /** Explicit flag so clients never render a fallback brief as model-written. */
+    llmUsed: brief.source === 'llm',
     data: brief.data ?? null,
     readAt: toIso(brief.readAt),
     generatedAt: toIso(brief.generatedAt),

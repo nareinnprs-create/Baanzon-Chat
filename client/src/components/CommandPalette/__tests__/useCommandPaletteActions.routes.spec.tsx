@@ -4,9 +4,15 @@ import { act, renderHook } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { settingsDialogOpenAtom } from '~/components/Nav/Settings/state';
 import useCommandPaletteActions from '../useCommandPaletteActions';
+import useIsAdmin from '~/components/Admin/useIsAdmin';
 
 const mockNavigate = jest.fn();
 const mockStartNewChat = jest.fn();
+
+jest.mock('~/components/Admin/useIsAdmin', () => ({
+  __esModule: true,
+  default: jest.fn(() => true),
+}));
 
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
@@ -44,6 +50,17 @@ describe('useCommandPaletteActions', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockStartNewChat.mockReset();
+    (useIsAdmin as jest.Mock).mockReturnValue(true);
+  });
+
+  it('hides admin destinations from non-admin users', () => {
+    (useIsAdmin as jest.Mock).mockReturnValue(false);
+    const { result } = renderHook(() => useCommandPaletteActions());
+    const ids = result.current.map((entry) => entry.id);
+    expect(ids).not.toContain('nav-admin-enterprise');
+    expect(ids).not.toContain('nav-admin-console');
+    expect(ids).not.toContain('nav-admin-flags');
+    expect(ids).toContain('nav-library');
   });
 
   it.each(ROUTES)('navigates to %s -> %s', (id, path) => {

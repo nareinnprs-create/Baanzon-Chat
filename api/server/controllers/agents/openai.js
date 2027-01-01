@@ -100,6 +100,7 @@ const { resolveConfigServers } = require('~/server/services/MCP');
 const { getMCPManager } = require('~/config');
 const { logViolation } = require('~/cache');
 const db = require('~/models');
+const { emitAgentRunCompleted } = require('./webhookEvents');
 
 const filterFilesByRemoteAgentAccess = (params) =>
   filterFilesByAgentAccess({ ...params, resourceType: ResourceType.REMOTE_AGENT });
@@ -1229,6 +1230,13 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
           `[OpenAI API] Response ${responseId} completed in ${duration}ms (non-streaming)`,
         );
       }
+      emitAgentRunCompleted({
+        userId: principal.userId,
+        tenantId: principal.tenantId,
+        runId: responseId,
+        agentId,
+        status: 'completed',
+      });
     },
   });
 };

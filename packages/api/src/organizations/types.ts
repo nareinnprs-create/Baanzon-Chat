@@ -124,6 +124,19 @@ export interface OrganizationDataSource {
     patch: UpdateMembershipInput,
   ): Promise<MembershipRecord | null>;
   removeMembership(organizationId: string, userId: string): Promise<boolean>;
+  findUserByEmail?: (
+    email: string,
+  ) => Promise<{ id: string; name?: string; email?: string } | null>;
+  notify?: (notification: OrganizationInviteNotification) => Promise<void> | void;
+}
+
+export interface OrganizationInviteNotification {
+  userId: string;
+  organizationId: string;
+  organizationName: string;
+  role: GrantableMembershipRole;
+  invitedBy?: string;
+  kind: 'invited' | 'accepted';
 }
 
 export interface OrganizationHandlers {
@@ -136,4 +149,7 @@ export interface OrganizationHandlers {
   addMember: (req: ServerRequest, res: Response) => Promise<Response>;
   updateMember: (req: ServerRequest, res: Response) => Promise<Response>;
   removeMember: (req: ServerRequest, res: Response) => Promise<Response>;
+  inviteMember: (req: ServerRequest, res: Response) => Promise<Response>;
+  acceptInvite: (req: ServerRequest, res: Response) => Promise<Response>;
+  getAccessMap: (req: ServerRequest, res: Response) => Promise<Response>;
 }

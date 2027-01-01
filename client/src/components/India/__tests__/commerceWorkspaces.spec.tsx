@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import ConnectorsWorkspace from '../commerce/ConnectorsWorkspace';
 import TemplatesWorkspace from '../commerce/TemplatesWorkspace';
@@ -212,6 +212,164 @@ describe('PaymentsWorkspace', () => {
       const alerts = screen.getAllByRole('alert').map((el) => el.textContent ?? '');
       expect(alerts.join(' | ')).toContain('Referral code already applied');
     });
+  });
+
+  it('renders subscriptions, seats, proration, invoices and admin renewal/refund actions', async () => {
+    const originalFetch = global.fetch;
+    const fetchMock = jest.fn().mockImplementation((url: string) => {
+      if (url.endsWith('/payments/plans')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            Promise.resolve(
+              JSON.stringify({
+                plans: [{ id: 'group-seat-pack', name: 'Group pack', priceInr: 999 }],
+              }),
+            ),
+        });
+      }
+      if (url.endsWith('/payments/subscriptions')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            Promise.resolve(
+              JSON.stringify({
+                subscriptions: [
+                  {
+                    id: 'sub-1',
+                    planId: 'group-seat-pack',
+                    planName: 'Group pack',
+                    status: 'active',
+                    nextRenewalAt: '2026-02-01T00:00:00.000Z',
+                    renewalCount: 1,
+                  },
+                ],
+              }),
+            ),
+        });
+      }
+      if (url.endsWith('/payments/subscriptions/seats')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            Promise.resolve(
+              JSON.stringify({
+                seats: [
+                  {
+                    id: 'seat-1',
+                    planId: 'group-seat-pack',
+                    planName: 'Group pack',
+                    email: 'student@example.com',
+                    status: 'active',
+                  },
+                ],
+              }),
+            ),
+        });
+      }
+      if (url.endsWith('/payments/subscriptions/invoices')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            Promise.resolve(
+              JSON.stringify({
+                invoices: [
+                  {
+                    invoiceNumber: 'BZP-202601-0001',
+                    date: '2026-01-02',
+                    planId: 'group-seat-pack',
+                    planName: 'Group pack',
+                    amountInr: 999,
+                    grandTotalInr: 999,
+                  },
+                ],
+              }),
+            ),
+        });
+      }
+      if (url.endsWith('/payments/subscriptions/proration')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            Promise.resolve(
+              JSON.stringify({
+                planId: 'group-seat-pack',
+                planName: 'Group pack',
+                priceInr: 999,
+                seats: 1,
+                totalDays: 30,
+                remainingDays: 15,
+                unusedRatio: 0.5,
+                proratedCreditInr: 500,
+                proratedChargeInr: 500,
+              }),
+            ),
+        });
+      }
+      if (url.endsWith('/payments/renewals/run')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () =>
+            Promise.resolve(
+              JSON.stringify({ ok: true, processed: 1, renewedCount: 1, failedCount: 0 }),
+            ),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve(JSON.stringify({ ok: true })),
+      });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    api.getPlans.mockResolvedValue({
+      plans: [{ id: 'group-seat-pack', name: 'Group pack', priceInr: 999 }],
+    });
+    api.getTransactions.mockResolvedValue({ transactions: [] });
+    api.getCredits.mockResolvedValue({ balance: 0 });
+    api.getReferrals.mockResolvedValue({
+      code: 'BZ12345678',
+      shareUrl: 'https://baanzon.com/register?ref=BZ12345678',
+      rewardCredits: 50,
+      totalRewardCredits: 0,
+      pendingCount: 0,
+      rewardedCount: 0,
+      referrals: [],
+    });
+
+    try {
+      renderWithQuery(<PaymentsWorkspace />);
+      await screen.findByText('Group pack');
+      fireEvent.click(screen.getByRole('tab', { name: 'Subscriptions & billing' }));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(screen.getByTestId('india-billing')).toHaveTextContent('student@example.com');
+      expect(await screen.findByText('BZP-202601-0001')).toBeInTheDocument();
+      expect(screen.getByText(/Next renewal/)).toHaveTextContent('2026-02-01T00:00:00.000Z');
+
+      fireEvent.change(screen.getByLabelText('Period start'), { target: { value: '2026-01-01' } });
+      fireEvent.change(screen.getByLabelText('Period end'), { target: { value: '2026-01-31' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Calculate' }));
+      expect(await screen.findByText(/Unused credit/)).toHaveTextContent('₹500');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Run renewals' }));
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Processed 1, renewed 1, failed 0.',
+      );
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/payments/renewals/run'),
+        expect.objectContaining({ method: 'POST' }),
+      );
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 });
 

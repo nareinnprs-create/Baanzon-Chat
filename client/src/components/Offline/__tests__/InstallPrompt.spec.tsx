@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import InstallPrompt, {
   INSTALL_DISMISSED_KEY,
+  isIosDevice,
   isStandalone,
 } from '~/components/Offline/InstallPrompt';
 
@@ -75,6 +76,32 @@ describe('InstallPrompt', () => {
       window.dispatchEvent(new Event('appinstalled'));
     });
     expect(screen.queryByTestId('install-prompt')).not.toBeInTheDocument();
+  });
+
+  it('shows Add to Home Screen guidance on iOS Safari without beforeinstallprompt', () => {
+    const originalUa = navigator.userAgent;
+    const originalPlatform = navigator.platform;
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1',
+    });
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'iPhone' });
+    try {
+      expect(isIosDevice()).toBe(true);
+      render(<InstallPrompt />);
+      expect(screen.getByTestId('install-prompt')).toBeInTheDocument();
+      expect(screen.queryByTestId('install-prompt-install')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('install-prompt-dismiss'));
+      expect(screen.queryByTestId('install-prompt')).not.toBeInTheDocument();
+      expect(localStorage.getItem(INSTALL_DISMISSED_KEY)).toBe('1');
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUa });
+      Object.defineProperty(navigator, 'platform', {
+        configurable: true,
+        value: originalPlatform,
+      });
+    }
   });
 
   it('treats standalone display mode as already installed', () => {

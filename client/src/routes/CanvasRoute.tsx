@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Provider } from 'jotai';
+import { Spinner } from '@librechat/client';
 import { dataService } from 'librechat-data-provider';
 import type { CanvasDocument, CanvasVersion } from '~/components/Canvas';
 import {
@@ -7,11 +8,12 @@ import {
   createCanvasArtifactActions,
   createInMemoryEditSelection,
   createSampleDocument,
+  loadCanvasArtifactVersions,
   parseCanvasDocument,
   serializeCanvasDocument,
 } from '~/components/Canvas';
 import { loadCanvasSnapshot } from '~/components/Canvas/storage';
-import { useAuthContext } from '~/hooks';
+import { useAuthContext, useLocalize } from '~/hooks';
 
 /** Stable identities: `CanvasWorkspace` re-dispatches its load effect whenever
  *  the `document` prop changes, so the sample must not be built per render. */
@@ -42,8 +44,35 @@ function StoredCanvas({ storageKey }: { storageKey: string }) {
  * is appended back as a new revision, so history survives across devices.
  */
 function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageKey: string }) {
+  const localize = useLocalize();
   const [snapshot] = useState(() => loadCanvasSnapshot(storageKey));
+  const [initialVersions, setInitialVersions] = useState<CanvasVersion[] | null>(null);
   const remoteVersionRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadCanvasArtifactVersions(artifactId)
+      .then((remoteVersions) => {
+        if (cancelled) return;
+        const remoteNumbers = new Set(
+          remoteVersions
+            .map((version) => version.remoteVersion)
+            .filter((version): version is number => version != null),
+        );
+        const localOnly = (snapshot?.versions ?? []).filter(
+          (version) => version.remoteVersion == null || !remoteNumbers.has(version.remoteVersion),
+        );
+        setInitialVersions([...remoteVersions, ...localOnly]);
+      })
+      .catch(() => {
+        // Artifact history is optional; keep any local snapshots if the list fails.
+        if (!cancelled) setInitialVersions(snapshot?.versions ?? []);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifactId, snapshot]);
+
   const loadDocument = useCallback(async () => {
     const result = await dataService.getArtifact(artifactId);
     const current = result.latestVersion?.version ?? result.artifact.currentVersion ?? null;
@@ -114,11 +143,22 @@ function RemoteCanvas({ artifactId, storageKey }: { artifactId: string; storageK
     async (document: CanvasDocument) => artifactActions.exportMarkdown(document),
     [artifactActions],
   );
+  if (initialVersions == null) {
+    return (
+      <div
+        role="status"
+        className="flex items-center justify-center gap-2 p-8 text-sm text-text-secondary"
+      >
+        <Spinner className="size-4" aria-hidden="true" />
+        {localize('com_ui_loading')}
+      </div>
+    );
+  }
   return (
     <CanvasWorkspace
       loadDocument={loadDocument}
       initialComments={snapshot?.comments}
-      initialVersions={snapshot?.versions}
+      initialVersions={initialVersions}
       editSelection={editSelection}
       persistKey={storageKey}
       onCreateVersion={handleCreateVersion}

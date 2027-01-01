@@ -199,7 +199,7 @@ export default function CanvasWorkspace({
         type: 'load_success',
         document: documentProp,
         versions: initialVersionsRef.current,
-        comments: initialCommentsRef.current,
+        comments: documentProp.comments ?? initialCommentsRef.current,
       });
       return undefined;
     }
@@ -218,7 +218,7 @@ export default function CanvasWorkspace({
           type: 'load_success',
           document: loaded,
           versions: initialVersionsRef.current,
-          comments: initialCommentsRef.current,
+          comments: loaded.comments ?? initialCommentsRef.current,
         });
       })
       .catch((caught: unknown) => {
@@ -290,7 +290,8 @@ export default function CanvasWorkspace({
     });
     setAnnouncement(localize(L.versionCreated));
     if (onCreateVersion) {
-      void Promise.resolve(onCreateVersion({ label, document }))
+      const versionDocument = comments.length > 0 ? { ...document, comments } : document;
+      void Promise.resolve(onCreateVersion({ label, document: versionDocument }))
         .then((result) => {
           const remoteVersion = typeof result === 'number' ? result : result?.version;
           if (typeof remoteVersion === 'number') {
@@ -302,7 +303,15 @@ export default function CanvasWorkspace({
           setAnnouncement(localize(L.versionSaveFailed));
         });
     }
-  }, [dispatch, document, localize, onCreateVersion, state.nextVersionNumber, versions.length]);
+  }, [
+    comments,
+    dispatch,
+    document,
+    localize,
+    onCreateVersion,
+    state.nextVersionNumber,
+    versions.length,
+  ]);
 
   const handleRestoreVersion = useCallback(
     async (versionId: string) => {

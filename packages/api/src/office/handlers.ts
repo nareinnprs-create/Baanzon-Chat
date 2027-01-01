@@ -23,11 +23,11 @@ import {
 import { OfficeImportError, importOfficeFile, OFFICE_IMPORT_MAX_BYTES } from './import';
 import { OFFICE_EXPORT_FORMAT_BY_KIND, OFFICE_MIME_TYPES } from './types';
 import { OFFICE_PRINT_INSTRUCTIONS, renderOfficeHtml } from './html';
+import { generatePdf, OfficePdfLimitError } from './pdf';
 import { createOfficeAssist } from './ai';
 import { generateDocx } from './docx';
 import { generatePptx } from './pptx';
 import { generateXlsx } from './xlsx';
-import { generatePdf } from './pdf';
 
 const assistSchema = z.object({
   kind: z.enum(['doc', 'slides', 'sheet']),
@@ -292,6 +292,25 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
         });
       }
       const content = normalizeContentForKind(kind, record.content);
+      const documentId = record.id ?? documentIdFrom(req);
+      const recordExport = async (format: string) => {
+        try {
+          // The data layer currently accepts only binary formats; try the
+          // printable format first so it is recorded accurately once supported,
+          // then fall back to the document's native format so exportCount and
+          // lastExportedAt still track HTML/PDF exports.
+          const recorded = await deps.recordOfficeExport(
+            userId,
+            documentId,
+            format as Parameters<typeof deps.recordOfficeExport>[2],
+          );
+          if (recorded == null && format !== expectedFormat) {
+            await deps.recordOfficeExport(userId, documentId, expectedFormat);
+          }
+        } catch (error) {
+          logger.warn('[office] Failed to record export metadata:', error);
+        }
+      };
       if (requested === 'html') {
         const html = renderOfficeHtml(kind, record.title, content);
         const filename = sanitizeExportFilename(record.title, 'html');
@@ -304,16 +323,26 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Office-Export-Format', 'html');
         res.setHeader('X-Office-Print-Instructions', OFFICE_PRINT_INSTRUCTIONS);
+        await recordExport('html');
         return res.status(200).send(html);
       }
       if (requested === 'pdf') {
-        const pdf = generatePdf(kind, record.title, content);
+        let pdf: Buffer;
+        try {
+          pdf = generatePdf(kind, record.title, content);
+        } catch (error) {
+          if (error instanceof OfficePdfLimitError) {
+            return res.status(413).json({ error: error.message, code: error.code });
+          }
+          throw error;
+        }
         const filename = sanitizeExportFilename(record.title, 'pdf');
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', contentDisposition(filename));
         res.setHeader('Content-Length', String(pdf.length));
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Office-Export-Format', 'pdf');
+        await recordExport('pdf');
         return res.status(200).send(pdf);
       }
       const buffer = await buildExportBuffer(kind, record.title, content);
@@ -323,11 +352,7 @@ export function createOfficeHandlers(deps: OfficeHandlersDeps): OfficeHandlers {
       res.setHeader('Content-Length', String(buffer.length));
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Office-Export-Format', expectedFormat);
-      try {
-        await deps.recordOfficeExport(userId, record.id ?? documentIdFrom(req), expectedFormat);
-      } catch (error) {
-        logger.warn('[office] Failed to record export metadata:', error);
-      }
+      await recordExport(expectedFormat);
       return res.status(200).send(buffer);
     } catch (error) {
       logger.error('[office] Failed to export document:', error);

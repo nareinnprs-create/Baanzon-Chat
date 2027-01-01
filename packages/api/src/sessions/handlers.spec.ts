@@ -73,6 +73,7 @@ describe('createSessionHandlers', () => {
           lastSeenAt: '2026-12-27T00:00:00.000Z',
           expiresAt: '2026-12-31T00:00:00.000Z',
           tenantId: 'tenant-a',
+          current: false,
         },
       ],
     });
@@ -99,14 +100,43 @@ describe('createSessionHandlers', () => {
     expect(invalid.state.statusCode).toBe(400);
   });
 
-  it('revokes all sessions for the authenticated user', async () => {
+  it('revokes all sessions for the authenticated user and bumps passwordVersion', async () => {
     const deps = dataSource();
+    deps.bumpPasswordVersion = jest.fn(async () => true);
     deps.deleteAllUserSessions.mockResolvedValue({ deletedCount: 3 });
     const handlers = createSessionHandlers(deps);
     const { res, state } = mockResponse();
     await handlers.revokeAll(request(), res);
     expect(deps.deleteAllUserSessions).toHaveBeenCalledWith('user-1');
+    expect(deps.bumpPasswordVersion).toHaveBeenCalledWith('user-1');
     expect(state.body).toEqual({ revoked: 3 });
+  });
+
+  it('exposes device metadata and marks the current session (AUTH-04)', async () => {
+    const deps = dataSource();
+    deps.listActiveSessions.mockResolvedValue([
+      {
+        _id: SESSION_ID,
+        expiration: new Date('2026-12-31T00:00:00.000Z'),
+        deviceName: 'Chrome on Windows',
+        userAgent: 'Mozilla/5.0',
+        ipAddress: '203.0.113.5',
+      },
+    ]);
+    const handlers = createSessionHandlers(deps);
+    const { res, state } = mockResponse();
+    await handlers.list(request({ sessionId: SESSION_ID }), res);
+    expect(state.body).toMatchObject({
+      sessions: [
+        expect.objectContaining({
+          id: SESSION_ID,
+          deviceName: 'Chrome on Windows',
+          userAgent: 'Mozilla/5.0',
+          ipAddress: '203.0.113.5',
+          current: true,
+        }),
+      ],
+    });
   });
 
   it('surfaces storage failures as 500', async () => {

@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/extend-expect';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AuthContext } from '~/hooks/AuthContext';
 import UsersManagement from '../UsersManagement';
 
@@ -25,6 +26,41 @@ const mockListCalls: unknown[] = [];
 const mockSearchCalls: unknown[] = [];
 let mockListResult: UsersResult;
 let mockSearchResult: UsersResult;
+
+const mockShowToast = jest.fn();
+const mockGetUserDetail = jest.fn();
+const mockUpdateUser = jest.fn();
+const mockDeleteUser = jest.fn();
+const mockAddRoleMember = jest.fn();
+const mockListAdminRoles = jest.fn();
+
+jest.mock('../adminApi', () => {
+  class AdminApiError extends Error {
+    status: number;
+    constructor(message: string, status: number) {
+      super(message);
+      this.status = status;
+    }
+  }
+  return {
+    AdminApiError,
+    isEndpointUnavailable: (error: unknown) =>
+      error instanceof AdminApiError && (error.status === 404 || error.status === 405),
+    getUserDetail: (...args: unknown[]) => mockGetUserDetail(...args),
+    updateUser: (...args: unknown[]) => mockUpdateUser(...args),
+    deleteUser: (...args: unknown[]) => mockDeleteUser(...args),
+    addRoleMember: (...args: unknown[]) => mockAddRoleMember(...args),
+  };
+});
+
+jest.mock('~/data-provider/Admin/Console', () => ({
+  listAdminRoles: (...args: unknown[]) => mockListAdminRoles(...args),
+}));
+
+jest.mock('@librechat/client', () => ({
+  ...jest.requireActual('@librechat/client'),
+  useToastContext: () => ({ showToast: mockShowToast }),
+}));
 
 jest.mock('~/data-provider/Admin/Users', () => ({
   useAdminUsersQuery: (params: unknown) => {
@@ -70,6 +106,22 @@ describe('UsersManagement', () => {
     mockSearchCalls.length = 0;
     mockListResult = makeResult();
     mockSearchResult = makeResult();
+    mockShowToast.mockReset();
+    mockGetUserDetail.mockReset().mockResolvedValue({
+      id: 'u1',
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+      role: 'ADMIN',
+      provider: 'local',
+      suspended: false,
+    });
+    mockUpdateUser.mockReset().mockResolvedValue({ id: 'u1', role: 'USER', suspended: true });
+    mockDeleteUser.mockReset().mockResolvedValue(undefined);
+    mockAddRoleMember.mockReset().mockResolvedValue(undefined);
+    mockListAdminRoles.mockReset().mockResolvedValue({
+      roles: [{ name: 'ADMIN' }, { name: 'USER' }],
+      total: 2,
+    });
   });
 
   it('renders users from the list query', () => {
@@ -113,12 +165,64 @@ describe('UsersManagement', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
-  it('renders nothing for a signed-in non-admin', () => {
-    const { container } = render(
+  it('opens user details, changes role and suspends the user', async () => {
+    const { AdminApiError } = jest.requireMock('../adminApi');
+    mockUpdateUser.mockRejectedValueOnce(new AdminApiError('Not found', 404));
+    render(<UsersManagement />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_users_details' }));
+    const detail = await screen.findByTestId('admin-user-detail');
+    expect(await within(detail).findByText('Ada Lovelace')).toBeInTheDocument();
+    expect(mockGetUserDetail).toHaveBeenCalledWith('u1');
+
+    fireEvent.change(screen.getByLabelText('com_ui_admin_users_role'), {
+      target: { value: 'USER' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_users_save_role' }));
+    await waitFor(() => expect(mockUpdateUser).toHaveBeenCalledWith('u1', { role: 'USER' }));
+    await waitFor(() => expect(mockAddRoleMember).toHaveBeenCalledWith('USER', 'u1'));
+
+    mockUpdateUser.mockResolvedValueOnce({ id: 'u1', active: false, suspended: true });
+    fireEvent.click(screen.getAllByRole('button', { name: 'com_ui_admin_users_disable' })[0]);
+    await waitFor(() => expect(mockUpdateUser).toHaveBeenCalledWith('u1', { active: false }));
+  });
+
+  it('shows unavailable detail state and deletes a user with confirmation', async () => {
+    const { AdminApiError } = jest.requireMock('../adminApi');
+    mockGetUserDetail.mockRejectedValueOnce(new AdminApiError('Not found', 404));
+    render(<UsersManagement />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_users_details' }));
+    expect(await screen.findByText('com_ui_admin_users_detail_unavailable')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_users_delete' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'com_ui_admin_users_delete' }));
+    await waitFor(() => expect(mockDeleteUser).toHaveBeenCalledWith('u1'));
+    expect(mockShowToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'com_ui_admin_users_deleted', status: 'success' }),
+    );
+  });
+
+  it('reports unavailable disable action without crashing', async () => {
+    const { AdminApiError } = jest.requireMock('../adminApi');
+    mockUpdateUser.mockRejectedValueOnce(new AdminApiError('Not found', 404));
+    render(<UsersManagement />);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_admin_users_disable' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'com_ui_admin_users_action_unavailable',
+    );
+  });
+
+  it('redirects a signed-in non-admin to a new chat', () => {
+    render(
       <AuthContext.Provider value={{ user: { role: 'USER' } } as never}>
-        <UsersManagement />
+        <MemoryRouter initialEntries={['/admin/users']}>
+          <Routes>
+            <Route path="/admin/users" element={<UsersManagement />} />
+            <Route path="/c/new" element={<div data-testid="new-chat" />} />
+          </Routes>
+        </MemoryRouter>
       </AuthContext.Provider>,
     );
-    expect(container).toBeEmptyDOMElement();
+    expect(screen.getByTestId('new-chat')).toBeInTheDocument();
   });
 });

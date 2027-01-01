@@ -1872,6 +1872,117 @@ describe('accounting sync adapter', () => {
     expect(good.statusCode).toBe(200);
     expect(good.body).toMatchObject({ ok: true, received: true, provider: 'tally' });
   });
+
+  it('mutates the invoice ledger on inbound webhook once per eventId', async () => {
+    const secret = 'whsec-ledger';
+    const { store, records } = createFakeStore();
+    const handlers = createBusinessHandlers({
+      store,
+      env: { ACCOUNTING_WEBHOOK_SECRET: secret } as NodeJS.ProcessEnv,
+      now: () => NOW,
+    });
+    const created = mockResponse();
+    await handlers.createInvoice(
+      serverRequest({
+        body: {
+          customerName: 'Ravi',
+          sellerState: 'Maharashtra',
+          customerState: 'Maharashtra',
+          lineItems: [{ description: 'Service', hsn: '9983', qty: 1, rate: 1000, gstRate: 18 }],
+        },
+      }),
+      created.res,
+    );
+    const invoiceId = (created.body?.invoice as Record<string, unknown>).id as string;
+    const payload = {
+      eventId: 'evt-1',
+      userId: USER_ID,
+      provider: 'tally',
+      event: 'invoice.payment',
+      invoiceId,
+      amount: 500,
+      method: 'upi',
+      reference: 'UTR1',
+    };
+    const raw = JSON.stringify(payload);
+    const signature = signHmacPayload(raw, secret);
+    const first = mockResponse();
+    await handlers.accountingWebhook(
+      serverRequest({
+        body: payload,
+        rawBody: raw,
+        headers: { 'x-baanzon-signature': signature },
+      }),
+      first.res,
+    );
+    expect(first.statusCode).toBe(200);
+    expect(first.body).toMatchObject({
+      ok: true,
+      mutation: { invoiceId, action: 'payment', amount: 500, outstanding: 680 },
+    });
+    expect(records.get('india_invoice')?.[0].data).toMatchObject({
+      status: 'partial',
+      amountPaid: 500,
+      balanceDue: 680,
+    });
+
+    const duplicate = mockResponse();
+    await handlers.accountingWebhook(
+      serverRequest({
+        body: payload,
+        rawBody: raw,
+        headers: { 'x-baanzon-signature': signature },
+      }),
+      duplicate.res,
+    );
+    expect(duplicate.body).toMatchObject({ received: true, duplicate: true });
+    expect(records.get('india_invoice')?.[0].data.amountPaid).toBe(500);
+  });
+
+  it('uses the injected atomic seller-wide invoice sequence', async () => {
+    const { store } = createFakeStore();
+    const nextInvoiceNumber = jest.fn(async () => 'INV-202612-0007');
+    const handlers = createBusinessHandlers({
+      store,
+      nextInvoiceNumber,
+      now: () => NOW,
+    });
+    const res = mockResponse();
+    await handlers.createInvoice(
+      serverRequest({
+        body: {
+          customerName: 'Ravi',
+          sellerState: 'Maharashtra',
+          customerState: 'Maharashtra',
+          lineItems: [{ description: 'Service', hsn: '9983', qty: 1, rate: 1000, gstRate: 18 }],
+        },
+      }),
+      res.res,
+    );
+    expect(res.statusCode).toBe(201);
+    expect(nextInvoiceNumber).toHaveBeenCalledWith({
+      docType: 'invoice',
+      userId: USER_ID,
+      now: NOW,
+    });
+    expect((res.body?.invoice as Record<string, unknown>).invoiceNumber).toBe('INV-202612-0007');
+  });
+
+  it('rejects HMAC e-invoice signing in production unless explicitly allowed', async () => {
+    const env = {
+      NODE_ENV: 'production',
+      IRP_ENDPOINT: 'https://irp.example/einvoice',
+      IRP_CLIENT_ID: 'client',
+      IRP_CLIENT_SECRET: 'secret',
+      IRP_GSTIN: '27ABCDE1234F1Z0',
+      IRP_SIGNING_KEY: 'irp-signing-key',
+    } as NodeJS.ProcessEnv;
+    const blocked = createEInvoiceAdapter({ env });
+    await expect(blocked.submitInvoice(baseInvoice())).rejects.toMatchObject({
+      status: 503,
+      code: 'einvoice_hmac_signer_forbidden',
+    });
+  });
 });
 
 describe('e-invoice IRP submission seam', () => {
@@ -1944,6 +2055,7 @@ describe('e-invoice IRP submission seam', () => {
       IRP_CLIENT_SECRET: 'secret',
       IRP_GSTIN: '27ABCDE1234F1Z0',
       IRP_SIGNING_KEY: 'irp-signing-key',
+      EINVOICE_ALLOW_HMAC_SIGNER: 'true',
     } as NodeJS.ProcessEnv;
     const fetchImpl = jest.fn(async (_url: string, _init?: RequestInit) => ({
       ok: true,

@@ -11,6 +11,7 @@ import {
   evaluateMultilingual,
   evaluateProviderFailure,
   evaluateQuota,
+  budgetsForNetwork,
   impairLatency,
   loadFixtures,
   mulberry32,
@@ -76,6 +77,12 @@ test('network impairment is deterministic and respects profiles', () => {
 
   assert.throws(() => impairLatency(10, 'mars'), /Unknown network profile/);
   assert.equal(mulberry32(1)(), mulberry32(1)());
+  assert.equal(budgetsForNetwork({ firstAudioMs: 1200 }, 'wifi').firstAudioMs, 1200);
+  assert.equal(budgetsForNetwork({ firstAudioMs: 1200 }, 'weak-3g').firstAudioMs, 3000);
+  assert.equal(
+    budgetsForNetwork({ firstAudioMs: 1200 }, 'weak-3g', { firstAudioMs: 4000 }).firstAudioMs,
+    4000,
+  );
 });
 
 test('latency evaluation fails when a stage exceeds its budget', () => {
@@ -88,6 +95,26 @@ test('latency evaluation fails when a stage exceeds its budget', () => {
   const offline = evaluateLatency(loadFixtures().latency, { network: 'offline' });
   assert.equal(offline.failed, offline.total);
   assert.ok(offline.cases[0].failures.some((message) => message.includes('dropped')));
+});
+
+test('weak-3g uses re-baselined per-profile budgets', () => {
+  const fixtures = loadFixtures();
+  const weak = evaluateLatency(fixtures.latency, { network: 'weak-3g', seed: 7 });
+  // Only deterministic packet-loss drops may fail; no latency budget failures.
+  for (const entry of weak.cases) {
+    assert.ok(
+      entry.failures.every((message) => message.includes('dropped')),
+      `unexpected budget failure: ${entry.failures.join('; ')}`,
+    );
+  }
+  const wifi = evaluateLatency(fixtures.latency, { network: 'wifi', seed: 7 });
+  assert.equal(wifi.failed, 0);
+  const barge = evaluateBargeIn(fixtures.bargeIn, {
+    network: 'weak-3g',
+    seed: 7,
+    budgets: { ...fixtures.latency.budgets },
+  });
+  assert.equal(barge.failed, 0);
 });
 
 test('barge-in evaluation checks latency, stale audio, silence and state', () => {

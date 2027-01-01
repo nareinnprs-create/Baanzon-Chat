@@ -1,5 +1,10 @@
-import { DiyaTurnError } from '~/components/Voice/api';
+import { DiyaTurnError, getOrbContextToken, setOrbContextToken } from '~/components/Voice/api';
 import { requestVisualTurn } from '../api';
+
+jest.mock('~/components/Voice/authFetch', () => ({
+  voiceFetch: (...args: unknown[]) =>
+    (globalThis as unknown as { fetch: jest.Mock }).fetch(...args),
+}));
 
 describe('requestVisualTurn', () => {
   afterEach(() => {
@@ -59,6 +64,38 @@ describe('requestVisualTurn', () => {
     await expect(
       requestVisualTurn('hi', [], new AbortController().signal, 'tok', undefined, frames),
     ).rejects.toMatchObject({ name: 'DiyaTurnError', code });
+  });
+
+  it('classifies a 429 quota body as quota and a burst rate limit as rate', async () => {
+    (globalThis as unknown as { fetch: jest.Mock }).fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: () => Promise.resolve({ error: 'voice_quota_exhausted' }),
+    });
+    await expect(
+      requestVisualTurn('hi', [], new AbortController().signal, 'tok', undefined, frames),
+    ).rejects.toMatchObject({ code: 'quota' });
+
+    (globalThis as unknown as { fetch: jest.Mock }).fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: () => Promise.resolve({ message: 'Too many requests' }),
+    });
+    await expect(
+      requestVisualTurn('hi', [], new AbortController().signal, 'tok', undefined, frames),
+    ).rejects.toMatchObject({ code: 'rate' });
+  });
+
+  it('consumes the orb context token returned by the visual turn', async () => {
+    setOrbContextToken(null);
+    (globalThis as unknown as { fetch: jest.Mock }).fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ reply: 'ok', voiceContextToken: 'orb-from-visual' }),
+    });
+    await requestVisualTurn('hi', [], new AbortController().signal, 'tok', undefined, frames);
+    expect(getOrbContextToken()).toBe('orb-from-visual');
+    setOrbContextToken(null);
   });
 
   it('rejects empty replies and network failures as upstream errors', async () => {

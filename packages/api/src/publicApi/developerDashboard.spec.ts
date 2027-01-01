@@ -146,9 +146,10 @@ describe('developer request-log handlers', () => {
     expect(listUsageRecords).toHaveBeenCalledWith({
       scope: 'user',
       userId: 'user-1',
-      key: undefined,
+      key: 'public_api.request_log',
       from: undefined,
       to: undefined,
+      tenantId: 'tenant-a',
     });
     expect(state.statusCode).toBe(200);
     expect((state.body as { data: unknown[] }).data).toHaveLength(10);
@@ -175,5 +176,24 @@ describe('developer request-log handlers', () => {
     const { res, state } = mockResponse();
     await handlers.list(req({ user: undefined }), res);
     expect(state.statusCode).toBe(401);
+  });
+
+  it('pages with an opaque cursor and rejects malformed cursors (API-06)', async () => {
+    const listUsageRecords = jest.fn().mockResolvedValue(records);
+    const handlers = createRequestLogHandlers({ listUsageRecords });
+    const first = mockResponse();
+    await handlers.list(req({ query: { limit: '10' } }), first.res);
+    const nextCursor = (first.state.body as { next_cursor: string | null }).next_cursor;
+    expect(typeof nextCursor).toBe('string');
+    expect(first.state.body).toMatchObject({ has_more: true });
+
+    const second = mockResponse();
+    await handlers.list(req({ query: { limit: '10', cursor: nextCursor } }), second.res);
+    expect(second.state.statusCode).toBe(200);
+    expect((second.state.body as { data: Array<{ id: string }> }).data[0].id).toBe('id-10');
+
+    const bad = mockResponse();
+    await handlers.list(req({ query: { cursor: 'not-a-cursor' } }), bad.res);
+    expect(bad.state.statusCode).toBe(400);
   });
 });

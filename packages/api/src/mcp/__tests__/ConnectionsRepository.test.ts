@@ -444,11 +444,10 @@ describe('ConnectionsRepository', () => {
       expect(mockConnection.dispose).toHaveBeenCalled();
       expect(repository['connections'].has('server1')).toBe(false);
     });
-    //todo revist later when async getAll(): in packages/api/src/mcp/ConnectionsRepository.ts is refactored
-    it.skip('should throw error for non-existent server configuration', async () => {
-      await expect(repository.get('nonexistent')).rejects.toThrow(
-        '[MCP][nonexistent] Server not found in configuration',
-      );
+    it('returns null for non-existent server configuration without creating a connection', async () => {
+      (MCPConnectionFactory.create as jest.Mock).mockClear();
+      await expect(repository.get('nonexistent')).resolves.toBeNull();
+      expect(MCPConnectionFactory.create).not.toHaveBeenCalled();
     });
 
     it('should handle MCPConnectionFactory.create errors', async () => {

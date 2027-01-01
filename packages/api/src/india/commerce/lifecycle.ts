@@ -457,21 +457,27 @@ export async function reverseIndiaCreditGrant(params: {
 export interface IndiaPaymentRefundResult {
   ok: true;
   idempotent: boolean;
+  partial: boolean;
   payment: IndiaPayment;
   revokedGrantIds: string[];
   reversedReferralIds: string[];
+  reversedCredits: number;
+  debt: boolean;
   balance: number;
 }
 
 /**
- * Reverses a paid payment: marks it refunded, revokes payment-linked credit
- * grants and reverses referral rewards earned from that payment. Idempotent on
- * repeat calls and scoped to the owning user.
+ * Reverses a paid payment (fully, or partially when `amountInr` is given):
+ * marks it refunded/partially_refunded, revokes payment-linked credit grants
+ * (proportionally for partial refunds, which can leave a negative credit
+ * balance as debt) and reverses referral rewards on full refunds. Idempotent
+ * on repeat calls and scoped to the owning user.
  */
 export async function reverseIndiaPaymentCredits(params: {
   db: IndiaStore;
   userId: string;
   paymentId: unknown;
+  amountInr?: unknown;
   reason?: unknown;
   now?: Date;
 }): Promise<IndiaPaymentRefundResult> {
@@ -489,24 +495,45 @@ export async function reverseIndiaPaymentCredits(params: {
   }
   let payment = hydrateRecord<IndiaPayment>(record);
   let idempotent = false;
+  let partial = false;
+  let reversedCredits = 0;
+  const alreadyRefunded = Number(payment.refundedAmountInr) || 0;
+  const paidAmount = Number(payment.amountInr) || 0;
+  const requestedAmount =
+    params.amountInr === undefined || params.amountInr === null || params.amountInr === ''
+      ? null
+      : Number(params.amountInr);
+  if (requestedAmount !== null && (!Number.isFinite(requestedAmount) || requestedAmount <= 0)) {
+    throw new CommerceError(400, 'amountInr must be a positive number');
+  }
   if (payment.status === 'refunded') {
     idempotent = true;
-  } else if (payment.status !== 'paid') {
+  } else if (payment.status !== 'paid' && payment.status !== 'partially_refunded') {
     throw new CommerceError(409, 'Only paid payments can be refunded');
   } else {
+    const remainingAmount = Math.max(0, paidAmount - alreadyRefunded);
+    if (requestedAmount !== null && requestedAmount > remainingAmount + 0.005) {
+      throw new CommerceError(409, 'Refund amount exceeds the remaining refundable amount');
+    }
+    const refundAmount = requestedAmount ?? remainingAmount;
+    const full = remainingAmount <= 0.005 || refundAmount >= remainingAmount - 0.005;
+    const nextRefunded = full ? paidAmount : alreadyRefunded + refundAmount;
+    partial = !full;
     const patch = {
-      status: 'refunded',
+      status: full ? 'refunded' : 'partially_refunded',
+      refundedAmountInr: nextRefunded,
       refundedAt: timestamp,
       refundReason: reason,
       updatedAt: timestamp,
     };
+    const expectedStatus = payment.status;
     const updated =
       db.updateIndiaRecordIf && record.data.status !== undefined
         ? await db.updateIndiaRecordIf(
             userId,
             INDIA_PAYMENT_KIND,
             paymentId,
-            { status: 'paid' },
+            { status: expectedStatus },
             patch,
           )
         : await db.updateIndiaRecord(userId, INDIA_PAYMENT_KIND, paymentId, patch);
@@ -516,18 +543,47 @@ export async function reverseIndiaPaymentCredits(params: {
         throw new CommerceError(404, 'Payment not found');
       }
       const latestPayment = hydrateRecord<IndiaPayment>(latest);
-      if (latestPayment.status === 'refunded') {
+      if (
+        latestPayment.status === 'refunded' ||
+        (partial && latestPayment.refundedAmountInr === nextRefunded)
+      ) {
         payment = latestPayment;
         idempotent = true;
+        partial = latestPayment.status === 'partially_refunded';
       } else {
         throw new CommerceError(409, 'Payment state changed; retry refund');
       }
     } else {
       payment = hydrateRecord<IndiaPayment>(updated);
     }
+    if (!idempotent && partial) {
+      const totalCredits = Number(payment.credits) || 0;
+      const previouslyReversed = Number(payment.refundedCredits) || 0;
+      const targetReversed =
+        paidAmount > 0 ? Math.floor((totalCredits * nextRefunded) / paidAmount) : totalCredits;
+      reversedCredits = Math.max(0, targetReversed - previouslyReversed);
+      if (reversedCredits > 0) {
+        await db.createIndiaRecord(userId, INDIA_CREDIT_GRANT_KIND, {
+          planId: payment.planId,
+          planName: payment.planName,
+          credits: -reversedCredits,
+          amountInr: -refundAmount,
+          source: 'payment',
+          status: 'granted',
+          referenceId: paymentId,
+          metadata: { partialRefund: true, refundAmountInr: refundAmount },
+          createdAt: timestamp,
+          revokedAt: null,
+          revokedReason: null,
+        });
+      }
+      await db.updateIndiaRecord(userId, INDIA_PAYMENT_KIND, paymentId, {
+        refundedCredits: previouslyReversed + reversedCredits,
+      });
+    }
   }
 
-  const grants = await listIndiaCreditGrants({ db, userId });
+  const grants = partial ? [] : await listIndiaCreditGrants({ db, userId });
   const revokedGrantIds: string[] = [];
   for (const grant of grants) {
     if (
@@ -574,7 +630,7 @@ export async function reverseIndiaPaymentCredits(params: {
     }
   }
   const reversedReferralIds: string[] = [];
-  for (const { ownerId, record: referralRecord } of referralMap.values()) {
+  for (const { ownerId, record: referralRecord } of partial ? [] : referralMap.values()) {
     if (
       referralRecord.data?.paymentId !== paymentId ||
       referralRecord.data?.status !== 'rewarded'
@@ -607,12 +663,16 @@ export async function reverseIndiaPaymentCredits(params: {
     }
   }
 
+  const balance = await computeIndiaCreditBalance({ db, userId });
   return {
     ok: true,
     idempotent,
+    partial,
     payment,
     revokedGrantIds,
     reversedReferralIds,
-    balance: await computeIndiaCreditBalance({ db, userId }),
+    reversedCredits,
+    debt: balance < 0,
+    balance,
   };
 }

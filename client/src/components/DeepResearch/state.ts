@@ -40,6 +40,12 @@ export type DeepResearchAction =
   | { type: 'fail'; error: string }
   | { type: 'retry' }
   | { type: 'reset' }
+  | {
+      type: 'restore_run';
+      plan: ResearchPlan;
+      report?: ResearchReport | null;
+      stepCursor?: { activeStepId?: string | null; completedStepIds?: string[] } | null;
+    }
   | { type: 'update_topic'; topic: string }
   | { type: 'add_step' }
   | { type: 'remove_step'; stepId: string }
@@ -402,6 +408,61 @@ export function deepResearchReducer(
 
     case 'reset': {
       return createInitialState();
+    }
+
+    case 'restore_run': {
+      const report = action.report ?? null;
+      if (report) {
+        const next: DeepResearchState = {
+          ...createInitialState(),
+          status: 'completed',
+          topic: action.plan.topic,
+          plan: action.plan,
+          report,
+        };
+        return logged(next, 'report', 'restored', { detail: report.title });
+      }
+      const completed = new Set(action.stepCursor?.completedStepIds ?? []);
+      const steps = action.plan.steps.map((step) => {
+        const status = step.status ?? 'pending';
+        if (status === 'completed' || completed.has(step.id)) {
+          return { ...step, status: 'completed' as const, progress: 1 };
+        }
+        if (status === 'failed') {
+          return { ...step, status: 'pending' as const, progress: 0, error: undefined };
+        }
+        return { ...step, status: 'pending' as const, progress: 0 };
+      });
+      const nextStep =
+        action.stepCursor?.activeStepId != null
+          ? steps.find(
+              (step) => step.id === action.stepCursor?.activeStepId && step.status !== 'completed',
+            )
+          : undefined;
+      const fallbackStep = steps.find((step) => step.status !== 'completed');
+      const active = nextStep ?? fallbackStep;
+      if (!active) {
+        const next: DeepResearchState = {
+          ...createInitialState(),
+          status: 'plan_ready',
+          topic: action.plan.topic,
+          plan: { ...action.plan, steps },
+          nextStepNumber: action.plan.steps.length,
+        };
+        return logged(next, 'status', 'restored');
+      }
+      const resumedSteps = steps.map((step) =>
+        step.id === active.id ? { ...step, status: 'paused' as const } : step,
+      );
+      const next: DeepResearchState = {
+        ...createInitialState(),
+        status: 'paused',
+        topic: action.plan.topic,
+        plan: { ...action.plan, steps: resumedSteps },
+        activeStepId: active.id,
+        nextStepNumber: action.plan.steps.length,
+      };
+      return logged(next, 'status', 'restored', { stepId: active.id });
     }
 
     case 'update_topic': {

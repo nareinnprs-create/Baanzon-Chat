@@ -11,6 +11,13 @@
 import type { NotificationPrefs } from '@librechat/data-schemas';
 export type { NotificationPrefs };
 
+/** Digest cadence accepted by the API; `weekly` extends the stored union locally. */
+export type DigestNotificationPrefs = Omit<NotificationPrefs, 'digest'> & {
+  digest?: 'off' | 'daily' | 'weekly';
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** True when `now` falls inside the user's quiet window, in their local time. */
 export function isQuietHour(now: Date, prefs: NotificationPrefs | null | undefined): boolean {
   const start = prefs?.quietHours?.start;
@@ -41,12 +48,19 @@ export function shouldDeliverNotification(
   return !isQuietHour(now, prefs);
 }
 
-/** True when a daily digest is due for this user at `now` (their local calendar day). */
+/**
+ * True when a daily or weekly digest is due for this user at `now` (their local
+ * calendar day / seven local calendar days since the last digest).
+ */
 export function isDigestDue(
-  prefs: NotificationPrefs | null | undefined,
+  prefs: DigestNotificationPrefs | null | undefined,
   now: Date = new Date(),
 ): boolean {
-  if (prefs?.digest !== 'daily') {
+  if (prefs == null) {
+    return false;
+  }
+  const cadence = prefs.digest;
+  if (cadence !== 'daily' && cadence !== 'weekly') {
     return false;
   }
   const last = prefs.digestLastSentAt ? new Date(prefs.digestLastSentAt) : null;
@@ -56,5 +70,9 @@ export function isDigestDue(
   const offset = Number.isFinite(prefs.timezoneOffset) ? Number(prefs.timezoneOffset) : 0;
   const localDay = (date: Date) =>
     new Date(date.getTime() + offset * 60_000).toISOString().slice(0, 10);
-  return localDay(last) !== localDay(now);
+  if (cadence === 'daily') {
+    return localDay(last) !== localDay(now);
+  }
+  const localDayNumber = (date: Date) => Math.floor((date.getTime() + offset * 60_000) / DAY_MS);
+  return localDayNumber(now) - localDayNumber(last) >= 7;
 }

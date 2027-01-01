@@ -66,6 +66,37 @@ describe('publicApi auth helpers', () => {
     expect(limiter.consume('b')).toMatchObject({ allowed: true, remaining: 1 });
   });
 
+  it('uses the shared consume hook and falls back to the local bucket when it returns null', async () => {
+    const consume = jest.fn(async () => ({
+      allowed: false,
+      limit: 10,
+      remaining: 0,
+      resetAt: Date.now() + 5000,
+    }));
+    const deps = {
+      validateAgentApiKey: jest.fn(async () => ({ userId: 'u1', keyId: 'k1', scopes: ['chat'] })),
+      findUser: jest.fn(async () => ({ _id: 'u1', role: 'USER' })),
+      isPrincipalActive: jest.fn(async () => true),
+      recordUsage: jest.fn(async () => undefined),
+    };
+    const auth = createPublicApiAuth(deps, { maxRequests: 10, consume });
+    const blocked = mockRes();
+    const next = jest.fn();
+    await auth({ headers: { authorization: 'Bearer key' } } as Request, blocked, next);
+    expect(consume).toHaveBeenCalledWith('k1', { windowMs: 60_000, maxRequests: 10 });
+    expect(blocked.statusCode).toBe(429);
+    expect(next).not.toHaveBeenCalled();
+
+    const fallbackAuth = createPublicApiAuth(deps, {
+      maxRequests: 10,
+      consume: jest.fn(async () => null),
+    });
+    const allowed = mockRes();
+    await fallbackAuth({ headers: { authorization: 'Bearer key' } } as Request, allowed, next);
+    expect(allowed.statusCode).toBe(200);
+    expect(next).toHaveBeenCalled();
+  });
+
   it('enforces scopes with clear errors', () => {
     const res = mockRes();
     const next = jest.fn() as NextFunction;

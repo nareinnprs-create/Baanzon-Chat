@@ -24,7 +24,10 @@ const { voiceLimiter, ttsLimiter } = require('~/server/middleware/limiters');
 const {
   buildVoiceConfig,
   voiceClientConfig,
-  remainingSeconds,
+  voiceFeaturesFromFlags,
+  resolveFlagMap,
+  sessionTokenTtlSeconds,
+  mintOrbContextToken,
   normalizeTier,
   isLikelyHallucination,
   normalizeVoiceLang,
@@ -121,21 +124,35 @@ function voiceContextFor(req, purpose) {
   return verified;
 }
 
-/**
- * A real orb speech turn begins with /stt (charged to voice minutes). The
- * signed orb token lets the reply's /tts calls be treated as orb speech rather
- * than read-aloud, without trusting a client-supplied purpose string.
- */
-function mintOrbContextToken(userId) {
-  const secret = process.env.JWT_SECRET;
-  if (!secret) {
-    return undefined;
-  }
+/** Voice config from either the app config shape or the raw config middleware shape. */
+function voiceConfigFor(req) {
+  return buildVoiceConfig(req?.config?.config?.voice ?? req?.config?.voice ?? null);
+}
+
+/** Resolve the closed feature flags (yaml levers + stored overrides) for voice. */
+async function resolveVoiceFeatures(req) {
+  const levers = req?.config?.config?.featureFlags ?? req?.config?.featureFlags;
+  let overrides = [];
   try {
-    return signVoiceContextToken({ userId, purpose: 'orb', secret, ttlSeconds: 300 }).token;
+    const models = require('~/models');
+    if (typeof models.listFlagOverrides === 'function') {
+      overrides = (await models.listFlagOverrides()) || [];
+    }
   } catch {
-    return undefined;
+    /* flag overrides unavailable: fall back to config levers/defaults */
   }
+  const flags =
+    typeof resolveFlagMap === 'function'
+      ? resolveFlagMap(levers, Array.isArray(overrides) ? overrides : [])
+      : levers;
+  return voiceFeaturesFromFlags(flags);
+}
+
+/** Server-signed orb context token for the caller (single TTL helper). */
+function orbContextToken(userId) {
+  return typeof mintOrbContextToken === 'function'
+    ? mintOrbContextToken({ userId: String(userId), secret: process.env.JWT_SECRET })
+    : undefined;
 }
 
 /**
@@ -186,14 +203,15 @@ function audioSeconds(bytes) {
 }
 
 router.get('/config', requireJwtAuth, configMiddleware, async (req, res) => {
+  const fallback = voiceConfigFor(req);
+  const features = await resolveVoiceFeatures(req);
   try {
-    const config = buildVoiceConfig(req?.config?.voice ?? null);
+    const config = voiceConfigFor(req);
     const remaining = await voiceRemaining(req.user.id, config, req);
-    return res.json(voiceClientConfig(config, remaining));
+    return res.json(voiceClientConfig(config, remaining, features));
   } catch {
-    // Quota lookups fail open: a broken counter must not break voice setup.
-    const fallback = buildVoiceConfig(req?.config?.voice ?? null);
-    return res.json(voiceClientConfig(fallback, remainingSeconds('free', 0, fallback.tierMinutes)));
+    // Quota lookups fail open: a broken counter must not invent a full quota.
+    return res.json(voiceClientConfig(fallback, null, features));
   }
 });
 
@@ -209,10 +227,14 @@ router.post('/session-token', requireJwtAuth, async (req, res) => {
   }
   try {
     const userId = String(req.user.id);
+    const voiceConfig = voiceConfigFor(req);
+    // TTL covers a full maxSessionMs so a live session never expires mid-call;
+    // password-version and per-tick revocation checks still close it early.
+    const ttlSeconds = sessionTokenTtlSeconds(voiceConfig.maxSessionMs);
     const session = signVoiceSessionToken({
       userId,
       secret,
-      ttlSeconds: 120,
+      ttlSeconds,
       ...(typeof req.user.passwordVersion === 'number' ? { pv: req.user.passwordVersion } : {}),
     });
     const body = {
@@ -289,7 +311,7 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
         }
         const language = resolveVoiceLang(bhashini.language ?? hint, text) ?? hint;
         await chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
-        const voiceContextToken = isScribe ? undefined : mintOrbContextToken(String(req.user.id));
+        const voiceContextToken = isScribe ? undefined : orbContextToken(req.user.id);
         logger.debug(
           `[voice] stt ok lang=${language} engine=bhashini bytes=${bytes.length} ms=${
             Date.now() - startedAt
@@ -335,7 +357,7 @@ router.post('/stt', requireJwtAuth, configMiddleware, voiceLimiter, async (req, 
       return res.status(422).json({ error: 'unsupported language' });
     }
     await chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
-    const voiceContextToken = isScribe ? undefined : mintOrbContextToken(String(req.user.id));
+    const voiceContextToken = isScribe ? undefined : orbContextToken(req.user.id);
     logger.debug(
       `[voice] stt ok lang=${language} reported=${reported || '?'} bytes=${bytes.length} ms=${
         Date.now() - startedAt
@@ -413,7 +435,7 @@ router.post('/stt/urdu', requireJwtAuth, configMiddleware, voiceLimiter, async (
     }
     const language = resolveVoiceLang('ur', text) ?? 'ur';
     await chargeVoiceOrScribe(req.user.id, audioSeconds(bytes.length), isScribe);
-    const voiceContextToken = isScribe ? undefined : mintOrbContextToken(String(req.user.id));
+    const voiceContextToken = isScribe ? undefined : orbContextToken(req.user.id);
     logger.debug(
       `[voice] urdu stt ok lang=${language} bytes=${bytes.length} ms=${Date.now() - startedAt}`,
     );
